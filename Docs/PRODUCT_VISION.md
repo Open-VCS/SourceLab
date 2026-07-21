@@ -106,7 +106,9 @@ The first useful milestone should support:
 - revision comparison;
 - repository visibility and permissions;
 - basic issues and comments;
-- Docker-based self-hosting;
+- native and Docker-based self-hosting;
+- SQLite for easy development and lightweight single-node installations;
+- PostgreSQL for hosted and larger deployments;
 - backup and restore;
 - a straightforward hosted deployment path.
 
