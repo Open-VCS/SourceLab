@@ -1,0 +1,111 @@
+//! Repository adapter for Organisation entities.
+//!
+//! All operations are transactional. SeaORM is kept internal.
+
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
+    QueryOrder, Set,
+};
+use sourcelab_domain::{Organisation, OrganisationId};
+
+use crate::entities::organisation;
+use crate::error::{DbError, Result};
+use crate::mapping::organisation as org_map;
+
+/// Repository for Organisation CRUD operations.
+pub struct OrganisationRepository<'a> {
+    db: &'a DatabaseConnection,
+}
+
+impl<'a> OrganisationRepository<'a> {
+    /// Create a new OrganisationRepository with the given database connection.
+    pub fn new(db: &'a DatabaseConnection) -> Self {
+        Self { db }
+    }
+
+    /// Insert a new organisation. Returns the created organisation.
+    pub async fn create(&self, slug: &str, name: &str) -> Result<Organisation> {
+        let id = OrganisationId::new();
+        let active = org_map::new_active_model(id, slug, name);
+        let model = active.insert(self.db).await.map_err(DbError::from)?;
+        org_map::model_to_domain(&model).map_err(DbError::Internal)
+    }
+
+    /// Find an organisation by ID.
+    pub async fn find_by_id(&self, id: OrganisationId) -> Result<Option<Organisation>> {
+        let model = organisation::Entity::find_by_id(id.as_uuid().to_string())
+            .one(self.db)
+            .await
+            .map_err(DbError::from)?;
+        match model {
+            Some(m) => Ok(Some(
+                org_map::model_to_domain(&m).map_err(DbError::Internal)?,
+            )),
+            None => Ok(None),
+        }
+    }
+
+    /// Find an organisation by slug.
+    pub async fn find_by_slug(&self, slug: &str) -> Result<Option<Organisation>> {
+        let model = organisation::Entity::find()
+            .filter(organisation::Column::Slug.eq(slug))
+            .one(self.db)
+            .await
+            .map_err(DbError::from)?;
+        match model {
+            Some(m) => Ok(Some(
+                org_map::model_to_domain(&m).map_err(DbError::Internal)?,
+            )),
+            None => Ok(None),
+        }
+    }
+
+    /// List all organisations ordered by slug.
+    pub async fn list(&self) -> Result<Vec<Organisation>> {
+        let models = organisation::Entity::find()
+            .order_by_asc(organisation::Column::Slug)
+            .all(self.db)
+            .await
+            .map_err(DbError::from)?;
+        models
+            .iter()
+            .map(|m| org_map::model_to_domain(m).map_err(DbError::Internal))
+            .collect()
+    }
+
+    /// Update an organisation's slug and name.
+    pub async fn update(&self, id: OrganisationId, slug: &str, name: &str) -> Result<Organisation> {
+        let model = organisation::Entity::find_by_id(id.as_uuid().to_string())
+            .one(self.db)
+            .await
+            .map_err(DbError::from)?
+            .ok_or_else(|| DbError::NotFound(format!("organisation {id:?}")))?;
+
+        let mut active: organisation::ActiveModel = model.into();
+        active.slug = Set(slug.to_string());
+        active.name = Set(name.to_string());
+        let updated = active.update(self.db).await.map_err(DbError::from)?;
+        org_map::model_to_domain(&updated).map_err(DbError::Internal)
+    }
+
+    /// Delete an organisation by ID.
+    pub async fn delete(&self, id: OrganisationId) -> Result<()> {
+        let result = organisation::Entity::delete_by_id(id.as_uuid().to_string())
+            .exec(self.db)
+            .await
+            .map_err(DbError::from)?;
+        if result.rows_affected == 0 {
+            return Err(DbError::NotFound(format!("organisation {id:?}")));
+        }
+        Ok(())
+    }
+
+    /// Count all organisations.
+    pub async fn count(&self) -> Result<u64> {
+        let count = organisation::Entity::find()
+            .count(self.db)
+            .await
+            .map_err(DbError::from)?;
+        Ok(count)
+    }
+}

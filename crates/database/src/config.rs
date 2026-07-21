@@ -1,4 +1,7 @@
 //! Database configuration.
+//!
+//! SQLite enforces max_connections=1, single-node scope, and physical-connection
+//! foreign_keys/busy_timeout/WAL pragmas.
 
 use std::time::Duration;
 
@@ -8,6 +11,7 @@ pub struct DatabaseConfig {
     /// Database URL (e.g., `sqlite://./data/sourcelab.db?mode=rwc`).
     pub url: String,
     /// Maximum number of connections in the pool.
+    /// For SQLite this is always 1 (single-writer constraint).
     pub max_connections: u32,
     /// Minimum number of idle connections.
     pub min_connections: u32,
@@ -25,7 +29,7 @@ impl Default for DatabaseConfig {
     fn default() -> Self {
         Self {
             url: "sqlite://./.data/sourcelab.db?mode=rwc".to_string(),
-            max_connections: 5,
+            max_connections: 1,
             min_connections: 1,
             acquire_timeout: Duration::from_secs(30),
             max_lifetime: Duration::from_secs(1800),
@@ -41,7 +45,7 @@ impl DatabaseConfig {
     /// # Environment Variables
     ///
     /// - `SOURCELAB_DATABASE_URL`: Database URL (required)
-    /// - `SOURCELAB_DB_MAX_CONNECTIONS`: Maximum connections (default: 5)
+    /// - `SOURCELAB_DB_MAX_CONNECTIONS`: Maximum connections (default: 5 for non-SQLite, 1 for SQLite)
     /// - `SOURCELAB_DB_MIN_CONNECTIONS`: Minimum connections (default: 1)
     /// - `SOURCELAB_DB_ACQUIRE_TIMEOUT_SECS`: Acquire timeout in seconds (default: 30)
     /// - `SOURCELAB_DB_MAX_LIFETIME_SECS`: Max connection lifetime in seconds (default: 1800)
@@ -51,10 +55,17 @@ impl DatabaseConfig {
         let url = std::env::var("SOURCELAB_DATABASE_URL")
             .unwrap_or_else(|_| "sqlite://./.data/sourcelab.db?mode=rwc".to_string());
 
-        let max_connections = std::env::var("SOURCELAB_DB_MAX_CONNECTIONS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(5);
+        let is_sqlite = url.starts_with("sqlite:");
+
+        // SQLite enforces max_connections=1 (single-writer, single-node scope)
+        let max_connections = if is_sqlite {
+            1
+        } else {
+            std::env::var("SOURCELAB_DB_MAX_CONNECTIONS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(5)
+        };
 
         let min_connections = std::env::var("SOURCELAB_DB_MIN_CONNECTIONS")
             .ok()
@@ -111,5 +122,17 @@ impl DatabaseConfig {
         } else {
             "unknown"
         }
+    }
+
+    /// Returns true if this is a file-based SQLite database (not in-memory).
+    pub fn is_sqlite_file(&self) -> bool {
+        self.is_sqlite() && !self.url.contains(":memory:")
+    }
+
+    /// Returns true if this is a single-node scope configuration.
+    /// SQLite is always single-node; other backends are single-node when
+    /// max_connections is 1.
+    pub fn is_single_node(&self) -> bool {
+        self.max_connections == 1
     }
 }

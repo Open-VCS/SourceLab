@@ -24,9 +24,23 @@ mod openapi;
         description = "SourceLab - Web platform for Lore repositories"
     ),
     paths(
-        sourcelab_server::handlers::health,
-        sourcelab_server::handlers::ready,
-        sourcelab_server::handlers::diagnostics,
+        sourcelab_server::handlers::health::health,
+        sourcelab_server::handlers::health::ready,
+        sourcelab_server::handlers::health::diagnostics,
+        sourcelab_server::handlers::organisation::list_organisations,
+        sourcelab_server::handlers::organisation::create_organisation,
+        sourcelab_server::handlers::organisation::get_organisation,
+        sourcelab_server::handlers::organisation::update_organisation,
+        sourcelab_server::handlers::organisation::delete_organisation,
+        sourcelab_server::handlers::membership::list_memberships,
+        sourcelab_server::handlers::membership::add_membership,
+        sourcelab_server::handlers::membership::update_membership_role,
+        sourcelab_server::handlers::membership::remove_membership,
+        sourcelab_server::handlers::project::list_projects,
+        sourcelab_server::handlers::project::create_project,
+        sourcelab_server::handlers::project::get_project,
+        sourcelab_server::handlers::project::update_project,
+        sourcelab_server::handlers::project::delete_project,
     ),
     components(schemas(
         sourcelab_domain::health::HealthResponse,
@@ -38,10 +52,23 @@ mod openapi;
         sourcelab_domain::health::DatabaseDiagnostics,
         sourcelab_domain::health::LoreDiagnostics,
         sourcelab_domain::health::LoreStatus,
+        sourcelab_server::handlers::organisation::CreateOrganisationRequest,
+        sourcelab_server::handlers::organisation::UpdateOrganisationRequest,
+        sourcelab_server::handlers::organisation::OrganisationResponse,
+        sourcelab_server::handlers::membership::AddMembershipRequest,
+        sourcelab_server::handlers::membership::UpdateMembershipRequest,
+        sourcelab_server::handlers::membership::MembershipResponse,
+        sourcelab_domain::MembershipRole,
+        sourcelab_server::handlers::project::CreateProjectRequest,
+        sourcelab_server::handlers::project::UpdateProjectRequest,
+        sourcelab_server::handlers::project::ProjectResponse,
     )),
     tags(
         (name = "health", description = "Health and readiness endpoints"),
-        (name = "diagnostics", description = "System diagnostics")
+        (name = "diagnostics", description = "System diagnostics"),
+        (name = "organisations", description = "Organisation management"),
+        (name = "memberships", description = "Membership management"),
+        (name = "projects", description = "Project management")
     )
 )]
 struct ApiDoc;
