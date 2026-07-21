@@ -64,6 +64,12 @@ chrono = { version = "0.4", features = ["serde"] }
 # UUIDs
 uuid = { version = "1", features = ["v4", "serde"] }
 
+# HTTP client (for healthcheck)
+reqwest = { version = "0.12", features = ["rustls-tls"], default-features = false }
+
+# Async traits
+async-trait = "0.1"
+
 # Domain (workspace)
 sourcelab-domain = { path = "crates/domain" }
 sourcelab-database = { path = "crates/database" }
