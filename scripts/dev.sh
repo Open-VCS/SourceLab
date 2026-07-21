@@ -150,6 +150,12 @@ if [[ "$SMOKE_TEST" == "true" ]]; then
         error "Readiness check failed"
         exit 1
     fi
+    # Check Vite dev server is running
+    if [[ -n "${WEB_PID:-}" ]]; then
+        log "Frontend dev server started (PID $WEB_PID)"
+    else
+        warn "Frontend dev server was not started"
+    fi
     
     log "Smoke test passed"
     exit 0
@@ -157,10 +163,11 @@ fi
 
 # Wait for processes
 log "Development environment is running"
-log "  Server: http://127.0.0.1:8080"
+log "  API:    http://127.0.0.1:8080"
 log "  Health: http://127.0.0.1:8080/health"
 log "  Ready:  http://127.0.0.1:8080/ready"
 log "  Docs:   http://127.0.0.1:8080/api-docs/ui/"
+log "  Web:    http://127.0.0.1:5173          (Vite dev server)"
 log ""
 log "Press Ctrl+C to stop"
 

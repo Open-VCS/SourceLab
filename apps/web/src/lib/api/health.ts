@@ -1,13 +1,20 @@
 import { z } from 'zod';
 
 const healthResponseSchema = z.object({
-  status: z.literal('ok'),
-  service: z.string().min(1),
+  status: z.literal('healthy'),
+  version: z.string().min(1),
 });
 
 const readinessResponseSchema = z.object({
-  status: z.enum(['ready', 'not_ready']),
-  checks: z.record(z.string(), z.enum(['ok', 'error'])).optional(),
+  status: z.enum(['healthy', 'degraded', 'unhealthy']),
+  version: z.string().min(1),
+  components: z.array(
+    z.object({
+      name: z.string().min(1),
+      status: z.enum(['ready', 'not_ready']),
+      message: z.string().optional(),
+    }),
+  ),
 });
 
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
