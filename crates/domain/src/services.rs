@@ -5,11 +5,11 @@
 
 use async_trait::async_trait;
 
+use crate::access::Repository;
 use crate::access::RepositoryVisibility;
 use crate::error::DomainError;
 use crate::issues::{Issue, IssueComment, IssueState};
 use crate::pagination::{IssueFilterParams, PaginatedResponse, PaginationParams};
-use crate::access::Repository;
 use crate::{CommentId, IssueId, ProjectId, RepositoryId, UserId};
 
 /// Service for repository metadata operations.
@@ -24,8 +24,7 @@ pub trait RepositoryService: Send + Sync {
     ) -> Result<Repository, DomainError>;
 
     /// Get a repository by ID.
-    async fn get_repository(&self, id: RepositoryId)
-        -> Result<Repository, DomainError>;
+    async fn get_repository(&self, id: RepositoryId) -> Result<Repository, DomainError>;
 
     /// List repositories for a project with pagination.
     async fn list_repositories(
@@ -106,11 +105,7 @@ pub trait CommentService: Send + Sync {
     ) -> Result<PaginatedResponse<IssueComment>, DomainError>;
 
     /// Update a comment's body.
-    async fn update_comment(
-        &self,
-        id: CommentId,
-        body: &str,
-    ) -> Result<IssueComment, DomainError>;
+    async fn update_comment(&self, id: CommentId, body: &str) -> Result<IssueComment, DomainError>;
 
     /// Delete a comment.
     async fn delete_comment(&self, id: CommentId) -> Result<(), DomainError>;

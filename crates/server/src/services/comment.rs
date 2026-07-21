@@ -1,12 +1,10 @@
 //! Issue comment service with permission checks.
 
 use sourcelab_database::{
-    Database, IssueCommentRepository, IssueRepository, MembershipRepository,
-    ProjectRepository, RepositoryRepository,
+    Database, IssueCommentRepository, IssueRepository, MembershipRepository, ProjectRepository,
+    RepositoryRepository,
 };
-use sourcelab_domain::{
-    CommentId, DomainError, IssueComment, IssueId, Permission, UserId,
-};
+use sourcelab_domain::{CommentId, DomainError, IssueComment, IssueId, Permission, UserId};
 
 /// Service for issue comment operations with permission checks.
 pub struct CommentService<'a> {

@@ -29,7 +29,12 @@ pub fn model_to_domain(model: &user::Model) -> Result<User, String> {
 }
 
 /// Create a new SeaORM ActiveModel from domain fields for insertion.
-pub fn new_active_model(id: UserId, username: &str, email: &str, password_hash: &str) -> user::ActiveModel {
+pub fn new_active_model(
+    id: UserId,
+    username: &str,
+    email: &str,
+    password_hash: &str,
+) -> user::ActiveModel {
     user::ActiveModel {
         id: sea_orm::ActiveValue::Set(id.as_uuid().to_string()),
         username: sea_orm::ActiveValue::Set(username.to_string()),

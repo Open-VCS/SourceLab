@@ -27,7 +27,9 @@ mod tests {
         database.apply_sqlite_pragmas().await.unwrap();
 
         // Run migrations to create tables
-        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        sourcelab_migration::run_migrations(database.connection())
+            .await
+            .unwrap();
 
         let config = ServerConfig::default();
         let state = AppState::new(database, config);
@@ -545,10 +547,7 @@ mod tests {
         let project_id = created_project["id"].as_str().unwrap();
 
         // Get project
-        let uri = format!(
-            "/api/v1/organisations/{}/projects/{}",
-            org_id, project_id
-        );
+        let uri = format!("/api/v1/organisations/{}/projects/{}", org_id, project_id);
         let req = test::TestRequest::get()
             .uri(&uri)
             .insert_header(("X-User-Id", &user_id))
@@ -596,10 +595,7 @@ mod tests {
         let project_id = created_project["id"].as_str().unwrap();
 
         // Delete project
-        let uri = format!(
-            "/api/v1/organisations/{}/projects/{}",
-            org_id, project_id
-        );
+        let uri = format!("/api/v1/organisations/{}/projects/{}", org_id, project_id);
         let req = test::TestRequest::delete()
             .uri(&uri)
             .insert_header(("X-User-Id", &user_id))

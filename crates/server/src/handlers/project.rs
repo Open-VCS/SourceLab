@@ -1,6 +1,6 @@
 //! Project HTTP handlers.
 
-use actix_web::{HttpResponse, get, post, put, delete, web};
+use actix_web::{HttpResponse, delete, get, post, put, web};
 use serde::{Deserialize, Serialize};
 use sourcelab_domain::{DomainError, OrganisationId, Project, ProjectId, UserId};
 
@@ -113,7 +113,9 @@ pub async fn create_project(
     let org_id = parse_org_id(&path)?;
 
     let service = ProjectService::new(&state.database);
-    let project = service.create(org_id, &body.slug, &body.name, caller_id).await?;
+    let project = service
+        .create(org_id, &body.slug, &body.name, caller_id)
+        .await?;
 
     Ok(HttpResponse::Created().json(ProjectResponse::from(project)))
 }
@@ -193,7 +195,9 @@ pub async fn update_project(
     let project_id = ProjectId::from_uuid(project_id);
 
     let service = ProjectService::new(&state.database);
-    let project = service.update(project_id, &body.slug, &body.name, caller_id).await?;
+    let project = service
+        .update(project_id, &body.slug, &body.name, caller_id)
+        .await?;
 
     Ok(HttpResponse::Ok().json(ProjectResponse::from(project)))
 }

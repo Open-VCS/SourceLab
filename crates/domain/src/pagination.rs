@@ -133,29 +133,25 @@ mod tests {
 
     #[test]
     fn paginated_response_total_pages() {
-        let resp: PaginatedResponse<String> =
-            PaginatedResponse::new(vec![], 50, 1, 20);
+        let resp: PaginatedResponse<String> = PaginatedResponse::new(vec![], 50, 1, 20);
         assert_eq!(resp.total_pages, 3);
     }
 
     #[test]
     fn paginated_response_exact_division() {
-        let resp: PaginatedResponse<String> =
-            PaginatedResponse::new(vec![], 40, 1, 20);
+        let resp: PaginatedResponse<String> = PaginatedResponse::new(vec![], 40, 1, 20);
         assert_eq!(resp.total_pages, 2);
     }
 
     #[test]
     fn paginated_response_zero_per_page() {
-        let resp: PaginatedResponse<String> =
-            PaginatedResponse::new(vec![], 10, 1, 0);
+        let resp: PaginatedResponse<String> = PaginatedResponse::new(vec![], 10, 1, 0);
         assert_eq!(resp.total_pages, 0);
     }
 
     #[test]
     fn paginated_response_empty() {
-        let resp: PaginatedResponse<String> =
-            PaginatedResponse::new(vec![], 0, 1, 20);
+        let resp: PaginatedResponse<String> = PaginatedResponse::new(vec![], 0, 1, 20);
         assert_eq!(resp.total_pages, 0);
         assert!(resp.items.is_empty());
     }

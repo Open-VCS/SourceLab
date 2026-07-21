@@ -1,9 +1,7 @@
 //! Project service with permission checks.
 
-use sourcelab_database::{Database, ProjectRepository, MembershipRepository};
-use sourcelab_domain::{
-    DomainError, OrganisationId, Permission, Project, ProjectId, UserId,
-};
+use sourcelab_database::{Database, MembershipRepository, ProjectRepository};
+use sourcelab_domain::{DomainError, OrganisationId, Permission, Project, ProjectId, UserId};
 
 /// Service for project operations with permission checks.
 pub struct ProjectService<'a> {

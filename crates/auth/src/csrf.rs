@@ -12,10 +12,7 @@ use crate::{AuthError, Result};
 /// 1. Server generates a CSRF token and stores it in the session
 /// 2. Client sends the token in a header or form field
 /// 3. Server validates the token matches the session's token
-pub fn validate_csrf_token(
-    request: &HttpRequest,
-    session_csrf_token: &str,
-) -> Result<()> {
+pub fn validate_csrf_token(request: &HttpRequest, session_csrf_token: &str) -> Result<()> {
     // Get CSRF token from header or form data
     let request_csrf_token = get_csrf_token_from_request(request)?;
 
@@ -70,10 +67,7 @@ pub fn requires_csrf_protection(method: &actix_web::http::Method) -> bool {
 }
 
 /// Validate request origin against allowed origins.
-pub fn validate_origin(
-    request: &HttpRequest,
-    allowed_origins: &[String],
-) -> Result<()> {
+pub fn validate_origin(request: &HttpRequest, allowed_origins: &[String]) -> Result<()> {
     let origin = request
         .headers()
         .get("Origin")
@@ -92,9 +86,18 @@ pub fn validate_origin(
         .and_then(|v| v.to_str().ok())
     {
         // Extract origin from referer
-        if let Some(referer_origin) = referer.split('/').take(3).collect::<Vec<_>>().join("/").strip_prefix("://") {
+        if let Some(referer_origin) = referer
+            .split('/')
+            .take(3)
+            .collect::<Vec<_>>()
+            .join("/")
+            .strip_prefix("://")
+        {
             let referer_origin = format!("https://{referer_origin}");
-            if allowed_origins.iter().any(|allowed| allowed == &referer_origin) {
+            if allowed_origins
+                .iter()
+                .any(|allowed| allowed == &referer_origin)
+            {
                 return Ok(());
             }
         }

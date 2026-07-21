@@ -1,9 +1,9 @@
 //! Issue service with permission checks.
 
-use sourcelab_database::{Database, IssueRepository, MembershipRepository, ProjectRepository, RepositoryRepository};
-use sourcelab_domain::{
-    DomainError, Issue, IssueId, IssueState, Permission, RepositoryId, UserId,
+use sourcelab_database::{
+    Database, IssueRepository, MembershipRepository, ProjectRepository, RepositoryRepository,
 };
+use sourcelab_domain::{DomainError, Issue, IssueId, IssueState, Permission, RepositoryId, UserId};
 
 /// Service for issue operations with permission checks.
 pub struct IssueService<'a> {
@@ -70,11 +70,7 @@ impl<'a> IssueService<'a> {
     }
 
     /// Get an issue by ID. Caller must have ViewRepository permission on the parent repo.
-    pub async fn get(
-        &self,
-        issue_id: IssueId,
-        caller_id: UserId,
-    ) -> Result<Issue, DomainError> {
+    pub async fn get(&self, issue_id: IssueId, caller_id: UserId) -> Result<Issue, DomainError> {
         let conn = self.db.connection();
         let issue_repo = IssueRepository::new(conn);
         let repo_repo = RepositoryRepository::new(conn);
@@ -91,7 +87,9 @@ impl<'a> IssueService<'a> {
             .find_by_id(issue.repository_id)
             .await
             .map_err(DomainError::from)?
-            .ok_or_else(|| DomainError::NotFound(format!("repository {:?}", issue.repository_id)))?;
+            .ok_or_else(|| {
+                DomainError::NotFound(format!("repository {:?}", issue.repository_id))
+            })?;
 
         let project = project_repo
             .find_by_id(repo.project_id)
@@ -198,7 +196,9 @@ impl<'a> IssueService<'a> {
             .find_by_id(issue.repository_id)
             .await
             .map_err(DomainError::from)?
-            .ok_or_else(|| DomainError::NotFound(format!("repository {:?}", issue.repository_id)))?;
+            .ok_or_else(|| {
+                DomainError::NotFound(format!("repository {:?}", issue.repository_id))
+            })?;
 
         let project = project_repo
             .find_by_id(repo.project_id)
@@ -227,11 +227,7 @@ impl<'a> IssueService<'a> {
     }
 
     /// Close an issue. Caller must have ViewRepository permission.
-    pub async fn close(
-        &self,
-        issue_id: IssueId,
-        caller_id: UserId,
-    ) -> Result<Issue, DomainError> {
+    pub async fn close(&self, issue_id: IssueId, caller_id: UserId) -> Result<Issue, DomainError> {
         let conn = self.db.connection();
         let issue_repo = IssueRepository::new(conn);
         let repo_repo = RepositoryRepository::new(conn);
@@ -248,7 +244,9 @@ impl<'a> IssueService<'a> {
             .find_by_id(issue.repository_id)
             .await
             .map_err(DomainError::from)?
-            .ok_or_else(|| DomainError::NotFound(format!("repository {:?}", issue.repository_id)))?;
+            .ok_or_else(|| {
+                DomainError::NotFound(format!("repository {:?}", issue.repository_id))
+            })?;
 
         let project = project_repo
             .find_by_id(repo.project_id)
@@ -270,18 +268,11 @@ impl<'a> IssueService<'a> {
             ));
         }
 
-        issue_repo
-            .close(issue_id)
-            .await
-            .map_err(DomainError::from)
+        issue_repo.close(issue_id).await.map_err(DomainError::from)
     }
 
     /// Delete an issue. Caller must have AdministerRepository permission.
-    pub async fn delete(
-        &self,
-        issue_id: IssueId,
-        caller_id: UserId,
-    ) -> Result<(), DomainError> {
+    pub async fn delete(&self, issue_id: IssueId, caller_id: UserId) -> Result<(), DomainError> {
         let conn = self.db.connection();
         let issue_repo = IssueRepository::new(conn);
         let repo_repo = RepositoryRepository::new(conn);
@@ -298,7 +289,9 @@ impl<'a> IssueService<'a> {
             .find_by_id(issue.repository_id)
             .await
             .map_err(DomainError::from)?
-            .ok_or_else(|| DomainError::NotFound(format!("repository {:?}", issue.repository_id)))?;
+            .ok_or_else(|| {
+                DomainError::NotFound(format!("repository {:?}", issue.repository_id))
+            })?;
 
         let project = project_repo
             .find_by_id(repo.project_id)
@@ -314,15 +307,15 @@ impl<'a> IssueService<'a> {
                 DomainError::InvalidOperation("not a member of this organisation".to_string())
             })?;
 
-        if !caller_membership.role.allows(Permission::AdministerRepository) {
+        if !caller_membership
+            .role
+            .allows(Permission::AdministerRepository)
+        {
             return Err(DomainError::InvalidOperation(
                 "insufficient permissions to delete issues".to_string(),
             ));
         }
 
-        issue_repo
-            .delete(issue_id)
-            .await
-            .map_err(DomainError::from)
+        issue_repo.delete(issue_id).await.map_err(DomainError::from)
     }
 }

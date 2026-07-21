@@ -2,7 +2,8 @@
 
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{IssueId, IssueState, RepositoryId, UserId};
+use sourcelab_domain::{IssueId, IssueState, RepositoryId};
+use std::str::FromStr;
 use utoipa::ToSchema;
 
 use crate::error::AppError;
@@ -16,7 +17,7 @@ pub struct CreateIssueRequest {
     /// Issue body (markdown).
     pub body: String,
     /// Author user ID.
-    pub author_id: UserId,
+    pub author_id: String,
 }
 
 /// Request body for updating an issue.
@@ -36,7 +37,7 @@ pub struct UpdateIssueRequest {
     path = "/api/v1/repos/{repo_id}/issues",
     tag = "issues",
     params(
-        ("repo_id" = RepositoryId, Path, description = "Repository ID"),
+        ("repo_id" = String, Path, description = "Repository ID"),
         ("state" = Option<String>, Query, description = "Filter by state: open, closed"),
         ("page" = Option<u64>, Query, description = "Page number"),
         ("per_page" = Option<u64>, Query, description = "Items per page")
@@ -50,10 +51,11 @@ pub struct UpdateIssueRequest {
 #[get("/api/v1/repos/{repo_id}/issues")]
 pub async fn list_issues(
     state: web::Data<AppState>,
-    path: web::Path<RepositoryId>,
+    path: web::Path<String>,
     query: web::Query<sourcelab_domain::pagination::IssueFilterParams>,
 ) -> Result<HttpResponse, AppError> {
-    let repo_id = path.into_inner();
+    let repo_id = RepositoryId::from_str(&path.into_inner())
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let params = query.into_inner();
 
     let issue_repo = sourcelab_database::IssueRepository::new(state.database.connection());
@@ -86,7 +88,8 @@ pub async fn list_issues(
         .take(limit as usize)
         .collect();
 
-    let response = sourcelab_domain::pagination::PaginatedResponse::new(items, total, page, per_page);
+    let response =
+        sourcelab_domain::pagination::PaginatedResponse::new(items, total, page, per_page);
     Ok(HttpResponse::Ok().json(response))
 }
 
@@ -96,7 +99,7 @@ pub async fn list_issues(
     path = "/api/v1/repos/{repo_id}/issues",
     tag = "issues",
     params(
-        ("repo_id" = RepositoryId, Path, description = "Repository ID")
+        ("repo_id" = String, Path, description = "Repository ID")
     ),
     request_body = CreateIssueRequest,
     responses(
@@ -109,10 +112,11 @@ pub async fn list_issues(
 #[post("/api/v1/repos/{repo_id}/issues")]
 pub async fn create_issue(
     state: web::Data<AppState>,
-    path: web::Path<RepositoryId>,
+    path: web::Path<String>,
     body: web::Json<CreateIssueRequest>,
 ) -> Result<HttpResponse, AppError> {
-    let repo_id = path.into_inner();
+    let repo_id = RepositoryId::from_str(&path.into_inner())
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let req = body.into_inner();
 
     if req.title.is_empty() || req.title.len() > 255 {
@@ -122,9 +126,12 @@ pub async fn create_issue(
         .into());
     }
 
+    let author_id = sourcelab_domain::UserId::from_str(&req.author_id)
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
+
     let issue_repo = sourcelab_database::IssueRepository::new(state.database.connection());
     let issue = issue_repo
-        .create(repo_id, req.author_id, &req.title, &req.body)
+        .create(repo_id, author_id, &req.title, &req.body)
         .await
         .map_err(|e| sourcelab_domain::DomainError::Internal(e.to_string()))?;
     Ok(HttpResponse::Created().json(issue))
@@ -136,8 +143,8 @@ pub async fn create_issue(
     path = "/api/v1/repos/{repo_id}/issues/{issue_id}",
     tag = "issues",
     params(
-        ("repo_id" = RepositoryId, Path, description = "Repository ID"),
-        ("issue_id" = IssueId, Path, description = "Issue ID")
+        ("repo_id" = String, Path, description = "Repository ID"),
+        ("issue_id" = String, Path, description = "Issue ID")
     ),
     responses(
         (status = 200, description = "Issue found"),
@@ -148,9 +155,11 @@ pub async fn create_issue(
 #[get("/api/v1/repos/{repo_id}/issues/{issue_id}")]
 pub async fn get_issue(
     state: web::Data<AppState>,
-    path: web::Path<(RepositoryId, IssueId)>,
+    path: web::Path<(String, String)>,
 ) -> Result<HttpResponse, AppError> {
-    let (_repo_id, issue_id) = path.into_inner();
+    let (_repo_id, issue_id_str) = path.into_inner();
+    let issue_id = IssueId::from_str(&issue_id_str)
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let issue_repo = sourcelab_database::IssueRepository::new(state.database.connection());
     let issue = issue_repo
         .find_by_id(issue_id)
@@ -166,8 +175,8 @@ pub async fn get_issue(
     path = "/api/v1/repos/{repo_id}/issues/{issue_id}",
     tag = "issues",
     params(
-        ("repo_id" = RepositoryId, Path, description = "Repository ID"),
-        ("issue_id" = IssueId, Path, description = "Issue ID")
+        ("repo_id" = String, Path, description = "Repository ID"),
+        ("issue_id" = String, Path, description = "Issue ID")
     ),
     request_body = UpdateIssueRequest,
     responses(
@@ -179,10 +188,12 @@ pub async fn get_issue(
 #[patch("/api/v1/repos/{repo_id}/issues/{issue_id}")]
 pub async fn update_issue(
     state: web::Data<AppState>,
-    path: web::Path<(RepositoryId, IssueId)>,
+    path: web::Path<(String, String)>,
     body: web::Json<UpdateIssueRequest>,
 ) -> Result<HttpResponse, AppError> {
-    let (_repo_id, issue_id) = path.into_inner();
+    let (_repo_id, issue_id_str) = path.into_inner();
+    let issue_id = IssueId::from_str(&issue_id_str)
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let req = body.into_inner();
 
     let issue_repo = sourcelab_database::IssueRepository::new(state.database.connection());
@@ -199,8 +210,8 @@ pub async fn update_issue(
     path = "/api/v1/repos/{repo_id}/issues/{issue_id}/close",
     tag = "issues",
     params(
-        ("repo_id" = RepositoryId, Path, description = "Repository ID"),
-        ("issue_id" = IssueId, Path, description = "Issue ID")
+        ("repo_id" = String, Path, description = "Repository ID"),
+        ("issue_id" = String, Path, description = "Issue ID")
     ),
     responses(
         (status = 200, description = "Issue closed"),
@@ -211,9 +222,11 @@ pub async fn update_issue(
 #[post("/api/v1/repos/{repo_id}/issues/{issue_id}/close")]
 pub async fn close_issue(
     state: web::Data<AppState>,
-    path: web::Path<(RepositoryId, IssueId)>,
+    path: web::Path<(String, String)>,
 ) -> Result<HttpResponse, AppError> {
-    let (_repo_id, issue_id) = path.into_inner();
+    let (_repo_id, issue_id_str) = path.into_inner();
+    let issue_id = IssueId::from_str(&issue_id_str)
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let issue_repo = sourcelab_database::IssueRepository::new(state.database.connection());
     let issue = issue_repo
         .close(issue_id)
@@ -228,8 +241,8 @@ pub async fn close_issue(
     path = "/api/v1/repos/{repo_id}/issues/{issue_id}",
     tag = "issues",
     params(
-        ("repo_id" = RepositoryId, Path, description = "Repository ID"),
-        ("issue_id" = IssueId, Path, description = "Issue ID")
+        ("repo_id" = String, Path, description = "Repository ID"),
+        ("issue_id" = String, Path, description = "Issue ID")
     ),
     responses(
         (status = 204, description = "Issue deleted"),
@@ -240,9 +253,11 @@ pub async fn close_issue(
 #[delete("/api/v1/repos/{repo_id}/issues/{issue_id}")]
 pub async fn delete_issue(
     state: web::Data<AppState>,
-    path: web::Path<(RepositoryId, IssueId)>,
+    path: web::Path<(String, String)>,
 ) -> Result<HttpResponse, AppError> {
-    let (_repo_id, issue_id) = path.into_inner();
+    let (_repo_id, issue_id_str) = path.into_inner();
+    let issue_id = IssueId::from_str(&issue_id_str)
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let issue_repo = sourcelab_database::IssueRepository::new(state.database.connection());
     issue_repo
         .delete(issue_id)

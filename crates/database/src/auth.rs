@@ -8,7 +8,9 @@ use sourcelab_auth::identity::{SessionInfo, SessionRepository, UserProfile, User
 use uuid::Uuid;
 
 use crate::error::DbError;
-use crate::repositories::{SessionRepository as DbSessionRepository, UserRepository as DbUserRepository};
+use crate::repositories::{
+    SessionRepository as DbSessionRepository, UserRepository as DbUserRepository,
+};
 
 /// Auth user repository adapter.
 pub struct AuthUserRepository<'a> {
@@ -95,7 +97,10 @@ impl UserRepository for AuthUserRepository<'_> {
         Ok(user.is_some())
     }
 
-    async fn get_password_hash_by_email(&self, email: &str) -> sourcelab_auth::Result<Option<String>> {
+    async fn get_password_hash_by_email(
+        &self,
+        email: &str,
+    ) -> sourcelab_auth::Result<Option<String>> {
         self.inner
             .get_password_hash_by_email(email)
             .await
@@ -142,14 +147,10 @@ impl SessionRepository for AuthSessionRepository<'_> {
     }
 
     async fn find_by_token(&self, token: &str) -> sourcelab_auth::Result<Option<SessionInfo>> {
-        let session = self
-            .inner
-            .find_by_token(token)
-            .await
-            .map_err(|e| match e {
-                DbError::NotFound(_) => sourcelab_auth::AuthError::SessionNotFound,
-                e => sourcelab_auth::AuthError::Internal(e.to_string()),
-            })?;
+        let session = self.inner.find_by_token(token).await.map_err(|e| match e {
+            DbError::NotFound(_) => sourcelab_auth::AuthError::SessionNotFound,
+            e => sourcelab_auth::AuthError::Internal(e.to_string()),
+        })?;
 
         Ok(session.map(|s| SessionInfo {
             id: *s.id.as_uuid(),
