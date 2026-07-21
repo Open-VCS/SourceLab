@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CommentId, IssueId, RepositoryId, UserId};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum IssueState {
     Open,
@@ -30,15 +30,18 @@ pub struct Issue {
     pub title: String,
     pub body: String,
     pub state: IssueState,
+    #[schema(value_type = String)]
     pub created_at: DateTime<Utc>,
+    #[schema(value_type = Option<String>)]
     pub closed_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct IssueComment {
     pub id: CommentId,
     pub issue_id: IssueId,
     pub author_id: UserId,
     pub body: String,
+    #[schema(value_type = String)]
     pub created_at: DateTime<Utc>,
 }

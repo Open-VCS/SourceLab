@@ -10,10 +10,11 @@ pub struct Organisation {
     pub id: OrganisationId,
     pub slug: String,
     pub name: String,
+    #[schema(value_type = String)]
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MembershipRole {
     Guest,
@@ -23,7 +24,7 @@ pub enum MembershipRole {
     Owner,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Permission {
     ViewRepository,
@@ -90,6 +91,7 @@ pub struct Membership {
     pub organisation_id: OrganisationId,
     pub user_id: UserId,
     pub role: MembershipRole,
+    #[schema(value_type = String)]
     pub created_at: DateTime<Utc>,
 }
 
@@ -99,10 +101,11 @@ pub struct Project {
     pub organisation_id: OrganisationId,
     pub slug: String,
     pub name: String,
+    #[schema(value_type = String)]
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RepositoryVisibility {
     Private,
@@ -126,5 +129,6 @@ pub struct Repository {
     pub storage_id: RepositoryStorageId,
     pub slug: String,
     pub visibility: RepositoryVisibility,
+    #[schema(value_type = String)]
     pub created_at: DateTime<Utc>,
 }
