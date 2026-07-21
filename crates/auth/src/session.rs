@@ -184,7 +184,7 @@ mod tests {
             rotation_interval_days: 0, // Rotate immediately
             ..Default::default()
         };
-        let mut session = SessionToken::new(user_id, &config).unwrap();
+        let session = SessionToken::new(user_id, &config).unwrap();
 
         // Should rotate because rotation_interval_days is 0
         assert!(session.should_rotate(&config));

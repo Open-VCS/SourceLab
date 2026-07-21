@@ -31,12 +31,12 @@ impl<'a> MembershipService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         // Any member can list other members (for collaboration)
         if !caller_membership.role.allows(Permission::ViewRepository) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions".to_string(),
             ));
         }
@@ -71,20 +71,21 @@ impl<'a> MembershipService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !caller_membership.role.allows(Permission::ManageMemberships) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions to manage memberships".to_string(),
             ));
         }
 
         // Check if user is already a member
-        if let Some(_) = membership_repo
+        if membership_repo
             .find_by_org_and_user(org_id, user_id)
             .await
             .map_err(DomainError::from)?
+            .is_some()
         {
             return Err(DomainError::InvalidOperation(
                 "user is already a member of this organisation".to_string(),
@@ -127,13 +128,32 @@ impl<'a> MembershipService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !caller_membership.role.allows(Permission::ManageMemberships) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions to manage memberships".to_string(),
             ));
+        }
+
+        // Prevent demoting the last Owner
+        if target_membership.role == MembershipRole::Owner {
+            let all_members = membership_repo
+                .list_by_organisation(target_membership.organisation_id)
+                .await
+                .map_err(DomainError::from)?;
+
+            let owner_count = all_members
+                .iter()
+                .filter(|m| m.role == MembershipRole::Owner)
+                .count();
+
+            if owner_count <= 1 {
+                return Err(DomainError::InvalidOperation(
+                    "cannot demote the last owner of an organisation".to_string(),
+                ));
+            }
         }
 
         membership_repo
@@ -164,11 +184,11 @@ impl<'a> MembershipService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !caller_membership.role.allows(Permission::ManageMemberships) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions to manage memberships".to_string(),
             ));
         }

@@ -41,10 +41,10 @@ fn get_csrf_token_from_request(request: &HttpRequest) -> Result<String> {
     // Check query string
     if let Some(token) = request.query_string().split('&').find_map(|pair| {
         let mut parts = pair.splitn(2, '=');
-        if let (Some(key), Some(value)) = (parts.next(), parts.next()) {
-            if key == "_csrf" {
-                return Some(value.to_string());
-            }
+        if let (Some(key), Some(value)) = (parts.next(), parts.next())
+            && key == "_csrf"
+        {
+            return Some(value.to_string());
         }
         None
     }) {

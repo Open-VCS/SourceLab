@@ -64,11 +64,11 @@ impl<'a> CommentService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !caller_membership.role.allows(Permission::CommentOnIssue) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions to comment on issues".to_string(),
             ));
         }
@@ -123,11 +123,11 @@ impl<'a> CommentService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !caller_membership.role.allows(Permission::ViewRepository) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions".to_string(),
             ));
         }
@@ -173,11 +173,11 @@ impl<'a> CommentService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !caller_membership.role.allows(Permission::ViewRepository) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions".to_string(),
             ));
         }
@@ -239,7 +239,7 @@ impl<'a> CommentService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         // Only the author or someone with AdministerRepository can update
@@ -248,7 +248,7 @@ impl<'a> CommentService<'a> {
                 .role
                 .allows(Permission::AdministerRepository)
         {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "only the author or an admin can edit comments".to_string(),
             ));
         }
@@ -303,7 +303,7 @@ impl<'a> CommentService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if comment.author_id != caller_id
@@ -311,7 +311,7 @@ impl<'a> CommentService<'a> {
                 .role
                 .allows(Permission::AdministerRepository)
         {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "only the author or an admin can delete comments".to_string(),
             ));
         }

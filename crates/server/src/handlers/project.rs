@@ -146,7 +146,7 @@ pub async fn get_project(
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
     let caller_id = extract_user_id(&req)?;
-    let (_org_id, project_id_str) = path.into_inner();
+    let (org_id, project_id_str) = path.into_inner();
 
     let project_id = uuid::Uuid::parse_str(&project_id_str)
         .map_err(|_| DomainError::InvalidOperation("invalid project ID".to_string()))?;
@@ -154,6 +154,11 @@ pub async fn get_project(
 
     let service = ProjectService::new(&state.database);
     let project = service.get(project_id, caller_id).await?;
+
+    // Validate org_id matches project's organisation (IDOR protection)
+    if project.organisation_id.as_str() != org_id {
+        return Err(DomainError::NotFound(format!("project {project_id:?}")).into());
+    }
 
     Ok(HttpResponse::Ok().json(ProjectResponse::from(project)))
 }
@@ -188,13 +193,20 @@ pub async fn update_project(
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
     let caller_id = extract_user_id(&req)?;
-    let (_org_id, project_id_str) = path.into_inner();
+    let (org_id, project_id_str) = path.into_inner();
 
     let project_id = uuid::Uuid::parse_str(&project_id_str)
         .map_err(|_| DomainError::InvalidOperation("invalid project ID".to_string()))?;
     let project_id = ProjectId::from_uuid(project_id);
 
     let service = ProjectService::new(&state.database);
+    let project = service.get(project_id, caller_id).await?;
+
+    // Validate org_id matches project's organisation (IDOR protection)
+    if project.organisation_id.as_str() != org_id {
+        return Err(DomainError::NotFound(format!("project {project_id:?}")).into());
+    }
+
     let project = service
         .update(project_id, &body.slug, &body.name, caller_id)
         .await?;
@@ -229,13 +241,20 @@ pub async fn delete_project(
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
     let caller_id = extract_user_id(&req)?;
-    let (_org_id, project_id_str) = path.into_inner();
+    let (org_id, project_id_str) = path.into_inner();
 
     let project_id = uuid::Uuid::parse_str(&project_id_str)
         .map_err(|_| DomainError::InvalidOperation("invalid project ID".to_string()))?;
     let project_id = ProjectId::from_uuid(project_id);
 
     let service = ProjectService::new(&state.database);
+    let project = service.get(project_id, caller_id).await?;
+
+    // Validate org_id matches project's organisation (IDOR protection)
+    if project.organisation_id.as_str() != org_id {
+        return Err(DomainError::NotFound(format!("project {project_id:?}")).into());
+    }
+
     service.delete(project_id, caller_id).await?;
 
     Ok(HttpResponse::NoContent().finish())

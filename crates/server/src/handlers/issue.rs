@@ -5,9 +5,7 @@
 
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{
-    DomainError, Issue, IssueId, IssueState, RepositoryId, UserId,
-};
+use sourcelab_domain::{DomainError, Issue, IssueId, IssueState, RepositoryId, UserId};
 use utoipa::ToSchema;
 
 use crate::{error::AppError, services::IssueService, state::AppState};
@@ -37,7 +35,6 @@ pub struct UpdateIssueRequest {
 pub struct IssueResponse {
     pub id: String,
     pub repository_id: String,
-    pub author_id: String,
     pub title: String,
     pub body: String,
     pub state: IssueState,
@@ -50,7 +47,6 @@ impl From<Issue> for IssueResponse {
         Self {
             id: i.id.as_uuid().to_string(),
             repository_id: i.repository_id.as_uuid().to_string(),
-            author_id: i.author_id.as_uuid().to_string(),
             title: i.title,
             body: i.body,
             state: i.state,
@@ -116,7 +112,8 @@ pub async fn list_issues(
         .map(IssueResponse::from)
         .collect();
 
-    let response = sourcelab_domain::pagination::PaginatedResponse::new(items, total, page, per_page);
+    let response =
+        sourcelab_domain::pagination::PaginatedResponse::new(items, total, page, per_page);
     Ok(HttpResponse::Ok().json(response))
 }
 

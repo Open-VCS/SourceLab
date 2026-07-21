@@ -79,12 +79,12 @@ impl<'a> OrganisationService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         // Check permission (any role >= Guest can view)
         if !membership.role.allows(Permission::ViewRepository) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions".to_string(),
             ));
         }
@@ -145,11 +145,11 @@ impl<'a> OrganisationService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !membership.role.allows(Permission::ManageOrganisation) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions to manage organisation".to_string(),
             ));
         }
@@ -177,11 +177,11 @@ impl<'a> OrganisationService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !membership.role.allows(Permission::ManageOrganisation) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions to delete organisation".to_string(),
             ));
         }
