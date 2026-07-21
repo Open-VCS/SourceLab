@@ -1,12 +1,10 @@
 //! HTTP route handlers.
 
-use actix_web::{get, web, HttpResponse};
-use serde_json::json;
+use actix_web::{HttpResponse, get, web};
 use sourcelab_domain::health::{
-    ComponentHealth, ComponentStatus, DiagnosticsResponse, DatabaseDiagnostics, HealthResponse,
+    ComponentHealth, ComponentStatus, DatabaseDiagnostics, DiagnosticsResponse, HealthResponse,
     HealthStatus, LoreDiagnostics, LoreStatus, ReadinessResponse,
 };
-use utoipa::ToSchema;
 
 use crate::{error::AppError, state::AppState};
 
@@ -22,7 +20,7 @@ use crate::{error::AppError, state::AppState};
     )
 )]
 #[get("/health")]
-pub async fn health(state: web::Data<AppState>) -> HttpResponse {
+pub async fn health(_state: web::Data<AppState>) -> HttpResponse {
     let response = HealthResponse {
         status: HealthStatus::Healthy,
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -50,7 +48,7 @@ pub async fn ready(state: web::Data<AppState>) -> Result<HttpResponse, AppError>
         .await
         .map_err(|e| sourcelab_domain::DomainError::Internal(e.to_string()))?;
 
-    let mut components = vec![ComponentHealth {
+    let components = vec![ComponentHealth {
         name: "database".to_string(),
         status: if db_health.connected {
             ComponentStatus::Ready
@@ -110,7 +108,8 @@ pub async fn diagnostics(state: web::Data<AppState>) -> Result<HttpResponse, App
         },
         lore_integration: LoreDiagnostics {
             status: LoreStatus::Blocked,
-            message: "Lore integration blocked pending crate extraction from loreserver".to_string(),
+            message: "Lore integration blocked pending crate extraction from loreserver"
+                .to_string(),
         },
     };
 

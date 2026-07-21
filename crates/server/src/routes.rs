@@ -11,7 +11,5 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(handlers::ready);
 
     // API v1 routes
-    cfg.service(
-        web::scope("/api/v1").service(handlers::diagnostics),
-    );
+    cfg.service(web::scope("/api/v1").service(handlers::diagnostics));
 }

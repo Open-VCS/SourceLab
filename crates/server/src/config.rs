@@ -30,8 +30,8 @@ impl ServerConfig {
     /// - `SOURCELAB_PUBLIC_URL`: Public URL (default: `http://localhost:8080`)
     /// - `SOURCELAB_STATIC_ASSETS_PATH`: Path to compiled frontend assets
     pub fn from_env() -> Self {
-        let bind_address = std::env::var("SOURCELAB_API_BIND")
-            .unwrap_or_else(|_| "127.0.0.1:8080".to_string());
+        let bind_address =
+            std::env::var("SOURCELAB_API_BIND").unwrap_or_else(|_| "127.0.0.1:8080".to_string());
 
         let public_url = std::env::var("SOURCELAB_PUBLIC_URL")
             .unwrap_or_else(|_| "http://localhost:8080".to_string());

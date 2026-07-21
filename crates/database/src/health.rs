@@ -20,8 +20,7 @@ impl Database {
         let connected = self
             .connection()
             .execute(Statement::from_string(
-                self.connection()
-                    .get_database_backend(),
+                self.connection().get_database_backend(),
                 "SELECT 1".to_string(),
             ))
             .await

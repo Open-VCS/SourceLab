@@ -8,15 +8,10 @@
 //! - `sourcelab migrate` - Apply database migrations
 //! - `sourcelab healthcheck` - Check if the server is running
 
-use std::sync::Arc;
-
-use actix_web::{web, App, HttpServer, middleware::TracingLogger};
+use actix_web::{App, HttpServer, web};
 use sourcelab_database::{Database, DatabaseConfig};
-use sourcelab_migration::Migrator;
-use sea_orm_migration::MigratorTrait;
 use tracing::info;
 use utoipa::OpenApi;
-use utoipa_actix_web::AppExt;
 use utoipa_swagger_ui::SwaggerUi;
 
 mod openapi;
@@ -99,37 +94,48 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     info!(address = %server_config.bind_address, "starting sourcelab server");
 
     let static_path = server_config.static_assets_path.clone();
+    let openapi_json = ApiDoc::openapi().to_json().unwrap_or_default();
 
     HttpServer::new(move || {
         let mut app = App::new()
-            .wrap(TracingLogger::default())
+            .wrap(actix_web::middleware::Logger::default())
             .app_data(web::Data::new(state.clone()));
 
         // Serve static frontend assets if the directory exists
-        if let Some(ref path) = static_path {
-            if std::path::Path::new(path).exists() {
-                app = app.service(
-                    actix_files::Files::new("/", path)
-                        .index_file("index.html")
-                        .default_handler(
-                            actix_files::NamedFile::open(format!("{path}/index.html"))
-                                .expect("index.html must exist"),
-                        ),
-                );
-            }
+        if let Some(ref path) = static_path
+            && std::path::Path::new(path).exists()
+        {
+            app = app.service(
+                actix_files::Files::new("/", path)
+                    .index_file("index.html")
+                    .default_handler(
+                        actix_files::NamedFile::open(format!("{path}/index.html"))
+                            .expect("index.html must exist"),
+                    ),
+            );
         }
 
-        // OpenAPI and Swagger UI
-        let openapi = ApiDoc::openapi();
-        app = app
-            .openapi("/api-docs/openapi.json".to_string(), ApiDoc::openapi())
-            .service(SwaggerUi::new("/api-docs/ui/{_:.*}").url("/api-docs/openapi.json", openapi));
+        // OpenAPI JSON endpoint
+        let json = openapi_json.clone();
+        app = app.route(
+            "/api-docs/openapi.json",
+            web::get().to(move || {
+                let json = json.clone();
+                async move {
+                    actix_web::HttpResponse::Ok()
+                        .content_type("application/json")
+                        .body(json)
+                }
+            }),
+        );
+
+        // Swagger UI
+        app = app.service(
+            SwaggerUi::new("/api-docs/ui/{_:.*}").url("/api-docs/openapi.json", ApiDoc::openapi()),
+        );
 
         // Application routes
         app.configure(sourcelab_server::routes::configure)
-            .into_utoipa_app()
-            .openapi_service(|api| utoipa_actix_web::scope("/").service(api))
-            .into_app()
     })
     .bind(&server_config.bind_address)?
     .run()
