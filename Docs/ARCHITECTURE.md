@@ -2,30 +2,31 @@
 
 ## Architectural goals
 
-The architecture must support multiple VCS technologies without reducing every system to a poor imitation of Git.
+SourceLab should provide a complete web and collaboration platform for Lore while keeping the repository engine independent.
 
-The design therefore uses:
+The architecture uses:
 
-- a provider-neutral core domain;
-- explicit provider capabilities;
-- isolated provider execution;
-- shared collaboration services;
-- provider-specific extensions where necessary.
+- a modular SourceLab application;
+- a direct, versioned Lore integration boundary;
+- clear ownership of metadata and repository content;
+- isolated repository execution where useful;
+- shared collaboration and permission services.
+
 
 ## Context diagram
 
 ```text
                          ┌────────────────────┐
                          │ SourceLab Cloud    │
-                         │ or self-hosted     │
+                         │ or self-managed    │
                          └─────────┬──────────┘
                                    │
                ┌───────────────────┼───────────────────┐
                │                   │                   │
-        Web browser          VCS clients          Automation
+        Web browser          Lore clients          Automation
                │                   │                   │
                ▼                   ▼                   ▼
-        HTTPS web/API      Clone/fetch/push       API/webhooks
+        HTTPS web/API       Lore transport       API/webhooks
                │                   │                   │
                └───────────────────┼───────────────────┘
                                    ▼
@@ -33,11 +34,10 @@ The design therefore uses:
                                    │
                          ┌─────────┴─────────┐
                          ▼                   ▼
-                   Metadata store      Provider runtime
+                   Metadata store       Lore service
                                              │
-                                  ┌──────────┴──────────┐
-                                  ▼                     ▼
-                            Git repositories      Lore repositories
+                                             ▼
+                                      Lore repositories
 ```
 
 ## Recommended runtime topology
@@ -45,83 +45,106 @@ The design therefore uses:
 ```text
 Reverse Proxy
     │
-    ├── Web Frontend
-    │
-    ├── API Server
+    ├── SourceLab Web
+    ├── SourceLab Server
     │      ├── PostgreSQL
-    │      ├── Object Storage
-    │      └── Job Queue
+    │      ├── Attachment Storage
+    │      └── Background Jobs
     │
-    └── VCS Transport Gateway
-           ├── Git Provider Worker
-           └── Lore Provider Worker
+    └── Lore Service
+           └── Lore Repository Storage
 ```
 
-The web API and VCS transport gateway may initially ship in one binary, but their responsibilities should remain distinct.
+The Lore service may be the existing `loreserver`, an extended form of it, or a dedicated integration process built from stable Lore crates. The implementation must be chosen after inspecting the current Lore code and APIs.
 
 ## Modular monolith first
 
-SourceLab should begin as a modular monolith rather than a collection of microservices.
+SourceLab should begin as a modular monolith.
 
 Reasons:
 
-- transactions across users, projects, permissions, and issues remain straightforward;
-- deployment stays manageable for self-hosters;
-- observability is simpler;
-- the team can discover real boundaries before committing to network boundaries;
-- provider workers can still be isolated where execution risk is higher.
+- user, project, permission, issue, and repository metadata transactions remain straightforward;
+- self-hosted deployment stays manageable;
+- observability and debugging are simpler;
+- real module boundaries can emerge before network boundaries are introduced;
+- Lore execution can still be isolated separately where justified.
 
-A module should become a separate service only when there is a demonstrated need such as independent scaling, fault isolation, security isolation, or a different release cadence.
+A SourceLab module should become a separate service only when independent scaling, fault isolation, security isolation, or a different release cadence creates a demonstrated need.
+
+## Responsibility boundary
+
+### SourceLab owns
+
+- users and sessions;
+- organisations, teams, and membership;
+- projects and repository metadata;
+- permissions and visibility;
+- issues, comments, reviews, and releases;
+- audit records;
+- webhooks and background jobs;
+- instance administration;
+- the web and public API experience.
+
+### Lore owns
+
+- repository format;
+- repository creation and validation;
+- revisions and history;
+- source trees and file contents;
+- change calculations;
+- remote source-control operations;
+- repository integrity semantics.
+
+SourceLab must not edit Lore-owned repository files directly.
 
 ## Repository lifecycle
 
 ### Creation
 
-1. A user creates a project and chooses a VCS provider.
-2. SourceLab validates provider availability and organisation policy.
-3. The repository service allocates a storage identifier.
-4. The provider creates an empty repository.
-5. SourceLab stores repository metadata and capabilities.
-6. Clone and push endpoints become available.
+1. A user creates a project and repository.
+2. SourceLab validates permissions and instance policy.
+3. SourceLab allocates an internal storage identifier.
+4. SourceLab requests repository creation through the Lore integration.
+5. Lore creates and validates the repository.
+6. SourceLab stores repository metadata and health state.
+7. Supported Lore access endpoints become available.
 
 ### Read operation
 
-1. The API receives a request for a tree, revision, or diff.
-2. Authorisation is evaluated.
-3. The repository service resolves the provider and storage identifier.
-4. The provider operation is dispatched.
-5. The provider returns a neutral response plus optional provider extensions.
-6. The API returns the result to the frontend.
+1. The API receives a request for a tree, file, revision, history page, or comparison.
+2. SourceLab evaluates visibility and permissions.
+3. SourceLab resolves the internal repository identifier.
+4. The request is dispatched through the Lore integration.
+5. Lore returns typed repository data or a typed error.
+6. SourceLab returns the result to the frontend.
 
-### Push operation
+### Remote write operation
 
-1. The transport gateway authenticates the user or token.
-2. SourceLab evaluates repository write permissions.
-3. The request is routed to the correct provider.
-4. The provider accepts or rejects the update.
-5. The repository service records newly visible revisions and references.
-6. Events, webhooks, indexing, and review updates are scheduled.
+1. The Lore transport endpoint authenticates the user or token.
+2. SourceLab evaluates repository write permission.
+3. Lore receives and validates the update.
+4. Lore commits the repository change.
+5. SourceLab records activity and schedules follow-up jobs.
+6. Failed secondary work does not invalidate a successful repository update.
 
 ## Storage architecture
 
-SourceLab should keep metadata and repository content separate.
-
 ### Metadata database
 
-Stores:
+PostgreSQL stores:
 
 - accounts and sessions;
 - organisations, teams, and membership;
 - projects and repository records;
-- provider identifiers and capability snapshots;
+- repository storage identifiers and health;
 - issues, comments, reviews, and notifications;
 - webhook configuration and delivery history;
 - audit records;
-- job state.
+- background-job state.
 
 ### Repository storage
 
-Repository storage is addressed by generated identifiers rather than user-facing paths.
+Lore repository storage is addressed by generated identifiers rather than user-facing names.
 
 ```text
 repositories/
@@ -132,66 +155,72 @@ repositories/
 └── ...
 ```
 
-The provider owns the format inside its assigned repository directory. The application core must not edit provider-owned data directly.
+Requirements:
 
-### Object storage
+- no user-controlled physical paths;
+- path traversal and symlink protection;
+- atomic repository creation where practical;
+- cleanup after failed creation;
+- bounded filesystem permissions;
+- repository isolation;
+- compatibility with backup and restore.
 
-Large, replaceable, or externally served objects may use filesystem or S3-compatible storage:
+The Lore integration owns the contents of each allocated repository directory.
 
-- release artefacts;
+### Attachment and artefact storage
+
+Filesystem or S3-compatible storage may hold:
+
 - avatars;
 - issue attachments;
+- release artefacts;
 - generated archives;
-- CI artefacts in later releases.
+- future automation artefacts.
 
-## Permissions model
-
-A practical initial role model:
+## Permission model
 
 | Role | Typical access |
 |---|---|
 | Guest | View public or explicitly shared project content |
 | Reporter | Read repository and project activity |
-| Developer | Push permitted changes and participate in reviews |
+| Developer | Write permitted repository changes and participate in collaboration |
 | Maintainer | Manage repository settings and project workflows |
 | Owner | Manage organisation policy, membership, and destructive actions |
 
-Provider-specific restrictions may refine these roles. For example, a provider can declare protected-reference support or custom write policies.
+Every protected operation must be authorised by the backend. Hidden frontend controls are not an access-control mechanism.
 
-## Capability negotiation
+## Background jobs
 
-Capabilities are evaluated at three levels:
+Use persistent background jobs for operations such as:
 
-1. **Provider capability** — the provider implementation can support the feature.
-2. **Repository capability** — the specific repository format or version supports it.
-3. **Policy capability** — the SourceLab instance or organisation permits it.
+- repository creation and deletion;
+- repository import;
+- integrity checks;
+- archive generation;
+- large comparisons;
+- webhook delivery;
+- notification fan-out.
 
-The effective capability is the intersection of all three.
-
-```text
-Effective Capability
-    = Provider Support
-    ∩ Repository Support
-    ∩ Instance and Organisation Policy
-```
+The initial implementation may use a PostgreSQL-backed worker.
 
 ## Failure handling
 
-- Provider failures return typed errors.
-- Long-running operations are cancellable where safe.
-- Failed post-push jobs do not invalidate a successful repository update.
-- Webhook failures are retried with bounded backoff.
-- Repository corruption checks are provider-owned but surfaced through a common health model.
-- Administrative repair operations must be auditable.
+- Lore failures return typed integration errors.
+- Long-running operations expose job state.
+- Failed secondary jobs do not invalidate successful repository updates.
+- Webhooks use bounded retries.
+- Repository corruption is detected by Lore and surfaced through SourceLab health models.
+- Administrative repair operations are auditable.
+- SourceLab must refuse unsafe integration-version combinations.
 
 ## Backup and restore
 
-A complete backup requires:
+A complete backup includes:
 
-- a consistent database snapshot;
-- repository storage;
-- object storage;
-- instance secrets and configuration;
-- provider version metadata.
+- a consistent PostgreSQL snapshot;
+- Lore repository storage;
+- attachment and artefact storage;
+- instance configuration and secrets;
+- Lore and SourceLab version metadata.
 
-SourceLab should provide a coordinated backup command rather than expecting administrators to guess which directories matter.
+SourceLab should provide coordinated backup and restore commands rather than expecting administrators to infer the required storage manually.
