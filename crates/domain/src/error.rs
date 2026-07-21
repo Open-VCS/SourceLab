@@ -1,7 +1,5 @@
 //! Domain error types.
 
-use std::fmt;
-
 /// Result type alias for domain operations.
 pub type Result<T> = std::result::Result<T, DomainError>;
 
@@ -34,40 +32,5 @@ impl DomainError {
             Self::DependencyUnavailable(_) => 503,
             Self::Internal(_) => 500,
         }
-    }
-}
-
-/// Application error for HTTP responses.
-#[derive(Debug)]
-pub struct AppError(pub DomainError);
-
-impl fmt::Display for AppError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-impl actix_web::ResponseError for AppError {
-    fn error_response(&self) -> actix_web::HttpResponse {
-        let status = actix_web::http::StatusCode::from_u16(self.0.status_code())
-            .unwrap_or(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR);
-        let body = serde_json::json!({
-            "error": {
-                "code": status.as_u16(),
-                "message": self.0.to_string(),
-            }
-        });
-        actix_web::HttpResponse::build(status).json(body)
-    }
-
-    fn status_code(&self) -> actix_web::http::StatusCode {
-        actix_web::http::StatusCode::from_u16(self.0.status_code())
-            .unwrap_or(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR)
-    }
-}
-
-impl From<DomainError> for AppError {
-    fn from(err: DomainError) -> Self {
-        Self(err)
     }
 }
