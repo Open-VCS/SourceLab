@@ -5,13 +5,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{MembershipId, OrganisationId, ProjectId, RepositoryId, RepositoryStorageId, UserId};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Organisation {
-    #[schema(value_type = String)]
     pub id: OrganisationId,
     pub slug: String,
     pub name: String,
-    #[schema(value_type = String)]
     pub created_at: DateTime<Utc>,
 }
 
@@ -86,28 +84,21 @@ impl MembershipRole {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Membership {
-    #[schema(value_type = String)]
     pub id: MembershipId,
-    #[schema(value_type = String)]
     pub organisation_id: OrganisationId,
-    #[schema(value_type = String)]
     pub user_id: UserId,
     pub role: MembershipRole,
-    #[schema(value_type = String)]
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
-    #[schema(value_type = String)]
     pub id: ProjectId,
-    #[schema(value_type = String)]
     pub organisation_id: OrganisationId,
     pub slug: String,
     pub name: String,
-    #[schema(value_type = String)]
     pub created_at: DateTime<Utc>,
 }
 
@@ -128,16 +119,12 @@ impl RepositoryVisibility {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repository {
-    #[schema(value_type = String)]
     pub id: RepositoryId,
-    #[schema(value_type = String)]
     pub project_id: ProjectId,
-    #[schema(value_type = String)]
     pub storage_id: RepositoryStorageId,
     pub slug: String,
     pub visibility: RepositoryVisibility,
-    #[schema(value_type = String)]
     pub created_at: DateTime<Utc>,
 }
