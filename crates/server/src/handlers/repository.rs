@@ -5,9 +5,7 @@
 
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{
-    DomainError, ProjectId, RepositoryId, RepositoryVisibility, UserId,
-};
+use sourcelab_domain::{DomainError, ProjectId, RepositoryId, RepositoryVisibility, UserId};
 use utoipa::ToSchema;
 
 use crate::{error::AppError, services::RepositoryService, state::AppState};
@@ -35,7 +33,6 @@ pub struct UpdateRepositoryRequest {
 pub struct RepositoryResponse {
     pub id: String,
     pub project_id: String,
-    pub storage_id: String,
     pub slug: String,
     pub visibility: RepositoryVisibility,
     pub created_at: String,
@@ -46,7 +43,6 @@ impl From<sourcelab_domain::Repository> for RepositoryResponse {
         Self {
             id: r.id.as_uuid().to_string(),
             project_id: r.project_id.as_uuid().to_string(),
-            storage_id: r.storage_id.as_uuid().to_string(),
             slug: r.slug,
             visibility: r.visibility,
             created_at: r.created_at.to_rfc3339(),
@@ -84,7 +80,8 @@ pub async fn list_repositories(
     let service = RepositoryService::new(&state.database);
     let repos = service.list_by_project(project_id, caller_id).await?;
 
-    let responses: Vec<RepositoryResponse> = repos.into_iter().map(RepositoryResponse::from).collect();
+    let responses: Vec<RepositoryResponse> =
+        repos.into_iter().map(RepositoryResponse::from).collect();
     Ok(HttpResponse::Ok().json(responses))
 }
 

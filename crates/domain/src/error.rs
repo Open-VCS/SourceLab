@@ -14,6 +14,10 @@ pub enum DomainError {
     #[error("invalid operation: {0}")]
     InvalidOperation(String),
 
+    /// The caller lacks permission for this operation.
+    #[error("permission denied: {0}")]
+    PermissionDenied(String),
+
     /// A dependency is unavailable.
     #[error("dependency unavailable: {0}")]
     DependencyUnavailable(String),
@@ -29,6 +33,7 @@ impl DomainError {
         match self {
             Self::NotFound(_) => 404,
             Self::InvalidOperation(_) => 422,
+            Self::PermissionDenied(_) => 403,
             Self::DependencyUnavailable(_) => 503,
             Self::Internal(_) => 500,
         }

@@ -29,7 +29,6 @@ pub struct UpdateCommentRequest {
 pub struct CommentResponse {
     pub id: String,
     pub issue_id: String,
-    pub author_id: String,
     pub body: String,
     pub created_at: String,
 }
@@ -39,7 +38,6 @@ impl From<IssueComment> for CommentResponse {
         Self {
             id: c.id.as_uuid().to_string(),
             issue_id: c.issue_id.as_uuid().to_string(),
-            author_id: c.author_id.as_uuid().to_string(),
             body: c.body,
             created_at: c.created_at.to_rfc3339(),
         }
@@ -93,7 +91,8 @@ pub async fn list_comments(
         .map(CommentResponse::from)
         .collect();
 
-    let response = sourcelab_domain::pagination::PaginatedResponse::new(items, total, page, per_page);
+    let response =
+        sourcelab_domain::pagination::PaginatedResponse::new(items, total, page, per_page);
     Ok(HttpResponse::Ok().json(response))
 }
 
@@ -129,9 +128,7 @@ pub async fn create_comment(
     let issue_id = parse_issue_id(&path)?;
 
     let service = CommentService::new(&state.database);
-    let comment = service
-        .create(issue_id, caller_id, &body.body)
-        .await?;
+    let comment = service.create(issue_id, caller_id, &body.body).await?;
 
     Ok(HttpResponse::Created().json(CommentResponse::from(comment)))
 }
@@ -202,9 +199,7 @@ pub async fn update_comment(
     let comment_id = parse_comment_id(&path)?;
 
     let service = CommentService::new(&state.database);
-    let comment = service
-        .update(comment_id, &body.body, caller_id)
-        .await?;
+    let comment = service.update(comment_id, &body.body, caller_id).await?;
 
     Ok(HttpResponse::Ok().json(CommentResponse::from(comment)))
 }

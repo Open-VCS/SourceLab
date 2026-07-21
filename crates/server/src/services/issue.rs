@@ -54,11 +54,11 @@ impl<'a> IssueService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !caller_membership.role.allows(Permission::CreateIssue) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions to create issues".to_string(),
             ));
         }
@@ -102,11 +102,11 @@ impl<'a> IssueService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !caller_membership.role.allows(Permission::ViewRepository) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions".to_string(),
             ));
         }
@@ -144,11 +144,11 @@ impl<'a> IssueService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !caller_membership.role.allows(Permission::ViewRepository) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions".to_string(),
             ));
         }
@@ -211,11 +211,11 @@ impl<'a> IssueService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !caller_membership.role.allows(Permission::CommentOnIssue) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions to update issues".to_string(),
             ));
         }
@@ -259,11 +259,11 @@ impl<'a> IssueService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !caller_membership.role.allows(Permission::CommentOnIssue) {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions to close issues".to_string(),
             ));
         }
@@ -304,14 +304,14 @@ impl<'a> IssueService<'a> {
             .await
             .map_err(DomainError::from)?
             .ok_or_else(|| {
-                DomainError::InvalidOperation("not a member of this organisation".to_string())
+                DomainError::PermissionDenied("not a member of this organisation".to_string())
             })?;
 
         if !caller_membership
             .role
             .allows(Permission::AdministerRepository)
         {
-            return Err(DomainError::InvalidOperation(
+            return Err(DomainError::PermissionDenied(
                 "insufficient permissions to delete issues".to_string(),
             ));
         }
