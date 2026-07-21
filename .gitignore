@@ -4,3 +4,5 @@
 /apps/web/build
 /apps/web/node_modules
 /target
+/.data
+.env
