@@ -17,7 +17,7 @@
       const [healthResponse, readinessResponse] = await Promise.all([fetchHealth(), fetchReadiness()]);
       health = healthResponse;
       readiness = readinessResponse;
-      state = readiness.status === 'ready' ? 'healthy' : 'failed';
+      state = readiness.status === 'healthy' ? 'healthy' : 'failed';
     } catch (error: unknown) {
       state = 'failed';
       failure = error instanceof Error ? error.message : 'The API returned an invalid response.';
@@ -82,13 +82,13 @@
         <p>Confirms the SourceLab process is responding to requests.</p>
         <div class="card-state" class:state-ok={health !== undefined} class:state-error={failure !== undefined}>
           <span class="state-icon" aria-hidden="true"></span>
-          <span>{health?.service ?? (failure ? 'Unavailable' : 'Pending')}</span>
+          <span>{health?.status ?? (failure ? 'Unavailable' : 'Pending')}</span>
         </div>
       </article>
       <article class="check-card">
         <div class="card-topline"><span>Readiness</span><code>/ready</code></div>
         <p>Confirms dependencies are available for workspace requests.</p>
-        <div class="card-state" class:state-ok={readiness?.status === 'ready'} class:state-error={readiness?.status === 'not_ready' || failure !== undefined}>
+        <div class="card-state" class:state-ok={readiness?.status === 'healthy'} class:state-error={readiness?.status === 'unhealthy' || failure !== undefined}>
           <span class="state-icon" aria-hidden="true"></span>
           <span>{readiness?.status ?? (failure ? 'Unavailable' : 'Pending')}</span>
         </div>
