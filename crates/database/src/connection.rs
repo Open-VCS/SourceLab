@@ -1,6 +1,6 @@
 //! Database connection management.
 
-use sea_orm::{ConnectOptions, DatabaseConnection, DatabaseTrait};
+use sea_orm::{ConnectionTrait, ConnectOptions, DatabaseConnection};
 use tracing::info;
 
 use crate::{config::DatabaseConfig, error::Result};
