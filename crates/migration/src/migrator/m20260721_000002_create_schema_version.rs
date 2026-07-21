@@ -1,6 +1,9 @@
-//! Create schema_version table.
+//! Create app_schema_version table.
 //!
 //! Tracks applied migrations for integrity verification.
+//!
+//! Note: We use `app_schema_version` instead of `schema_version` to avoid
+//! conflicts with sea-orm-migration's internal tracking table.
 
 use sea_orm_migration::prelude::*;
 
@@ -13,21 +16,21 @@ impl MigrationTrait for Migration {
         manager
             .create_table(
                 Table::create()
-                    .table(SchemaVersion::Table)
+                    .table(AppSchemaVersion::Table)
                     .if_not_exists()
                     .col(
-                        ColumnDef::new(SchemaVersion::Version)
+                        ColumnDef::new(AppSchemaVersion::Version)
                             .string_len(255)
                             .not_null()
                             .primary_key(),
                     )
                     .col(
-                        ColumnDef::new(SchemaVersion::AppliedAt)
+                        ColumnDef::new(AppSchemaVersion::AppliedAt)
                             .timestamp()
                             .not_null(),
                     )
                     .col(
-                        ColumnDef::new(SchemaVersion::Checksum)
+                        ColumnDef::new(AppSchemaVersion::Checksum)
                             .string_len(64)
                             .not_null(),
                     )
@@ -38,13 +41,13 @@ impl MigrationTrait for Migration {
 
     async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
-            .drop_table(Table::drop().table(SchemaVersion::Table).to_owned())
+            .drop_table(Table::drop().table(AppSchemaVersion::Table).to_owned())
             .await
     }
 }
 
 #[derive(Iden)]
-enum SchemaVersion {
+enum AppSchemaVersion {
     Table,
     Version,
     AppliedAt,

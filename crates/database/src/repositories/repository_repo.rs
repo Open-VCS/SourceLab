@@ -1,0 +1,149 @@
+//! Repository adapter for Repository entities.
+//!
+//! All operations are transactional. SeaORM is kept internal.
+
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
+    QueryOrder, Set,
+};
+use sourcelab_domain::{
+    ProjectId, Repository, RepositoryId, RepositoryStorageId, RepositoryVisibility,
+};
+
+use crate::entities::repository;
+use crate::error::{DbError, Result};
+use crate::mapping::repository as repo_map;
+
+/// Repository for Repository CRUD operations.
+pub struct RepositoryRepository<'a> {
+    db: &'a DatabaseConnection,
+}
+
+impl<'a> RepositoryRepository<'a> {
+    /// Create a new RepositoryRepository with the given database connection.
+    pub fn new(db: &'a DatabaseConnection) -> Self {
+        Self { db }
+    }
+
+    /// Insert a new repository. Returns the created repository.
+    pub async fn create(
+        &self,
+        project_id: ProjectId,
+        storage_id: RepositoryStorageId,
+        slug: &str,
+        visibility: RepositoryVisibility,
+    ) -> Result<Repository> {
+        let id = RepositoryId::new();
+        let active = repo_map::new_active_model(id, project_id, storage_id, slug, visibility);
+        let model = active.insert(self.db).await.map_err(DbError::from)?;
+        repo_map::model_to_domain(&model).map_err(DbError::Internal)
+    }
+
+    /// Find a repository by ID.
+    pub async fn find_by_id(&self, id: RepositoryId) -> Result<Option<Repository>> {
+        let model = repository::Entity::find_by_id(id.as_uuid().to_string())
+            .one(self.db)
+            .await
+            .map_err(DbError::from)?;
+        match model {
+            Some(m) => Ok(Some(
+                repo_map::model_to_domain(&m).map_err(DbError::Internal)?,
+            )),
+            None => Ok(None),
+        }
+    }
+
+    /// Find a repository by storage ID.
+    pub async fn find_by_storage_id(
+        &self,
+        storage_id: RepositoryStorageId,
+    ) -> Result<Option<Repository>> {
+        let model = repository::Entity::find()
+            .filter(repository::Column::StorageId.eq(storage_id.as_uuid().to_string()))
+            .one(self.db)
+            .await
+            .map_err(DbError::from)?;
+        match model {
+            Some(m) => Ok(Some(
+                repo_map::model_to_domain(&m).map_err(DbError::Internal)?,
+            )),
+            None => Ok(None),
+        }
+    }
+
+    /// Find a repository by project and slug.
+    pub async fn find_by_project_and_slug(
+        &self,
+        project_id: ProjectId,
+        slug: &str,
+    ) -> Result<Option<Repository>> {
+        let model = repository::Entity::find()
+            .filter(repository::Column::ProjectId.eq(project_id.as_uuid().to_string()))
+            .filter(repository::Column::Slug.eq(slug))
+            .one(self.db)
+            .await
+            .map_err(DbError::from)?;
+        match model {
+            Some(m) => Ok(Some(
+                repo_map::model_to_domain(&m).map_err(DbError::Internal)?,
+            )),
+            None => Ok(None),
+        }
+    }
+
+    /// List all repositories for a project, ordered by slug.
+    pub async fn list_by_project(&self, project_id: ProjectId) -> Result<Vec<Repository>> {
+        let models = repository::Entity::find()
+            .filter(repository::Column::ProjectId.eq(project_id.as_uuid().to_string()))
+            .order_by_asc(repository::Column::Slug)
+            .all(self.db)
+            .await
+            .map_err(DbError::from)?;
+        models
+            .iter()
+            .map(|m| repo_map::model_to_domain(m).map_err(DbError::Internal))
+            .collect()
+    }
+
+    /// Update a repository's slug and visibility.
+    pub async fn update(
+        &self,
+        id: RepositoryId,
+        slug: &str,
+        visibility: RepositoryVisibility,
+    ) -> Result<Repository> {
+        let model = repository::Entity::find_by_id(id.as_uuid().to_string())
+            .one(self.db)
+            .await
+            .map_err(DbError::from)?
+            .ok_or_else(|| DbError::NotFound(format!("repository {id:?}")))?;
+
+        let mut active: repository::ActiveModel = model.into();
+        active.slug = Set(slug.to_string());
+        active.visibility = Set(repo_map::visibility_to_string(visibility));
+        let updated = active.update(self.db).await.map_err(DbError::from)?;
+        repo_map::model_to_domain(&updated).map_err(DbError::Internal)
+    }
+
+    /// Delete a repository by ID.
+    pub async fn delete(&self, id: RepositoryId) -> Result<()> {
+        let result = repository::Entity::delete_by_id(id.as_uuid().to_string())
+            .exec(self.db)
+            .await
+            .map_err(DbError::from)?;
+        if result.rows_affected == 0 {
+            return Err(DbError::NotFound(format!("repository {id:?}")));
+        }
+        Ok(())
+    }
+
+    /// Count repositories in a project.
+    pub async fn count_by_project(&self, project_id: ProjectId) -> Result<u64> {
+        let count = repository::Entity::find()
+            .filter(repository::Column::ProjectId.eq(project_id.as_uuid().to_string()))
+            .count(self.db)
+            .await
+            .map_err(DbError::from)?;
+        Ok(count)
+    }
+}

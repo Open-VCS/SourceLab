@@ -3,7 +3,30 @@
 //! This crate contains the core domain model, error types, and repository traits.
 //! It must not depend on SeaORM, actix-web, or any persistence-specific crate.
 
+pub mod access;
 pub mod error;
 pub mod health;
+pub mod id;
+pub mod identity;
+pub mod issues;
+pub mod lore;
+pub mod pagination;
+pub mod services;
 
+pub use access::{
+    Membership, MembershipRole, Organisation, Permission, Project, Repository, RepositoryVisibility,
+};
 pub use error::{DomainError, Result};
+pub use id::{
+    CommentId, IssueId, MembershipId, OrganisationId, ProjectId, RepositoryId, RepositoryStorageId,
+    SessionId, UserId,
+};
+pub use identity::{Session, User};
+pub use issues::{Issue, IssueComment, IssueState};
+pub use pagination::{IssueFilterParams, PaginatedResponse, PaginationParams};
+pub use lore::{
+    ChangeEntry, ChangeKind, ChangeSet, FileContent, HistoryPage, HistoryQuery,
+    LoreIntegrationError, LoreRepositoryId, LoreRepositoryService, LoreRevisionId,
+    RepositoryHandle, RepositoryInfo, RepositoryLocation, RepositoryPath, Revision,
+    RevisionSelector, TreeEntry, TreeEntryKind, TreeListing,
+};

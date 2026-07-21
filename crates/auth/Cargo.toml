@@ -1,0 +1,43 @@
+[package]
+name = "sourcelab-auth"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Argon2id password hashing
+argon2 = "0.5"
+
+# Random number generation
+rand = "0.8"
+
+# UUIDs
+uuid = { version = "1", features = ["v4"] }
+
+# Time
+chrono = { version = "0.4", features = ["serde"] }
+time = "0.3"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Error handling
+thiserror = "2"
+
+# Async traits
+async-trait = "0.1"
+
+# Cookie handling
+actix-web = "4"
+
+# CSRF token generation
+base64 = "0.22"
+
+# Domain types
+sourcelab-domain = { path = "../domain" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full"] }

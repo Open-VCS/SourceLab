@@ -1,0 +1,239 @@
+//! Repository metadata service with permission checks.
+
+use sourcelab_database::{Database, RepositoryRepository, MembershipRepository, ProjectRepository};
+use sourcelab_domain::{
+    DomainError, Permission, ProjectId, Repository, RepositoryId,
+    RepositoryVisibility, UserId,
+};
+
+/// Service for repository metadata operations with permission checks.
+pub struct RepositoryService<'a> {
+    db: &'a Database,
+}
+
+impl<'a> RepositoryService<'a> {
+    /// Create a new RepositoryService.
+    pub fn new(db: &'a Database) -> Self {
+        Self { db }
+    }
+
+    /// Create a new repository. Caller must have ManageProject permission.
+    pub async fn create(
+        &self,
+        project_id: ProjectId,
+        slug: &str,
+        visibility: RepositoryVisibility,
+        caller_id: UserId,
+    ) -> Result<Repository, DomainError> {
+        let conn = self.db.connection();
+        let project_repo = ProjectRepository::new(conn);
+        let membership_repo = MembershipRepository::new(conn);
+        let repo_repo = RepositoryRepository::new(conn);
+
+        // Validate inputs
+        if slug.is_empty() || slug.len() > 255 {
+            return Err(DomainError::InvalidOperation(
+                "slug must be between 1 and 255 characters".to_string(),
+            ));
+        }
+
+        // Get the project to find its org
+        let project = project_repo
+            .find_by_id(project_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("project {project_id:?}")))?;
+
+        // Check caller permission
+        let caller_membership = membership_repo
+            .find_by_org_and_user(project.organisation_id, caller_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| {
+                DomainError::InvalidOperation("not a member of this organisation".to_string())
+            })?;
+
+        if !caller_membership.role.allows(Permission::ManageProject) {
+            return Err(DomainError::InvalidOperation(
+                "insufficient permissions to create repositories".to_string(),
+            ));
+        }
+
+        let storage_id = sourcelab_domain::RepositoryStorageId::new();
+        repo_repo
+            .create(project_id, storage_id, slug, visibility)
+            .await
+            .map_err(DomainError::from)
+    }
+
+    /// Get a repository by ID. Caller must be a member of the parent organisation.
+    pub async fn get(
+        &self,
+        repo_id: RepositoryId,
+        caller_id: UserId,
+    ) -> Result<Repository, DomainError> {
+        let conn = self.db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+        let project_repo = ProjectRepository::new(conn);
+        let membership_repo = MembershipRepository::new(conn);
+
+        let repo = repo_repo
+            .find_by_id(repo_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("repository {repo_id:?}")))?;
+
+        let project = project_repo
+            .find_by_id(repo.project_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("project {:?}", repo.project_id)))?;
+
+        let caller_membership = membership_repo
+            .find_by_org_and_user(project.organisation_id, caller_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| {
+                DomainError::InvalidOperation("not a member of this organisation".to_string())
+            })?;
+
+        if !caller_membership.role.allows(Permission::ViewRepository) {
+            return Err(DomainError::InvalidOperation(
+                "insufficient permissions".to_string(),
+            ));
+        }
+
+        Ok(repo)
+    }
+
+    /// List repositories for a project. Caller must be a member of the parent organisation.
+    pub async fn list_by_project(
+        &self,
+        project_id: ProjectId,
+        caller_id: UserId,
+    ) -> Result<Vec<Repository>, DomainError> {
+        let conn = self.db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+        let project_repo = ProjectRepository::new(conn);
+        let membership_repo = MembershipRepository::new(conn);
+
+        let project = project_repo
+            .find_by_id(project_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("project {project_id:?}")))?;
+
+        let caller_membership = membership_repo
+            .find_by_org_and_user(project.organisation_id, caller_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| {
+                DomainError::InvalidOperation("not a member of this organisation".to_string())
+            })?;
+
+        if !caller_membership.role.allows(Permission::ViewRepository) {
+            return Err(DomainError::InvalidOperation(
+                "insufficient permissions".to_string(),
+            ));
+        }
+
+        repo_repo
+            .list_by_project(project_id)
+            .await
+            .map_err(DomainError::from)
+    }
+
+    /// Update a repository's metadata. Caller must have AdministerRepository permission.
+    pub async fn update(
+        &self,
+        repo_id: RepositoryId,
+        slug: &str,
+        visibility: RepositoryVisibility,
+        caller_id: UserId,
+    ) -> Result<Repository, DomainError> {
+        let conn = self.db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+        let project_repo = ProjectRepository::new(conn);
+        let membership_repo = MembershipRepository::new(conn);
+
+        if slug.is_empty() || slug.len() > 255 {
+            return Err(DomainError::InvalidOperation(
+                "slug must be between 1 and 255 characters".to_string(),
+            ));
+        }
+
+        let repo = repo_repo
+            .find_by_id(repo_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("repository {repo_id:?}")))?;
+
+        let project = project_repo
+            .find_by_id(repo.project_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("project {:?}", repo.project_id)))?;
+
+        let caller_membership = membership_repo
+            .find_by_org_and_user(project.organisation_id, caller_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| {
+                DomainError::InvalidOperation("not a member of this organisation".to_string())
+            })?;
+
+        if !caller_membership.role.allows(Permission::AdministerRepository) {
+            return Err(DomainError::InvalidOperation(
+                "insufficient permissions to update repository".to_string(),
+            ));
+        }
+
+        repo_repo
+            .update(repo_id, slug, visibility)
+            .await
+            .map_err(DomainError::from)
+    }
+
+    /// Delete a repository. Caller must have AdministerRepository permission.
+    pub async fn delete(
+        &self,
+        repo_id: RepositoryId,
+        caller_id: UserId,
+    ) -> Result<(), DomainError> {
+        let conn = self.db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+        let project_repo = ProjectRepository::new(conn);
+        let membership_repo = MembershipRepository::new(conn);
+
+        let repo = repo_repo
+            .find_by_id(repo_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("repository {repo_id:?}")))?;
+
+        let project = project_repo
+            .find_by_id(repo.project_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("project {:?}", repo.project_id)))?;
+
+        let caller_membership = membership_repo
+            .find_by_org_and_user(project.organisation_id, caller_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| {
+                DomainError::InvalidOperation("not a member of this organisation".to_string())
+            })?;
+
+        if !caller_membership.role.allows(Permission::AdministerRepository) {
+            return Err(DomainError::InvalidOperation(
+                "insufficient permissions to delete repository".to_string(),
+            ));
+        }
+
+        repo_repo
+            .delete(repo_id)
+            .await
+            .map_err(DomainError::from)
+    }
+}

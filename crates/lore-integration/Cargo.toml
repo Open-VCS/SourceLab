@@ -1,0 +1,50 @@
+[package]
+name = "sourcelab-lore-integration"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "sourcelab_lore_integration"
+
+[dependencies]
+# SourceLab domain types
+sourcelab-domain = { path = "../domain" }
+
+# Lore crates (pinned to local workspace at Lore_repo/)
+# These are linked directly from the Lore source repository.
+lore = { path = "../../Lore_repo/lore" }
+lore-base = { path = "../../Lore_repo/lore-base" }
+lore-revision = { path = "../../Lore_repo/lore-revision" }
+lore-storage = { path = "../../Lore_repo/lore-storage" }
+lore-transport = { path = "../../Lore_repo/lore-transport" }
+
+# Async runtime
+tokio = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+
+# Tracing
+tracing = { workspace = true }
+
+# UUIDs
+uuid = { workspace = true }
+
+# Timeouts
+tokio-util = { version = "0.7", features = ["rt"] }
+
+# Async traits
+async-trait = { workspace = true }
+
+# Serialization
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+# Testing
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber = { workspace = true }

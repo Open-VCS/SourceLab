@@ -1,4 +1,4 @@
-//! HTTP route handlers.
+//! Health and readiness handlers.
 
 use actix_web::{HttpResponse, get, web};
 use sourcelab_domain::health::{

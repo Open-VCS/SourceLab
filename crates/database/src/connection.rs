@@ -72,7 +72,7 @@ impl Database {
         ];
 
         for pragma in &sql {
-            db.execute(sea_orm::Statement::from_string(
+            db.execute_raw(sea_orm::Statement::from_string(
                 sea_orm::DatabaseBackend::Sqlite,
                 pragma.to_string(),
             ))
