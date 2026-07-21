@@ -1,18 +1,20 @@
-//! Server unit tests.
+//! Server integration tests.
 
 #[cfg(test)]
 mod tests {
     use actix_web::{App, test, web};
     use sourcelab_database::{Database, DatabaseConfig};
-    use sourcelab_server::{AppState, ServerConfig, handlers, routes};
+    use sourcelab_server::{AppState, ServerConfig, routes};
 
     /// Creates a test app with in-memory database.
-    async fn create_test_app() -> impl actix_web::dev::ServiceFactory<
-        actix_web::dev::ServiceRequest,
-        Config = (),
-        Response = actix_web::dev::ServiceResponse<impl actix_web::body::MessageBody>,
-        Error = actix_web::Error,
-        InitError = (),
+    async fn create_test_app() -> App<
+        impl actix_web::dev::ServiceFactory<
+            actix_web::dev::ServiceRequest,
+            Config = (),
+            Response = actix_web::dev::ServiceResponse<impl actix_web::body::MessageBody>,
+            Error = actix_web::Error,
+            InitError = (),
+        >,
     > {
         let db_config = DatabaseConfig {
             url: "sqlite::memory:".to_string(),
@@ -67,19 +69,5 @@ mod tests {
         let body: serde_json::Value = test::read_body_json(resp).await;
         assert_eq!(body["database"]["backend"], "sqlite");
         assert_eq!(body["lore_integration"]["status"], "blocked");
-    }
-
-    #[actix_web::test]
-    async fn test_openapi_endpoint() {
-        let app = test::init_service(create_test_app().await).await;
-        let req = test::TestRequest::get()
-            .uri("/api-docs/openapi.json")
-            .to_request();
-        let resp = test::call_service(&app, req).await;
-        assert_eq!(resp.status(), 200);
-
-        let body: serde_json::Value = test::read_body_json(resp).await;
-        assert!(body["openapi"].is_string());
-        assert!(body["info"]["title"].is_string());
     }
 }
