@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod tests {
-    use actix_web::{test, App, web};
+    use actix_web::{App, test, web};
     use sourcelab_database::{Database, DatabaseConfig};
     use sourcelab_server::{AppState, ServerConfig, handlers, routes};
 

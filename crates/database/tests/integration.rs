@@ -2,8 +2,8 @@
 
 #[cfg(test)]
 mod tests {
-    use sourcelab_database::{Database, DatabaseConfig};
     use sea_orm::ConnectionTrait;
+    use sourcelab_database::{Database, DatabaseConfig};
 
     /// Creates an in-memory SQLite database for testing.
     async fn create_test_db() -> Database {
