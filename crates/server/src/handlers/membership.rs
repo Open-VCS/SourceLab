@@ -1,6 +1,6 @@
 //! Membership HTTP handlers.
 
-use actix_web::{HttpResponse, get, post, put, delete, web};
+use actix_web::{HttpResponse, delete, get, post, put, web};
 use serde::{Deserialize, Serialize};
 use sourcelab_domain::{
     DomainError, Membership, MembershipId, MembershipRole, OrganisationId, UserId,
@@ -76,8 +76,10 @@ pub async fn list_memberships(
     let service = MembershipService::new(&state.database);
     let memberships = service.list_by_organisation(org_id, caller_id).await?;
 
-    let responses: Vec<MembershipResponse> =
-        memberships.into_iter().map(MembershipResponse::from).collect();
+    let responses: Vec<MembershipResponse> = memberships
+        .into_iter()
+        .map(MembershipResponse::from)
+        .collect();
     Ok(HttpResponse::Ok().json(responses))
 }
 
@@ -160,7 +162,9 @@ pub async fn update_membership_role(
     let membership_id = MembershipId::from_uuid(membership_id);
 
     let service = MembershipService::new(&state.database);
-    let membership = service.update_role(membership_id, body.role, caller_id).await?;
+    let membership = service
+        .update_role(membership_id, body.role, caller_id)
+        .await?;
 
     Ok(HttpResponse::Ok().json(MembershipResponse::from(membership)))
 }

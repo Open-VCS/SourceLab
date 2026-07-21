@@ -22,10 +22,13 @@ impl IssueState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Issue {
+    #[schema(value_type = String)]
     pub id: IssueId,
+    #[schema(value_type = String)]
     pub repository_id: RepositoryId,
+    #[schema(value_type = String)]
     pub author_id: UserId,
     pub title: String,
     pub body: String,
@@ -38,8 +41,11 @@ pub struct Issue {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct IssueComment {
+    #[schema(value_type = String)]
     pub id: CommentId,
+    #[schema(value_type = String)]
     pub issue_id: IssueId,
+    #[schema(value_type = String)]
     pub author_id: UserId,
     pub body: String,
     #[schema(value_type = String)]

@@ -120,7 +120,11 @@ mod tests {
         let token = generate_session_token().unwrap();
         assert!(!token.is_empty());
         // Should be URL-safe base64
-        assert!(token.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_'));
+        assert!(
+            token
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+        );
     }
 
     #[test]

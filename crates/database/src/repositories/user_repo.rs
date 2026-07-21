@@ -131,7 +131,7 @@ impl<'a> UserRepository<'a> {
             .one(self.db)
             .await
             .map_err(DbError::from)?;
-        
+
         Ok(model.map(|m| m.password_hash))
     }
 }

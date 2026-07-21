@@ -51,12 +51,8 @@ pub trait UserRepository: Send + Sync {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<UserProfile>>;
 
     /// Create a new user.
-    async fn create(
-        &self,
-        username: &str,
-        email: &str,
-        password_hash: &str,
-    ) -> Result<UserProfile>;
+    async fn create(&self, username: &str, email: &str, password_hash: &str)
+    -> Result<UserProfile>;
 
     /// Check if email already exists.
     async fn email_exists(&self, email: &str) -> Result<bool>;

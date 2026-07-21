@@ -1,6 +1,6 @@
 //! Organisation HTTP handlers.
 
-use actix_web::{HttpResponse, get, post, put, delete, web};
+use actix_web::{HttpResponse, delete, get, post, put, web};
 use serde::{Deserialize, Serialize};
 use sourcelab_domain::{DomainError, Organisation, OrganisationId, UserId};
 
@@ -70,7 +70,8 @@ pub async fn list_organisations(
     let service = OrganisationService::new(&state.database);
     let orgs = service.list(caller_id).await?;
 
-    let responses: Vec<OrganisationResponse> = orgs.into_iter().map(OrganisationResponse::from).collect();
+    let responses: Vec<OrganisationResponse> =
+        orgs.into_iter().map(OrganisationResponse::from).collect();
     Ok(HttpResponse::Ok().json(responses))
 }
 
@@ -172,7 +173,9 @@ pub async fn update_organisation(
     let org_id = parse_org_id(&path)?;
 
     let service = OrganisationService::new(&state.database);
-    let org = service.update(org_id, &body.slug, &body.name, caller_id).await?;
+    let org = service
+        .update(org_id, &body.slug, &body.name, caller_id)
+        .await?;
 
     Ok(HttpResponse::Ok().json(OrganisationResponse::from(org)))
 }

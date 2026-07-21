@@ -12,7 +12,6 @@ pub mod issues;
 pub mod lore;
 pub mod pagination;
 pub mod services;
-pub mod utoipa_impls;
 
 pub use access::{
     Membership, MembershipRole, Organisation, Permission, Project, Repository, RepositoryVisibility,
@@ -24,10 +23,10 @@ pub use id::{
 };
 pub use identity::{Session, User};
 pub use issues::{Issue, IssueComment, IssueState};
-pub use pagination::{IssueFilterParams, PaginatedResponse, PaginationParams};
 pub use lore::{
     ChangeEntry, ChangeKind, ChangeSet, FileContent, HistoryPage, HistoryQuery,
     LoreIntegrationError, LoreRepositoryId, LoreRepositoryService, LoreRevisionId,
     RepositoryHandle, RepositoryInfo, RepositoryLocation, RepositoryPath, Revision,
     RevisionSelector, TreeEntry, TreeEntryKind, TreeListing,
 };
+pub use pagination::{IssueFilterParams, PaginatedResponse, PaginationParams};

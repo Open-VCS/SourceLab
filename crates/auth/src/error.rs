@@ -61,7 +61,9 @@ impl From<AuthError> for sourcelab_domain::DomainError {
             AuthError::CsrfValidationFailed => {
                 Self::InvalidOperation("CSRF token validation failed".to_string())
             }
-            AuthError::InvalidOrigin(msg) => Self::InvalidOperation(format!("invalid origin: {msg}")),
+            AuthError::InvalidOrigin(msg) => {
+                Self::InvalidOperation(format!("invalid origin: {msg}"))
+            }
             AuthError::Internal(msg) => Self::Internal(msg),
         }
     }

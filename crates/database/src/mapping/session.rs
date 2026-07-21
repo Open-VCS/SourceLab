@@ -11,7 +11,7 @@ pub fn domain_to_model(domain: &Session) -> session::Model {
         id: domain.id.as_uuid().to_string(),
         user_id: domain.user_id.as_uuid().to_string(),
         session_token: String::new(), // Session token is not stored in domain model
-        csrf_token: String::new(), // CSRF token is not stored in domain model
+        csrf_token: String::new(),    // CSRF token is not stored in domain model
         created_at: domain.created_at,
         expires_at: domain.expires_at,
     }

@@ -7,9 +7,9 @@ pub mod config;
 pub mod error;
 pub mod handlers;
 pub mod routes;
+pub mod services;
 pub mod state;
 pub mod storage;
-pub mod services;
 
 pub use config::ServerConfig;
 pub use state::AppState;

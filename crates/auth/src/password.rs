@@ -2,7 +2,7 @@
 
 use argon2::{
     Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
-    password_hash::{rand_core::OsRng, SaltString},
+    password_hash::{SaltString, rand_core::OsRng},
 };
 
 use crate::{AuthError, Result};
@@ -25,8 +25,8 @@ pub fn hash_password(password: &str) -> Result<String> {
 ///
 /// Returns true if the password matches.
 pub fn verify_password(password: &str, hash: &str) -> Result<bool> {
-    let parsed_hash = PasswordHash::new(hash)
-        .map_err(|e| AuthError::PasswordHashing(e.to_string()))?;
+    let parsed_hash =
+        PasswordHash::new(hash).map_err(|e| AuthError::PasswordHashing(e.to_string()))?;
 
     let argon2 = Argon2::default();
 

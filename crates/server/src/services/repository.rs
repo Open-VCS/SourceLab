@@ -1,9 +1,8 @@
 //! Repository metadata service with permission checks.
 
-use sourcelab_database::{Database, RepositoryRepository, MembershipRepository, ProjectRepository};
+use sourcelab_database::{Database, MembershipRepository, ProjectRepository, RepositoryRepository};
 use sourcelab_domain::{
-    DomainError, Permission, ProjectId, Repository, RepositoryId,
-    RepositoryVisibility, UserId,
+    DomainError, Permission, ProjectId, Repository, RepositoryId, RepositoryVisibility, UserId,
 };
 
 /// Service for repository metadata operations with permission checks.
@@ -182,7 +181,10 @@ impl<'a> RepositoryService<'a> {
                 DomainError::InvalidOperation("not a member of this organisation".to_string())
             })?;
 
-        if !caller_membership.role.allows(Permission::AdministerRepository) {
+        if !caller_membership
+            .role
+            .allows(Permission::AdministerRepository)
+        {
             return Err(DomainError::InvalidOperation(
                 "insufficient permissions to update repository".to_string(),
             ));
@@ -225,15 +227,15 @@ impl<'a> RepositoryService<'a> {
                 DomainError::InvalidOperation("not a member of this organisation".to_string())
             })?;
 
-        if !caller_membership.role.allows(Permission::AdministerRepository) {
+        if !caller_membership
+            .role
+            .allows(Permission::AdministerRepository)
+        {
             return Err(DomainError::InvalidOperation(
                 "insufficient permissions to delete repository".to_string(),
             ));
         }
 
-        repo_repo
-            .delete(repo_id)
-            .await
-            .map_err(DomainError::from)
+        repo_repo.delete(repo_id).await.map_err(DomainError::from)
     }
 }

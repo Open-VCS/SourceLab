@@ -32,7 +32,8 @@ impl<'a> SessionRepository<'a> {
         expires_at: chrono::DateTime<chrono::Utc>,
     ) -> Result<Session> {
         let id = SessionId::new();
-        let active = session_map::new_active_model(id, user_id, session_token, csrf_token, expires_at);
+        let active =
+            session_map::new_active_model(id, user_id, session_token, csrf_token, expires_at);
         let model = active.insert(self.db).await.map_err(DbError::from)?;
         session_map::model_to_domain(&model).map_err(DbError::Internal)
     }
@@ -86,7 +87,6 @@ impl<'a> SessionRepository<'a> {
         self.find_by_token(token).await
     }
 
-
     /// Delete a session by ID.
     pub async fn delete(&self, id: SessionId) -> Result<()> {
         let result = session::Entity::delete_by_id(id.as_uuid().to_string())
@@ -111,7 +111,7 @@ impl<'a> SessionRepository<'a> {
             .one(self.db)
             .await
             .map_err(DbError::from)?;
-        
+
         if let Some(model) = model {
             let mut active: session::ActiveModel = model.into();
             active.session_token = Set(session_token.to_string());
@@ -119,7 +119,7 @@ impl<'a> SessionRepository<'a> {
             active.expires_at = Set(expires_at);
             active.update(self.db).await.map_err(DbError::from)?;
         }
-        
+
         Ok(())
     }
 

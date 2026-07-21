@@ -3,7 +3,8 @@
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use serde::{Deserialize, Serialize};
 use sourcelab_domain::access::RepositoryVisibility;
-use sourcelab_domain::{ProjectId, RepositoryId};
+use sourcelab_domain::{ProjectId, RepositoryId, RepositoryStorageId};
+use std::str::FromStr;
 use utoipa::ToSchema;
 
 use crate::error::AppError;
@@ -33,7 +34,7 @@ pub struct UpdateRepositoryRequest {
     path = "/api/v1/projects/{project_id}/repos",
     tag = "repositories",
     params(
-        ("project_id" = ProjectId, Path, description = "Project ID")
+        ("project_id" = String, Path, description = "Project ID")
     ),
     responses(
         (status = 200, description = "Repositories listed successfully", body = Vec<sourcelab_domain::access::Repository>),
@@ -44,9 +45,10 @@ pub struct UpdateRepositoryRequest {
 #[get("/api/v1/projects/{project_id}/repos")]
 pub async fn list_repositories(
     state: web::Data<AppState>,
-    path: web::Path<ProjectId>,
+    path: web::Path<String>,
 ) -> Result<HttpResponse, AppError> {
-    let project_id = path.into_inner();
+    let project_id = ProjectId::from_str(&path.into_inner())
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let repo_repo = sourcelab_database::RepositoryRepository::new(state.database.connection());
     let repos = repo_repo
         .list_by_project(project_id)
@@ -61,7 +63,7 @@ pub async fn list_repositories(
     path = "/api/v1/projects/{project_id}/repos",
     tag = "repositories",
     params(
-        ("project_id" = ProjectId, Path, description = "Project ID")
+        ("project_id" = String, Path, description = "Project ID")
     ),
     request_body = CreateRepositoryRequest,
     responses(
@@ -74,10 +76,11 @@ pub async fn list_repositories(
 #[post("/api/v1/projects/{project_id}/repos")]
 pub async fn create_repository(
     state: web::Data<AppState>,
-    path: web::Path<ProjectId>,
+    path: web::Path<String>,
     body: web::Json<CreateRepositoryRequest>,
 ) -> Result<HttpResponse, AppError> {
-    let project_id = path.into_inner();
+    let project_id = ProjectId::from_str(&path.into_inner())
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let req = body.into_inner();
 
     if req.slug.is_empty() || req.slug.len() > 255 {
@@ -87,7 +90,7 @@ pub async fn create_repository(
         .into());
     }
 
-    let storage_id = sourcelab_domain::RepositoryStorageId::new();
+    let storage_id = RepositoryStorageId::new();
     let repo_repo = sourcelab_database::RepositoryRepository::new(state.database.connection());
     let repo = repo_repo
         .create(project_id, storage_id, &req.slug, req.visibility)
@@ -102,7 +105,7 @@ pub async fn create_repository(
     path = "/api/v1/repos/{repo_id}",
     tag = "repositories",
     params(
-        ("repo_id" = RepositoryId, Path, description = "Repository ID")
+        ("repo_id" = String, Path, description = "Repository ID")
     ),
     responses(
         (status = 200, description = "Repository found", body = sourcelab_domain::access::Repository),
@@ -113,15 +116,18 @@ pub async fn create_repository(
 #[get("/api/v1/repos/{repo_id}")]
 pub async fn get_repository(
     state: web::Data<AppState>,
-    path: web::Path<RepositoryId>,
+    path: web::Path<String>,
 ) -> Result<HttpResponse, AppError> {
-    let repo_id = path.into_inner();
+    let repo_id = RepositoryId::from_str(&path.into_inner())
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let repo_repo = sourcelab_database::RepositoryRepository::new(state.database.connection());
     let repo = repo_repo
         .find_by_id(repo_id)
         .await
         .map_err(|e| sourcelab_domain::DomainError::Internal(e.to_string()))?
-        .ok_or_else(|| sourcelab_domain::DomainError::NotFound(format!("repository {repo_id:?}")))?;
+        .ok_or_else(|| {
+            sourcelab_domain::DomainError::NotFound(format!("repository {repo_id:?}"))
+        })?;
     Ok(HttpResponse::Ok().json(repo))
 }
 
@@ -131,7 +137,7 @@ pub async fn get_repository(
     path = "/api/v1/repos/{repo_id}",
     tag = "repositories",
     params(
-        ("repo_id" = RepositoryId, Path, description = "Repository ID")
+        ("repo_id" = String, Path, description = "Repository ID")
     ),
     request_body = UpdateRepositoryRequest,
     responses(
@@ -143,19 +149,12 @@ pub async fn get_repository(
 #[patch("/api/v1/repos/{repo_id}")]
 pub async fn update_repository(
     state: web::Data<AppState>,
-    path: web::Path<RepositoryId>,
+    path: web::Path<String>,
     body: web::Json<UpdateRepositoryRequest>,
 ) -> Result<HttpResponse, AppError> {
-    let repo_id = path.into_inner();
+    let repo_id = RepositoryId::from_str(&path.into_inner())
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let req = body.into_inner();
-
-    if req.slug.is_empty() || req.slug.len() > 255 {
-        return Err(sourcelab_domain::DomainError::InvalidOperation(
-            "slug must be between 1 and 255 characters".to_string(),
-        )
-        .into());
-    }
-
     let repo_repo = sourcelab_database::RepositoryRepository::new(state.database.connection());
     let repo = repo_repo
         .update(repo_id, &req.slug, req.visibility)
@@ -170,7 +169,7 @@ pub async fn update_repository(
     path = "/api/v1/repos/{repo_id}",
     tag = "repositories",
     params(
-        ("repo_id" = RepositoryId, Path, description = "Repository ID")
+        ("repo_id" = String, Path, description = "Repository ID")
     ),
     responses(
         (status = 204, description = "Repository deleted"),
@@ -181,9 +180,10 @@ pub async fn update_repository(
 #[delete("/api/v1/repos/{repo_id}")]
 pub async fn delete_repository(
     state: web::Data<AppState>,
-    path: web::Path<RepositoryId>,
+    path: web::Path<String>,
 ) -> Result<HttpResponse, AppError> {
-    let repo_id = path.into_inner();
+    let repo_id = RepositoryId::from_str(&path.into_inner())
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let repo_repo = sourcelab_database::RepositoryRepository::new(state.database.connection());
     repo_repo
         .delete(repo_id)

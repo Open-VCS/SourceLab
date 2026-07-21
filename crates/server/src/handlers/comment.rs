@@ -2,7 +2,8 @@
 
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{CommentId, IssueId, UserId};
+use sourcelab_domain::{CommentId, IssueId};
+use std::str::FromStr;
 use utoipa::ToSchema;
 
 use crate::error::AppError;
@@ -14,7 +15,7 @@ pub struct CreateCommentRequest {
     /// Comment body (markdown).
     pub body: String,
     /// Author user ID.
-    pub author_id: UserId,
+    pub author_id: String,
 }
 
 /// Request body for updating a comment.
@@ -30,7 +31,7 @@ pub struct UpdateCommentRequest {
     path = "/api/v1/issues/{issue_id}/comments",
     tag = "comments",
     params(
-        ("issue_id" = IssueId, Path, description = "Issue ID"),
+        ("issue_id" = String, Path, description = "Issue ID"),
         ("page" = Option<u64>, Query, description = "Page number"),
         ("per_page" = Option<u64>, Query, description = "Items per page")
     ),
@@ -43,10 +44,11 @@ pub struct UpdateCommentRequest {
 #[get("/api/v1/issues/{issue_id}/comments")]
 pub async fn list_comments(
     state: web::Data<AppState>,
-    path: web::Path<IssueId>,
+    path: web::Path<String>,
     query: web::Query<sourcelab_domain::pagination::PaginationParams>,
 ) -> Result<HttpResponse, AppError> {
-    let issue_id = path.into_inner();
+    let issue_id = IssueId::from_str(&path.into_inner())
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let params = query.into_inner();
 
     let comment_repo = sourcelab_database::IssueCommentRepository::new(state.database.connection());
@@ -66,7 +68,8 @@ pub async fn list_comments(
         .take(limit as usize)
         .collect();
 
-    let response = sourcelab_domain::pagination::PaginatedResponse::new(items, total, page, per_page);
+    let response =
+        sourcelab_domain::pagination::PaginatedResponse::new(items, total, page, per_page);
     Ok(HttpResponse::Ok().json(response))
 }
 
@@ -76,7 +79,7 @@ pub async fn list_comments(
     path = "/api/v1/issues/{issue_id}/comments",
     tag = "comments",
     params(
-        ("issue_id" = IssueId, Path, description = "Issue ID")
+        ("issue_id" = String, Path, description = "Issue ID")
     ),
     request_body = CreateCommentRequest,
     responses(
@@ -89,10 +92,11 @@ pub async fn list_comments(
 #[post("/api/v1/issues/{issue_id}/comments")]
 pub async fn create_comment(
     state: web::Data<AppState>,
-    path: web::Path<IssueId>,
+    path: web::Path<String>,
     body: web::Json<CreateCommentRequest>,
 ) -> Result<HttpResponse, AppError> {
-    let issue_id = path.into_inner();
+    let issue_id = IssueId::from_str(&path.into_inner())
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let req = body.into_inner();
 
     if req.body.is_empty() {
@@ -102,9 +106,12 @@ pub async fn create_comment(
         .into());
     }
 
+    let author_id = sourcelab_domain::UserId::from_str(&req.author_id)
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
+
     let comment_repo = sourcelab_database::IssueCommentRepository::new(state.database.connection());
     let comment = comment_repo
-        .create(issue_id, req.author_id, &req.body)
+        .create(issue_id, author_id, &req.body)
         .await
         .map_err(|e| sourcelab_domain::DomainError::Internal(e.to_string()))?;
     Ok(HttpResponse::Created().json(comment))
@@ -116,7 +123,7 @@ pub async fn create_comment(
     path = "/api/v1/comments/{comment_id}",
     tag = "comments",
     params(
-        ("comment_id" = CommentId, Path, description = "Comment ID")
+        ("comment_id" = String, Path, description = "Comment ID")
     ),
     responses(
         (status = 200, description = "Comment found"),
@@ -127,9 +134,10 @@ pub async fn create_comment(
 #[get("/api/v1/comments/{comment_id}")]
 pub async fn get_comment(
     state: web::Data<AppState>,
-    path: web::Path<CommentId>,
+    path: web::Path<String>,
 ) -> Result<HttpResponse, AppError> {
-    let comment_id = path.into_inner();
+    let comment_id = CommentId::from_str(&path.into_inner())
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let comment_repo = sourcelab_database::IssueCommentRepository::new(state.database.connection());
     let comment = comment_repo
         .find_by_id(comment_id)
@@ -147,7 +155,7 @@ pub async fn get_comment(
     path = "/api/v1/comments/{comment_id}",
     tag = "comments",
     params(
-        ("comment_id" = CommentId, Path, description = "Comment ID")
+        ("comment_id" = String, Path, description = "Comment ID")
     ),
     request_body = UpdateCommentRequest,
     responses(
@@ -159,10 +167,11 @@ pub async fn get_comment(
 #[patch("/api/v1/comments/{comment_id}")]
 pub async fn update_comment(
     state: web::Data<AppState>,
-    path: web::Path<CommentId>,
+    path: web::Path<String>,
     body: web::Json<UpdateCommentRequest>,
 ) -> Result<HttpResponse, AppError> {
-    let comment_id = path.into_inner();
+    let comment_id = CommentId::from_str(&path.into_inner())
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let req = body.into_inner();
 
     let comment_repo = sourcelab_database::IssueCommentRepository::new(state.database.connection());
@@ -179,7 +188,7 @@ pub async fn update_comment(
     path = "/api/v1/comments/{comment_id}",
     tag = "comments",
     params(
-        ("comment_id" = CommentId, Path, description = "Comment ID")
+        ("comment_id" = String, Path, description = "Comment ID")
     ),
     responses(
         (status = 204, description = "Comment deleted"),
@@ -190,9 +199,10 @@ pub async fn update_comment(
 #[delete("/api/v1/comments/{comment_id}")]
 pub async fn delete_comment(
     state: web::Data<AppState>,
-    path: web::Path<CommentId>,
+    path: web::Path<String>,
 ) -> Result<HttpResponse, AppError> {
-    let comment_id = path.into_inner();
+    let comment_id = CommentId::from_str(&path.into_inner())
+        .map_err(|e| sourcelab_domain::DomainError::InvalidOperation(e.to_string()))?;
     let comment_repo = sourcelab_database::IssueCommentRepository::new(state.database.connection());
     comment_repo
         .delete(comment_id)

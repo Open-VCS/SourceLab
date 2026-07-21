@@ -119,9 +119,7 @@ impl<'a> MembershipService<'a> {
             .find_by_id(membership_id)
             .await
             .map_err(DomainError::from)?
-            .ok_or_else(|| {
-                DomainError::NotFound(format!("membership {membership_id:?}"))
-            })?;
+            .ok_or_else(|| DomainError::NotFound(format!("membership {membership_id:?}")))?;
 
         // Check caller permission
         let caller_membership = membership_repo
@@ -158,9 +156,7 @@ impl<'a> MembershipService<'a> {
             .find_by_id(membership_id)
             .await
             .map_err(DomainError::from)?
-            .ok_or_else(|| {
-                DomainError::NotFound(format!("membership {membership_id:?}"))
-            })?;
+            .ok_or_else(|| DomainError::NotFound(format!("membership {membership_id:?}")))?;
 
         // Check caller permission
         let caller_membership = membership_repo

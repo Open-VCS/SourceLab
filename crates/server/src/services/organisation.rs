@@ -1,8 +1,8 @@
 //! Organisation service with permission checks.
 
-use sourcelab_database::{Database, OrganisationRepository, MembershipRepository};
+use sourcelab_database::{Database, MembershipRepository, OrganisationRepository};
 use sourcelab_domain::{
-    DomainError, Organisation, OrganisationId, UserId, MembershipRole, Permission,
+    DomainError, MembershipRole, Organisation, OrganisationId, Permission, UserId,
 };
 
 /// Service for organisation operations with permission checks.
@@ -186,9 +186,6 @@ impl<'a> OrganisationService<'a> {
             ));
         }
 
-        org_repo
-            .delete(org_id)
-            .await
-            .map_err(DomainError::from)
+        org_repo.delete(org_id).await.map_err(DomainError::from)
     }
 }

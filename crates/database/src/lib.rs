@@ -5,6 +5,7 @@
 //!
 //! Domain code must not depend on this crate's entity types.
 
+pub mod auth;
 pub mod config;
 pub mod connection;
 pub mod entities;
@@ -12,7 +13,6 @@ pub mod error;
 pub mod health;
 pub mod mapping;
 pub mod repositories;
-pub mod auth;
 
 pub use config::DatabaseConfig;
 pub use connection::Database;
