@@ -30,6 +30,18 @@ macro_rules! branded_id {
             pub const fn as_uuid(&self) -> &Uuid {
                 &self.0
             }
+
+            /// Returns the UUID as a string.
+            #[must_use]
+            pub fn as_str(&self) -> String {
+                self.0.to_string()
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "{}", self.0)
+            }
         }
     };
 }

@@ -12,6 +12,7 @@ pub mod issues;
 pub mod lore;
 pub mod pagination;
 pub mod services;
+pub mod utoipa_impls;
 
 pub use access::{
     Membership, MembershipRole, Organisation, Permission, Project, Repository, RepositoryVisibility,
