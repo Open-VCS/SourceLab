@@ -1,48 +1,60 @@
 # SourceLab
 
-> A hosted and self-managed collaboration platform for Lore repositories.
+SourceLab is a hosted and self-managed web platform for creating, hosting, browsing, and collaborating on Lore repositories.
 
-SourceLab is the web platform for hosting, browsing, reviewing, and managing projects that use Lore.
+SourceLab is designed as one deployable application. The frontend, web API, background jobs, Lore transport endpoints, and Lore repository integration are built and shipped together as one `sourcelab` application.
 
-It provides the surrounding collaboration layer that a source-control system does not need to implement itself: accounts, organisations, permissions, repository pages, issues, reviews, releases, automation, and administration.
+Docker is optional. Developers can run SourceLab natively with SQLite and no external database service.
 
-SourceLab is intended to support both:
+## Supported runtime modes
 
-- **SourceLab Cloud** — a managed hosted service;
-- **SourceLab Self-Managed** — a deployment operated on the user's own infrastructure.
+### Native development
 
-## Project goals
+```text
+SvelteKit development server
+SourceLab Actix Web server
+SQLite database file
+Local Lore repository storage
+```
 
-- Provide first-class hosting for Lore repositories.
-- Preserve Lore's native terminology and behaviour.
-- Offer a polished web interface for files, history, revisions, and changes.
-- Support users, organisations, teams, projects, and repository permissions.
-- Provide issues, change review, releases, webhooks, and automation over time.
-- Make self-hosting, upgrades, backup, restore, and observability core product features.
-- Keep repository-format logic inside Lore rather than duplicating it in SourceLab.
+A root development script should start the frontend and backend together with one command:
 
-## Non-goals
+```bash
+./scripts/dev.sh
+```
 
-The initial releases also do not need to implement a complete DevOps suite, package registry, broad project-management system, or enterprise compliance platform.
+### Lightweight self-hosting
+
+```text
+sourcelab process or container
+├── compiled web interface
+├── Actix Web API
+├── background jobs
+├── Lore transport endpoints
+├── embedded Lore integration
+└── SQLite database file
+```
+
+This mode is intended for a single SourceLab instance serving an individual or small team.
+
+### Hosted and larger deployments
+
+```text
+Docker Compose or native services
+├── sourcelab
+└── PostgreSQL
+```
+
+PostgreSQL is recommended for hosted deployments, larger installations, and any future multi-replica configuration.
+
+A normal deployment must not require separate `sourcelab-web`, `sourcelab-server`, or `lore-server` services.
 
 ## Documentation
 
-- [Product Vision](Docs/PRODUCT_VISION.md)
-- [Technical Overview](Docs/TECHNICAL_OVERVIEW.md)
+- [Product vision](Docs/PRODUCT_VISION.md)
+- [Technical overview](Docs/TECHNICAL_OVERVIEW.md)
 - [Architecture](Docs/ARCHITECTURE.md)
-- [Lore Integration](Docs/LORE_INTEGRATION.md)
-- [Deployment Model](Docs/DEPLOYMENT.md)
-- [Initial Roadmap](Docs/ROADMAP.md)
-- [Agent Implementation Prompt](AGENT_PROMPT.md)
-
-## Repository location
-
-```text
-OpenVCS/SourceLab
-```
-
-The product name is **SourceLab**.
-
-## Status
-
-SourceLab is currently a documentation-only greenfield project. The first implementation milestone is a working vertical slice that can create and browse a real Lore repository through a local self-hosted deployment.
+- [Lore integration](Docs/LORE_INTEGRATION.md)
+- [Deployment and development](Docs/DEPLOYMENT.md)
+- [Roadmap](Docs/ROADMAP.md)
+- [Implementation prompt](AGENT_PROMPT.md)

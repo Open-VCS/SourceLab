@@ -1,220 +1,146 @@
-# SourceLab Lore Integration
+# Lore Integration
 
-## Purpose
+## Goal
 
-SourceLab depends on Lore for all repository-format and source-control behaviour.
+SourceLab uses Lore as its repository engine through a direct, typed integration inside the SourceLab process.
 
-This document defines the boundary between the SourceLab platform and Lore. The goal is to reuse Lore's existing implementation, keep responsibilities clear, and avoid copying repository logic into the web application.
-
-## Design rules
-
-1. Lore is the only repository engine supported by SourceLab.
-2. SourceLab never edits Lore repository internals directly.
-3. Integration contracts are typed and versioned.
-4. Lore identifiers are opaque unless Lore explicitly defines their structure.
-5. Unsupported operations are reported honestly.
-6. Human-readable command output is not a stable integration API.
-7. Real Lore integration tests are required; mocks alone are insufficient.
-
-## Integration discovery
-
-Before implementation, inspect the current Lore project and determine:
-
-- available Rust crates;
-- `loreserver` APIs and protocols;
-- command-line machine-readable output;
-- repository creation and opening APIs;
-- history and revision APIs;
-- tree and file-reading APIs;
-- comparison and change APIs;
-- remote transport support;
-- repository integrity and recovery APIs;
-- compatibility and versioning guarantees.
-
-Record the chosen integration approach in an Architecture Decision Record.
+The target is not a network connection from SourceLab to a separately deployed Lore service.
 
 ## Preferred integration order
 
-Use the first option that provides a stable, maintainable boundary:
+1. Link existing reusable Lore Rust crates directly into SourceLab.
+2. Extract reusable repository and transport crates from `loreserver` and share them between `loreserver` and SourceLab.
+3. Add a typed adapter over stable Lore library APIs.
+4. Temporarily supervise a `loreserver` child process inside the SourceLab container only when direct integration cannot yet be completed.
 
-1. stable Lore Rust crates shared by SourceLab and `loreserver`;
-2. a stable internal `loreserver` API;
-3. a machine-readable Lore command interface;
-4. a minimal new API added to Lore.
+The fourth option is transitional. It must not become the documented default and must not require a separate `lore-server` container.
 
-Do not parse presentation-oriented terminal output.
+## Required operations
 
-## Ownership boundary
-
-### SourceLab supplies
-
-- authenticated user context;
-- repository identity;
-- internal storage identity;
-- permission decision;
-- requested operation;
-- bounded request options;
-- tracing and request identifiers.
-
-### Lore supplies
-
-- repository creation and validation;
-- repository metadata owned by Lore;
-- revision history;
-- revision details;
-- source-tree listings;
-- file contents;
-- comparisons and change sets;
-- remote repository operations;
-- integrity and health results;
-- typed repository errors.
-
-## Required operation set
-
-The initial SourceLab vertical slice needs the following real operations:
+The integration should expose typed operations for:
 
 - create repository;
 - open repository;
+- validate repository;
 - delete repository safely;
-- inspect repository health;
-- list repository root and nested paths;
-- read a file at a selected repository state;
-- list revision history;
+- list history;
 - retrieve a revision;
-- compare two repository states;
-- expose the supported Lore remote access workflow.
+- browse a tree;
+- read a file;
+- compare repository states;
+- run integrity checks;
+- expose supported Lore remote operations.
 
-Operations that Lore does not yet support should return a clear typed unsupported error and remain disabled in the interface.
-
-## Conceptual Rust contract
-
-The final API should follow existing Lore types where practical. A conceptual SourceLab-facing service may resemble:
+## Example boundary
 
 ```rust
 pub trait LoreRepositoryService {
     async fn create_repository(
         &self,
-        location: RepositoryLocation,
-        options: CreateRepositoryOptions,
-    ) -> Result<RepositorySummary, LoreIntegrationError>;
+        location: &RepositoryLocation,
+    ) -> Result<RepositoryInfo, LoreIntegrationError>;
 
-    async fn repository_health(
+    async fn history(
         &self,
-        location: RepositoryLocation,
-    ) -> Result<RepositoryHealth, LoreIntegrationError>;
-
-    async fn list_history(
-        &self,
-        location: RepositoryLocation,
+        repository: &RepositoryHandle,
         query: HistoryQuery,
     ) -> Result<HistoryPage, LoreIntegrationError>;
 
-    async fn get_revision(
+    async fn revision(
         &self,
-        location: RepositoryLocation,
+        repository: &RepositoryHandle,
         selector: RevisionSelector,
     ) -> Result<Revision, LoreIntegrationError>;
 
-    async fn read_tree(
+    async fn tree(
         &self,
-        location: RepositoryLocation,
+        repository: &RepositoryHandle,
         selector: RevisionSelector,
         path: RepositoryPath,
     ) -> Result<TreeListing, LoreIntegrationError>;
 
-    async fn read_file(
+    async fn file(
         &self,
-        location: RepositoryLocation,
+        repository: &RepositoryHandle,
         selector: RevisionSelector,
         path: RepositoryPath,
     ) -> Result<FileContent, LoreIntegrationError>;
 
     async fn compare(
         &self,
-        location: RepositoryLocation,
+        repository: &RepositoryHandle,
         base: RevisionSelector,
         head: RevisionSelector,
     ) -> Result<ChangeSet, LoreIntegrationError>;
 }
 ```
 
-This sketch is not authoritative over Lore's existing domain model. Prefer native Lore types and terminology after inspecting the implementation.
+The exact API should follow Lore’s real domain rather than forcing this sketch unchanged.
 
-## Execution model
+## Transport integration
 
-Lore operations may run:
+Lore clients must connect to endpoints authenticated and authorised by SourceLab.
 
-- inside the SourceLab process through stable Lore crates; or
-- in a separate Lore service through a typed internal API.
+SourceLab owns:
 
-A separate process is preferred when it provides meaningful benefits:
+- account authentication;
+- tokens and keys;
+- repository lookup;
+- read and write permission checks;
+- audit records;
+- public endpoint configuration.
 
-- transport handling;
-- crash isolation;
-- resource limits;
-- independent repository maintenance;
-- separation of filesystem permissions;
-- compatibility with the existing `loreserver` design.
+Lore owns:
 
-Do not add a network boundary merely for architectural fashion.
+- protocol semantics;
+- repository validation;
+- update application;
+- repository integrity.
 
-## Repository identity
-
-SourceLab stores a generated repository identifier and maps it to an allocated storage directory.
-
-User-controlled organisation, project, and repository names remain metadata. They must not become raw filesystem paths.
-
-Lore receives only validated, internally allocated repository locations.
+Where possible, expose Lore transport handlers as reusable Rust components called by the SourceLab process.
 
 ## Error model
 
-The integration should distinguish at least:
+Return typed errors for at least:
 
 - repository not found;
 - invalid repository state;
 - invalid revision selector;
 - invalid repository path;
 - unsupported operation;
-- incompatible integration version;
-- repository locked or busy;
+- repository busy or locked;
 - integrity failure;
 - storage failure;
 - resource limit exceeded;
-- transient service unavailable;
+- incompatible Lore version;
 - internal Lore failure.
 
-Errors returned to users must be safe and useful. Internal diagnostics should retain enough context for logs and traces without exposing secrets or physical storage paths.
+Do not expose physical paths or sensitive internal diagnostics to users.
 
 ## Compatibility
 
-SourceLab and Lore integration versions must be checked during startup and health checks.
+SourceLab should record and report the active Lore integration version.
 
-The system should:
+Startup and readiness checks should reject incompatible versions rather than failing during repository requests.
 
-- advertise supported integration versions;
-- reject known-unsafe combinations;
-- record the active Lore version in diagnostics and backups;
-- test upgrades against representative repositories;
-- document breaking changes.
+Backups should record both SourceLab and Lore versions.
 
-## Integration tests
+## Testing
 
-Tests must use real Lore repositories and cover:
+Integration tests must use real Lore repositories and cover:
 
-- create and reopen;
-- write or import representative content;
-- list history;
-- retrieve revisions;
-- browse nested trees;
-- read text and binary files;
-- compare revisions;
+- creation and reopening;
+- representative repository changes;
+- history and revision retrieval;
+- nested tree browsing;
+- text and binary file reads;
+- comparisons;
 - invalid selectors;
-- invalid and traversal paths;
-- malformed repository data;
-- stable identifiers;
-- concurrent read behaviour;
-- process or service restart;
+- traversal attempts;
+- malformed repositories;
+- concurrent reads;
+- process restart;
 - cleanup after failed creation;
 - backup and restore.
 
-A mocked Lore interface may support SourceLab unit tests, but it is not evidence that the integration works.
+Mocks are useful for SourceLab unit tests but do not prove the Lore integration works.

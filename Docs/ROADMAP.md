@@ -17,11 +17,13 @@ Build an excellent Lore repository-hosting platform before expanding into a broa
 
 - Architecture Decision Records.
 - Minimal Actix Web backend.
-- Minimal SvelteKit frontend.
-- PostgreSQL connection and migrations.
+- Minimal SvelteKit frontend compiled to static assets and served by Actix Web.
+- Single SourceLab application image containing the frontend, backend, jobs, Lore transport, and Lore integration.
+- SQLite and PostgreSQL connections and migrations.
 - Real Lore integration spike.
 - Basic page that opens a Lore repository and lists its root tree.
-- Docker Compose development environment.
+- Native SQLite development environment with a one-command startup script.
+- Optional Docker Compose deployment environment.
 
 ### Exit criteria
 
@@ -45,7 +47,8 @@ A real Lore repository can be created, reopened, browsed, queried for history, a
 - Revision comparison.
 - Repository visibility and permissions.
 - Access-token or transport-credential management.
-- Docker Compose deployment.
+- Native and Docker deployment paths.
+- SQLite single-node and PostgreSQL deployment profiles.
 - Backup and restore tooling.
 
 ### Exit criteria
@@ -126,11 +129,11 @@ The following remain deferred until repository hosting is stable:
 2. Record the Lore integration decision in an ADR.
 3. Create the SourceLab Cargo workspace and Actix Web server.
 4. Create the SvelteKit frontend.
-5. Add PostgreSQL migrations and project metadata.
+5. Add SQLite and PostgreSQL migrations and project metadata.
 6. Implement repository storage allocation and path safety.
 7. Implement real Lore repository creation and opening.
 8. Implement Lore tree, file, history, revision, and comparison operations.
 9. Create the first repository browser page.
-10. Write the Docker Compose development environment.
+10. Write the native SQLite development workflow and optional Docker deployment profiles.
 11. Add integration tests using real Lore repositories.
 12. Implement authentication and repository permissions.

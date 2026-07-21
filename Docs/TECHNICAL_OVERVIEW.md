@@ -1,205 +1,202 @@
 # SourceLab Technical Overview
 
-## Overview
+## Purpose
 
-SourceLab is a web platform built around a direct, versioned integration with Lore.
+SourceLab is the web hosting and collaboration platform for Lore repositories.
 
-The system separates five concerns:
+It provides user accounts, organisations, projects, repository browsing, permissions, issues, reviews, releases, administration, and operational tooling around Lore.
 
-1. web presentation;
-2. application and collaboration services;
-3. Lore repository operations;
-4. metadata persistence;
-5. repository and artefact storage.
-
-```text
-Browser
-   │
-   ▼
-SourceLab Web
-   │ HTTPS
-   ▼
-SourceLab Server
-   ├── Identity and access
-   ├── Organisations and projects
-   ├── Issues and review
-   ├── Repository orchestration
-   ├── Webhooks and events
-   └── Administration
-            │
-            ▼
-     Lore Integration
-            │
-            ▼
-   Lore repositories
-```
-
-## Proposed technology stack
+## Technology stack
 
 ### Backend
 
-- **Language:** Rust
-- **HTTP framework:** Actix Web
-- **Async runtime:** Tokio
-- **Database access:** SQLx
-- **Primary database:** PostgreSQL
-- **API style:** REST with OpenAPI documentation
-- **Background jobs:** PostgreSQL-backed queue initially
-- **Logging and tracing:** `tracing` ecosystem
-
-Actix Web is preferred because it is mature, performant, and familiar to the maintainers.
+- Rust
+- Actix Web
+- Tokio
+- SQLx
+- SQLite and PostgreSQL
+- OpenAPI
+- tracing and structured logs
 
 ### Frontend
 
-- **Language:** TypeScript
-- **Framework:** SvelteKit
-- **Rendering:** server-side rendering where useful
-- **API client:** generated or strongly typed from the OpenAPI contract
+- SvelteKit
+- TypeScript
+- strongly typed API models
+- static production output served by Actix Web
+- Vite development server for native hot reloading
 
-The frontend must not implement repository logic. Repository data and operations come from SourceLab's API.
+### Repository engine
 
-### Lore integration
+- reusable Lore Rust crates linked into SourceLab;
+- typed in-process integration;
+- real Lore repositories in persistent storage.
 
-Prefer the first viable option in this order:
+## Single application design
 
-1. a stable Lore Rust library;
-2. a stable Lore server API;
-3. a machine-readable Lore command interface;
-4. a small versioned API added to Lore.
+SourceLab has one production application binary and one application image.
 
-The initial implementation must inspect the current Lore and `loreserver` code before locking the integration method.
+```text
+SourceLab binary
+├── HTTP server
+├── frontend asset server
+├── REST API
+├── authentication and permissions
+├── organisations and projects
+├── repository orchestration
+├── issues and collaboration
+├── background jobs
+├── Lore transport endpoints
+└── Lore integration
+```
 
-Human-readable command output must not be treated as a stable API.
+The production frontend is compiled and packaged with the Rust application. During native development, the SvelteKit development server may run beside the Rust server for hot reloading; this does not create an additional production service.
 
-### Storage
+## Database support
 
-- **Metadata:** PostgreSQL
-- **Lore repositories:** dedicated filesystem storage managed through Lore
-- **Attachments and artefacts:** filesystem initially, S3-compatible storage later
-- **Temporary work:** dedicated bounded temporary directory
+SourceLab supports two SQL backends.
+
+### SQLite
+
+SQLite is the default for:
+
+- native development;
+- tests that do not specifically require PostgreSQL;
+- lightweight single-node self-hosting.
+
+SQLite must be configured with:
+
+- foreign keys enabled;
+- WAL journal mode;
+- a sensible busy timeout;
+- one SourceLab application instance writing to the database file.
+
+SQLite must not be used for multi-replica deployments or storage on an unsafe network filesystem.
+
+### PostgreSQL
+
+PostgreSQL is recommended for:
+
+- SourceLab Cloud;
+- larger teams;
+- high write concurrency;
+- external database operations and managed backups;
+- future multi-replica deployments.
+
+### Backend selection
+
+Select the backend using `SOURCELAB_DATABASE_URL`:
+
+```text
+sqlite://./.data/sourcelab.db?mode=rwc
+postgres://sourcelab:password@localhost/sourcelab
+```
+
+The database layer must isolate backend-specific SQL. Route handlers and domain services must not branch directly on the database type.
+
+Maintain separate migration sets where dialect differences require them:
+
+```text
+migrations/
+├── sqlite/
+└── postgres/
+```
+
+Both backends must implement the same application-level schema and behaviour. CI must run migrations and integration tests against both.
+
+Prefer portable application-generated identifiers and types. Avoid PostgreSQL-only schema features in shared domain models unless a backend-specific representation is deliberately implemented.
+
+## Lore boundary
+
+SourceLab calls Lore through a typed Rust API for:
+
+- repository creation;
+- repository opening and validation;
+- history;
+- revisions;
+- directory trees;
+- file content;
+- comparisons;
+- integrity checks;
+- supported remote operations.
+
+Lore identifiers remain opaque to SourceLab unless Lore explicitly defines their structure.
+
+SourceLab does not parse repository files or duplicate Lore algorithms.
 
 ## Application modules
 
-A modular monolith is the recommended starting point.
+Suggested Rust modules or crates:
 
 ```text
-sourcelab-server
-├── api
-├── auth
-├── users
-├── organisations
-├── projects
-├── repositories
-├── collaboration
-├── lore
-├── jobs
-├── storage
-└── database
+apps/server
+crates/domain
+crates/database
+crates/auth
+crates/lore-integration
+crates/storage
+crates/jobs
 ```
 
-The Lore service may run separately when required for transport handling, fault isolation, or native repository execution. Ordinary SourceLab modules should remain in one application until real operational pressure justifies separation.
+Suggested frontend location:
 
-## Core domain concepts
+```text
+apps/web
+```
 
-SourceLab should model concepts that are meaningful for Lore rather than an imagined lowest common denominator.
+This structure is a monorepo and modular monolith, not a set of independently deployed services.
 
-| Concept | Meaning |
-|---|---|
-| Project | A collaboration space containing a Lore repository and project features |
-| Repository | A hosted Lore repository |
-| Revision | A Lore historical revision |
-| Reference | A Lore-supported named or movable historical pointer, when applicable |
-| Tree | A directory-like view of repository contents |
-| Change Set | Changes reported by Lore between repository states |
-| Change Request | A proposal to integrate or accept changes using supported Lore operations |
-| Release | A named published project version with optional artefacts |
+## API
 
-Exact naming should follow Lore's current terminology after the integration audit.
+Use versioned routes such as:
 
-## Service boundaries
+```text
+/api/v1/auth
+/api/v1/users
+/api/v1/organisations
+/api/v1/projects
+/api/v1/repositories
+/api/v1/issues
+/api/v1/jobs
+/api/v1/admin
+```
 
-### Identity and access
+Lore transport endpoints may use separate route prefixes or ports where required by the protocol, but they are served by the same SourceLab process.
 
-Responsible for:
+## Data ownership
 
-- local accounts;
-- sessions and access tokens;
-- organisations and teams;
-- role and permission evaluation.
+The configured SQL backend stores application metadata.
 
-### Project and repository service
+Lore owns repository contents under the repository root.
 
-Responsible for:
+SourceLab stores an internal repository identifier and resolves it to a protected physical location. User-facing names are never physical paths.
 
-- project lifecycle;
-- repository metadata;
-- storage allocation;
-- permission checks;
-- dispatching repository operations to Lore;
-- exposing repository results through the public API.
+## Authentication and permissions
 
-### Collaboration service
+Initial roles:
 
-Responsible for:
+- Guest;
+- Reporter;
+- Developer;
+- Maintainer;
+- Owner.
 
-- issues;
-- comments;
-- labels;
-- change requests;
-- reviews;
-- releases;
-- notifications.
+All access checks happen in backend policy services. Frontend controls only reflect permissions; they do not enforce them.
 
-### Event and job service
+## Background work
 
-Responsible for:
+A database-backed job queue may run inside the SourceLab process.
 
-- audit events;
-- webhook delivery;
-- activity feeds;
-- background jobs;
-- retries and failure reporting.
+The job implementation must support both SQLite and PostgreSQL. PostgreSQL-specific concurrency mechanisms may be used only behind the database abstraction.
 
-### Lore integration service
+Jobs cover slow or recoverable work such as repository creation, deletion, import, integrity checks, archives, and webhooks.
 
-Responsible for:
+## Build output
 
-- integration-version checks;
-- repository creation and opening;
-- tree, file, history, revision, and comparison operations;
-- remote transport integration;
-- repository integrity and health reporting;
-- typed translation of Lore errors into SourceLab API errors.
+The production build produces:
 
-## API principles
+1. compiled frontend assets;
+2. one `sourcelab` Rust binary;
+3. one runtime image containing both when Docker is used.
 
-- The public API should expose SourceLab and Lore concepts clearly.
-- Lore identifiers must be treated as opaque unless Lore explicitly defines their structure.
-- Long-running repository operations should return observable job records.
-- Error responses should distinguish validation, permission, repository, Lore-integration, and operational failures.
-- Internal Lore integration contracts should be versioned separately from the public API.
-- Physical repository paths must never be exposed through public APIs.
-
-## Security principles
-
-- Repository storage paths are generated internally.
-- User-controlled path fragments never become physical repository paths.
-- Lore operations run with the least privilege practical.
-- The main API process must not construct shell command strings from user input.
-- Authentication, authorisation, repository visibility, and transport permissions are checked independently.
-- Secrets are stored outside repository data.
-- Diff, archive, upload, and syntax-rendering operations have resource limits.
-- Administrative and destructive actions are auditable.
-
-## Observability
-
-The initial system should provide:
-
-- structured logs;
-- request tracing;
-- Lore-operation timings;
-- background-job state;
-- repository storage metrics;
-- application health and readiness endpoints;
-- Lore integration health;
-- audit logs for administrative actions.
+The production build does not produce separate web, API, and Lore service images.
