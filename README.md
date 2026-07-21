@@ -1,45 +1,48 @@
 # SourceLab
 
-> A VCS-agnostic software collaboration platform for hosting, reviewing, and managing source repositories.
+> A hosted and self-managed collaboration platform for Lore repositories.
 
-SourceLab is a hosted and self-managed development platform intended to support multiple version-control systems through a common provider architecture. Git and Lore are the initial targets, with room for additional systems where their concepts can be represented cleanly.
+SourceLab is the web platform for hosting, browsing, reviewing, and managing projects that use Lore.
 
-SourceLab belongs under the OpenVCS GitHub organisation, but remains a separate product:
+It provides the surrounding collaboration layer that a source-control system does not need to implement itself: accounts, organisations, permissions, repository pages, issues, reviews, releases, automation, and administration.
 
-- **OpenVCS** — a VCS-agnostic desktop client.
-- **SourceLab** — a VCS-agnostic web hosting and collaboration platform.
-- **Lore** — a version-control system supported by both products.
+SourceLab is intended to support both:
+
+- **SourceLab Cloud** — a managed hosted service;
+- **SourceLab Self-Managed** — a deployment operated on the user's own infrastructure.
 
 ## Project goals
 
-- Host repositories from more than one VCS.
-- Provide a consistent web experience without pretending every VCS behaves identically.
-- Support both self-hosted installations and a managed SaaS service.
-- Keep VCS-specific logic isolated behind provider interfaces.
-- Offer modern collaboration features such as issues, change review, releases, automation, and access control.
-- Avoid making Git-specific assumptions part of the core domain model.
+- Provide first-class hosting for Lore repositories.
+- Preserve Lore's native terminology and behaviour.
+- Offer a polished web interface for files, history, revisions, and changes.
+- Support users, organisations, teams, projects, and repository permissions.
+- Provide issues, change review, releases, webhooks, and automation over time.
+- Make self-hosting, upgrades, backup, restore, and observability core product features.
+- Keep repository-format logic inside Lore rather than duplicating it in SourceLab.
 
 ## Non-goals
 
-The first releases are not intended to reproduce every GitLab feature. In particular, the project should not begin with a full CI/CD platform, package registry, enterprise compliance suite, or project-management system.
+The initial releases also do not need to implement a complete DevOps suite, package registry, broad project-management system, or enterprise compliance platform.
 
 ## Documentation
 
-- [Product Vision](PRODUCT_VISION.md)
-- [Technical Overview](TECHNICAL_OVERVIEW.md)
-- [Architecture](ARCHITECTURE.md)
-- [VCS Provider Model](VCS_PROVIDER_MODEL.md)
-- [Deployment Model](DEPLOYMENT.md)
-- [Initial Roadmap](ROADMAP.md)
+- [Product Vision](Docs/PRODUCT_VISION.md)
+- [Technical Overview](Docs/TECHNICAL_OVERVIEW.md)
+- [Architecture](Docs/ARCHITECTURE.md)
+- [Lore Integration](Docs/LORE_INTEGRATION.md)
+- [Deployment Model](Docs/DEPLOYMENT.md)
+- [Initial Roadmap](Docs/ROADMAP.md)
+- [Agent Implementation Prompt](AGENT_PROMPT.md)
 
-## Proposed repository location
+## Repository location
 
 ```text
 OpenVCS/SourceLab
 ```
 
-The application and documentation should use the product name **SourceLab**, not **OpenVCS SourceLab**.
+The product name is **SourceLab**.
 
 ## Status
 
-SourceLab is currently a project concept and architectural proposal. Interfaces, implementation language, storage layout, and deployment details remain subject to change until an initial prototype validates the design.
+SourceLab is currently a documentation-only greenfield project. The first implementation milestone is a working vertical slice that can create and browse a real Lore repository through a local self-hosted deployment.

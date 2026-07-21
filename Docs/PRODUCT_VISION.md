@@ -2,124 +2,130 @@
 
 ## Summary
 
-SourceLab is a VCS-agnostic source-hosting and software-collaboration platform available as both a managed SaaS service and a self-hosted application.
+SourceLab is a source-hosting and software-collaboration platform built specifically for Lore.
 
-Its defining feature is not simply support for several repository formats. SourceLab is designed so that Git is one provider rather than the assumption around which the entire product is built.
+It is available as both a managed service and a self-hosted application. The same core product should power both deployment forms.
+
+SourceLab does not attempt to hide Lore behind generic source-control terminology. Its purpose is to give Lore a first-class web home and collaboration workflow.
 
 ## Problem
 
-Most modern source-hosting platforms are structurally Git platforms. Other version-control systems are either unsupported, treated as import formats, or forced through Git-shaped workflows.
+Lore can provide repository storage, history, revisions, and remote source-control operations, but a complete team workflow needs more than the repository engine alone.
 
-That creates several limitations:
+Teams also need:
 
-- New VCS projects must build their own hosting and collaboration tools.
-- Teams cannot use a single platform across multiple VCS technologies.
-- Web interfaces often expose Git-specific concepts as universal concepts.
-- Alternative VCS designs are pressured to imitate Git merely to gain tooling support.
+- repository discovery and administration;
+- browser-based source viewing;
+- accounts, organisations, teams, and permissions;
+- project discussion and issue tracking;
+- change review and collaboration;
+- releases and downloadable artefacts;
+- webhooks, automation, auditability, backup, and operational tooling.
+
+Building these concerns directly into Lore would unnecessarily couple the repository engine to a large web application. SourceLab supplies that platform layer while Lore remains responsible for source-control behaviour.
 
 ## Product proposition
 
-SourceLab provides common development-platform features across multiple VCS providers while allowing provider-specific features to remain visible.
+SourceLab provides:
 
-The platform should offer a familiar experience for:
-
+- hosted Lore repositories;
 - repository creation and administration;
-- source browsing;
-- revision history;
-- branch, bookmark, channel, or equivalent reference views;
-- change comparison and review;
-- issues and project discussion;
-- releases and downloadable artefacts;
-- users, teams, organisations, and permissions;
-- webhooks and automation.
+- source-tree and file browsing;
+- history and revision views;
+- revision comparison and change review;
+- project issues and discussion;
+- users, organisations, teams, and access control;
+- releases and artefacts;
+- webhooks and automation;
+- supported self-hosting;
+- a managed hosted service.
 
 ## Product relationship
 
-SourceLab may live in the same GitHub organisation as OpenVCS, but the products have separate responsibilities.
-
 | Product | Responsibility |
 |---|---|
-| OpenVCS | Local, desktop interaction with supported VCS tools and repositories |
-| SourceLab | Hosted and self-managed repository collaboration |
-| Lore | A version-control system and one SourceLab provider |
+| Lore | Repository format, history, revisions, change operations, and remote source-control behaviour |
+| SourceLab | Hosting, web experience, collaboration, identity, permissions, administration, and operations |
+| OpenVCS | Optional local desktop client for working with Lore repositories |
 
-No SourceLab component should require the OpenVCS desktop application.
+SourceLab must not depend on the OpenVCS desktop application.
+
+SourceLab should integrate with stable Lore libraries or Lore server APIs rather than reimplementing Lore internals.
 
 ## Target users
 
 ### Individual developers
 
-Developers who want a lightweight self-hosted forge without being restricted to Git.
+Developers who want a hosted or private web home for their Lore projects.
 
 ### Small teams
 
-Teams that need repositories, issues, review workflows, releases, and access control in one service.
+Teams that need repositories, permissions, issues, reviews, and releases in one service.
 
-### VCS authors
+### Self-hosters
 
-Version-control projects that need a reusable hosting platform instead of building an entire web forge from scratch.
+Users and organisations that want control over repository storage, backups, upgrades, and access policy.
 
-### Organisations
+### Hosted-service users
 
-Companies that need self-managed repository hosting, central authentication, auditability, and control over storage location.
+Teams that want the SourceLab experience without operating their own infrastructure.
 
 ## Product principles
 
-### VCS capability over false uniformity
+### Lore is first-class
 
-SourceLab should expose a common experience where concepts genuinely overlap. It should not erase meaningful differences between providers.
+SourceLab should use Lore's real concepts and strengths rather than forcing them into an artificial compatibility model.
+
+### Clear ownership boundaries
+
+Lore owns repository behaviour. SourceLab owns hosting and collaboration. Shared contracts should remain explicit and versioned.
 
 ### Self-hosting is a first-class product
 
-The self-hosted edition must not be treated as a crippled export of the SaaS service. Installation, upgrades, backup, restore, and observability are core product features.
+Installation, upgrades, backup, restore, configuration, and observability are product features rather than afterthoughts.
 
-### The core remains provider-neutral
+### One core product
 
-Core services should operate on SourceLab domain concepts and capability declarations rather than importing Git terminology into every layer.
+The hosted and self-managed forms should share one core codebase. Operational services may differ, but collaboration fundamentals should not be artificially restricted.
 
-### Sensible initial scope
+### Build a useful forge before a broad platform
 
-The first useful release should be closer to an early Gitea-style forge than a complete GitLab replacement.
-
-### Extensibility without uncontrolled plugins
-
-Providers require stable contracts, compatibility tests, and explicit security boundaries. Extensibility should not mean arbitrary in-process code with unrestricted access.
+The first release should solve repository hosting and normal team collaboration well before adding a large automation or enterprise feature set.
 
 ## Initial product scope
 
-The first public milestone should support:
+The first useful milestone should support:
 
-- user accounts;
+- local user accounts;
 - organisations and teams;
-- Git repository hosting;
-- Lore repository hosting;
+- projects and Lore repositories;
 - repository creation and deletion;
-- clone, fetch, and push endpoints;
-- repository file browsing;
-- revision history;
-- revision and diff views;
-- basic issues;
-- provider capability display;
+- supported Lore remote operations;
+- repository tree and file browsing;
+- history and revision views;
+- revision comparison;
+- repository visibility and permissions;
+- basic issues and comments;
 - Docker-based self-hosting;
-- a simple hosted deployment path.
+- backup and restore;
+- a straightforward hosted deployment path.
 
 ## Future scope
 
 Potential later capabilities include:
 
-- change requests across supported providers;
-- inline code review;
-- CI runners and pipelines;
-- package and artefact registries;
-- project boards;
-- wikis;
-- code search;
-- mirroring and migration;
-- enterprise identity and compliance controls;
-- additional VCS providers.
+- change requests;
+- inline review comments;
+- protected lines of development or equivalent Lore policies;
+- notifications and activity feeds;
+- webhooks;
+- release management;
+- automation runners;
+- artefact storage;
+- project boards and milestones;
+- source search and indexing;
+- enterprise identity and compliance controls.
 
 ## Positioning
 
-A concise product description:
-
-> SourceLab is a VCS-agnostic development platform for hosting, reviewing, and managing software projects, available as both a hosted service and a self-managed deployment.
+> SourceLab is the hosted and self-managed collaboration platform for Lore repositories.

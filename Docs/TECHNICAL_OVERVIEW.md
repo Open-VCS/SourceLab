@@ -2,13 +2,13 @@
 
 ## Overview
 
-SourceLab is a multi-service web platform built around a provider-neutral application core and a set of VCS adapters.
+SourceLab is a web platform built around a direct, versioned integration with Lore.
 
 The system separates five concerns:
 
 1. web presentation;
 2. application and collaboration services;
-3. VCS-provider integration;
+3. Lore repository operations;
 4. metadata persistence;
 5. repository and artefact storage.
 
@@ -16,167 +16,69 @@ The system separates five concerns:
 Browser
    │
    ▼
-Web Frontend
+SourceLab Web
    │ HTTPS
    ▼
-SourceLab API
+SourceLab Server
    ├── Identity and access
    ├── Organisations and projects
    ├── Issues and review
    ├── Repository orchestration
    ├── Webhooks and events
-   └── Provider registry
+   └── Administration
             │
             ▼
-      VCS Provider Layer
-       ├── Git provider
-       ├── Lore provider
-       └── Future providers
+     Lore Integration
             │
             ▼
-Repository Storage
+   Lore repositories
 ```
 
 ## Proposed technology stack
-
-The stack below is a recommendation rather than a locked decision.
 
 ### Backend
 
 - **Language:** Rust
 - **HTTP framework:** Actix Web
-- **Async runtime:** Tokio (used by Actix Web)
+- **Async runtime:** Tokio
 - **Database access:** SQLx
-- **API style:** REST initially, with event streams or WebSockets where useful
-- **Background jobs:** database-backed queue initially; dedicated broker only when required
+- **Primary database:** PostgreSQL
+- **API style:** REST with OpenAPI documentation
+- **Background jobs:** PostgreSQL-backed queue initially
+- **Logging and tracing:** `tracing` ecosystem
 
-Rust is a strong fit because Lore and parts of the wider OpenVCS ecosystem already use it, and repository-hosting services benefit from predictable performance and memory safety. Actix Web is preferred for the HTTP layer because it is mature, performant, and aligns with the project maintainers' existing experience.
+Actix Web is preferred because it is mature, performant, and familiar to the maintainers.
 
 ### Frontend
 
 - **Language:** TypeScript
-- **Framework:** SvelteKit or React
-- **Rendering:** server-side rendering for public repository pages where practical
-- **API client:** generated from an OpenAPI specification
+- **Framework:** SvelteKit
+- **Rendering:** server-side rendering where useful
+- **API client:** generated or strongly typed from the OpenAPI contract
 
-The frontend must not contain repository logic. It presents capability-aware views based on API responses.
+The frontend must not implement repository logic. Repository data and operations come from SourceLab's API.
 
-### Data services
+### Lore integration
 
-- **Primary database:** PostgreSQL
-- **Development database:** PostgreSQL in containers; SQLite only for isolated tests or an intentionally limited single-user mode
-- **Cache:** optional Redis-compatible service when scale justifies it
-- **Object storage:** filesystem by default, S3-compatible storage as an alternative
+Prefer the first viable option in this order:
 
-### Deployment
+1. a stable Lore Rust library;
+2. a stable Lore server API;
+3. a machine-readable Lore command interface;
+4. a small versioned API added to Lore.
 
-- Docker Compose for initial self-hosting.
-- Rootless container support where practical.
-- Kubernetes manifests or Helm only after the operational model stabilises.
+The initial implementation must inspect the current Lore and `loreserver` code before locking the integration method.
 
-## Core domain concepts
+Human-readable command output must not be treated as a stable API.
 
-The application core should use neutral names.
+### Storage
 
-| Core concept | Meaning |
-|---|---|
-| Repository | A hosted source repository managed by a provider |
-| Revision | An immutable historical state or change identifier |
-| Reference | A named or movable pointer supported by a provider |
-| Tree | A directory-like view of repository content |
-| Change Set | A provider-reported set of changes between revisions |
-| Change Request | A proposal to integrate one line of development into another |
-| Release | A named published project version with optional artefacts |
-| Capability | A declared feature supported by a provider or repository |
+- **Metadata:** PostgreSQL
+- **Lore repositories:** dedicated filesystem storage managed through Lore
+- **Attachments and artefacts:** filesystem initially, S3-compatible storage later
+- **Temporary work:** dedicated bounded temporary directory
 
-Provider-specific vocabulary may still be shown in the user interface. For example, a Git provider may label a reference as a branch or tag, while Lore may expose its own terminology.
-
-## Service boundaries
-
-### Identity service
-
-Responsible for:
-
-- local accounts;
-- sessions and tokens;
-- external identity providers;
-- organisation and team membership;
-- role and permission evaluation.
-
-### Repository service
-
-Responsible for:
-
-- repository lifecycle;
-- provider selection;
-- storage allocation;
-- repository metadata;
-- clone and push endpoint routing;
-- provider operation orchestration.
-
-### Collaboration service
-
-Responsible for:
-
-- issues;
-- comments;
-- change requests;
-- reviews;
-- labels;
-- milestones;
-- notifications.
-
-### Event service
-
-Responsible for:
-
-- audit events;
-- webhook delivery;
-- activity feeds;
-- internal asynchronous work.
-
-### Provider service
-
-Responsible for:
-
-- provider registration;
-- capability negotiation;
-- provider health;
-- operation dispatch;
-- compatibility-version checks.
-
-## API principles
-
-- Public APIs should expose SourceLab domain concepts.
-- Provider-specific data should live in explicit extension objects.
-- Every repository response should include provider identity and capabilities.
-- Unsupported operations should return structured capability errors, not generic failures.
-- Long-running repository tasks should return job identifiers and observable progress.
-- Internal provider APIs should be versioned independently from the public API.
-
-## Security principles
-
-- Repository processes run with the least privilege possible.
-- Provider operations must not execute arbitrary user-controlled commands in the main API process.
-- Storage paths are generated internally and never accepted directly from clients.
-- Authentication, authorisation, repository visibility, and transport permissions are checked independently.
-- Secrets are stored outside repository data and encrypted where appropriate.
-- Webhook delivery must protect against server-side request forgery.
-- Archive extraction, diff generation, and syntax rendering require resource limits.
-
-## Observability
-
-The initial system should provide:
-
-- structured logs;
-- request tracing;
-- provider-operation timings;
-- queue depth and job-failure metrics;
-- repository storage metrics;
-- health and readiness endpoints;
-- audit logs for administrative actions.
-
-## Initial implementation shape
+## Application modules
 
 A modular monolith is the recommended starting point.
 
@@ -184,13 +86,120 @@ A modular monolith is the recommended starting point.
 sourcelab-server
 ├── api
 ├── auth
+├── users
 ├── organisations
+├── projects
 ├── repositories
 ├── collaboration
-├── providers
+├── lore
 ├── jobs
 ├── storage
 └── database
 ```
 
-Provider workers may run as separate processes from the beginning if isolation requires it. Other service boundaries should remain modules until real scaling or deployment pressure justifies splitting them.
+The Lore service may run separately when required for transport handling, fault isolation, or native repository execution. Ordinary SourceLab modules should remain in one application until real operational pressure justifies separation.
+
+## Core domain concepts
+
+SourceLab should model concepts that are meaningful for Lore rather than an imagined lowest common denominator.
+
+| Concept | Meaning |
+|---|---|
+| Project | A collaboration space containing a Lore repository and project features |
+| Repository | A hosted Lore repository |
+| Revision | A Lore historical revision |
+| Reference | A Lore-supported named or movable historical pointer, when applicable |
+| Tree | A directory-like view of repository contents |
+| Change Set | Changes reported by Lore between repository states |
+| Change Request | A proposal to integrate or accept changes using supported Lore operations |
+| Release | A named published project version with optional artefacts |
+
+Exact naming should follow Lore's current terminology after the integration audit.
+
+## Service boundaries
+
+### Identity and access
+
+Responsible for:
+
+- local accounts;
+- sessions and access tokens;
+- organisations and teams;
+- role and permission evaluation.
+
+### Project and repository service
+
+Responsible for:
+
+- project lifecycle;
+- repository metadata;
+- storage allocation;
+- permission checks;
+- dispatching repository operations to Lore;
+- exposing repository results through the public API.
+
+### Collaboration service
+
+Responsible for:
+
+- issues;
+- comments;
+- labels;
+- change requests;
+- reviews;
+- releases;
+- notifications.
+
+### Event and job service
+
+Responsible for:
+
+- audit events;
+- webhook delivery;
+- activity feeds;
+- background jobs;
+- retries and failure reporting.
+
+### Lore integration service
+
+Responsible for:
+
+- integration-version checks;
+- repository creation and opening;
+- tree, file, history, revision, and comparison operations;
+- remote transport integration;
+- repository integrity and health reporting;
+- typed translation of Lore errors into SourceLab API errors.
+
+## API principles
+
+- The public API should expose SourceLab and Lore concepts clearly.
+- Lore identifiers must be treated as opaque unless Lore explicitly defines their structure.
+- Long-running repository operations should return observable job records.
+- Error responses should distinguish validation, permission, repository, Lore-integration, and operational failures.
+- Internal Lore integration contracts should be versioned separately from the public API.
+- Physical repository paths must never be exposed through public APIs.
+
+## Security principles
+
+- Repository storage paths are generated internally.
+- User-controlled path fragments never become physical repository paths.
+- Lore operations run with the least privilege practical.
+- The main API process must not construct shell command strings from user input.
+- Authentication, authorisation, repository visibility, and transport permissions are checked independently.
+- Secrets are stored outside repository data.
+- Diff, archive, upload, and syntax-rendering operations have resource limits.
+- Administrative and destructive actions are auditable.
+
+## Observability
+
+The initial system should provide:
+
+- structured logs;
+- request tracing;
+- Lore-operation timings;
+- background-job state;
+- repository storage metrics;
+- application health and readiness endpoints;
+- Lore integration health;
+- audit logs for administrative actions.
