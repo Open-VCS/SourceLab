@@ -13,10 +13,15 @@ It provides user accounts, organisations, projects, repository browsing, permiss
 - Rust
 - Actix Web
 - Tokio
-- SQLx
-- SQLite and PostgreSQL
+- SeaORM
+- SeaORM Migration and SeaQuery
+- SQLite, PostgreSQL, and MySQL-compatible databases
 - OpenAPI
 - tracing and structured logs
+
+SeaORM uses database drivers internally, but SourceLab application code should use SeaORM rather than direct driver-specific queries except where a measured backend-specific operation requires an isolated escape hatch.
+
+Use the latest stable SeaORM release available when implementation begins. Do not adopt a release candidate or other pre-release version without an Architecture Decision Record explaining the need and upgrade risk.
 
 ### Frontend
 
@@ -47,64 +52,145 @@ SourceLab binary
 ├── issues and collaboration
 ├── background jobs
 ├── Lore transport endpoints
+├── SeaORM persistence layer
 └── Lore integration
 ```
 
 The production frontend is compiled and packaged with the Rust application. During native development, the SvelteKit development server may run beside the Rust server for hot reloading; this does not create an additional production service.
 
-## Database support
+## Persistence architecture
 
-SourceLab supports two SQL backends.
+SeaORM is the application persistence boundary.
+
+The database layer owns:
+
+- connection creation through `Database::connect` and `ConnectOptions`;
+- backend detection from the database URL;
+- SeaORM entities and relations;
+- ActiveModel persistence;
+- transactions;
+- migrations;
+- backend-specific query fragments when unavoidable;
+- fixtures and database integration tests.
+
+SeaORM entities are persistence models. They must not become SourceLab's public API or core domain model.
+
+Use explicit mapping between:
+
+```text
+HTTP DTOs
+    ↕
+Domain models and services
+    ↕
+Persistence repositories
+    ↕
+SeaORM entities and database
+```
+
+Actix handlers, permission policies, Lore integration, and frontend-facing API models must not depend on `Entity`, `Model`, `ActiveModel`, or backend-specific database types.
+
+## Supported database backends
 
 ### SQLite
 
 SQLite is the default for:
 
 - native development;
-- tests that do not specifically require PostgreSQL;
+- local tests;
 - lightweight single-node self-hosting.
 
-SQLite must be configured with:
+Configure SQLite with:
 
 - foreign keys enabled;
 - WAL journal mode;
 - a sensible busy timeout;
-- one SourceLab application instance writing to the database file.
+- bounded connection counts;
+- one active SourceLab application instance writing to the database file.
 
-SQLite must not be used for multi-replica deployments or storage on an unsafe network filesystem.
+SQLite must not be used for multiple SourceLab replicas or on an unsafe network filesystem.
 
 ### PostgreSQL
 
-PostgreSQL is recommended for:
+PostgreSQL is the recommended default for:
 
 - SourceLab Cloud;
 - larger teams;
 - high write concurrency;
-- external database operations and managed backups;
-- future multi-replica deployments.
+- managed database operations and backups;
+- multi-replica deployments;
+- advanced operational observability.
 
-### Backend selection
+### MySQL and MariaDB
+
+MySQL is supported for organisations that already operate the MySQL ecosystem.
+
+MariaDB uses the same SeaORM MySQL driver family, but a SourceLab release must not claim MariaDB support unless its migration and integration suites pass against the declared MariaDB version.
+
+Initial MySQL-family support should remain single-instance unless job claiming, locking, and concurrency behaviour have dedicated multi-replica tests.
+
+## Backend selection
 
 Select the backend using `SOURCELAB_DATABASE_URL`:
 
 ```text
 sqlite://./.data/sourcelab.db?mode=rwc
 postgres://sourcelab:password@localhost/sourcelab
+mysql://sourcelab:password@localhost/sourcelab
 ```
 
-The database layer must isolate backend-specific SQL. Route handlers and domain services must not branch directly on the database type.
+The database URL scheme selects the SeaORM backend. Domain services and route handlers must not branch on it.
 
-Maintain separate migration sets where dialect differences require them:
+## Portable schema rules
+
+Use a schema-first migration workflow and portable SeaQuery definitions wherever possible.
+
+Prefer:
+
+- application-generated UUIDs or similarly portable identifiers;
+- UTC timestamps;
+- explicit unique constraints and foreign keys;
+- portable text, integer, boolean, binary, and timestamp columns;
+- normalised relational data where backend JSON behaviour would diverge;
+- explicit ordering for paginated queries;
+- transactions around multi-step state changes.
+
+Avoid relying on:
+
+- PostgreSQL-only array, enum, range, or partial-index behaviour;
+- MySQL-specific unsigned semantics or implicit coercion;
+- SQLite's permissive type affinity;
+- backend-generated identifiers with incompatible retrieval semantics;
+- unbounded text comparisons with backend-dependent collations;
+- raw SQL when SeaQuery can express the operation portably;
+- assumptions that DDL migrations are transactional on every backend.
+
+Where dialect-specific handling is genuinely required, branch inside the migration or database crate using SeaORM's database-backend information and cover every supported backend with tests.
+
+## Migrations
+
+Use one SeaORM migration crate:
 
 ```text
-migrations/
-├── sqlite/
-└── postgres/
+migration/
+├── Cargo.toml
+└── src/
+    ├── lib.rs
+    ├── main.rs
+    └── mYYYYMMDD_HHMMSS_description.rs
 ```
 
-Both backends must implement the same application-level schema and behaviour. CI must run migrations and integration tests against both.
+Migrations should use SeaQuery schema statements by default. Raw SQL is acceptable only when the operation cannot be represented safely and portably.
 
-Prefer portable application-generated identifiers and types. Avoid PostgreSQL-only schema features in shared domain models unless a backend-specific representation is deliberately implemented.
+Each migration must be tested from:
+
+- an empty SQLite database;
+- an empty PostgreSQL database;
+- an empty MySQL database;
+- the previous supported schema version on each backend.
+
+MariaDB must run the same suite before SourceLab claims compatibility with a particular MariaDB release.
+
+Because migration atomicity differs by backend, migrations must be restart-safe where practical and must not assume every database rolls back DDL on failure.
 
 ## Lore boundary
 
@@ -132,10 +218,12 @@ Suggested Rust modules or crates:
 apps/server
 crates/domain
 crates/database
+crates/entities
 crates/auth
 crates/lore-integration
 crates/storage
 crates/jobs
+migration
 ```
 
 Suggested frontend location:
@@ -165,7 +253,7 @@ Lore transport endpoints may use separate route prefixes or ports where required
 
 ## Data ownership
 
-The configured SQL backend stores application metadata.
+The configured SQL backend stores application metadata through SeaORM.
 
 Lore owns repository contents under the repository root.
 
@@ -187,7 +275,9 @@ All access checks happen in backend policy services. Frontend controls only refl
 
 A database-backed job queue may run inside the SourceLab process.
 
-The job implementation must support both SQLite and PostgreSQL. PostgreSQL-specific concurrency mechanisms may be used only behind the database abstraction.
+The initial job queue must work correctly on SQLite, PostgreSQL, and MySQL using transactions and guarded state transitions. Backend-specific optimisations may be added only behind the database layer.
+
+PostgreSQL remains the required backend for the first supported multi-replica deployment unless equivalent job-claiming and locking behaviour is proven on another backend.
 
 Jobs cover slow or recoverable work such as repository creation, deletion, import, integrity checks, archives, and webhooks.
 

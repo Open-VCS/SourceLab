@@ -23,12 +23,16 @@ The repository currently contains documentation only. Read `README.md` and every
 - Rust
 - Actix Web
 - Tokio
-- SQLx
-- SQLite and PostgreSQL
+- SeaORM
+- SeaORM Migration and SeaQuery
+- SQLite, PostgreSQL, and MySQL
+- MariaDB compatibility when verified by its dedicated suite
 - OpenAPI
 - structured logging and tracing
 
 Do not replace Actix Web.
+
+Use the latest stable SeaORM release available at implementation time. Do not use a SeaORM release candidate or other pre-release without an ADR explaining why it is necessary.
 
 ### Frontend
 
@@ -45,9 +49,9 @@ Docker must be optional.
 Support these modes:
 
 1. native development with SQLite;
-2. native single-node execution with SQLite or PostgreSQL;
+2. native single-node execution with SQLite, PostgreSQL, MySQL, or a tested MariaDB version;
 3. one SourceLab container with SQLite;
-4. one SourceLab container with PostgreSQL as a separate service.
+4. one SourceLab container with an external SQL service.
 
 The production SourceLab application remains one binary and one application process containing:
 
@@ -57,6 +61,7 @@ The production SourceLab application remains one binary and one application proc
 - organisations, projects, issues, and administration;
 - background jobs;
 - Lore transport endpoints;
+- the SeaORM persistence layer;
 - direct Lore repository integration.
 
 Do not create separate `sourcelab-web`, `sourcelab-server`, or `lore-server` production services.
@@ -77,34 +82,73 @@ Provide:
 ./scripts/dev.sh
 ```
 
-The script must validate dependencies, create local data directories, apply SQLite migrations, start the Actix server, start the SvelteKit development server, proxy API traffic correctly, forward signals, and clean up child processes.
+The script must validate dependencies, create local data directories, apply SeaORM migrations, start the Actix server, start the SvelteKit development server, proxy API traffic correctly, forward signals, and clean up child processes.
 
 The backend and frontend commands must also be independently documented and usable.
 
 Developers must be able to test the production shape natively by building the frontend and running the single Rust server without Docker.
 
-## Database requirements
+## Persistence requirements
 
-SourceLab supports SQLite and PostgreSQL as first-class backends.
+SeaORM is the application persistence boundary.
 
-SQLite is the default for development and lightweight single-node self-hosting. Enable foreign keys, WAL, and a busy timeout. It must not be used for multiple SourceLab replicas.
+Use SeaORM for entities, relations, queries, transactions, and connection management. Use SeaORM Migration and SeaQuery for schema migrations.
 
-PostgreSQL is recommended for hosted deployments, larger installations, high concurrency, and future multi-replica operation.
+Do not expose SeaORM `Model`, `ActiveModel`, `Entity`, `Relation`, or backend-specific types through:
 
-Select the backend from `SOURCELAB_DATABASE_URL`.
+- Actix handlers;
+- API DTOs;
+- domain services;
+- permission policies;
+- Lore integration interfaces.
 
-Keep backend-specific SQL inside `crates/database`. Domain services and route handlers must not branch on database type.
+Define domain-facing repository traits and map explicitly between domain models and SeaORM persistence models.
 
-Use separate migration directories where required:
+Select the backend from `SOURCELAB_DATABASE_URL`:
 
 ```text
-migrations/sqlite
-migrations/postgres
+sqlite://...
+postgres://...
+mysql://...
 ```
 
-Both backends must preserve the same application behaviour and invariants. Run migrations and integration tests against both in CI.
+Support SQLite, PostgreSQL, and MySQL as first-class tested backends.
 
-Do not silently implement only SQLite and leave PostgreSQL as an untested configuration, or vice versa.
+Treat MariaDB as supported only for versions that pass a dedicated migration, integration, backup, and restore suite. Do not claim compatibility based solely on use of the MySQL driver.
+
+SQLite is the default for development and lightweight single-node self-hosting. Enable foreign keys, WAL, a busy timeout, and bounded connections. It must not be used for multiple SourceLab replicas.
+
+PostgreSQL is the recommended default for hosted deployments, high concurrency, and the first supported multi-replica configuration.
+
+MySQL is an alternative external database for single-instance and ordinary hosted deployments. Do not claim multi-replica MySQL support until job claiming and concurrency behaviour have dedicated tests.
+
+Use one migration crate:
+
+```text
+migration/
+├── Cargo.toml
+└── src/
+    ├── lib.rs
+    ├── main.rs
+    └── mYYYYMMDD_HHMMSS_description.rs
+```
+
+Write migrations with portable SeaQuery schema statements. Branch on the SeaORM database backend only where a real dialect difference requires it, and cover every supported branch with tests.
+
+Do not assume DDL migrations are transactional on every database.
+
+Use portable schema choices:
+
+- application-generated UUIDs or equivalent identifiers;
+- UTC timestamps;
+- explicit foreign keys and unique constraints;
+- portable column types;
+- deterministic ordering;
+- explicit transactions.
+
+Avoid PostgreSQL-only types, MySQL coercion assumptions, SQLite type-affinity assumptions, backend-specific collations, and raw SQL where SeaQuery is sufficient.
+
+Run migrations and integration tests against SQLite, PostgreSQL, and MySQL in CI. Run the same suite against every MariaDB version SourceLab claims to support.
 
 ## Inspect Lore first
 
@@ -131,8 +175,8 @@ A separately deployed Lore service is not acceptable for the normal architecture
 
 ```text
 Browser and Lore clients
-          │
-          ▼
+         │
+         ▼
 One SourceLab application
 ├── compiled SvelteKit UI
 ├── Actix Web API
@@ -141,10 +185,11 @@ One SourceLab application
 ├── issues and comments
 ├── background jobs
 ├── Lore transport endpoints
+├── SeaORM persistence layer
 └── embedded Lore integration
-          │
-          ├── SQLite or PostgreSQL metadata
-          └── Lore repositories
+         │
+         ├── SQLite, PostgreSQL, or MySQL metadata
+         └── Lore repositories
 ```
 
 Start as a modular monolith. Use Rust modules or crates for boundaries instead of network services.
@@ -166,7 +211,7 @@ Deliver a vertical slice in which a user can:
 9. access private repositories according to permissions;
 10. create an issue and comment;
 11. restart without losing data;
-12. run the same application with PostgreSQL;
+12. run equivalent metadata workflows with SQLite, PostgreSQL, and MySQL;
 13. optionally run the packaged application through Docker.
 
 Implement remote Lore access only through a real supported mechanism. Do not create fake transport endpoints.
@@ -181,13 +226,12 @@ SourceLab/
 ├── crates/
 │   ├── domain/
 │   ├── database/
+│   ├── entities/
 │   ├── auth/
 │   ├── lore-integration/
 │   ├── storage/
 │   └── jobs/
-├── migrations/
-│   ├── sqlite/
-│   └── postgres/
+├── migration/
 ├── scripts/
 │   └── dev.sh
 ├── tests/
@@ -231,24 +275,25 @@ Never expose physical repository paths.
 
 ### Operations
 
-Provide one production SourceLab binary and optional application image containing the Rust server, compiled frontend assets, and Lore integration.
+Provide one production SourceLab binary and optional application image containing the Rust server, compiled frontend assets, SeaORM integration, and Lore integration.
 
-Provide migrations for both databases, persistent repository storage, health checks, background jobs, backup and restore tooling, native development documentation, and Docker deployment documentation.
+Provide portable migrations, persistent repository storage, health checks, background jobs, backup and restore tooling, native development documentation, and Docker deployment documentation.
 
 ## Execution order
 
 1. Read the documentation and inspect Lore.
-2. Record the Lore integration and database architecture decisions.
-3. Create the Cargo workspace, Actix Web server, SvelteKit frontend, SQLite support, migrations, configuration, logging, and health endpoints.
-4. Implement `scripts/dev.sh` and prove native development works without Docker.
-5. Add PostgreSQL support and run equivalent integration tests against both databases.
-6. Build the production frontend and serve it from Actix Web.
-7. Define the SourceLab domain and typed Lore integration boundary.
-8. Implement authentication, organisations, projects, repository metadata, storage allocation, and permissions.
-9. Implement real Lore operations and supported transport endpoints in the SourceLab process.
-10. Build repository and issue APIs and frontend pages.
-11. Complete persistence, backup, restore, and optional Docker packaging.
-12. Verify from clean SQLite and PostgreSQL environments.
+2. Record ADRs for Lore integration, SeaORM, database portability, and the single-process architecture.
+3. Create the Cargo workspace, Actix Web server, SvelteKit frontend, SeaORM database layer, migration crate, configuration, logging, and health endpoints.
+4. Implement `scripts/dev.sh` and prove native SQLite development works without Docker.
+5. Add PostgreSQL and MySQL and run equivalent migration and integration tests across all three.
+6. Add MariaDB compatibility only after its dedicated suite passes.
+7. Build the production frontend and serve it from Actix Web.
+8. Define the SourceLab domain and typed Lore integration boundary.
+9. Implement authentication, organisations, projects, repository metadata, storage allocation, and permissions.
+10. Implement real Lore operations and supported transport endpoints in the SourceLab process.
+11. Build repository and issue APIs and frontend pages.
+12. Complete persistence, backup, restore, and optional Docker packaging.
+13. Verify from clean SQLite, PostgreSQL, and MySQL environments.
 
 ## Verification
 
@@ -265,12 +310,15 @@ npm --prefix apps/web run build
 ./scripts/dev.sh --smoke-test
 ```
 
-Run the backend integration suite against both:
+Run the backend migration and integration suite against:
 
 ```text
 sqlite://...
 postgres://...
+mysql://...
 ```
+
+Run the same suite against each MariaDB version claimed supported.
 
 Also verify the optional Docker packaging:
 
@@ -291,12 +339,14 @@ Include:
 
 - what was built;
 - how native development works;
-- how SQLite and PostgreSQL are supported and tested;
+- how SeaORM is isolated from domain and API layers;
+- how SQLite, PostgreSQL, and MySQL are supported and tested;
+- which MariaDB versions are verified, if any;
 - how the single-process architecture works;
 - how Lore is integrated;
 - how to run SourceLab without Docker;
 - how to run it with Docker;
 - supported and unsupported Lore operations;
 - known limitations and security risks;
-- backup and restore instructions;
+- backup and restore instructions for each supported database family;
 - exact final verification commands and results.
