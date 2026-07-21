@@ -8,7 +8,10 @@ import {
 
 const apiPrefix = dev ? '/api' : '';
 
-const requestJson = async (path: string, allowUnhealthyResponse = false): Promise<unknown> => {
+const requestJson = async (
+  path: string,
+  allowUnhealthyResponse = false,
+): Promise<unknown> => {
   const response = await fetch(`${apiPrefix}${path}`);
   if (!response.ok && !allowUnhealthyResponse) {
     throw new Error(`SourceLab API returned ${response.status}`);
