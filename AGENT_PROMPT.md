@@ -14,15 +14,7 @@ SourceLab supports Lore only.
 
 ## Repository
 
-Work in:
-
-```text
-/media/ExternalSSD/Projects/SourceLab
-```
-
 The repository currently contains documentation only. Read `README.md` and every document under `Docs/` before implementation.
-
-Record significant decisions under `Docs/adr/`.
 
 ## Required stack
 
