@@ -3,7 +3,7 @@
 use sea_orm::{ConnectionTrait, Statement};
 use tracing::warn;
 
-use crate::{config::DatabaseConfig, connection::Database, error::Result};
+use crate::{connection::Database, error::Result};
 
 /// Health status of the database.
 #[derive(Debug, Clone)]
