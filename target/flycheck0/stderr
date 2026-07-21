@@ -1,7 +1,0 @@
-    Updating crates.io index
-error: failed to select a version for the requirement `sea-query = "^0.33"`
-candidate versions found which didn't match: 1.0.1, 1.0.0, 1.0.0-rc.34, ...
-location searched: crates.io index
-required by package `sourcelab-database v0.1.0 (/media/ExternalSSD/Projects/SourceLab/crates/database)`
-help: if you are looking for the prerelease package it needs to be specified explicitly
-    sea-query = { version = "1.0.0-rc.34" }
