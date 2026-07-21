@@ -1,0 +1,70 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/domain",
+    "crates/database",
+    "crates/migration",
+    "crates/server",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "SEE LICENSE IN LICENSE"
+repository = "https://github.com/openvcs/sourcelab"
+
+[workspace.dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# Web framework
+actix-web = "4"
+actix-files = "0.6"
+actix-rt = "2"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Database
+sea-orm = { version = "1.1", features = [
+    "sqlx-sqlite",
+    "sqlx-postgres",
+    "sqlx-mysql",
+    "runtime-tokio-native-tls",
+    "macros",
+] }
+sea-orm-migration = { version = "1.1", features = [
+    "sqlx-sqlite",
+    "sqlx-postgres",
+    "sqlx-mysql",
+    "runtime-tokio-native-tls",
+] }
+sea-query = { version = "0.33", features = ["backend-sqlite", "backend-postgres", "backend-mysql"] }
+
+# OpenAPI
+utoipa = { version = "5", features = ["actix_extras"] }
+utoipa-actix-web = "0.2"
+utoipa-swagger-ui = { version = "9", features = ["actix-web"] }
+
+# Tracing
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# Configuration
+dotenvy = "0.15"
+
+# Error handling
+thiserror = "2"
+
+# Time
+chrono = { version = "0.4", features = ["serde"] }
+
+# UUIDs
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# Domain (workspace)
+sourcelab-domain = { path = "crates/domain" }
+sourcelab-database = { path = "crates/database" }
+sourcelab-migration = { path = "crates/migration" }
