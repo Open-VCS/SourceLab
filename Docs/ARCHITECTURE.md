@@ -10,8 +10,10 @@ The initial architecture is deliberately simple:
 - one SourceLab application process in production;
 - one modular monolith internally;
 - Lore integrated through reusable Rust crates;
+- SeaORM as the persistence boundary;
 - SQLite for easy native development and lightweight single-node hosting;
-- PostgreSQL for hosted, larger, and multi-replica deployments;
+- PostgreSQL as the recommended hosted and multi-replica backend;
+- MySQL and tested MariaDB versions as supported deployment alternatives;
 - repository data stored separately from application metadata.
 
 ## Context
@@ -30,11 +32,12 @@ Web browsers                 Lore clients
           ├── issues and collaboration
           ├── background jobs
           ├── Lore transport endpoints
+          ├── SeaORM persistence layer
           └── embedded Lore integration
                     │
           ┌─────────┴─────────┐
           ▼                   ▼
-   SQLite/PostgreSQL     Lore repositories
+ SQLite/Postgres/MySQL   Lore repositories
 ```
 
 ## Runtime forms
@@ -128,25 +131,63 @@ Keep these modules distinct inside the application:
 
 These boundaries should be enforced through Rust crates or modules, not network services.
 
-## Database architecture
+## Persistence boundary
 
-The domain and HTTP layers must not depend directly on SQLite or PostgreSQL types.
+SeaORM is confined to the persistence side of the application.
+
+```text
+Actix handlers
+     │
+     ▼
+Domain services and permission policies
+     │
+     ▼
+Repository traits defined by the domain/database boundary
+     │
+     ▼
+SeaORM repository implementations
+     │
+     ▼
+SeaORM entities, transactions, and database connection
+```
+
+The domain layer must not expose or accept SeaORM `Model`, `ActiveModel`, `Entity`, `Relation`, or database-backend types.
 
 The database crate owns:
 
-- connection creation;
-- backend detection from the URL scheme;
-- migrations;
+- SeaORM connection creation and pool configuration;
+- entity definitions and relations;
+- persistence repository implementations;
 - transactions;
-- backend-specific queries;
-- job claiming semantics;
-- test fixtures.
+- migration invocation;
+- backend detection;
+- isolated backend-specific operations;
+- database fixtures and integration tests.
 
-Use a shared repository/service interface with SQLite and PostgreSQL implementations where SQL cannot remain portable.
+This prevents SeaORM from becoming the domain model and preserves the option to change persistence implementation later.
 
-Separate migration directories are permitted and expected where the dialects differ.
+## Database portability
 
-Both backends must preserve the same application-level invariants, including uniqueness, foreign keys, transaction boundaries, permission behaviour, and job state transitions.
+SourceLab officially targets:
+
+- SQLite;
+- PostgreSQL;
+- MySQL;
+- MariaDB versions that pass the compatibility suite.
+
+Use one SeaORM migration crate and portable SeaQuery schema definitions. Do not maintain independent schemas unless a proven database limitation makes a small backend-specific branch unavoidable.
+
+All supported backends must preserve the same application-level invariants, including:
+
+- identifiers;
+- uniqueness;
+- foreign keys;
+- transaction boundaries;
+- permission behaviour;
+- issue and membership state transitions;
+- job state transitions;
+- pagination ordering;
+- audit ordering.
 
 ### SQLite constraints
 
@@ -154,7 +195,15 @@ SQLite is single-instance only. Enable foreign keys, WAL, and a busy timeout. Ke
 
 ### PostgreSQL constraints
 
-PostgreSQL is required for multi-replica SourceLab operation and is preferred for hosted deployments or high concurrency.
+PostgreSQL is required for the first supported multi-replica SourceLab operation and is preferred for hosted deployments or high concurrency.
+
+### MySQL-family constraints
+
+MySQL is supported for single-instance and ordinary hosted deployments once its full migration and integration suite passes.
+
+Do not claim MariaDB compatibility merely because it uses the same driver. Test and publish the supported MariaDB versions.
+
+Avoid database features whose semantics differ materially across the supported family unless they are hidden behind a tested persistence abstraction.
 
 ## Repository lifecycle
 
@@ -187,7 +236,7 @@ PostgreSQL is required for multi-replica SourceLab operation and is preferred fo
 
 ### Application metadata
 
-The selected SQL backend stores:
+The selected SQL backend stores through SeaORM:
 
 - users and sessions;
 - organisations and membership;
@@ -226,4 +275,6 @@ The SourceLab process executes a database-backed job queue internally for:
 - webhooks;
 - notifications.
 
-Job claiming must be correct for each database backend. SQLite runs one SourceLab instance; PostgreSQL may later support multiple workers or replicas.
+The portable baseline uses transactions, status transitions, leases, and retry timestamps expressible on every supported backend.
+
+Backend-specific locking optimisations may be implemented inside the database crate, but must preserve identical observable job semantics. PostgreSQL remains the first backend approved for multi-replica job workers.

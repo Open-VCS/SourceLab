@@ -4,12 +4,13 @@
 
 Build an excellent Lore repository-hosting platform before expanding into a broad DevOps suite.
 
-## Phase 0 — Lore integration validation
+## Phase 0 — Lore and persistence validation
 
 ### Goals
 
 - Inspect the current Lore and `loreserver` implementation.
 - Choose and version the SourceLab-to-Lore integration boundary.
+- Establish SeaORM as a clean persistence boundary.
 - Prove real repository creation and read operations.
 - Establish safe repository storage ownership.
 
@@ -19,7 +20,10 @@ Build an excellent Lore repository-hosting platform before expanding into a broa
 - Minimal Actix Web backend.
 - Minimal SvelteKit frontend compiled to static assets and served by Actix Web.
 - Single SourceLab application image containing the frontend, backend, jobs, Lore transport, and Lore integration.
-- SQLite and PostgreSQL connections and migrations.
+- SeaORM entities and repository implementations.
+- One SeaORM migration crate using portable SeaQuery definitions.
+- SQLite, PostgreSQL, and MySQL migration and integration suites.
+- MariaDB compatibility suite before claiming MariaDB support.
 - Real Lore integration spike.
 - Basic page that opens a Lore repository and lists its root tree.
 - Native SQLite development environment with a one-command startup script.
@@ -29,12 +33,14 @@ Build an excellent Lore repository-hosting platform before expanding into a broa
 
 A real Lore repository can be created, reopened, browsed, queried for history, and inspected through SourceLab without SourceLab editing repository internals directly.
 
+The same metadata workflows pass against SQLite, PostgreSQL, and MySQL through SeaORM.
+
 ## Phase 1 — Usable self-hosted Lore forge
 
 ### Goals
 
 - Make SourceLab useful for an individual or small team.
-- Establish a reliable self-hosted installation path.
+- Establish reliable native and containerised installation paths.
 
 ### Deliverables
 
@@ -48,12 +54,14 @@ A real Lore repository can be created, reopened, browsed, queried for history, a
 - Repository visibility and permissions.
 - Access-token or transport-credential management.
 - Native and Docker deployment paths.
-- SQLite single-node and PostgreSQL deployment profiles.
-- Backup and restore tooling.
+- SQLite single-node profile.
+- PostgreSQL and MySQL external-database profiles.
+- Tested MariaDB profile where compatibility is claimed.
+- Backup and restore tooling for every supported backend.
 
 ### Exit criteria
 
-A small team can host and actively use Lore projects on one SourceLab instance for normal repository work.
+A small team can host and actively use Lore projects on one SourceLab instance for normal repository work using any database backend declared supported by that release.
 
 ## Phase 2 — Collaboration
 
@@ -89,51 +97,40 @@ Teams can discuss, review, and accept changes within SourceLab using Lore's real
 - Abuse prevention and rate limiting.
 - Quotas and billing hooks.
 - Managed attachment and artefact storage.
-- Horizontal SourceLab API scaling.
+- PostgreSQL-backed horizontal SourceLab API scaling.
 - Repository-storage operational tooling.
-- Administrative support tools.
-- Status and incident tooling.
-- Data export and account-deletion workflows.
+- Upgrade, rollback, backup, and restore automation.
+- Monitoring, alerting, and audit export.
+- Disaster-recovery testing.
 
 ### Exit criteria
 
-SourceLab can run as a hosted service with documented operational controls and tenant boundaries.
+SourceLab can operate as a managed service with measurable isolation, recovery, and operational guarantees.
 
-## Phase 4 — Automation and ecosystem
+## Phase 4 — Broader platform features
 
-### Potential deliverables
+Potential later work:
 
-- Automation runner protocol.
-- Pipeline definitions.
-- Release automation.
-- Artefact registries.
-- Repository mirroring and backup replication.
-- Source search and indexing.
-- Project boards.
-- Enterprise identity and compliance controls.
+- automation runners;
+- source indexing and search;
+- package or artefact registries;
+- project boards;
+- enterprise identity integrations;
+- compliance controls;
+- database-specific scale optimisations where justified.
 
-## Deferred features
+These should not delay the core Lore forge.
 
-The following remain deferred until repository hosting is stable:
+## Immediate implementation order
 
-- Kubernetes-native control plane;
-- broad project-management suite;
-- built-in chat;
-- large extension marketplace;
-- high-availability repository orchestration;
-- enterprise-only forks of the core codebase.
-
-## Suggested first issues
-
-1. Audit current Lore crates, `loreserver`, protocols, and repository APIs.
-2. Record the Lore integration decision in an ADR.
-3. Create the SourceLab Cargo workspace and Actix Web server.
-4. Create the SvelteKit frontend.
-5. Add SQLite and PostgreSQL migrations and project metadata.
-6. Implement repository storage allocation and path safety.
-7. Implement real Lore repository creation and opening.
-8. Implement Lore tree, file, history, revision, and comparison operations.
-9. Create the first repository browser page.
-10. Write the native SQLite development workflow and optional Docker deployment profiles.
-11. Add integration tests using real Lore repositories.
-12. Implement authentication and repository permissions.
+1. Audit Lore and `loreserver`.
+2. Create ADRs for Lore integration, SeaORM, and the single-process deployment model.
+3. Bootstrap the Cargo workspace and SvelteKit frontend.
+4. Add SeaORM entities, repository traits, and the migration crate.
+5. Make native SQLite development work without Docker.
+6. Run equivalent persistence tests against PostgreSQL and MySQL.
+7. Add and publish MariaDB compatibility only after its dedicated suite passes.
+8. Add authentication, organisations, projects, and repository metadata.
+9. Integrate real Lore repository operations.
+10. Add repository browsing, history, comparison, issues, and permissions.
+11. Add backup, restore, health, and optional container packaging.

@@ -7,9 +7,9 @@ SourceLab must be runnable without Docker. Docker is a packaging and deployment 
 Supported modes are:
 
 1. native development with SQLite;
-2. native single-node execution with SQLite or PostgreSQL;
+2. native single-node execution with SQLite, PostgreSQL, MySQL, or a tested MariaDB version;
 3. one SourceLab container with SQLite;
-4. one SourceLab container with PostgreSQL as a separate service.
+4. one SourceLab container with an external SQL database service.
 
 The application must not require separate `sourcelab-web`, `sourcelab-server`, or `lore-server` containers.
 
@@ -49,7 +49,7 @@ It should:
 
 1. validate required tools;
 2. create local data directories;
-3. apply SQLite migrations;
+3. apply SeaORM migrations to the SQLite database;
 4. start the Actix Web server;
 5. start the SvelteKit development server with API proxying;
 6. forward termination signals and clean up both processes.
@@ -75,6 +75,27 @@ cargo run --release -p sourcelab-server -- serve
 
 In this mode, Actix Web serves the compiled frontend assets.
 
+## SeaORM configuration
+
+Use SeaORM `Database::connect` with explicit `ConnectOptions` rather than scattering raw pool construction throughout the application.
+
+The database crate should configure:
+
+- connection and acquire timeouts;
+- minimum and maximum connections appropriate to the backend;
+- idle and lifetime limits;
+- SQL logging policy with sensitive values excluded;
+- SQLite pragmas and write-concurrency limits;
+- application name where the backend supports it.
+
+The runtime backend is selected from `SOURCELAB_DATABASE_URL`:
+
+```text
+sqlite://./.data/sourcelab.db?mode=rwc
+postgres://sourcelab:password@127.0.0.1/sourcelab
+mysql://sourcelab:password@127.0.0.1/sourcelab
+```
+
 ## SQLite mode
 
 SQLite is supported for native development and lightweight single-node installations.
@@ -84,6 +105,7 @@ Required SQLite settings:
 - `PRAGMA foreign_keys = ON`;
 - WAL journal mode;
 - a busy timeout;
+- bounded connection count;
 - database and repository data on reliable local storage;
 - one active SourceLab application instance per database file.
 
@@ -103,7 +125,7 @@ The database file, repositories, and attachments must live on persistent storage
 
 ## PostgreSQL mode
 
-PostgreSQL is recommended for hosted, larger, or multi-replica deployments.
+PostgreSQL is the recommended backend for hosted, larger, or multi-replica deployments.
 
 ```text
 Docker Compose or native services
@@ -158,6 +180,24 @@ volumes:
 
 This example intentionally has one SourceLab application service.
 
+## MySQL and MariaDB mode
+
+A MySQL-family deployment has the same application topology:
+
+```text
+Docker Compose or native services
+├── sourcelab
+└── mysql or mariadb
+```
+
+Use a `mysql://` database URL and a UTF-8 configuration suitable for full Unicode source, user, issue, and project metadata.
+
+A release may claim MySQL support only after migrations, integration tests, backup, and restore have passed against its declared MySQL version.
+
+A release may claim MariaDB support only after the same suite has passed against its declared MariaDB version. Driver compatibility alone is not sufficient evidence.
+
+PostgreSQL remains the recommended and first supported backend for multiple SourceLab replicas.
+
 ## Application image
 
 Use a multi-stage build:
@@ -172,18 +212,30 @@ The final image should not include frontend development dependencies, Rust build
 
 ## Database migrations
 
-Maintain migrations for both supported backends:
+Use one SeaORM migration crate:
 
 ```text
-migrations/sqlite
-migrations/postgres
+migration/
+├── Cargo.toml
+└── src/
+    ├── lib.rs
+    ├── main.rs
+    └── mYYYYMMDD_HHMMSS_description.rs
 ```
 
-Commands should select migrations from the `SOURCELAB_DATABASE_URL` scheme.
+Migrations should use SeaQuery schema builders to generate backend-appropriate SQL.
 
-Migrations must be versioned, repeatable, and tested from an empty database and from the previous supported schema.
+When a backend-specific branch is unavoidable, use the database backend reported by the migration manager and implement every supported branch explicitly. Do not silently skip schema work on an unfamiliar backend.
 
-SQLite and PostgreSQL integration tests must verify equivalent application behaviour.
+Migrations must be versioned and tested:
+
+- from an empty database;
+- from the previous supported schema;
+- after an interrupted or failed migration where recovery is expected;
+- against SQLite, PostgreSQL, and MySQL;
+- against each MariaDB release SourceLab claims to support.
+
+Do not assume migration DDL is transactionally rolled back on every backend.
 
 ## Ports and routing
 
@@ -203,7 +255,7 @@ During frontend development, Vite may use a separate local port and proxy API re
 
 Persistent data includes:
 
-- the SQLite database file or PostgreSQL data;
+- the SQLite database file or external SQL database data;
 - Lore repositories;
 - attachments and generated artefacts;
 - instance secrets and keys where they are not supplied externally.
@@ -216,7 +268,7 @@ SourceLab exposes:
 
 - liveness: the process is running;
 - readiness: the selected database, repository storage, and Lore integration are usable;
-- diagnostics: database backend, migration state, repository storage, and Lore integration status.
+- diagnostics: SeaORM backend, migration state, repository storage, and Lore integration status.
 
 ## Backup and restore
 
@@ -224,23 +276,32 @@ SourceLab exposes:
 
 A supported SQLite backup must use the SQLite online backup API or another consistency-safe mechanism. Copying a live database file without coordination is not sufficient.
 
-Back up:
+### PostgreSQL
 
-- the SQLite database;
+Use a PostgreSQL-consistent dump and restore workflow.
+
+### MySQL and MariaDB
+
+Use a database-consistent dump or physical backup method supported by the selected server and deployment model.
+
+### Shared data
+
+Every backend backup must also include:
+
 - Lore repository storage;
 - attachments;
 - instance configuration;
 - secrets and signing keys;
-- active SourceLab and Lore versions.
+- active SourceLab and Lore versions;
+- active database engine and version;
+- migration state.
 
-### PostgreSQL
-
-Use a PostgreSQL-consistent dump together with repository storage, attachments, configuration, and keys.
-
-For both backends, the backup workflow must coordinate metadata and repository state, and restore must be tested in a clean environment.
+The backup workflow must coordinate metadata and repository state, and restore must be tested in a clean environment for every database family SourceLab claims to support.
 
 ## Scaling
 
 SQLite mode is single-instance only.
 
-PostgreSQL is required before adding multiple SourceLab replicas. Dedicated workers, external object storage, and other services are later operational optimisations and must not turn the initial application into unnecessary microservices.
+PostgreSQL is required for the first supported multi-replica SourceLab release. MySQL-family multi-replica support may be added after job claiming, locks, transactions, and consistency are tested under concurrency.
+
+Dedicated workers, external object storage, and other services are later operational optimisations and must not turn the initial application into unnecessary microservices.
