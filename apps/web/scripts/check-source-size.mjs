@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 
 const root = new URL('..', import.meta.url);
+const repositoryRoot = new URL('../../', root);
 
 /** @param {string} source */
 export function countPureLoc(source) {
@@ -14,8 +15,8 @@ export function countPureLoc(source) {
 }
 
 export function changedFrontendFiles() {
-  const changed = execFileSync('git', ['diff', '--name-only', '-z', 'HEAD', '--', 'apps/web'], { encoding: 'utf8' });
-  const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z', '--', 'apps/web'], { encoding: 'utf8' });
+  const changed = execFileSync('git', ['diff', '--name-only', '-z', 'HEAD', '--', 'apps/web'], { cwd: repositoryRoot, encoding: 'utf8' });
+  const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z', '--', 'apps/web'], { cwd: repositoryRoot, encoding: 'utf8' });
   return [...new Set(`${changed}${untracked}`.split('\0').filter((file) => file && ['.ts', '.svelte'].includes(extname(file))))];
 }
 
