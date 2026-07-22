@@ -1,13 +1,13 @@
 <script lang="ts">
-  let { label = 'SourceLab' }: { label?: string } = $props();
+  let props: { label?: string } = $props();
 </script>
 
-<a class="brand-mark" href="/" aria-label={`${label} home`}>
+<a class="brand-mark" href="/" aria-label={`${props.label ?? 'SourceLab'} home`}>
   <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false">
     <path d="M4 6h20M4 14h13M4 22h20" />
     <path class="brand-mark__accent" d="M20 10v8" />
   </svg>
-  <span>{label}</span>
+  <span>{props.label ?? 'SourceLab'}</span>
 </a>
 
 <style>

@@ -28,6 +28,14 @@ describe('showcase data', () => {
     expect(unavailable.length).toBeGreaterThanOrEqual(1);
   });
 
+  it('only sourcelab/sourcelab has a non-null route target', () => {
+    const routeTargets = showcaseRepositories
+      .filter((r) => r.routeTarget !== null)
+      .map((r) => r.routeTarget);
+
+    expect(routeTargets).toEqual(['/sourcelab/sourcelab']);
+  });
+
   it('every entry satisfies the Repository shape', () => {
     for (const repo of showcaseRepositories) {
       expect(typeof repo.owner).toBe('string');
@@ -119,8 +127,9 @@ describe('searchRepositories', () => {
 
     const topic = topicRepo.topics[0];
     expect(topic).toBeDefined();
+    if (topic === undefined) return;
 
-    const results = searchRepositories(showcaseRepositories, topic!);
+    const results = searchRepositories(showcaseRepositories, topic);
     expect(results.length).toBeGreaterThanOrEqual(1);
   });
 
