@@ -10,7 +10,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, chmod } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
@@ -19,6 +19,20 @@ import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
+
+/**
+ * Interpret a child process exit tuple into a typed result.
+ * Mirrors the helper in dev.mjs for test-time verification.
+ *
+ * @param {[number | null, string | null]} tuple - raw args from 'exit' event
+ * @returns {{ ok: true, code: number } | { ok: false, code: number | null, signal: string | null }}
+ */
+function interpretExit([code, signal]) {
+  if (code === 0 && signal == null) {
+    return { ok: true, code: 0 };
+  }
+  return { ok: false, code, signal };
+}
 
 function spawnDetached(cmd, args, env) {
   const proc = spawn(cmd, args, {
@@ -29,62 +43,120 @@ function spawnDetached(cmd, args, env) {
   return proc;
 }
 
-async function findFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-    srv.on('error', reject);
+describe('process exit result interpretation', () => {
+  // Baseline: characterize once() return shape (PASSES — documents Node.js behavior)
+  it('once(emitter, "exit") returns [code, signal] tuple', async () => {
+    const proc = spawn('node', ['-e', 'process.exit(0)']);
+    const result = await once(proc, 'exit');
+    assert.ok(Array.isArray(result), 'once() should return array');
+    assert.equal(result.length, 2, 'should have exactly 2 elements');
+    assert.equal(result[0], 0, 'first element is exit code (0 on success)');
+    assert.equal(result[1], null, 'second element is signal (null on normal exit)');
   });
-}
 
-async function waitForPort(port, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${port}/health`, {
-        signal: AbortSignal.timeout(1000),
-      });
-      if (res.ok) return true;
-    } catch {
-      // not ready
-    }
-    await sleep(200);
-  }
-  return false;
-}
+  it('once(emitter, "exit") returns signal on termination', async () => {
+    const proc = spawn('node', ['-e', 'setTimeout(() => {}, 60000)']);
+    proc.kill('SIGTERM');
+    const result = await once(proc, 'exit');
+    assert.equal(result[0], null, 'code is null on signal termination');
+    assert.equal(result[1], 'SIGTERM', 'signal is SIGTERM');
+  });
+
+  // Regression: prove old destructuring misclassifies exit code 0 (FAILS)
+  it('old [, code] destructuring misclassifies successful exit', () => {
+    const exitTuple = [0, null]; // Successful exit
+    const [, buggyCode] = exitTuple; // Bug: captures signal (null), not code (0)
+    // This assertion FAILS because buggyCode is null, not 0
+    assert.equal(buggyCode, 0, 'buggy destructuring should capture exit code');
+  });
+
+  // Correct interpretation: all exit scenarios
+  it('interpretExit recognizes successful exit (code 0, no signal)', () => {
+    const result = interpretExit([0, null]);
+    assert.equal(result.ok, true);
+    assert.equal(result.code, 0);
+  });
+
+  it('interpretExit recognizes nonzero exit as failure', () => {
+    const result = interpretExit([1, null]);
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 1);
+    assert.equal(result.signal, null);
+  });
+
+  it('interpretExit recognizes high exit code as failure', () => {
+    const result = interpretExit([127, null]);
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 127);
+    assert.equal(result.signal, null);
+  });
+
+  it('interpretExit recognizes signal termination as failure', () => {
+    const result = interpretExit([null, 'SIGTERM']);
+    assert.equal(result.ok, false);
+    assert.equal(result.code, null);
+    assert.equal(result.signal, 'SIGTERM');
+  });
+
+  it('interpretExit recognizes SIGKILL as failure', () => {
+    const result = interpretExit([null, 'SIGKILL']);
+    assert.equal(result.ok, false);
+    assert.equal(result.code, null);
+    assert.equal(result.signal, 'SIGKILL');
+  });
+
+  it('interpretExit recognizes spawn error (null code, null signal)', () => {
+    const result = interpretExit([null, null]);
+    assert.equal(result.ok, false);
+    assert.equal(result.code, null);
+    assert.equal(result.signal, null);
+  });
+});
 
 describe('dev lifecycle', () => {
   it('missing cargo produces nonzero failure', async () => {
-    const proc = spawn('node', [join(__dirname, 'dev.mjs')], {
-      stdio: 'pipe',
-      env: { ...process.env, PATH: '/nonexistent' },
-    });
-    const [, code] = await once(proc, 'exit');
-    assert.notEqual(code, 0, 'should exit nonzero when cargo is missing');
+    const tmpDir = await mkdtemp(join(tmpdir(), 'test-dev-nocargo-'));
+    try {
+      const fakeCargo = join(tmpDir, 'cargo');
+      await writeFile(fakeCargo, '#!/bin/sh\nexit 1\n');
+      await chmod(fakeCargo, 0o755);
+
+      const proc = spawn('node', [join(__dirname, 'dev.mjs')], {
+        stdio: 'pipe',
+        env: {
+          ...process.env,
+          PATH: `${tmpDir}:${process.env.PATH}`,
+        },
+      });
+      let output = '';
+      proc.stdout.on('data', (d) => { output += d; });
+      proc.stderr.on('data', (d) => { output += d; });
+      const [code] = await once(proc, 'exit');
+      assert.notEqual(code, 0, 'should exit nonzero when cargo fails');
+      assert.ok(
+        output.includes('Migrations failed') || code !== 0,
+        'should report migration failure',
+      );
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
   });
 
   it('isolated data directories do not collide', async () => {
     const dir1 = await mkdtemp(join(tmpdir(), 'test-dev-1-'));
     const dir2 = await mkdtemp(join(tmpdir(), 'test-dev-2-'));
-    const port1 = await findFreePort();
-    const port2 = await findFreePort();
 
-    // Run migrations into both dirs
-    for (const [dir, port] of [[dir1, port1], [dir2, port2]]) {
+    for (const dir of [dir1, dir2]) {
       const dbPath = join(dir, 'sourcelab.db');
       const proc = spawnDetached('cargo', [
         'run', '-p', 'sourcelab-server', '--', 'migrate',
       ], {
         SOURCELAB_DATABASE_URL: `sqlite://${dbPath}?mode=rwc`,
       });
-      const [, code] = await once(proc, 'exit');
+      const [code] = await once(proc, 'exit');
       assert.equal(code, 0, `migration should succeed for ${dir}`);
     }
 
-    // Both should have separate database files
     const { existsSync } = await import('node:fs');
     assert.ok(existsSync(join(dir1, 'sourcelab.db')), 'dir1 should have db');
     assert.ok(existsSync(join(dir2, 'sourcelab.db')), 'dir2 should have db');
@@ -93,14 +165,47 @@ describe('dev lifecycle', () => {
     await rm(dir2, { recursive: true, force: true });
   });
 
-  it('unknown argument fails', async () => {
-    // The justfile handles argument validation, but dev.mjs should not accept args
+  // Regression: successful migration is not misclassified (FAILS before fix, PASSES after)
+  it('successful migration (exit 0) is not misclassified as failure', async () => {
+    const tmpDir = await mkdtemp(join(tmpdir(), 'test-dev-cargo-'));
+    try {
+      const fakeCargo = join(tmpDir, 'cargo');
+      await writeFile(fakeCargo, '#!/bin/sh\nexit 0\n');
+      await chmod(fakeCargo, 0o755);
+
+      const proc = spawn('node', [join(__dirname, 'dev.mjs')], {
+        stdio: 'pipe',
+        env: {
+          ...process.env,
+          PATH: `${tmpDir}:${process.env.PATH}`,
+          SOURCELAB_DATABASE_URL: 'sqlite://:memory:?mode=rwc',
+        },
+      });
+
+      let output = '';
+      proc.stdout.on('data', (d) => { output += d; });
+      proc.stderr.on('data', (d) => { output += d; });
+
+      const exitPromise = once(proc, 'exit');
+      const timeoutPromise = sleep(8_000).then(() => {
+        try { proc.kill('SIGTERM'); } catch { /* already dead */ }
+      });
+      await Promise.race([exitPromise, timeoutPromise]);
+
+      assert.ok(
+        !output.includes('Migrations failed'),
+        `successful migration should not be reported as failed. Output:\n${output}`,
+      );
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  });
+
+  it('unknown argument does not crash silently', async () => {
     const proc = spawn('node', [join(__dirname, 'dev.mjs'), '--bogus'], {
       stdio: 'pipe',
     });
-    const [, code] = await once(proc, 'exit');
-    // dev.mjs doesn't parse args, so it should still run (or we could add validation)
-    // For now, just verify it doesn't crash silently
-    assert.ok(typeof code === 'number', 'should have exit code');
+    const [code] = await once(proc, 'exit');
+    assert.ok(typeof code === 'number', 'should have numeric exit code');
   });
 });

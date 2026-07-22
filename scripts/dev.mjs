@@ -12,6 +12,24 @@ import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
 
+/**
+ * Interpret a child process exit tuple into a typed result.
+ *
+ * The 'exit' event passes (code, signal):
+ *   - code:   numeric exit status (0 on success, non-zero on failure, null when
+ *             the process was killed by a signal or never started)
+ *   - signal: signal name string when killed by a signal, null otherwise
+ *
+ * @param {[number | null, string | null]} tuple - raw args from 'exit' event
+ * @returns {{ ok: true, code: number } | { ok: false, code: number | null, signal: string | null }}
+ */
+function interpretExit([code, signal]) {
+  if (code === 0 && signal == null) {
+    return { ok: true, code: 0 };
+  }
+  return { ok: false, code, signal };
+}
+
 const API_PORT = process.env.SOURCELAB_API_BIND?.split(':')[1] || '8080';
 const WEB_PORT = '5173';
 const DATA_DIR = process.env.SOURCELAB_DATA_DIR || '.data';
@@ -106,9 +124,9 @@ log('Applying database migrations...');
 const migrate = spawnDetached('cargo', [
   'run', '-p', 'sourcelab-server', '--', 'migrate',
 ]);
-const [, migrateCode] = await once(migrate, 'exit');
-if (migrateCode !== 0) {
-  error('Migrations failed');
+const migrateResult = interpretExit(await once(migrate, 'exit'));
+if (!migrateResult.ok) {
+  error(`Migrations failed (exit=${migrateResult.code}, signal=${migrateResult.signal})`);
   process.exit(1);
 }
 
