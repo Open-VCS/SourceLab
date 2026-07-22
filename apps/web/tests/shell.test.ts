@@ -27,7 +27,7 @@ describe('AppHeader', () => {
 
     expect(getByRole('link', { name: 'Home' }).getAttribute('href')).toBe('/');
     expect(getByRole('link', { name: 'Explore' }).getAttribute('href')).toBe('/explore');
-    expect(getByRole('link', { name: 'Search' }).getAttribute('href')).toBe('/search');
+    expect(() => getByRole('link', { name: 'Search' })).toThrow();
     expect(getByRole('button', { name: 'Sign in' }).hasAttribute('disabled')).toBe(true);
     expect(getByText(/sign-in is not available yet/i)).toBeTruthy();
     expect(container.querySelector('[aria-current="page"]')).toBeTruthy();
@@ -81,6 +81,17 @@ describe('RuntimeStatus', () => {
 
     await waitFor(() => expect(getByRole('status').textContent).toMatch(/runtime degraded/i));
     expect(getByRole('status').textContent).toMatch(/dependencies need attention/i);
+  });
+
+  it('renders malformed API payloads as unavailable and keeps retry available', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(JSON.stringify({ status: 'unknown' }), { status: 200 }))),
+    );
+    const { getByRole, getByText } = render(RuntimeStatus);
+
+    await waitFor(() => expect(getByText(/runtime unavailable/i)).toBeTruthy());
+    expect(getByRole('button', { name: /retry/i }).hasAttribute('disabled')).toBe(false);
   });
 });
 
