@@ -3,20 +3,28 @@ import { execFileSync } from 'node:child_process';
 export const categories = ['performance', 'accessibility', 'best-practices', 'seo'];
 const audit = '/home/jordon/.cache/opencode/packages/oh-my-openagent@latest/node_modules/oh-my-openagent/dist/skills/frontend/scripts/perfection/lighthouse-audit.py';
 
+/** @param {Record<string, number> | undefined} scores */
+function validScores(scores) {
+  return scores && Object.keys(scores).length === categories.length && categories.every((category) => Number.isInteger(scores[category]) && scores[category] >= 0 && scores[category] <= 100);
+}
+
 /** @param {string} output */
 export function parseLighthouseScores(output) {
   try {
     const parsed = JSON.parse(output);
-    if (parsed.scores && categories.every((category) => typeof parsed.scores[category] === 'number')) return parsed.scores;
-  } catch {
+    if (validScores(parsed.scores)) return parsed.scores;
+    throw new Error('Lighthouse JSON did not contain exactly four valid category scores');
+  } catch (error) {
     // The official runner emits a table, so continue with its machine-readable rows.
+    if (!(error instanceof SyntaxError)) throw error;
   }
   const scores = Object.fromEntries(categories.map((category) => [category, Number.NaN]));
   for (const category of categories) {
-    const match = output.match(new RegExp(`${category.replace('-', '[ -]')}[^\\d]*(\\d{1,3})`, 'i'));
-    if (match) scores[category] = Number(match[1]);
+    const escaped = category.replace('-', '[ -]');
+    const matches = [...output.matchAll(new RegExp(`${escaped}[^\\d]*(\\d{1,3})`, 'gi'))];
+    if (matches.length === 1) scores[category] = Number(matches[0][1]);
   }
-  if (Object.values(scores).some((score) => !Number.isFinite(score))) throw new Error('Lighthouse output did not contain exactly four category scores');
+  if (!validScores(scores)) throw new Error('Lighthouse output did not contain exactly four valid category scores');
   return scores;
 }
 
@@ -38,14 +46,26 @@ export function runAudit(url, preset) {
   return parseLighthouseScores(output);
 }
 
+/** @param {string} url @param {'mobile'|'desktop'} preset @param {number} runs @param {(url: string, preset: 'mobile'|'desktop') => Record<string, number>} runner */
+export function collectAuditScores(url, preset, runs, runner = runAudit) {
+  if (!Number.isInteger(runs) || runs < 1) throw new Error('Runs must be a positive integer');
+  const results = Array.from({ length: runs }, () => runner(url, preset));
+  return Object.fromEntries(categories.map((category) => [category, median(results.map((result) => result[category]))]));
+}
+
+export function assertPassingScores(scores, threshold = 100) {
+  if (!validScores(scores) || Object.values(scores).some((score) => score < threshold)) throw new Error(`Lighthouse scores must include four categories at or above ${threshold}`);
+  return scores;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [routesArg = '/', runsArg = '3'] = process.argv.slice(2);
   const runs = Number(runsArg);
   if (!Number.isInteger(runs) || runs < 1) throw new Error('Runs must be a positive integer');
   for (const route of routesArg.split(',')) {
     for (const preset of /** @type {const} */ (['mobile', 'desktop'])) {
-      const scores = Object.fromEntries(categories.map((category) => [category, median(Array.from({ length: runs }, () => runAudit(route, preset)[category]))]));
-      if (Object.values(scores).some((score) => score !== 100)) throw new Error(`${preset} ${route} did not reach four 100 scores`);
+      const scores = collectAuditScores(route, preset, runs);
+      assertPassingScores(scores);
       console.log(JSON.stringify({ route, preset, scores }));
     }
   }

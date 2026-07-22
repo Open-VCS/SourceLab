@@ -19,4 +19,12 @@ describe('Icon', () => {
       expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     }
   });
+
+  it('exposes a labeled icon as an image without aria-hidden', () => {
+    const { container } = render(Icon, { name: 'search', label: 'Search repositories' });
+    const icon = container.querySelector('svg');
+    expect(icon?.getAttribute('role')).toBe('img');
+    expect(icon?.getAttribute('aria-label')).toBe('Search repositories');
+    expect(icon?.hasAttribute('aria-hidden')).toBe(false);
+  });
 });

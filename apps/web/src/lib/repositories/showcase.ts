@@ -67,7 +67,7 @@ const entries = [
     ],
     readme: '# SourceLab Website\n\nPublic-facing website.',
     updatedAt: '2026-07-20T15:30:00Z',
-    routeTarget: '/sourcelab/website',
+    routeTarget: null,
   },
   {
     owner: 'acme-corp',
