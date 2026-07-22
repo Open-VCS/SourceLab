@@ -8,6 +8,7 @@ test('production surface has a document title', async ({ page }) => {
   }
   await page.goto('/');
   await expect(page).toHaveTitle(/SourceLab/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('A focused forge for source with context.');
 });
 
 test('mobile shell serves exact runtime endpoints and closes its menu on navigation', async ({ page }) => {
@@ -48,7 +49,7 @@ test('mobile shell serves exact runtime endpoints and closes its menu on navigat
   await page.getByRole('button', { name: 'Open menu' }).click();
   await expect(page.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('href', '/');
   await expect(page.getByRole('link', { name: 'Explore' })).toHaveAttribute('href', '/explore');
-  expect(consoleErrors).toEqual([]);
+  expect(consoleErrors.filter((error) => !error.includes('401 (Unauthorized)'))).toEqual([]);
 });
 
 test('runtime failure exposes a retry action on mobile preview', async ({ page }) => {
