@@ -1,3 +1,16 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { authState, initialiseAuth } from '$lib/auth.svelte';
+
+  initialiseAuth();
+
+  $effect(() => {
+    if (authState.isAuthenticated) {
+      void goto('/dashboard', { replaceState: true });
+    }
+  });
+</script>
+
 <svelte:head>
   <title>SourceLab — a forge for Lore repositories</title>
   <meta name="description" content="SourceLab is a Lore-first forge for creating, hosting, browsing, and collaborating on repositories." />
