@@ -42,7 +42,7 @@ The application must create the `.data` directory where appropriate, but must no
 Provide a root script:
 
 ```bash
-./scripts/dev.sh
+just dev
 ```
 
 It should:

@@ -34,7 +34,7 @@ Local Lore repository storage
 A root development script should start the frontend and backend together with one command:
 
 ```bash
-./scripts/dev.sh
+just dev
 ```
 
 ### Lightweight self-hosting

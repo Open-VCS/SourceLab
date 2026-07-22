@@ -44,7 +44,7 @@ Web browsers                 Lore clients
 
 ### Native development
 
-The SvelteKit development server and Actix Web server run as local processes, coordinated by `scripts/dev.sh`. SQLite removes the need for a database container or system service.
+The SvelteKit development server and Actix Web server run as local processes, coordinated by `just dev`. SQLite removes the need for a database container or system service.
 
 ### Production and self-hosting
 
