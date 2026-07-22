@@ -1,0 +1,173 @@
+<script lang="ts">
+  import { page } from '$app/state';
+  import { resolve } from '$app/paths';
+  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
+  import BrandMark from './BrandMark.svelte';
+  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
+  import Icon from './Icon.svelte';
+
+  let menuOpen = $state(false);
+  let menuButton: HTMLButtonElement;
+
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  const links = [
+    { label: 'Home', href: resolve('/') },
+    { label: 'Explore', href: `${resolve('/')}explore` },
+    { label: 'Search', href: `${resolve('/')}search` },
+  ] as const;
+
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  const isCurrent = (href: string): boolean => {
+    const path = href.startsWith('/') ? href : new URL(href, 'http://localhost').pathname;
+    return path === (page.url.pathname || '/');
+  };
+
+  const closeMenu = (returnFocus = false): void => {
+    menuOpen = false;
+    if (returnFocus) menuButton?.focus();
+  };
+
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte window action usage is not visible to Biome.
+  const handleKeydown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' && menuOpen) {
+      event.preventDefault();
+      closeMenu(true);
+    }
+  };
+</script>
+
+<svelte:window onkeydown={handleKeydown} />
+
+<header class="app-header">
+  <div class="app-header__inner">
+    <BrandMark />
+    <nav id="primary-navigation" class:app-header__nav--open={menuOpen} class="app-header__nav" aria-label="Primary navigation">
+      {#each links as link}
+        <a
+          href={link.href}
+          rel={link.label === 'Home' ? undefined : 'external'}
+          aria-current={isCurrent(link.href) ? 'page' : undefined}
+          onclick={() => closeMenu()}
+        >{link.label}</a>
+      {/each}
+    </nav>
+    <div class="app-header__actions">
+      <button
+        class="sign-in"
+        type="button"
+        disabled
+        aria-describedby="sign-in-explanation"
+      >Sign in</button>
+      <span id="sign-in-explanation" class="sign-in__explanation">Sign-in is not available yet.</span>
+      <button
+        bind:this={menuButton}
+        class="menu-button"
+        type="button"
+        aria-expanded={menuOpen}
+        aria-controls="primary-navigation"
+        aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+        onclick={() => (menuOpen = !menuOpen)}
+      >
+        {#if menuOpen}
+          <Icon name="close" />
+        {:else}
+          <span class="menu-glyph" aria-hidden="true"><i></i><i></i><i></i></span>
+        {/if}
+      </button>
+    </div>
+  </div>
+</header>
+
+<style>
+  .app-header {
+    border-bottom: 1px solid var(--color-line-1);
+  }
+
+  .app-header__inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-6);
+    width: min(var(--layout-forge), calc(100% - var(--space-6) * 2));
+    min-height: 72px;
+    margin: 0 auto;
+  }
+
+  .app-header__nav {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-left: auto;
+  }
+
+  .app-header__nav a,
+  .sign-in,
+  .menu-button {
+    min-height: 40px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    color: var(--color-ink-2);
+    background: transparent;
+    font: 500 var(--type-body) var(--font-ui);
+    text-decoration: none;
+  }
+
+  .app-header__nav a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .app-header__nav a:hover,
+  .app-header__nav a[aria-current='page'] {
+    color: var(--color-signal-1);
+    background: var(--color-surface-selected);
+  }
+
+  .app-header__actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .sign-in {
+    border-color: var(--color-line-1);
+    color: var(--color-ink-disabled);
+    cursor: not-allowed;
+  }
+
+  .sign-in__explanation {
+    max-width: 150px;
+    color: var(--color-ink-3);
+    font: var(--type-caption) var(--font-ui);
+  }
+
+  .menu-button { display: none; cursor: pointer; }
+  .menu-glyph { display: grid; gap: 3px; width: 18px; }
+  .menu-glyph i { display: block; height: 2px; border-radius: var(--radius-pill); background: currentColor; }
+
+  @media (max-width: 900px) {
+    .app-header__inner { position: relative; min-height: 64px; }
+    .menu-button { display: inline-flex; align-items: center; justify-content: center; font-size: 20px; }
+    .app-header__nav { display: none; }
+    .app-header__nav.app-header__nav--open {
+      position: absolute;
+      z-index: var(--z-popover, 20);
+      top: calc(100% + 1px);
+      right: 0;
+      left: 0;
+      display: grid;
+      gap: var(--space-1);
+      padding: var(--space-2);
+      border: 1px solid var(--color-line-1);
+      background: var(--color-surface-3);
+    }
+    .app-header__nav a { justify-content: flex-start; width: 100%; }
+  }
+
+  @media (max-width: 640px) {
+    .app-header__inner { width: calc(100% - var(--space-6) * 2); }
+    .sign-in { display: none; }
+  }
+</style>
