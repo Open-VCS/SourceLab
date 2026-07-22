@@ -158,19 +158,6 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
             .wrap(actix_web::middleware::Logger::default())
             .app_data(web::Data::new(state.clone()));
 
-        // Serve static frontend assets if the directory exists
-        if let Some(ref path) = static_path
-            && std::path::Path::new(path).exists()
-        {
-            app = app.service(
-                actix_files::Files::new("/", path)
-                    .index_file("index.html")
-                    .default_handler(
-                        actix_files::NamedFile::open(format!("{path}/index.html"))
-                            .expect("index.html must exist"),
-                    ),
-            );
-        }
 
         // OpenAPI JSON endpoint
         let json = openapi_json.clone();
@@ -192,7 +179,24 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
         );
 
         // Application routes
-        app.configure(sourcelab_server::routes::configure)
+        app = app.configure(sourcelab_server::routes::configure);
+
+        // Serve static frontend assets if the directory exists
+        // MUST be registered AFTER API routes to avoid intercepting /health, /ready, etc.
+        if let Some(ref path) = static_path
+            && std::path::Path::new(path).exists()
+        {
+            app = app.service(
+                actix_files::Files::new("/", path)
+                    .index_file("index.html")
+                    .default_handler(
+                        actix_files::NamedFile::open(format!("{path}/index.html"))
+                            .expect("index.html must exist"),
+                    ),
+            );
+        }
+        app
+
     })
     .bind(&server_config.bind_address)?
     .run()

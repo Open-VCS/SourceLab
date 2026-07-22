@@ -1,0 +1,17 @@
+<script lang="ts">
+  let { label = 'SourceLab' }: { label?: string } = $props();
+</script>
+
+<a class="brand-mark" href="/" aria-label={`${label} home`}>
+  <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+    <path d="M4 6h20M4 14h13M4 22h20" />
+    <path class="brand-mark__accent" d="M20 10v8" />
+  </svg>
+  <span>{label}</span>
+</a>
+
+<style>
+  .brand-mark { display: inline-flex; align-items: center; gap: 10px; color: var(--color-ink-primary); text-decoration: none; font-size: var(--type-label); font-weight: 650; letter-spacing: -0.02em; }
+  svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.7; }
+  .brand-mark__accent { stroke: var(--color-signal); }
+</style>
