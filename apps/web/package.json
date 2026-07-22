@@ -5,17 +5,21 @@
   "scripts": {
     "dev": "vite dev",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "lint": "biome check src/lib vite.config.ts svelte.config.js biome.json",
+    "lint": "biome check --formatter-enabled=false --assist-enabled=false src tests scripts vite.config.ts vitest.config.ts vitest.actix.config.ts playwright.config.ts svelte.config.js biome.json",
     "test": "vitest run",
-    "build": "vite build"
+    "build": "vite build",
+    "preview": "vite preview"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.0.6",
+    "@playwright/test": "^1.61.1",
     "@sveltejs/adapter-static": "^3.0.8",
     "@sveltejs/kit": "^2.22.0",
     "@sveltejs/vite-plugin-svelte": "^6.0.0",
+    "@testing-library/svelte": "^5.4.2",
     "@types/node": "^22.15.0",
     "@vitest/coverage-v8": "^3.2.4",
-    "@biomejs/biome": "^2.0.6",
+    "jsdom": "^29.1.1",
     "svelte": "^5.34.7",
     "svelte-check": "^4.2.2",
     "typescript": "^5.8.3",
