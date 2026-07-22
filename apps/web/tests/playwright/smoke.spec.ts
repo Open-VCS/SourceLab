@@ -8,7 +8,13 @@ test('production surface has a document title', async ({ page }) => {
   }
   await page.goto('/');
   await expect(page).toHaveTitle(/SourceLab/);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('A focused forge for source with context.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('A forge for Lore repositories.');
+  await expect(page.getByText('sample /', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'field-notes' })).toBeVisible();
+  await expect(page.getByText('Illustrative sample · field notes')).toBeVisible();
+  await expect(page.getByText('sourcelab/sourcelab', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /View the repository preview/ })).toHaveAttribute('href', '#repository-preview');
+  await expect(page.locator('main').getByRole('link', { name: /Create an account|Sign in/ })).toHaveCount(0);
 });
 
 test('mobile shell serves exact runtime endpoints and closes its menu on navigation', async ({ page }) => {
