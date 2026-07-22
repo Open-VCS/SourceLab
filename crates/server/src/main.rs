@@ -158,7 +158,6 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
             .wrap(actix_web::middleware::Logger::default())
             .app_data(web::Data::new(state.clone()));
 
-
         // OpenAPI JSON endpoint
         let json = openapi_json.clone();
         app = app.route(
@@ -196,7 +195,6 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         app
-
     })
     .bind(&server_config.bind_address)?
     .run()
