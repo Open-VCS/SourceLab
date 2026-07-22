@@ -1,0 +1,92 @@
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import AppFooter from '../src/lib/components/AppFooter.svelte';
+import AppHeader from '../src/lib/components/AppHeader.svelte';
+import RuntimeStatus from '../src/lib/components/RuntimeStatus.svelte';
+
+const healthyPayloads = (): void => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL) => {
+      const path = String(input);
+      const payload = path.endsWith('/health')
+        ? { status: 'healthy', version: '0.1.0' }
+        : { status: 'healthy', version: '0.1.0', components: [{ name: 'database', status: 'ready' }] };
+      return Promise.resolve(new Response(JSON.stringify(payload), { status: 200 }));
+    }),
+  );
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('AppHeader', () => {
+  it('exposes resolved navigation, active route semantics, and an explained unavailable sign-in', async () => {
+    const { container, getByRole, getByText } = render(AppHeader);
+
+    expect(getByRole('link', { name: 'Home' }).getAttribute('href')).toBe('/');
+    expect(getByRole('link', { name: 'Explore' }).getAttribute('href')).toBe('/explore');
+    expect(getByRole('link', { name: 'Search' }).getAttribute('href')).toBe('/search');
+    expect(getByRole('button', { name: 'Sign in' }).hasAttribute('disabled')).toBe(true);
+    expect(getByText(/sign-in is not available yet/i)).toBeTruthy();
+    expect(container.querySelector('[aria-current="page"]')).toBeTruthy();
+
+    const menuButton = getByRole('button', { name: /menu/i });
+    await fireEvent.click(menuButton);
+    expect(menuButton.getAttribute('aria-expanded')).toBe('true');
+    await fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(menuButton.getAttribute('aria-expanded')).toBe('false'));
+    expect(document.activeElement).toBe(menuButton);
+  });
+});
+
+describe('RuntimeStatus', () => {
+  it('renders loading then healthy operational status', async () => {
+    healthyPayloads();
+    const { getByRole, getByText } = render(RuntimeStatus);
+
+    expect(getByRole('status').textContent).toMatch(/checking runtime/i);
+    await waitFor(() => expect(getByText(/runtime ready/i)).toBeTruthy());
+    expect(getByRole('status').textContent).toMatch(/operational/i);
+  });
+
+  it('renders degraded readiness and retries transport failures', async () => {
+    const fetchMock = vi.fn().mockRejectedValueOnce(new Error('offline')).mockImplementation((input: RequestInfo | URL) => {
+      const payload = String(input).endsWith('/health')
+        ? { status: 'healthy', version: '0.1.0' }
+        : { status: 'healthy', version: '0.1.0', components: [{ name: 'database', status: 'ready' }] };
+      return Promise.resolve(new Response(JSON.stringify(payload), { status: 200 }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { getByRole, getByText } = render(RuntimeStatus);
+
+    await waitFor(() => expect(getByText(/runtime unavailable/i)).toBeTruthy());
+    expect(getByRole('button', { name: /retry/i }).hasAttribute('disabled')).toBe(false);
+    await fireEvent.click(getByRole('button', { name: /retry/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+  });
+
+  it('labels a valid degraded readiness response without relying on color', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const payload = String(input).endsWith('/health')
+          ? { status: 'healthy', version: '0.1.0' }
+          : { status: 'degraded', version: '0.1.0', components: [{ name: 'database', status: 'not_ready' }] };
+        return Promise.resolve(new Response(JSON.stringify(payload), { status: 200 }));
+      }),
+    );
+    const { getByRole } = render(RuntimeStatus);
+
+    await waitFor(() => expect(getByRole('status').textContent).toMatch(/runtime degraded/i));
+    expect(getByRole('status').textContent).toMatch(/dependencies need attention/i);
+  });
+});
+
+describe('AppFooter', () => {
+  it('renders the shared footer landmark', () => {
+    const { getByRole } = render(AppFooter);
+    expect(getByRole('contentinfo')).toBeTruthy();
+  });
+});
