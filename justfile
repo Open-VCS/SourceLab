@@ -1,3 +1,7 @@
+# Show available recipes (default when no recipe specified)
+default:
+	@just --list
+
 # SourceLab development orchestration
 #
 # Canonical commands:
