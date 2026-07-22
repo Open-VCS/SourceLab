@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { render } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import BrandMark from '../src/lib/components/BrandMark.svelte';
@@ -9,6 +11,22 @@ describe('BrandMark', () => {
     const { container, getByText } = render(BrandMark);
     expect(getByText('SourceLab')).toBeTruthy();
     expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('references only declared design tokens in its scoped styles', () => {
+    const readSource = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+    const componentSource = readSource('../src/lib/components/BrandMark.svelte');
+    const appCss = readSource('../src/app.css');
+    const designContract = readSource('../../../DESIGN.md');
+    const declared = new Set([
+      ...appCss.matchAll(/(--[\w-]+)\s*:/g),
+      ...designContract.matchAll(/`(--[\w-]+)`/g),
+    ].map(([, token]) => token));
+    const scopedStyles = componentSource.match(/<style>[\s\S]*?<\/style>/)?.[0] ?? '';
+    const references = [...scopedStyles.matchAll(/var\((--[\w-]+)/g)].map(([, token]) => token);
+
+    expect(references.length).toBeGreaterThan(0);
+    expect(references.every((token) => declared.has(token))).toBe(true);
   });
 });
 

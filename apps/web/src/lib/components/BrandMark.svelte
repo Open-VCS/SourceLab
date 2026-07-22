@@ -11,7 +11,7 @@
 </a>
 
 <style>
-  .brand-mark { display: inline-flex; align-items: center; gap: 10px; color: var(--color-ink-primary); text-decoration: none; font-size: var(--type-label); font-weight: 650; letter-spacing: -0.02em; }
+  .brand-mark { display: inline-flex; align-items: center; gap: 10px; color: var(--color-ink-1); text-decoration: none; font: 650 var(--type-body) var(--font-ui); letter-spacing: -0.02em; }
   svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.7; }
-  .brand-mark__accent { stroke: var(--color-signal); }
+  .brand-mark__accent { stroke: var(--color-signal-1); }
 </style>
