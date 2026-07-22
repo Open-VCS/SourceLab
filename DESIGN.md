@@ -175,7 +175,7 @@ Motion communicates feedback or state change only. Micro interactions use 100–
 
 ## 7. Accepted debt and evidence
 
-Stage 0 no-forge debt is retired: repository navigation, forge shell, repository browsing hierarchy, file rows, README placement, and the named states are now part of the contract even before all backing workflows exist. Showcase-data debt is accepted temporarily: repository cards, file rows, metadata, and README examples may be typed, clearly identified sample data until real Lore-backed repository APIs are available. Showcase data must never imply that auth, creation, cloning, issues, reviews, mutation, or counts are live; unavailable actions remain visibly disabled with adjacent explanatory copy.
+Stage 0 no-forge debt is retired: repository navigation, forge shell, repository browsing hierarchy, file rows, README placement, and the named states are now part of the contract even before all backing workflows exist. The landing page is not a showcase-data surface: it must contain no illustrative or sample repository, fake files, fake revisions, fake metrics, fake customers, or unavailable pseudo-controls. Marketing sections may use abstract, SourceLab-owned diagrams and panels, but those visuals must never impersonate live repository data.
 
 Remaining accepted debt: the current frontend CSS is a Stage 0 implementation baseline and must be migrated toward these named tokens as primitives are built; actual repository data, permissions, and error contracts are not yet available; light theme is intentionally out of scope for the forge milestone; and reference captures describe desktop layouts, so responsive behavior is this contract's explicit SourceLab adaptation rather than a claim about the source sites.
 
