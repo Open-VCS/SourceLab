@@ -3,9 +3,13 @@ import { execFileSync } from 'node:child_process';
 export const categories = ['performance', 'accessibility', 'best-practices', 'seo'];
 const audit = '/home/jordon/.cache/opencode/packages/oh-my-openagent@latest/node_modules/oh-my-openagent/dist/skills/frontend/scripts/perfection/lighthouse-audit.py';
 
-/** @param {Record<string, number> | undefined} scores */
+/** @param {Record<string, number | undefined> | undefined} scores */
 function validScores(scores) {
-  return scores && Object.keys(scores).length === categories.length && categories.every((category) => Number.isInteger(scores[category]) && scores[category] >= 0 && scores[category] <= 100);
+  if (!scores || Object.keys(scores).length !== categories.length) return false;
+  return categories.every((category) => {
+    const score = scores[category];
+    return typeof score === 'number' && Number.isInteger(score) && score >= 0 && score <= 100;
+  });
 }
 
 /** @param {string} output */
@@ -22,7 +26,8 @@ export function parseLighthouseScores(output) {
   for (const category of categories) {
     const escaped = category.replace('-', '[ -]');
     const matches = [...output.matchAll(new RegExp(`${escaped}[^\\d]*(\\d{1,3})`, 'gi'))];
-    if (matches.length === 1) scores[category] = Number(matches[0][1]);
+    const score = matches[0]?.[1];
+    if (matches.length === 1 && score !== undefined) scores[category] = Number(score);
   }
   if (!validScores(scores)) throw new Error('Lighthouse output did not contain exactly four valid category scores');
   return scores;
@@ -50,11 +55,16 @@ export function runAudit(url, preset) {
 export function collectAuditScores(url, preset, runs, runner = runAudit) {
   if (!Number.isInteger(runs) || runs < 1) throw new Error('Runs must be a positive integer');
   const results = Array.from({ length: runs }, () => runner(url, preset));
-  return Object.fromEntries(categories.map((category) => [category, median(results.map((result) => result[category]))]));
+  return Object.fromEntries(categories.map((category) => [category, median(results.map((result) => {
+    const score = result[category];
+    if (typeof score !== 'number') throw new Error(`Audit result is missing ${category}`);
+    return score;
+  }))]));
 }
 
+/** @param {Record<string, number | undefined>} scores @param {number} [threshold] */
 export function assertPassingScores(scores, threshold = 100) {
-  if (!validScores(scores) || Object.values(scores).some((score) => score < threshold)) throw new Error(`Lighthouse scores must include four categories at or above ${threshold}`);
+  if (!validScores(scores) || Object.values(scores).some((score) => typeof score !== 'number' || score < threshold)) throw new Error(`Lighthouse scores must include four categories at or above ${threshold}`);
   return scores;
 }
 
