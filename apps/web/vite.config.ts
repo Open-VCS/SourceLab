@@ -9,7 +9,12 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: `http://localhost:${backendPort}`,
-        rewrite: (path) => path.replace(/^\/api/, ''),
+      },
+      '/health': {
+        target: `http://localhost:${backendPort}`,
+      },
+      '/ready': {
+        target: `http://localhost:${backendPort}`,
       },
     },
   },

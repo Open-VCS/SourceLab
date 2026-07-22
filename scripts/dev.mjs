@@ -134,7 +134,7 @@ if (!migrateResult.ok) {
 log(`Starting SourceLab server on port ${API_PORT}...`);
 serverProc = spawnDetached('cargo', [
   'run', '-p', 'sourcelab-server', '--', 'serve',
-], { SOURCELAB_API_BIND: `127.0.0.1:${API_PORT}` });
+], { SOURCELAB_API_BIND: `127.0.0.1:${API_PORT}`, SOURCELAB_PUBLIC_URL: `http://127.0.0.1:${WEB_PORT}` });
 
 // Wait for server readiness
 log('Waiting for server to be ready...');

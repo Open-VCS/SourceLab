@@ -13,6 +13,7 @@ mod m20260721_000008_create_repositories;
 mod m20260721_000009_create_issues;
 mod m20260721_000010_create_issue_comments;
 mod m20260721_000011_add_auth_columns;
+mod m20260721_000012_add_session_last_rotated_at;
 
 pub struct Migrator;
 
@@ -31,6 +32,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20260721_000009_create_issues::Migration),
             Box::new(m20260721_000010_create_issue_comments::Migration),
             Box::new(m20260721_000011_add_auth_columns::Migration),
+            Box::new(m20260721_000012_add_session_last_rotated_at::Migration),
         ]
     }
 }

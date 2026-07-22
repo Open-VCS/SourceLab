@@ -2,6 +2,8 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
+  import { authState, initialiseAuth, signOut } from '$lib/auth.svelte';
+  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import BrandMark from './BrandMark.svelte';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from './Icon.svelte';
@@ -15,6 +17,8 @@
     { label: 'Explore', href: resolve('/explore') },
   ] as const;
 
+  initialiseAuth();
+
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const isCurrent = (href: string): boolean => {
     const path = href.startsWith('/') ? href : new URL(href, 'http://localhost').pathname;
@@ -24,6 +28,12 @@
   const closeMenu = (returnFocus = false): void => {
     menuOpen = false;
     if (returnFocus) menuButton?.focus();
+  };
+
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  const handleSignOut = async (): Promise<void> => {
+    await signOut();
+    closeMenu();
   };
 
   // biome-ignore lint/correctness/noUnusedVariables: Svelte window action usage is not visible to Biome.
@@ -48,15 +58,36 @@
           onclick={() => closeMenu()}
         >{link.label}</a>
       {/each}
+      <div class="nav-auth">
+        {#if authState.isAuthenticated}
+          <span class="auth-username" aria-label="Signed in as {authState.user?.username}">
+            {authState.user?.username}
+          </span>
+          <button
+            class="sign-out"
+            type="button"
+            onclick={handleSignOut}
+          >Sign out</button>
+        {:else if authState.status === 'anonymous'}
+          <a class="auth-link" href={resolve('/sign-in')} onclick={() => closeMenu()}>Sign in</a>
+          <a class="auth-link auth-link--primary" href={resolve('/register')} onclick={() => closeMenu()}>Register</a>
+        {/if}
+      </div>
     </nav>
     <div class="app-header__actions">
-      <button
-        class="sign-in"
-        type="button"
-        disabled
-        aria-describedby="sign-in-explanation"
-      >Sign in</button>
-      <span id="sign-in-explanation" class="sign-in__explanation">Sign-in is not available yet.</span>
+      {#if authState.isAuthenticated}
+        <span class="auth-username auth-username--desktop" aria-label="Signed in as {authState.user?.username}">
+          {authState.user?.username}
+        </span>
+        <button
+          class="sign-out sign-out--desktop"
+          type="button"
+          onclick={handleSignOut}
+        >Sign out</button>
+      {:else if authState.status === 'anonymous'}
+        <a class="auth-link auth-link--desktop" href={resolve('/sign-in')}>Sign in</a>
+        <a class="auth-link auth-link--primary auth-link--desktop" href={resolve('/register')}>Register</a>
+      {/if}
       <button
         bind:this={menuButton}
         class="menu-button"
@@ -98,8 +129,11 @@
     margin-left: auto;
   }
 
+  .nav-auth { display: none; }
+
   .app-header__nav a,
-  .sign-in,
+  .auth-link,
+  .sign-out,
   .menu-button {
     min-height: 40px;
     padding: var(--space-2) var(--space-3);
@@ -129,16 +163,37 @@
     gap: var(--space-2);
   }
 
-  .sign-in {
-    border-color: var(--color-line-1);
-    color: var(--color-ink-disabled);
-    cursor: not-allowed;
-  }
-
-  .sign-in__explanation {
-    max-width: 150px;
+  .auth-username {
     color: var(--color-ink-3);
     font: var(--type-caption) var(--font-ui);
+  }
+
+  .auth-link {
+    cursor: pointer;
+  }
+
+  .auth-link:hover {
+    color: var(--color-signal-1);
+    background: var(--color-surface-selected);
+  }
+
+  .auth-link--primary {
+    border-color: var(--color-signal-1);
+    color: var(--color-signal-1);
+  }
+
+  .auth-link--primary:hover {
+    color: var(--color-canvas);
+    background: var(--color-signal-1);
+  }
+
+  .sign-out {
+    cursor: pointer;
+  }
+
+  .sign-out:hover {
+    color: var(--color-status-error);
+    background: var(--color-surface-selected);
   }
 
   .menu-button { display: none; cursor: pointer; }
@@ -162,10 +217,12 @@
       background: var(--color-surface-3);
     }
     .app-header__nav a { justify-content: flex-start; width: 100%; }
+    .nav-auth { display: grid; gap: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--color-line-1); }
+    .nav-auth .auth-link, .nav-auth .sign-out { justify-content: flex-start; width: 100%; }
+    .auth-link--desktop, .sign-out--desktop, .auth-username--desktop { display: none; }
   }
 
   @media (max-width: 640px) {
     .app-header__inner { width: calc(100% - var(--space-6) * 2); }
-    .sign-in { display: none; }
   }
 </style>

@@ -18,10 +18,7 @@ impl actix_web::ResponseError for AppError {
         let status = actix_web::http::StatusCode::from_u16(self.0.status_code())
             .unwrap_or(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR);
         let body = json!({
-            "error": {
-                "code": status.as_u16(),
-                "message": self.0.to_string(),
-            }
+            "error": self.0.to_string(),
         });
         HttpResponse::build(status).json(body)
     }

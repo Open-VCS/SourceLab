@@ -117,6 +117,7 @@ impl<'a> SessionRepository<'a> {
             active.session_token = Set(session_token.to_string());
             active.csrf_token = Set(csrf_token.to_string());
             active.expires_at = Set(expires_at);
+            active.last_rotated_at = Set(chrono::Utc::now());
             active.update(self.db).await.map_err(DbError::from)?;
         }
 

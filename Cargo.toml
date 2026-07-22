@@ -68,6 +68,9 @@ uuid = { version = "1", features = ["v4", "serde"] }
 # HTTP client (for healthcheck)
 reqwest = { version = "0.12", features = ["rustls-tls"], default-features = false }
 
+# URL parsing
+url = "2"
+
 # Async traits
 async-trait = "0.1"
 

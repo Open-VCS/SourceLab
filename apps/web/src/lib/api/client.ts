@@ -1,4 +1,3 @@
-import { dev } from '$app/environment';
 import {
   type HealthResponse,
   parseHealthResponse,
@@ -6,13 +5,15 @@ import {
   type ReadinessResponse,
 } from './health';
 
-const apiPrefix = dev ? '/api' : '';
+// Health endpoints live at /health and /ready on the backend (no /api prefix).
+// In dev the Vite proxy forwards /health and /ready directly to the backend.
+// In prod the backend serves static assets and API from the same origin.
 
 const requestJson = async (
   path: string,
   allowUnhealthyResponse = false,
 ): Promise<unknown> => {
-  const response = await fetch(`${apiPrefix}${path}`);
+  const response = await fetch(path);
   if (!response.ok && !allowUnhealthyResponse) {
     throw new Error(`SourceLab API returned ${response.status}`);
   }
