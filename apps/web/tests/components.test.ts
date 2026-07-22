@@ -53,4 +53,13 @@ describe('Icon', () => {
     expect(icon?.getAttribute('aria-label')).toBe('Search repositories');
     expect(icon?.hasAttribute('aria-hidden')).toBe(false);
   });
+
+  it('includes neutral folder and file-text icons', () => {
+    expect(iconNames).toEqual(expect.arrayContaining(['file-text', 'folder']));
+    for (const name of ['file-text', 'folder'] as const) {
+      const { container } = render(Icon, { name });
+      expect(container.querySelector('svg path')).toBeTruthy();
+      expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
 });

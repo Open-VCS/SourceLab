@@ -1,4 +1,5 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AppFooter from '../src/lib/components/AppFooter.svelte';
 import AppHeader from '../src/lib/components/AppHeader.svelte';
@@ -16,6 +17,8 @@ const healthyPayloads = (): void => {
     }),
   );
 };
+
+const layoutSource = readFileSync('src/routes/+layout.svelte', 'utf8');
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -52,6 +55,15 @@ describe('AppHeader', () => {
     await fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(menuButton.getAttribute('aria-expanded')).toBe('false'));
     expect(document.activeElement).toBe(menuButton);
+  });
+});
+
+describe('public shell', () => {
+  it('does not render or import the operational runtime panel', () => {
+    expect(layoutSource).not.toContain('RuntimeStatus');
+    expect(layoutSource).not.toContain('runtime-region');
+    expect(layoutSource).not.toContain('/health');
+    expect(layoutSource).not.toContain('/ready');
   });
 });
 

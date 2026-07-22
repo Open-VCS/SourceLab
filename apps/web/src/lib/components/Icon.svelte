@@ -7,6 +7,8 @@
 <svg class="icon" viewBox="0 0 24 24" aria-hidden={_props.label ? undefined : 'true'} aria-label={_props.label} role={_props.label ? 'img' : undefined} focusable="false">
   {#if _props.name === 'arrow-right'}
     <path d="M4 12h15M13 6l6 6-6 6" />
+  {:else if _props.name === 'arrow-left'}
+    <path d="M20 12H5m6 6-6-6 6-6" />
   {:else if _props.name === 'check'}
     <path d="m5 12 4 4L19 6" />
   {:else if _props.name === 'close'}
@@ -17,6 +19,12 @@
     <circle cx="10.5" cy="10.5" r="5.5" /><path d="m15 15 4 4" />
   {:else if _props.name === 'settings'}
     <path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5v2m0 14v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M3 12h2m14 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+  {:else if _props.name === 'file-text'}
+    <path d="M6 3h8l4 4v14H6zM14 3v5h5M9 13h6M9 17h6" />
+  {:else if _props.name === 'folder'}
+    <path d="M3 6h7l2 2h9v11H3z" />
+  {:else if _props.name === 'home'}
+    <path d="m3 11 9-8 9 8M5 10v10h14V10M9 20v-6h6v6" />
   {/if}
 </svg>
 

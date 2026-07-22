@@ -2,7 +2,11 @@
 
 use std::sync::Arc;
 
+use actix_web::HttpRequest;
 use sourcelab_database::Database;
+use sourcelab_domain::UserId;
+
+use crate::error::AppError;
 
 /// Shared application state.
 #[derive(Clone)]
@@ -20,5 +24,24 @@ impl AppState {
             database: Arc::new(database),
             config,
         }
+    }
+
+    /// Validate session cookie and return the authenticated user's ID.
+    ///
+    /// Performs session lookup and expiry checking but does NOT enforce
+    /// CSRF or origin validation — use [`Self::authorize_request`] for that.
+    pub async fn authenticated_session(&self, req: &HttpRequest) -> Result<UserId, AppError> {
+        crate::authentication::authenticated_session(&self.database, req, &self.config.public_url)
+            .await
+    }
+
+    /// Full request authorization: session cookie + CSRF (unsafe) + origin (unsafe).
+    ///
+    /// For safe methods (GET, HEAD, OPTIONS) validates only the session cookie.
+    /// For unsafe methods (POST, PUT, DELETE, PATCH) additionally validates the
+    /// CSRF token from the `X-CSRF-Token` header and the `Origin` header
+    /// against the configured public URL.
+    pub async fn authorize_request(&self, req: &HttpRequest) -> Result<UserId, AppError> {
+        crate::authentication::authorize_request(&self.database, req, &self.config.public_url).await
     }
 }

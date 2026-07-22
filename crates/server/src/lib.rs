@@ -3,6 +3,7 @@
 //! This crate owns the HTTP presentation layer, including health/readiness
 //! endpoints, OpenAPI documentation, and static asset serving.
 
+pub mod authentication;
 pub mod config;
 pub mod error;
 pub mod handlers;

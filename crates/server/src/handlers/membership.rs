@@ -2,9 +2,7 @@
 
 use actix_web::{HttpResponse, delete, get, post, put, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{
-    DomainError, Membership, MembershipId, MembershipRole, OrganisationId, UserId,
-};
+use sourcelab_domain::{DomainError, Membership, MembershipId, MembershipRole, OrganisationId};
 
 use crate::{error::AppError, services::MembershipService, state::AppState};
 
@@ -48,18 +46,17 @@ impl From<Membership> for MembershipResponse {
 
 /// List members of an organisation.
 ///
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     get,
     path = "/api/v1/organisations/{org_id}/members",
     tag = "memberships",
     params(
-        ("org_id" = String, Path, description = "Organisation ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("org_id" = String, Path, description = "Organisation ID")
     ),
     responses(
         (status = 200, description = "List of members", body = Vec<MembershipResponse>),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Organisation not found")
     )
@@ -70,7 +67,7 @@ pub async fn list_memberships(
     path: web::Path<String>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let org_id = parse_org_id(&path)?;
 
     let service = MembershipService::new(&state.database);
@@ -86,20 +83,19 @@ pub async fn list_memberships(
 /// Add a member to an organisation.
 ///
 /// Requires ManageMemberships permission.
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     post,
     path = "/api/v1/organisations/{org_id}/members",
     tag = "memberships",
     params(
-        ("org_id" = String, Path, description = "Organisation ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("org_id" = String, Path, description = "Organisation ID")
     ),
     request_body = AddMembershipRequest,
     responses(
         (status = 201, description = "Member added", body = MembershipResponse),
         (status = 400, description = "Invalid request"),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Organisation not found"),
         (status = 422, description = "Validation error")
@@ -112,12 +108,12 @@ pub async fn add_membership(
     body: web::Json<AddMembershipRequest>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let org_id = parse_org_id(&path)?;
 
     let user_id = uuid::Uuid::parse_str(&body.user_id)
         .map_err(|_| DomainError::InvalidOperation("invalid user ID".to_string()))?;
-    let user_id = UserId::from_uuid(user_id);
+    let user_id = sourcelab_domain::UserId::from_uuid(user_id);
 
     let service = MembershipService::new(&state.database);
     let membership = service.add(org_id, user_id, body.role, caller_id).await?;
@@ -128,20 +124,19 @@ pub async fn add_membership(
 /// Update a member's role.
 ///
 /// Requires ManageMemberships permission.
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     put,
     path = "/api/v1/organisations/{org_id}/members/{membership_id}",
     tag = "memberships",
     params(
         ("org_id" = String, Path, description = "Organisation ID"),
-        ("membership_id" = String, Path, description = "Membership ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("membership_id" = String, Path, description = "Membership ID")
     ),
     request_body = UpdateMembershipRequest,
     responses(
         (status = 200, description = "Member role updated", body = MembershipResponse),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Not found"),
         (status = 422, description = "Validation error")
@@ -154,7 +149,7 @@ pub async fn update_membership_role(
     body: web::Json<UpdateMembershipRequest>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let (_org_id, membership_id_str) = path.into_inner();
 
     let membership_id = uuid::Uuid::parse_str(&membership_id_str)
@@ -172,19 +167,18 @@ pub async fn update_membership_role(
 /// Remove a member from an organisation.
 ///
 /// Requires ManageMemberships permission.
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     delete,
     path = "/api/v1/organisations/{org_id}/members/{membership_id}",
     tag = "memberships",
     params(
         ("org_id" = String, Path, description = "Organisation ID"),
-        ("membership_id" = String, Path, description = "Membership ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("membership_id" = String, Path, description = "Membership ID")
     ),
     responses(
         (status = 204, description = "Member removed"),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Not found")
     )
@@ -195,7 +189,7 @@ pub async fn remove_membership(
     path: web::Path<(String, String)>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let (_org_id, membership_id_str) = path.into_inner();
 
     let membership_id = uuid::Uuid::parse_str(&membership_id_str)
@@ -206,21 +200,6 @@ pub async fn remove_membership(
     service.remove(membership_id, caller_id).await?;
 
     Ok(HttpResponse::NoContent().finish())
-}
-
-/// Extract user ID from the X-User-Id header.
-fn extract_user_id(req: &actix_web::HttpRequest) -> Result<UserId, AppError> {
-    let header_value = req
-        .headers()
-        .get("X-User-Id")
-        .ok_or_else(|| DomainError::InvalidOperation("missing X-User-Id header".to_string()))?
-        .to_str()
-        .map_err(|_| DomainError::InvalidOperation("invalid X-User-Id header".to_string()))?;
-
-    let uuid = uuid::Uuid::parse_str(header_value)
-        .map_err(|_| DomainError::InvalidOperation("invalid X-User-Id format".to_string()))?;
-
-    Ok(UserId::from_uuid(uuid))
 }
 
 /// Parse organisation ID from path parameter.
