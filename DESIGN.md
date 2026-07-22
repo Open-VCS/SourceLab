@@ -8,7 +8,9 @@ The signature is **quiet repository depth**: a near-black canvas, cyan system si
 
 ## 2. Visual references and allowed deviations
 
-The stable reference captures are structural references only:
+The supplied GitHub marketing homepage screenshot is the primary landing reference. It establishes the long-form cinematic marketing rhythm: centered hero, full-bleed deep blue/teal atmosphere, illuminated live-DOM product frame, factual capability strip, alternating feature stories, and a substantial closing CTA. The implementation must reproduce that information hierarchy and responsive intent without copying its logos, Octocat, customer logos, trademarked copy, exact assets, or claims.
+
+The stable reference captures are structural references for the forge surface:
 
 - `.omo/evidence/reference/forgejo-landing-2560x1280.png` establishes the landing order: global shell, left-aligned proposition, restrained supporting copy, deliberate actions, and feature/value content with generous breathing room.
 - `.omo/evidence/reference/forgejo-repository-1440x1000.png` establishes forge order: global navigation, owner/repository identity, repository tabs, branch/path controls, dense file rows, and documentation below the tree.
@@ -19,7 +21,7 @@ Reference priorities, in order: information order and density; dark surface and 
 
 ## 3. Token system
 
-All visual values must resolve to a token here. The base spacing unit is 4px. The default theme is dark and must not introduce gradients, decorative glows, or unbounded raw colors.
+All visual values must resolve to a token here. The base spacing unit is 4px. The default forge theme is dark and tonal. The marketing landing is explicitly permitted to use documented, tokenized deep-blue/teal gradients and restrained glows for atmosphere and product illumination; these are marketing-only and must not leak into operational forge surfaces.
 
 ### Color
 
