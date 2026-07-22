@@ -1,25 +1,27 @@
 //! Authentication HTTP handlers.
 //!
 //! Provides register, login, current-user, and logout endpoints under `/api/v1/auth`.
-//! Constructs `AuthService` per request from database adapters.
+//! Constructs `AuthService` per request using shared helpers from
+//! [`crate::authentication`].
 //! Validates Origin on state-changing requests against the configured public URL.
 //! Sets HttpOnly session cookie and readable CSRF cookie.
 //! Preserves the persisted CSRF token during session lookup.
 
-use actix_web::{HttpRequest, HttpResponse, cookie::SameSite, get, post, web};
+use actix_web::{HttpRequest, HttpResponse, get, post, web};
 use serde::{Deserialize, Serialize};
 use sourcelab_auth::{
-    cookie::{
-        CookieConfig, clear_csrf_cookie, clear_session_cookie, create_csrf_cookie,
-        create_session_cookie,
-    },
-    csrf::validate_origin,
-    identity::{AuthService, LoginRequest, RegisterRequest},
+    cookie::{clear_csrf_cookie, clear_session_cookie, create_csrf_cookie, create_session_cookie},
+    identity::{LoginRequest, RegisterRequest},
     session::SessionConfig,
 };
-use sourcelab_database::Database;
 
-use crate::{error::AppError, state::AppState};
+use crate::{
+    authentication::{
+        build_auth_service, cookie_config, extract_session_token, validate_request_origin,
+    },
+    error::AppError,
+    state::AppState,
+};
 
 /// Request body for user registration.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -70,236 +72,6 @@ impl From<sourcelab_auth::identity::UserProfile> for AuthUserResponse {
 pub struct AuthResponse {
     /// Authenticated user profile.
     pub user: AuthUserResponse,
-}
-
-/// Build `CookieConfig` from the server's public URL.
-///
-/// The `Secure` flag is disabled only for HTTP localhost/127.0.0.1 dev origins.
-fn cookie_config(public_url: &str) -> CookieConfig {
-    let parsed = url::Url::parse(public_url).ok();
-    let is_insecurelocalhost = parsed.as_ref().is_some_and(|u| {
-        u.host_str()
-            .is_some_and(|h| h == "localhost" || h == "127.0.0.1")
-    }) && parsed.as_ref().is_some_and(|u| u.scheme() == "http");
-
-    CookieConfig {
-        session_cookie_name: "sourcelab_session".to_string(),
-        csrf_cookie_name: "sourcelab_csrf".to_string(),
-        domain: None,
-        path: "/".to_string(),
-        secure: !is_insecurelocalhost,
-        same_site: SameSite::Strict,
-        max_age_days: 30,
-    }
-}
-
-/// Validate the Origin header against the configured public URL for unsafe methods.
-///
-/// Returns Ok(()) if the method is safe (GET/HEAD/OPTIONS) or if the Origin
-/// matches the public URL exactly.
-fn validate_request_origin(req: &HttpRequest, public_url: &str) -> Result<(), AppError> {
-    if !sourcelab_auth::csrf::requires_csrf_protection(req.method()) {
-        return Ok(());
-    }
-    validate_origin(req, &[public_url.to_string()])
-        .map_err(|e| sourcelab_domain::DomainError::PermissionDenied(e.to_string()).into())
-}
-
-/// Extract the session token from the `sourcelab_session` cookie.
-fn extract_session_token(req: &HttpRequest, cookie_name: &str) -> Option<String> {
-    req.cookie(cookie_name).map(|c| c.value().to_string())
-}
-
-/// Owned user repository adapter that implements `sourcelab_auth::UserRepository`.
-/// Delegates to database-layer repository using a cloned connection.
-struct OwnedUserRepository {
-    db: sea_orm::DatabaseConnection,
-}
-
-#[async_trait::async_trait]
-impl sourcelab_auth::identity::UserRepository for OwnedUserRepository {
-    async fn find_by_email(
-        &self,
-        email: &str,
-    ) -> sourcelab_auth::Result<Option<sourcelab_auth::identity::UserProfile>> {
-        let inner = sourcelab_database::UserRepository::new(&self.db);
-        let user = inner.find_by_email(email).await.map_err(|e| match e {
-            sourcelab_database::DbError::NotFound(_) => sourcelab_auth::AuthError::UserNotFound,
-            e => sourcelab_auth::AuthError::Internal(e.to_string()),
-        })?;
-        Ok(user.map(|u| sourcelab_auth::identity::UserProfile {
-            id: *u.id.as_uuid(),
-            username: u.username,
-            email: u.email,
-            created_at: u.created_at,
-        }))
-    }
-
-    async fn find_by_id(
-        &self,
-        id: uuid::Uuid,
-    ) -> sourcelab_auth::Result<Option<sourcelab_auth::identity::UserProfile>> {
-        let inner = sourcelab_database::UserRepository::new(&self.db);
-        let user_id = sourcelab_domain::UserId::from_uuid(id);
-        let user = inner.find_by_id(user_id).await.map_err(|e| match e {
-            sourcelab_database::DbError::NotFound(_) => sourcelab_auth::AuthError::UserNotFound,
-            e => sourcelab_auth::AuthError::Internal(e.to_string()),
-        })?;
-        Ok(user.map(|u| sourcelab_auth::identity::UserProfile {
-            id: *u.id.as_uuid(),
-            username: u.username,
-            email: u.email,
-            created_at: u.created_at,
-        }))
-    }
-
-    async fn create(
-        &self,
-        username: &str,
-        email: &str,
-        password_hash: &str,
-    ) -> sourcelab_auth::Result<sourcelab_auth::identity::UserProfile> {
-        let inner = sourcelab_database::UserRepository::new(&self.db);
-        let user = inner
-            .create(username, email, password_hash)
-            .await
-            .map_err(|e| sourcelab_auth::AuthError::Internal(e.to_string()))?;
-        Ok(sourcelab_auth::identity::UserProfile {
-            id: *user.id.as_uuid(),
-            username: user.username,
-            email: user.email,
-            created_at: user.created_at,
-        })
-    }
-
-    async fn email_exists(&self, email: &str) -> sourcelab_auth::Result<bool> {
-        let inner = sourcelab_database::UserRepository::new(&self.db);
-        let user = inner.find_by_email(email).await.map_err(|e| match e {
-            sourcelab_database::DbError::NotFound(_) => sourcelab_auth::AuthError::UserNotFound,
-            e => sourcelab_auth::AuthError::Internal(e.to_string()),
-        })?;
-        Ok(user.is_some())
-    }
-
-    async fn username_exists(&self, username: &str) -> sourcelab_auth::Result<bool> {
-        let inner = sourcelab_database::UserRepository::new(&self.db);
-        let user = inner
-            .find_by_username(username)
-            .await
-            .map_err(|e| match e {
-                sourcelab_database::DbError::NotFound(_) => sourcelab_auth::AuthError::UserNotFound,
-                e => sourcelab_auth::AuthError::Internal(e.to_string()),
-            })?;
-        Ok(user.is_some())
-    }
-
-    async fn get_password_hash_by_email(
-        &self,
-        email: &str,
-    ) -> sourcelab_auth::Result<Option<String>> {
-        let inner = sourcelab_database::UserRepository::new(&self.db);
-        inner
-            .get_password_hash_by_email(email)
-            .await
-            .map_err(|e| sourcelab_auth::AuthError::Internal(e.to_string()))
-    }
-}
-
-/// Owned session repository adapter that implements `sourcelab_auth::SessionRepository`.
-struct OwnedSessionRepository {
-    db: sea_orm::DatabaseConnection,
-}
-
-#[async_trait::async_trait]
-impl sourcelab_auth::identity::SessionRepository for OwnedSessionRepository {
-    async fn create(
-        &self,
-        user_id: uuid::Uuid,
-        session_token: &str,
-        csrf_token: &str,
-        expires_at: chrono::DateTime<chrono::Utc>,
-    ) -> sourcelab_auth::Result<sourcelab_auth::identity::SessionInfo> {
-        let inner = sourcelab_database::SessionRepository::new(&self.db);
-        let user_id = sourcelab_domain::UserId::from_uuid(user_id);
-        let session = inner
-            .create(user_id, session_token, csrf_token, expires_at)
-            .await
-            .map_err(|e| sourcelab_auth::AuthError::Internal(e.to_string()))?;
-        Ok(sourcelab_auth::identity::SessionInfo {
-            id: *session.id.as_uuid(),
-            user_id: *session.user_id.as_uuid(),
-            session_token: session_token.to_string(),
-            csrf_token: session.csrf_token,
-            created_at: session.created_at,
-            expires_at: session.expires_at,
-        })
-    }
-
-    async fn find_by_token(
-        &self,
-        token: &str,
-    ) -> sourcelab_auth::Result<Option<sourcelab_auth::identity::SessionInfo>> {
-        let inner = sourcelab_database::SessionRepository::new(&self.db);
-        let session = inner.find_by_token(token).await.map_err(|e| match e {
-            sourcelab_database::DbError::NotFound(_) => sourcelab_auth::AuthError::SessionNotFound,
-            e => sourcelab_auth::AuthError::Internal(e.to_string()),
-        })?;
-        Ok(session.map(|s| sourcelab_auth::identity::SessionInfo {
-            id: *s.id.as_uuid(),
-            user_id: *s.user_id.as_uuid(),
-            session_token: token.to_string(),
-            csrf_token: s.csrf_token,
-            created_at: s.created_at,
-            expires_at: s.expires_at,
-        }))
-    }
-
-    async fn update_token(
-        &self,
-        session_id: uuid::Uuid,
-        new_token: &str,
-        new_csrf_token: &str,
-        new_expires_at: chrono::DateTime<chrono::Utc>,
-    ) -> sourcelab_auth::Result<()> {
-        let inner = sourcelab_database::SessionRepository::new(&self.db);
-        let session_id = sourcelab_domain::SessionId::from_uuid(session_id);
-        inner
-            .update_token(session_id, new_token, new_csrf_token, new_expires_at)
-            .await
-            .map_err(|e| sourcelab_auth::AuthError::Internal(e.to_string()))
-    }
-
-    async fn delete(&self, session_id: uuid::Uuid) -> sourcelab_auth::Result<()> {
-        let inner = sourcelab_database::SessionRepository::new(&self.db);
-        let session_id = sourcelab_domain::SessionId::from_uuid(session_id);
-        inner
-            .delete(session_id)
-            .await
-            .map_err(|e| sourcelab_auth::AuthError::Internal(e.to_string()))
-    }
-
-    async fn delete_all_for_user(&self, _user_id: uuid::Uuid) -> sourcelab_auth::Result<()> {
-        Ok(())
-    }
-
-    async fn delete_expired(&self) -> sourcelab_auth::Result<u64> {
-        let inner = sourcelab_database::SessionRepository::new(&self.db);
-        inner
-            .delete_expired()
-            .await
-            .map_err(|e| sourcelab_auth::AuthError::Internal(e.to_string()))
-    }
-}
-
-/// Build an `AuthService` from the database connection.
-///
-/// Clones the SeaORM connection (Arc-based) and constructs owned adapters
-/// that satisfy the `'static` bound required by `AuthService::new`.
-fn build_auth_service(database: &Database) -> AuthService {
-    let db = database.connection().clone();
-    let user_repo = OwnedUserRepository { db: db.clone() };
-    let session_repo = OwnedSessionRepository { db };
-    AuthService::new(Box::new(user_repo), Box::new(session_repo))
 }
 
 // =============================================================

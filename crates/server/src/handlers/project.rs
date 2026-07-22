@@ -2,7 +2,7 @@
 
 use actix_web::{HttpResponse, delete, get, post, put, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{DomainError, OrganisationId, Project, ProjectId, UserId};
+use sourcelab_domain::{DomainError, OrganisationId, Project, ProjectId};
 
 use crate::{error::AppError, services::ProjectService, state::AppState};
 
@@ -48,18 +48,17 @@ impl From<Project> for ProjectResponse {
 
 /// List projects in an organisation.
 ///
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     get,
     path = "/api/v1/organisations/{org_id}/projects",
     tag = "projects",
     params(
-        ("org_id" = String, Path, description = "Organisation ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("org_id" = String, Path, description = "Organisation ID")
     ),
     responses(
         (status = 200, description = "List of projects", body = Vec<ProjectResponse>),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Organisation not found")
     )
@@ -70,7 +69,7 @@ pub async fn list_projects(
     path: web::Path<String>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let org_id = parse_org_id(&path)?;
 
     let service = ProjectService::new(&state.database);
@@ -83,20 +82,19 @@ pub async fn list_projects(
 /// Create a new project in an organisation.
 ///
 /// Requires ManageProject permission.
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     post,
     path = "/api/v1/organisations/{org_id}/projects",
     tag = "projects",
     params(
-        ("org_id" = String, Path, description = "Organisation ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("org_id" = String, Path, description = "Organisation ID")
     ),
     request_body = CreateProjectRequest,
     responses(
         (status = 201, description = "Project created", body = ProjectResponse),
         (status = 400, description = "Invalid request"),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Organisation not found"),
         (status = 422, description = "Validation error")
@@ -109,7 +107,7 @@ pub async fn create_project(
     body: web::Json<CreateProjectRequest>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let org_id = parse_org_id(&path)?;
 
     let service = ProjectService::new(&state.database);
@@ -122,19 +120,18 @@ pub async fn create_project(
 
 /// Get a project by ID.
 ///
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     get,
     path = "/api/v1/organisations/{org_id}/projects/{project_id}",
     tag = "projects",
     params(
         ("org_id" = String, Path, description = "Organisation ID"),
-        ("project_id" = String, Path, description = "Project ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("project_id" = String, Path, description = "Project ID")
     ),
     responses(
         (status = 200, description = "Project found", body = ProjectResponse),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Not found")
     )
@@ -145,7 +142,7 @@ pub async fn get_project(
     path: web::Path<(String, String)>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let (org_id, project_id_str) = path.into_inner();
 
     let project_id = uuid::Uuid::parse_str(&project_id_str)
@@ -166,20 +163,19 @@ pub async fn get_project(
 /// Update a project.
 ///
 /// Requires ManageProject permission.
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     put,
     path = "/api/v1/organisations/{org_id}/projects/{project_id}",
     tag = "projects",
     params(
         ("org_id" = String, Path, description = "Organisation ID"),
-        ("project_id" = String, Path, description = "Project ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("project_id" = String, Path, description = "Project ID")
     ),
     request_body = UpdateProjectRequest,
     responses(
         (status = 200, description = "Project updated", body = ProjectResponse),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Not found"),
         (status = 422, description = "Validation error")
@@ -192,7 +188,7 @@ pub async fn update_project(
     body: web::Json<UpdateProjectRequest>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let (org_id, project_id_str) = path.into_inner();
 
     let project_id = uuid::Uuid::parse_str(&project_id_str)
@@ -217,19 +213,18 @@ pub async fn update_project(
 /// Delete a project.
 ///
 /// Requires ManageProject permission.
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     delete,
     path = "/api/v1/organisations/{org_id}/projects/{project_id}",
     tag = "projects",
     params(
         ("org_id" = String, Path, description = "Organisation ID"),
-        ("project_id" = String, Path, description = "Project ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("project_id" = String, Path, description = "Project ID")
     ),
     responses(
         (status = 204, description = "Project deleted"),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Not found")
     )
@@ -240,7 +235,7 @@ pub async fn delete_project(
     path: web::Path<(String, String)>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let (org_id, project_id_str) = path.into_inner();
 
     let project_id = uuid::Uuid::parse_str(&project_id_str)
@@ -258,21 +253,6 @@ pub async fn delete_project(
     service.delete(project_id, caller_id).await?;
 
     Ok(HttpResponse::NoContent().finish())
-}
-
-/// Extract user ID from the X-User-Id header.
-fn extract_user_id(req: &actix_web::HttpRequest) -> Result<UserId, AppError> {
-    let header_value = req
-        .headers()
-        .get("X-User-Id")
-        .ok_or_else(|| DomainError::InvalidOperation("missing X-User-Id header".to_string()))?
-        .to_str()
-        .map_err(|_| DomainError::InvalidOperation("invalid X-User-Id header".to_string()))?;
-
-    let uuid = uuid::Uuid::parse_str(header_value)
-        .map_err(|_| DomainError::InvalidOperation("invalid X-User-Id format".to_string()))?;
-
-    Ok(UserId::from_uuid(uuid))
 }
 
 /// Parse organisation ID from path parameter.

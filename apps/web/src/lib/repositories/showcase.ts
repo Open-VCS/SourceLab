@@ -1,5 +1,49 @@
 import type { Repository } from './model';
 
+export interface LandingPreviewFixture {
+  readonly disclosure: string;
+  readonly owner: string;
+  readonly name: string;
+  readonly description: string;
+  readonly defaultBranch: string;
+  readonly revision: string;
+  readonly entries: readonly {
+    readonly name: string;
+    readonly type: 'file' | 'directory';
+    readonly summary: string;
+  }[];
+  readonly readme: readonly string[];
+  readonly details: readonly { readonly label: string; readonly value: string }[];
+  readonly routeTarget: null;
+}
+
+const landingPreviewEntries = [
+  { name: 'chapters', type: 'directory', summary: 'Directory' },
+  { name: 'lore.toml', type: 'file', summary: 'Repository manifest' },
+  { name: 'notes', type: 'directory', summary: 'Directory' },
+  { name: 'README.md', type: 'file', summary: 'Documentation' },
+] satisfies LandingPreviewFixture['entries'];
+
+export const landingPreviewFixture: LandingPreviewFixture = Object.freeze({
+  disclosure: 'Illustrative static preview. Repository data and actions are unavailable.',
+  owner: 'sample',
+  name: 'field-notes',
+  description: 'A small Lore repository for notes, chapters, and working context.',
+  defaultBranch: 'main',
+  revision: 'preview-001',
+  entries: Object.freeze(landingPreviewEntries),
+  readme: Object.freeze([
+    'Field notes for a Lore collection.',
+    'Start with the chapters, then follow the links in the record.',
+  ]),
+  details: Object.freeze([
+    { label: 'Repository model', value: 'Lore-first' },
+    { label: 'Deployment direction', value: 'Hosted or self-managed' },
+    { label: 'Preview state', value: 'Static and illustrative' },
+  ]),
+  routeTarget: null,
+});
+
 // ---------------------------------------------------------------------------
 // Centralized showcase repository data — the single source of visible repos.
 // Every entry is `as const` and the exported array is Object.frozen so callers

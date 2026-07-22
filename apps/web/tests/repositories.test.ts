@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { showcaseRepositories } from '../src/lib/repositories/showcase';
+import {
+  landingPreviewFixture,
+  showcaseRepositories,
+} from '../src/lib/repositories/showcase';
 import {
   filterRepositories,
   searchRepositories,
@@ -11,6 +14,12 @@ import {
 // ---------------------------------------------------------------------------
 
 describe('showcase data', () => {
+  it('provides a disclosed static landing preview fixture without live claims', () => {
+    expect(landingPreviewFixture.disclosure).toContain('static');
+    expect(landingPreviewFixture.routeTarget).toBeNull();
+    expect(landingPreviewFixture.entries.length).toBeGreaterThan(0);
+    expect(landingPreviewFixture.details.every((detail) => detail.value !== '')).toBe(true);
+  });
   it('contains a sourcelab/sourcelab entry with a route target', () => {
     const repo = showcaseRepositories.find(
       (r) => r.owner === 'sourcelab' && r.name === 'sourcelab',

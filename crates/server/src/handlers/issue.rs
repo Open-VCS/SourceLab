@@ -1,11 +1,11 @@
 //! HTTP handlers for issues.
 //!
-//! All handlers extract `X-User-Id` and delegate to `IssueService`
+//! All handlers authenticate via session cookie and delegate to `IssueService`
 //! which enforces permission checks.
 
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{DomainError, Issue, IssueId, IssueState, RepositoryId, UserId};
+use sourcelab_domain::{DomainError, Issue, IssueId, IssueState, RepositoryId};
 use utoipa::ToSchema;
 
 use crate::{error::AppError, services::IssueService, state::AppState};
@@ -59,7 +59,7 @@ impl From<Issue> for IssueResponse {
 /// List issues for a repository.
 ///
 /// Requires ViewRepository permission.
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     get,
     path = "/api/v1/repos/{repo_id}/issues",
@@ -68,12 +68,11 @@ impl From<Issue> for IssueResponse {
         ("repo_id" = String, Path, description = "Repository ID"),
         ("state" = Option<String>, Query, description = "Filter by state: open, closed"),
         ("page" = Option<u64>, Query, description = "Page number"),
-        ("per_page" = Option<u64>, Query, description = "Items per page"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("per_page" = Option<u64>, Query, description = "Items per page")
     ),
     responses(
         (status = 200, description = "Issues listed"),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Repository not found")
     )
@@ -85,7 +84,7 @@ pub async fn list_issues(
     query: web::Query<sourcelab_domain::pagination::IssueFilterParams>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let repo_id = parse_repo_id(&path)?;
     let params = query.into_inner();
 
@@ -120,19 +119,18 @@ pub async fn list_issues(
 /// Create a new issue in a repository.
 ///
 /// Requires CreateIssue permission.
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     post,
     path = "/api/v1/repos/{repo_id}/issues",
     tag = "issues",
     params(
-        ("repo_id" = String, Path, description = "Repository ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("repo_id" = String, Path, description = "Repository ID")
     ),
     request_body = CreateIssueRequest,
     responses(
         (status = 201, description = "Issue created"),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Repository not found"),
         (status = 422, description = "Validation error")
@@ -145,7 +143,7 @@ pub async fn create_issue(
     body: web::Json<CreateIssueRequest>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let repo_id = parse_repo_id(&path)?;
 
     let service = IssueService::new(&state.database);
@@ -159,19 +157,18 @@ pub async fn create_issue(
 /// Get an issue by ID.
 ///
 /// Requires ViewRepository permission.
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     get,
     path = "/api/v1/repos/{repo_id}/issues/{issue_id}",
     tag = "issues",
     params(
         ("repo_id" = String, Path, description = "Repository ID"),
-        ("issue_id" = String, Path, description = "Issue ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("issue_id" = String, Path, description = "Issue ID")
     ),
     responses(
         (status = 200, description = "Issue found"),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Not found")
     )
@@ -182,7 +179,7 @@ pub async fn get_issue(
     path: web::Path<(String, String)>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let (_repo_id, issue_id_str) = path.into_inner();
     let issue_id = parse_issue_id(&issue_id_str)?;
 
@@ -195,20 +192,19 @@ pub async fn get_issue(
 /// Update an issue.
 ///
 /// Requires CommentOnIssue permission.
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     patch,
     path = "/api/v1/repos/{repo_id}/issues/{issue_id}",
     tag = "issues",
     params(
         ("repo_id" = String, Path, description = "Repository ID"),
-        ("issue_id" = String, Path, description = "Issue ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("issue_id" = String, Path, description = "Issue ID")
     ),
     request_body = UpdateIssueRequest,
     responses(
         (status = 200, description = "Issue updated"),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Not found"),
         (status = 422, description = "Validation error")
@@ -221,7 +217,7 @@ pub async fn update_issue(
     body: web::Json<UpdateIssueRequest>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let (_repo_id, issue_id_str) = path.into_inner();
     let issue_id = parse_issue_id(&issue_id_str)?;
 
@@ -236,19 +232,18 @@ pub async fn update_issue(
 /// Close an issue.
 ///
 /// Requires CommentOnIssue permission.
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     post,
     path = "/api/v1/repos/{repo_id}/issues/{issue_id}/close",
     tag = "issues",
     params(
         ("repo_id" = String, Path, description = "Repository ID"),
-        ("issue_id" = String, Path, description = "Issue ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("issue_id" = String, Path, description = "Issue ID")
     ),
     responses(
         (status = 200, description = "Issue closed"),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Not found")
     )
@@ -259,7 +254,7 @@ pub async fn close_issue(
     path: web::Path<(String, String)>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let (_repo_id, issue_id_str) = path.into_inner();
     let issue_id = parse_issue_id(&issue_id_str)?;
 
@@ -272,19 +267,18 @@ pub async fn close_issue(
 /// Delete an issue.
 ///
 /// Requires AdministerRepository permission.
-/// Requires `X-User-Id` header.
+/// Requires a valid session cookie.
 #[utoipa::path(
     delete,
     path = "/api/v1/repos/{repo_id}/issues/{issue_id}",
     tag = "issues",
     params(
         ("repo_id" = String, Path, description = "Repository ID"),
-        ("issue_id" = String, Path, description = "Issue ID"),
-        ("X-User-Id" = String, Header, description = "Current user ID")
+        ("issue_id" = String, Path, description = "Issue ID")
     ),
     responses(
         (status = 204, description = "Issue deleted"),
-        (status = 401, description = "Missing user ID"),
+        (status = 401, description = "Not authenticated"),
         (status = 403, description = "Not authorized"),
         (status = 404, description = "Not found")
     )
@@ -295,7 +289,7 @@ pub async fn delete_issue(
     path: web::Path<(String, String)>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = extract_user_id(&req)?;
+    let caller_id = state.authorize_request(&req).await?;
     let (_repo_id, issue_id_str) = path.into_inner();
     let issue_id = parse_issue_id(&issue_id_str)?;
 
@@ -303,21 +297,6 @@ pub async fn delete_issue(
     service.delete(issue_id, caller_id).await?;
 
     Ok(HttpResponse::NoContent().finish())
-}
-
-/// Extract user ID from the X-User-Id header.
-fn extract_user_id(req: &actix_web::HttpRequest) -> Result<UserId, AppError> {
-    let header_value = req
-        .headers()
-        .get("X-User-Id")
-        .ok_or_else(|| DomainError::InvalidOperation("missing X-User-Id header".to_string()))?
-        .to_str()
-        .map_err(|_| DomainError::InvalidOperation("invalid X-User-Id header".to_string()))?;
-
-    let uuid = uuid::Uuid::parse_str(header_value)
-        .map_err(|_| DomainError::InvalidOperation("invalid X-User-Id format".to_string()))?;
-
-    Ok(UserId::from_uuid(uuid))
 }
 
 /// Parse repository ID from path parameter.
