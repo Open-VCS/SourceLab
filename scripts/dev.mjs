@@ -93,13 +93,13 @@ function spawnDetached(cmd, args, env) {
   return proc;
 }
 
-async function waitForPort(port, timeoutMs) {
+async function waitForPort(port, timeoutMs, healthPath = '/health') {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(`http://127.0.0.1:${port}/health`, {
-        signal: AbortSignal.timeout(1000),
-      });
+      const res = await fetch(`http://127.0.0.1:${port}${healthPath}`,
+        { signal: AbortSignal.timeout(1000) },
+      );
       if (res.ok) return true;
     } catch {
       // not ready yet
@@ -153,7 +153,7 @@ webProc = spawnDetached('npm', [
 
 // Wait for frontend readiness
 log('Waiting for frontend to be ready...');
-if (!await waitForPort(WEB_PORT, 15_000)) {
+if (!await waitForPort(WEB_PORT, 15_000, '/')) {
   error('Frontend did not become ready within timeout');
   await cleanup();
   process.exit(1);
