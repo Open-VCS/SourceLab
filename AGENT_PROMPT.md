@@ -79,10 +79,10 @@ SOURCELAB_DATABASE_URL=sqlite://./.data/sourcelab.db?mode=rwc
 Provide:
 
 ```bash
-./scripts/dev.sh
+just dev
 ```
 
-The script must validate dependencies, create local data directories, apply SeaORM migrations, start the Actix server, start the SvelteKit development server, proxy API traffic correctly, forward signals, and clean up child processes.
+The command must validate dependencies, create local data directories, apply SeaORM migrations, start the Actix server, start the SvelteKit development server, proxy API traffic correctly, forward signals, and clean up child processes.
 
 The backend and frontend commands must also be independently documented and usable.
 
@@ -232,8 +232,8 @@ SourceLab/
 │   ├── storage/
 │   └── jobs/
 ├── migration/
-├── scripts/
-│   └── dev.sh
+├── scripts/              # Node ESM orchestration modules
+├── justfile              # Development commands
 ├── tests/
 │   ├── integration/
 │   └── e2e/
@@ -284,7 +284,7 @@ Provide portable migrations, persistent repository storage, health checks, backg
 1. Read the documentation and inspect Lore.
 2. Record ADRs for Lore integration, SeaORM, database portability, and the single-process architecture.
 3. Create the Cargo workspace, Actix Web server, SvelteKit frontend, SeaORM database layer, migration crate, configuration, logging, and health endpoints.
-4. Implement `scripts/dev.sh` and prove native SQLite development works without Docker.
+4. Implement `just dev` and prove native SQLite development works without Docker.
 5. Add PostgreSQL and MySQL and run equivalent migration and integration tests across all three.
 6. Add MariaDB compatibility only after its dedicated suite passes.
 7. Build the production frontend and serve it from Actix Web.

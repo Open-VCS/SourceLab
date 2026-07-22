@@ -18,10 +18,8 @@ SourceLab/
 │   ├── database/       # SeaORM persistence, entities, connection mgmt
 │   ├── domain/         # Domain types, errors (no persistence deps)
 │   └── migration/      # SeaORM migrations (portable SeaQuery)
-├── scripts/dev.sh      # Dev orchestrator (backend + frontend)
-├── Docs/               # Architecture, deployment, lore integration docs
-├── ThirdParty/         # Lore binary (Git LFS)
-└── Cargo.toml          # Workspace root (4 crates)
+├── scripts/              # Node ESM orchestration modules
+├── justfile              # Development commands
 ```
 
 ## WHERE TO LOOK
@@ -35,7 +33,7 @@ SourceLab/
 | Change API contract         | `crates/server/src/handlers.rs` + `apps/web/src/lib/api/` | Both must stay in sync        |
 | Frontend page               | `apps/web/src/routes/`                    | SvelteKit file-based routing                |
 | API client                  | `apps/web/src/lib/api/`                   | Zod schemas for type safety                 |
-| Dev environment             | `scripts/dev.sh`                          | Starts both backend + frontend              |
+| Dev environment             | `just dev`                              | Starts both backend + frontend              |
 | Database config             | `crates/database/src/config.rs`           | Reads `SOURCELAB_DATABASE_URL`              |
 | Server config               | `crates/server/src/config.rs`             | Reads `SOURCELAB_API_BIND`, `STATIC_ASSETS_PATH` |
 
@@ -115,8 +113,8 @@ SourceLab/
 
 ```bash
 # Development
-./scripts/dev.sh                    # Start full dev environment
-./scripts/dev.sh --smoke-test       # Start, verify health, stop
+just dev                     # Start full dev environment
+just smoke                   # Start, verify health, stop
 
 # Backend
 cargo run -p sourcelab-server -- serve    # Start HTTP server
@@ -134,7 +132,6 @@ npm --prefix apps/web run test      # Vitest
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
-```
 
 ## NOTES
 

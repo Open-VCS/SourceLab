@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+
+/**
+ * Development server lifecycle.
+ *
+ * Starts migrations, Actix backend, and Vite frontend.
+ * Forwards SIGINT/SIGTERM, fails when either child exits,
+ * cleans full process groups.
+ */
+
+import { spawn } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { once } from 'node:events';
+
+const API_PORT = process.env.SOURCELAB_API_BIND?.split(':')[1] || '8080';
+const WEB_PORT = '5173';
+const DATA_DIR = process.env.SOURCELAB_DATA_DIR || '.data';
+const TIMEOUT_MS = 30_000;
+
+let serverProc = null;
+let webProc = null;
+let cleaning = false;
+
+function log(msg) {
+  process.stdout.write(`[dev] ${msg}\n`);
+}
+
+function error(msg) {
+  process.stderr.write(`[dev] ${msg}\n`);
+}
+
+function killGroup(proc) {
+  if (!proc || proc.killed) return;
+  try {
+    process.kill(-proc.pid, 'SIGTERM');
+  } catch {
+    // process already dead
+  }
+}
+
+async function cleanup() {
+  if (cleaning) return;
+  cleaning = true;
+  log('Shutting down...');
+
+  killGroup(webProc);
+  killGroup(serverProc);
+
+  // Wait briefly for graceful shutdown
+  await sleep(500);
+
+  // Force kill if still alive
+  killGroup(webProc);
+  killGroup(serverProc);
+
+  // Reap children
+  if (webProc && !webProc.killed) {
+    webProc.kill('SIGKILL');
+  }
+  if (serverProc && !serverProc.killed) {
+    serverProc.kill('SIGKILL');
+  }
+
+  log('Cleanup complete');
+}
+
+function spawnDetached(cmd, args, env) {
+  const proc = spawn(cmd, args, {
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, ...env },
+  });
+  proc.stdout?.on('data', (d) => process.stdout.write(d));
+  proc.stderr?.on('data', (d) => process.stderr.write(d));
+  return proc;
+}
+
+async function waitForPort(port, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/health`, {
+        signal: AbortSignal.timeout(1000),
+      });
+      if (res.ok) return true;
+    } catch {
+      // not ready yet
+    }
+    await sleep(250);
+  }
+  return false;
+}
+
+// Signal handlers
+process.on('SIGINT', async () => {
+  await cleanup();
+  process.exit(130);
+});
+process.on('SIGTERM', async () => {
+  await cleanup();
+  process.exit(143);
+});
+
+// Run migrations
+log('Applying database migrations...');
+const migrate = spawnDetached('cargo', [
+  'run', '-p', 'sourcelab-server', '--', 'migrate',
+]);
+const [, migrateCode] = await once(migrate, 'exit');
+if (migrateCode !== 0) {
+  error('Migrations failed');
+  process.exit(1);
+}
+
+// Start backend
+log(`Starting SourceLab server on port ${API_PORT}...`);
+serverProc = spawnDetached('cargo', [
+  'run', '-p', 'sourcelab-server', '--', 'serve',
+], { SOURCELAB_API_BIND: `127.0.0.1:${API_PORT}` });
+
+// Wait for server readiness
+log('Waiting for server to be ready...');
+if (!await waitForPort(API_PORT, TIMEOUT_MS)) {
+  error('Server failed to start within timeout');
+  await cleanup();
+  process.exit(1);
+}
+log('Server is ready');
+
+// Start frontend
+log(`Starting frontend development server on port ${WEB_PORT}...`);
+webProc = spawnDetached('npm', [
+  '--prefix', 'apps/web', 'run', 'dev', '--', '--port', WEB_PORT, '--host', '127.0.0.1',
+]);
+
+// Wait for frontend readiness
+log('Waiting for frontend to be ready...');
+if (!await waitForPort(WEB_PORT, 15_000)) {
+  error('Frontend did not become ready within timeout');
+  await cleanup();
+  process.exit(1);
+}
+log('Frontend is ready');
+
+// Monitor children
+log('Development environment is running');
+log(`  API:    http://127.0.0.1:${API_PORT}`);
+log(`  Health: http://127.0.0.1:${API_PORT}/health`);
+log(`  Ready:  http://127.0.0.1:${API_PORT}/ready`);
+log(`  Web:    http://127.0.0.1:${WEB_PORT}          (Vite dev server)`);
+log('');
+log('Press Ctrl+C to stop');
+
+// Wait for any child to exit
+const exitPromise = new Promise((resolve) => {
+  serverProc.on('exit', (code) => resolve({ who: 'server', code }));
+  webProc.on('exit', (code) => resolve({ who: 'web', code }));
+});
+
+const { who, code } = await exitPromise;
+error(`${who} process exited with code ${code}`);
+await cleanup();
+process.exit(1);
