@@ -28,6 +28,14 @@ describe('BrandMark', () => {
     expect(references.length).toBeGreaterThan(0);
     expect(references.every((token) => declared.has(token))).toBe(true);
   });
+
+  it('uses the resolved root route instead of a hardcoded href', () => {
+    const { container } = render(BrandMark);
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('/');
+    expect(readFileSync('src/lib/components/BrandMark.svelte', 'utf8')).toContain(
+      "import { resolve } from '$app/paths';",
+    );
+  });
 });
 
 describe('Icon', () => {

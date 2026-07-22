@@ -5,9 +5,12 @@
 
   type ServiceState = 'pending' | 'healthy' | 'failed';
 
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let health: HealthResponse | undefined;
   let readiness: ReadinessResponse | undefined;
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let state: ServiceState = 'pending';
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let failure: string | undefined;
 
   const refreshStatus = async (): Promise<void> => {
@@ -34,7 +37,7 @@
   <meta name="description" content="SourceLab operational developer workspace." />
 </svelte:head>
 
-<main class="shell">
+<div class="shell">
   <header class="topbar">
     <a class="wordmark" href="/" aria-label="SourceLab home">
       <svg class="mark" viewBox="0 0 28 28" aria-hidden="true">
@@ -101,4 +104,4 @@
   </section>
 
   <footer class="footer"><span>SourceLab</span><span>Native + self-managed by design</span></footer>
-</main>
+</div>

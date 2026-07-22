@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { page } from '$app/state';
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import BrandMark from './BrandMark.svelte';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
@@ -12,8 +12,7 @@
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const links = [
     { label: 'Home', href: resolve('/') },
-    { label: 'Explore', href: `${resolve('/')}explore` },
-    { label: 'Search', href: `${resolve('/')}search` },
+    { label: 'Explore', href: resolve('/explore') },
   ] as const;
 
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
@@ -45,7 +44,6 @@
       {#each links as link}
         <a
           href={link.href}
-          rel={link.label === 'Home' ? undefined : 'external'}
           aria-current={isCurrent(link.href) ? 'page' : undefined}
           onclick={() => closeMenu()}
         >{link.label}</a>
