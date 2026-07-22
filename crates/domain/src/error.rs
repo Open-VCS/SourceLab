@@ -25,6 +25,18 @@ pub enum DomainError {
     /// An internal error occurred.
     #[error("internal error: {0}")]
     Internal(String),
+
+    /// Invalid credentials (wrong email/password).
+    #[error("invalid credentials")]
+    InvalidCredentials,
+
+    /// User already exists (duplicate email or username).
+    #[error("{0}")]
+    UserAlreadyExists(String),
+
+    /// Authentication required (no valid session).
+    #[error("authentication required")]
+    AuthenticationRequired,
 }
 
 impl DomainError {
@@ -36,6 +48,9 @@ impl DomainError {
             Self::PermissionDenied(_) => 403,
             Self::DependencyUnavailable(_) => 503,
             Self::Internal(_) => 500,
+            Self::InvalidCredentials => 401,
+            Self::UserAlreadyExists(_) => 409,
+            Self::AuthenticationRequired => 401,
         }
     }
 }

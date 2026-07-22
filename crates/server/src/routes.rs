@@ -13,6 +13,12 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     // API v1 system routes
     cfg.service(handlers::health::diagnostics);
 
+    // Auth routes
+    cfg.service(handlers::auth::register);
+    cfg.service(handlers::auth::login);
+    cfg.service(handlers::auth::current_user);
+    cfg.service(handlers::auth::logout);
+
     // Organisation routes
     cfg.service(handlers::organisation::list_organisations);
     cfg.service(handlers::organisation::create_organisation);

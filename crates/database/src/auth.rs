@@ -156,7 +156,7 @@ impl SessionRepository for AuthSessionRepository<'_> {
             id: *s.id.as_uuid(),
             user_id: *s.user_id.as_uuid(),
             session_token: token.to_string(),
-            csrf_token: String::new(), // We don't store this in the domain model
+            csrf_token: s.csrf_token,
             created_at: s.created_at,
             expires_at: s.expires_at,
         }))

@@ -17,6 +17,8 @@ pub struct User {
 pub struct Session {
     pub id: SessionId,
     pub user_id: UserId,
+    pub csrf_token: String,
     pub created_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
+    pub last_rotated_at: DateTime<Utc>,
 }

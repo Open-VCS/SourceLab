@@ -11,9 +11,10 @@ pub fn domain_to_model(domain: &Session) -> session::Model {
         id: domain.id.as_uuid().to_string(),
         user_id: domain.user_id.as_uuid().to_string(),
         session_token: String::new(), // Session token is not stored in domain model
-        csrf_token: String::new(),    // CSRF token is not stored in domain model
+        csrf_token: domain.csrf_token.clone(),
         created_at: domain.created_at,
         expires_at: domain.expires_at,
+        last_rotated_at: domain.last_rotated_at,
     }
 }
 
@@ -26,8 +27,10 @@ pub fn model_to_domain(model: &session::Model) -> Result<Session, String> {
     Ok(Session {
         id: SessionId::from_uuid(id),
         user_id: UserId::from_uuid(user_id),
+        csrf_token: model.csrf_token.clone(),
         created_at: model.created_at,
         expires_at: model.expires_at,
+        last_rotated_at: model.last_rotated_at,
     })
 }
 
@@ -39,13 +42,15 @@ pub fn new_active_model(
     csrf_token: &str,
     expires_at: chrono::DateTime<Utc>,
 ) -> session::ActiveModel {
+    let now = Utc::now();
     session::ActiveModel {
         id: sea_orm::ActiveValue::Set(id.as_uuid().to_string()),
         user_id: sea_orm::ActiveValue::Set(user_id.as_uuid().to_string()),
         session_token: sea_orm::ActiveValue::Set(session_token.to_string()),
         csrf_token: sea_orm::ActiveValue::Set(csrf_token.to_string()),
-        created_at: sea_orm::ActiveValue::Set(Utc::now()),
+        created_at: sea_orm::ActiveValue::Set(now),
         expires_at: sea_orm::ActiveValue::Set(expires_at),
+        last_rotated_at: sea_orm::ActiveValue::Set(now),
     }
 }
 
@@ -58,8 +63,10 @@ mod tests {
         let session = Session {
             id: SessionId::new(),
             user_id: UserId::new(),
+            csrf_token: "test_csrf_token".to_string(),
             created_at: Utc::now(),
             expires_at: Utc::now() + chrono::Duration::hours(24),
+            last_rotated_at: Utc::now(),
         };
         let model = domain_to_model(&session);
         let back = model_to_domain(&model).unwrap();

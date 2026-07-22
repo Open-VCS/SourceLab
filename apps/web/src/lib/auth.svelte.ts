@@ -1,0 +1,104 @@
+import {
+  fetchCurrentUser,
+  login as apiLogin,
+  register as apiRegister,
+  logout as apiLogout,
+  type UserProfile,
+} from './api/auth';
+
+// ---------------------------------------------------------------------------
+// Reactive auth state – Svelte 5 module-level runes
+// ---------------------------------------------------------------------------
+
+export type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
+
+let _user = $state<UserProfile | null>(null);
+let _status = $state<AuthStatus>('loading');
+let _error = $state<string | null>(null);
+let _started = false;
+
+export const authState = {
+  get user(): UserProfile | null {
+    return _user;
+  },
+  get status(): AuthStatus {
+    return _status;
+  },
+  get error(): string | null {
+    return _error;
+  },
+  get isAuthenticated(): boolean {
+    return _status === 'authenticated';
+  },
+  get isLoading(): boolean {
+    return _status === 'loading';
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+
+/** Probe the server on first use to resolve anonymous vs authenticated. */
+export const initialiseAuth = (): void => {
+  if (_started) return;
+  _started = true;
+  _status = 'loading';
+  void probe();
+};
+
+const probe = async (): Promise<void> => {
+  try {
+    const user = await fetchCurrentUser();
+    _user = user;
+    _status = 'authenticated';
+    _error = null;
+  } catch {
+    _user = null;
+    _status = 'anonymous';
+    _error = null;
+  }
+};
+
+export const authenticate = async (
+  email: string,
+  password: string,
+): Promise<boolean> => {
+  _error = null;
+  try {
+    const { user } = await apiLogin(email, password);
+    _user = user;
+    _status = 'authenticated';
+    return true;
+  } catch (err: unknown) {
+    _error = err instanceof Error ? err.message : 'Login failed';
+    return false;
+  }
+};
+
+export const registerUser = async (
+  username: string,
+  email: string,
+  password: string,
+): Promise<boolean> => {
+  _error = null;
+  try {
+    const { user } = await apiRegister(username, email, password);
+    _user = user;
+    _status = 'authenticated';
+    return true;
+  } catch (err: unknown) {
+    _error = err instanceof Error ? err.message : 'Registration failed';
+    return false;
+  }
+};
+
+export const signOut = async (): Promise<void> => {
+  _error = null;
+  try {
+    await apiLogout();
+  } finally {
+    _user = null;
+    _status = 'anonymous';
+  }
+};

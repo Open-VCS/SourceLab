@@ -46,24 +46,18 @@ pub enum AuthError {
 impl From<AuthError> for sourcelab_domain::DomainError {
     fn from(err: AuthError) -> Self {
         match err {
-            AuthError::InvalidCredentials => {
-                Self::InvalidOperation("invalid credentials".to_string())
-            }
+            AuthError::InvalidCredentials => Self::InvalidCredentials,
             AuthError::UserAlreadyExists => {
-                Self::InvalidOperation("user already exists".to_string())
+                Self::UserAlreadyExists("user already exists".to_string())
             }
-            AuthError::UserNotFound => Self::NotFound("user not found".to_string()),
-            AuthError::SessionNotFound => Self::NotFound("session not found".to_string()),
-            AuthError::InvalidSessionToken => {
-                Self::InvalidOperation("invalid session token".to_string())
-            }
+            AuthError::UserNotFound => Self::InvalidCredentials,
+            AuthError::SessionNotFound => Self::AuthenticationRequired,
+            AuthError::InvalidSessionToken => Self::InvalidCredentials,
             AuthError::PasswordHashing(msg) => Self::Internal(format!("password hashing: {msg}")),
             AuthError::CsrfValidationFailed => {
-                Self::InvalidOperation("CSRF token validation failed".to_string())
+                Self::PermissionDenied("CSRF token validation failed".to_string())
             }
-            AuthError::InvalidOrigin(msg) => {
-                Self::InvalidOperation(format!("invalid origin: {msg}"))
-            }
+            AuthError::InvalidOrigin(msg) => Self::PermissionDenied(msg),
             AuthError::Internal(msg) => Self::Internal(msg),
         }
     }

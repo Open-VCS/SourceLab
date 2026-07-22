@@ -22,14 +22,28 @@ afterEach(() => {
 });
 
 describe('AppHeader', () => {
-  it('exposes resolved navigation, active route semantics, and an explained unavailable sign-in', async () => {
-    const { container, getByRole, getByText } = render(AppHeader);
+  it('exposes resolved navigation, active route semantics, and sign-in/register links when anonymous', async () => {
+    // Mock fetch to return 401 for /me probe (anonymous)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 }))),
+    );
+
+    const { container, getByRole } = render(AppHeader);
 
     expect(getByRole('link', { name: 'Home' }).getAttribute('href')).toBe('/');
     expect(getByRole('link', { name: 'Explore' }).getAttribute('href')).toBe('/explore');
     expect(() => getByRole('link', { name: 'Search' })).toThrow();
-    expect(getByRole('button', { name: 'Sign in' }).hasAttribute('disabled')).toBe(true);
-    expect(getByText(/sign-in is not available yet/i)).toBeTruthy();
+
+    // Auth probe completes, header shows anonymous state
+    // There are two Sign in links: one in the mobile menu, one in desktop actions
+    await waitFor(() => {
+      const signInLinks = container.querySelectorAll('a[href="/sign-in"]');
+      expect(signInLinks.length).toBeGreaterThanOrEqual(2);
+      const registerLinks = container.querySelectorAll('a[href="/register"]');
+      expect(registerLinks.length).toBeGreaterThanOrEqual(2);
+    });
+
     expect(container.querySelector('[aria-current="page"]')).toBeTruthy();
 
     const menuButton = getByRole('button', { name: /menu/i });

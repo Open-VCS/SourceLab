@@ -66,7 +66,32 @@ pub fn requires_csrf_protection(method: &actix_web::http::Method) -> bool {
     )
 }
 
+/// Derive the alternate loopback form of a URL, if applicable.
+///
+/// When `url` uses `localhost` as the host, returns the same URL with
+/// `127.0.0.1`; when it uses `127.0.0.1`, returns the same URL with
+/// `localhost`. Returns `None` for non-loopback hosts or malformed URLs.
+fn loopback_alternate(url: &str) -> Option<String> {
+    if let Some(rest) = url.strip_prefix("http://")
+        && let Some(colon_pos) = rest.find(':')
+    {
+        let host = &rest[..colon_pos];
+        let port_and_path = &rest[colon_pos..];
+        let alt_host = match host {
+            "localhost" => "127.0.0.1",
+            "127.0.0.1" => "localhost",
+            _ => return None,
+        };
+        return Some(format!("http://{alt_host}{port_and_path}"));
+    }
+    None
+}
+
 /// Validate request origin against allowed origins.
+///
+/// When the configured public URL is a loopback address (`localhost` or
+/// `127.0.0.1`), the alternate loopback form is also accepted so that
+/// browsers connecting via either name are not rejected.
 pub fn validate_origin(request: &HttpRequest, allowed_origins: &[String]) -> Result<()> {
     let origin = request
         .headers()
@@ -76,6 +101,21 @@ pub fn validate_origin(request: &HttpRequest, allowed_origins: &[String]) -> Res
 
     // Check if origin is in allowed list
     if allowed_origins.iter().any(|allowed| allowed == origin) {
+        return Ok(());
+    }
+
+    // For loopback origins, accept the alternate form (localhost ↔ 127.0.0.1)
+    if let Some(alt) = loopback_alternate(origin)
+        && allowed_origins.iter().any(|allowed| allowed == &alt)
+    {
+        return Ok(());
+    }
+    // Also check if any allowed origin's alternate form matches the request origin
+    if allowed_origins
+        .iter()
+        .filter_map(|allowed| loopback_alternate(allowed))
+        .any(|alt| alt == origin)
+    {
         return Ok(());
     }
 
@@ -176,6 +216,64 @@ mod tests {
     fn test_validate_origin_missing() {
         let allowed_origins = vec!["https://example.com".to_string()];
         let request = TestRequest::get().to_http_request();
+
+        assert!(validate_origin(&request, &allowed_origins).is_err());
+    }
+
+    #[test]
+    fn test_loopback_alternate() {
+        assert_eq!(
+            loopback_alternate("http://localhost:5173"),
+            Some("http://127.0.0.1:5173".to_string())
+        );
+        assert_eq!(
+            loopback_alternate("http://127.0.0.1:5173"),
+            Some("http://localhost:5173".to_string())
+        );
+        assert_eq!(loopback_alternate("https://example.com"), None);
+        assert_eq!(loopback_alternate("http://evil.com:8080"), None);
+        assert_eq!(loopback_alternate("not-a-url"), None);
+    }
+
+    #[test]
+    fn test_validate_origin_localhost_accepted_for_127_config() {
+        // Configured with 127.0.0.1:5173, browser sends localhost:5173
+        let allowed_origins = vec!["http://127.0.0.1:5173".to_string()];
+        let request = TestRequest::get()
+            .insert_header(("Origin", "http://localhost:5173"))
+            .to_http_request();
+
+        assert!(validate_origin(&request, &allowed_origins).is_ok());
+    }
+
+    #[test]
+    fn test_validate_origin_127_accepted_for_localhost_config() {
+        // Configured with localhost:5173, browser sends 127.0.0.1:5173
+        let allowed_origins = vec!["http://localhost:5173".to_string()];
+        let request = TestRequest::get()
+            .insert_header(("Origin", "http://127.0.0.1:5173"))
+            .to_http_request();
+
+        assert!(validate_origin(&request, &allowed_origins).is_ok());
+    }
+
+    #[test]
+    fn test_validate_origin_evil_still_rejected() {
+        let allowed_origins = vec!["http://127.0.0.1:5173".to_string()];
+        let request = TestRequest::get()
+            .insert_header(("Origin", "http://evil.com:5173"))
+            .to_http_request();
+
+        assert!(validate_origin(&request, &allowed_origins).is_err());
+    }
+
+    #[test]
+    fn test_validate_origin_loopback_not_accepted_for_prod() {
+        // Production origin should NOT accept loopback alternates
+        let allowed_origins = vec!["https://example.com".to_string()];
+        let request = TestRequest::get()
+            .insert_header(("Origin", "http://localhost:443"))
+            .to_http_request();
 
         assert!(validate_origin(&request, &allowed_origins).is_err());
     }

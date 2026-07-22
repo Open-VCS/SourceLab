@@ -24,6 +24,10 @@ mod openapi;
         description = "SourceLab - Web platform for Lore repositories"
     ),
     paths(
+        sourcelab_server::handlers::auth::register,
+        sourcelab_server::handlers::auth::login,
+        sourcelab_server::handlers::auth::current_user,
+        sourcelab_server::handlers::auth::logout,
         sourcelab_server::handlers::health::health,
         sourcelab_server::handlers::health::ready,
         sourcelab_server::handlers::health::diagnostics,
@@ -59,6 +63,10 @@ mod openapi;
         sourcelab_server::handlers::comment::delete_comment,
     ),
     components(schemas(
+        sourcelab_server::handlers::auth::AuthRegisterRequest,
+        sourcelab_server::handlers::auth::AuthLoginRequest,
+        sourcelab_server::handlers::auth::AuthResponse,
+        sourcelab_server::handlers::auth::AuthUserResponse,
         sourcelab_domain::health::HealthResponse,
         sourcelab_domain::health::HealthStatus,
         sourcelab_domain::health::ReadinessResponse,
@@ -91,6 +99,7 @@ mod openapi;
         sourcelab_server::handlers::comment::CommentResponse,
     )),
     tags(
+        (name = "auth", description = "Authentication endpoints"),
         (name = "health", description = "Health and readiness endpoints"),
         (name = "diagnostics", description = "System diagnostics"),
         (name = "organisations", description = "Organisation management"),
