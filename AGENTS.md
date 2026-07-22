@@ -1,144 +1,113 @@
-# PROJECT KNOWLEDGE BASE
+# SourceLab project guide
 
-**Generated:** 2026-07-21
-**Commit:** 38da1c6
-**Branch:** Dev
+## Overview
 
-## OVERVIEW
+SourceLab is a hosted and self-managed platform for creating, hosting,
+browsing, and collaborating on Lore repositories. It is a Rust modular
+monolith with an Actix Web backend and SvelteKit frontend, shipped as one
+`sourcelab` binary/process. SeaORM provides persistence for SQLite,
+PostgreSQL, and MySQL; MariaDB support requires the compatibility suite.
 
-SourceLab is a hosted and self-managed web platform for creating, hosting, browsing, and collaborating on Lore repositories. Built as a Rust modular monolith with Actix Web backend and SvelteKit frontend, shipping as one `sourcelab` binary. Uses SeaORM for persistence with SQLite (dev), PostgreSQL (hosted), and MySQL support.
+## Repository map
 
-## STRUCTURE
-
+```text
+apps/web/                 SvelteKit 2 frontend with Svelte 5 runes
+crates/domain/            domain types and errors; no persistence dependency
+crates/database/          SeaORM connection, entities, mapping, repositories
+crates/migration/         portable SeaQuery/SeaORM migrations
+crates/server/            Actix Web API, services, routes, binary entrypoint
+crates/auth/              authentication primitives and session support
+crates/lore-integration/  first-party Lore boundary; disabled pending extraction
+scripts/                  Node ESM orchestration modules
+justfile                  development commands
 ```
-SourceLab/
-├── apps/web/           # SvelteKit frontend (TypeScript, Svelte 5 runes)
-├── crates/
-│   ├── server/         # Actix Web HTTP layer + binary entry point
-│   ├── database/       # SeaORM persistence, entities, connection mgmt
-│   ├── domain/         # Domain types, errors (no persistence deps)
-│   └── migration/      # SeaORM migrations (portable SeaQuery)
-├── scripts/              # Node ESM orchestration modules
-├── justfile              # Development commands
-```
 
-## WHERE TO LOOK
+`crates/lore-integration` is intentionally disabled in the workspace because
+its Lore dependency is not currently usable. Do not document or modify vendor
+Lore repository internals; use the typed integration boundary instead.
 
-| Task                        | Location                                | Notes                                      |
-| --------------------------- | --------------------------------------- | ------------------------------------------ |
-| Add HTTP endpoint           | `crates/server/src/handlers.rs`           | Register in `routes.rs`, add OpenAPI schema |
-| Add domain type             | `crates/domain/src/`                      | Must NOT depend on SeaORM                   |
-| Add database entity         | `crates/database/src/entities/`           | SeaORM derive, add migration               |
-| Add migration               | `crates/migration/src/migrator/`          | Use portable SeaQuery                       |
-| Change API contract         | `crates/server/src/handlers.rs` + `apps/web/src/lib/api/` | Both must stay in sync        |
-| Frontend page               | `apps/web/src/routes/`                    | SvelteKit file-based routing                |
-| API client                  | `apps/web/src/lib/api/`                   | Zod schemas for type safety                 |
-| Dev environment             | `just dev`                              | Starts both backend + frontend              |
-| Database config             | `crates/database/src/config.rs`           | Reads `SOURCELAB_DATABASE_URL`              |
-| Server config               | `crates/server/src/config.rs`             | Reads `SOURCELAB_API_BIND`, `STATIC_ASSETS_PATH` |
+Read the nearest child guide before changing local code:
+`apps/web/AGENTS.md`, `crates/server/AGENTS.md`, `crates/database/AGENTS.md`,
+`crates/domain/AGENTS.md`, `crates/auth/AGENTS.md`, and
+`crates/lore-integration/AGENTS.md`.
 
-## CODE MAP
+## Where to look
 
-### Core Entry Points
+| Change | Starting point |
+| --- | --- |
+| Add or alter an HTTP endpoint | `crates/server/src/handlers/`, `routes.rs`, `main.rs` |
+| Add endpoint business logic | `crates/server/src/services/` |
+| Change an API contract | server handler DTOs + `apps/web/src/lib/api/` |
+| Add a domain type or error | `crates/domain/src/` |
+| Add persistence behavior | `crates/database/src/repositories/` and `mapping/` |
+| Add or change a SeaORM entity | `crates/database/src/entities/` |
+| Add a schema migration | `crates/migration/src/migrator/`; use portable SeaQuery |
+| Change authentication/session behavior | `crates/auth/src/` and server auth wiring |
+| Change a frontend page | `apps/web/src/routes/` |
+| Change frontend transport/schema validation | `apps/web/src/lib/api/` |
+| Change database configuration | `crates/database/src/config.rs` |
+| Change server configuration | `crates/server/src/config.rs` |
 
-| Symbol                  | Type     | Location                       | Role                                |
-| ----------------------- | -------- | ------------------------------ | ----------------------------------- |
-| `main()`                 | function | `crates/server/src/main.rs`      | CLI dispatch: serve/migrate/healthcheck |
-| `cmd_serve()`            | function | `crates/server/src/main.rs:78`   | Connect DB, run migrations, start HTTP |
-| `configure()`            | function | `crates/server/src/routes.rs:8`  | Register all HTTP routes            |
-| `health()`               | function | `crates/server/src/handlers.rs:23` | GET /health endpoint              |
-| `ready()`                | function | `crates/server/src/handlers.rs:44` | GET /ready endpoint               |
-| `diagnostics()`          | function | `crates/server/src/handlers.rs:95` | GET /api/v1/diagnostics           |
+Keep handlers thin: HTTP translation belongs in handlers, business rules in
+services/domain code, and persistence access in database repositories/mapping.
 
-### Domain Layer
+## Architecture constraints
 
-| Symbol            | Type   | Location                       | Role                           |
-| ----------------- | ------ | ------------------------------ | ------------------------------ |
-| `DomainError`       | enum   | `crates/domain/src/error.rs`     | NotFound/InvalidOperation/Internal |
-| `HealthResponse`    | struct | `crates/domain/src/health.rs:27` | Health check response shape    |
-| `ReadinessResponse` | struct | `crates/domain/src/health.rs:42` | Readiness check response       |
+- One binary, one process: UI and API ship together now. If jobs, Lore transport,
+  or Lore integration are enabled, they must join the same `sourcelab` process;
+  do not create separate `sourcelab-web`, `sourcelab-server`, or `lore-server`
+  production services.
+- Do not expose SeaORM `Entity`, `Model`, or `ActiveModel` types through
+  handlers, DTOs, domain services, or the Lore integration boundary.
+- The domain crate must not depend on SeaORM.
+- Do not derive physical paths from user-controlled names; use generated UUIDs.
+- Never edit vendor Lore repository internals directly.
+- Use portable SeaQuery/SeaORM migration definitions; do not assume DDL
+  migrations are transactional on every backend.
+- Do not use raw SQL where SeaQuery expresses the operation portably.
+- Do not claim MariaDB support from the MySQL driver alone.
 
-### Database Layer
+## Rust and database conventions
 
-| Symbol           | Type   | Location                          | Role                             |
-| ---------------- | ------ | --------------------------------- | -------------------------------- |
-| `Database`         | struct | `crates/database/src/connection.rs:10` | SeaORM connection wrapper     |
-| `DatabaseConfig`   | struct | `crates/database/src/config.rs:7`     | Pool config from env vars     |
-| `health_check()`   | method | `crates/database/src/health.rs:19`    | Verify DB connectivity        |
-| `run_migrations()` | function | `crates/migration/src/lib.rs:13`   | Apply pending migrations      |
+- Rust edition 2024, rust-version 1.96, resolver v2.
+- Actix Web is the required HTTP framework; do not replace it.
+- Use `thiserror` for errors and `utoipa` for OpenAPI schemas.
+- `cargo clippy -D warnings` is enforced.
+- SQLite uses foreign keys, WAL, and a busy timeout.
+- PostgreSQL is recommended for hosted, larger, and multi-replica deployments.
+- Database health diagnostics probe `seaql_migrations`, but applied counts and
+  last-migration values are not yet authoritative.
 
-## CONVENTIONS
+## Frontend contract
 
-### Rust
+- SvelteKit 2 and Svelte 5 runes; avoid legacy stores.
+- TypeScript strict mode with `verbatimModuleSyntax`; use `type` imports.
+- Validate every API payload with Zod 4 at `apps/web/src/lib/api/` boundaries.
+- Route browser fetches through the centralized API client, not components.
+- Static adapter output remains path-relative for Actix serving.
+- Biome 2 owns formatting/linting: two spaces, single quotes, semicolons.
 
-- **Edition 2024**, rust-version 1.96, resolver v2
-- **Do NOT replace Actix Web** (mandatory per AGENT_PROMPT.md)
-- **SeaORM entities must NOT leak** into handlers, DTOs, domain services, or Lore integration
-- Use `thiserror` for error types, `utoipa` for OpenAPI schemas
-- `cargo clippy -D warnings` enforced
-
-### Frontend
-
-- **SvelteKit 5 + Svelte 5 runes** (not legacy stores)
-- **TypeScript strict mode** with `verbatimModuleSyntax` (use `type` keyword for type imports)
-- **Biome 2** for linting (replaces ESLint+Prettier): spaces 2, single quotes, semicolons always
-- **Zod 4** for API response validation
-- **Static adapter** with relative paths (served behind Actix Web)
-
-### Database
-
-- Portable SeaQuery schema definitions (no PostgreSQL-only types)
-- SQLite: enable foreign keys, WAL, busy timeout
-- PostgreSQL: recommended for hosted/multi-replica
-- MariaDB: only supported versions that pass dedicated compatibility suite
-
-## ANTI-PATTERNS (THIS PROJECT)
-
-- **NEVER** expose SeaORM `Model`/`ActiveModel`/`Entity` types through API handlers or domain services
-- **NEVER** derive physical paths from user-controlled names (use generated UUIDs)
-- **NEVER** edit Lore repository internals directly (must go through typed integration boundary)
-- **NEVER** create separate `sourcelab-web`, `sourcelab-server`, or `lore-server` production services
-- **Do NOT** assume DDL migrations are transactional on every backend
-- **Do NOT** claim MariaDB compatibility based solely on MySQL driver usage
-- **Do NOT** use raw SQL where SeaQuery can express the operation portably
-
-## UNIQUE STYLES
-
-- **One binary, one process**: Everything (UI, API, jobs, Lore transport) ships in a single `sourcelab` binary
-- **Lore integration currently blocked**: `LoreStatus::Blocked` hardcoded in diagnostics (pending crate extraction)
-- **Migration state hardcoded**: Always reports "applied" (not yet reading actual schema_version)
-- **Git LFS**: `ThirdParty/lore/loreserver` tracked via LFS
-
-## COMMANDS
+## Commands
 
 ```bash
 # Development
-just dev                     # Start full dev environment
-just smoke                   # Start, verify health, stop
+just dev
+just smoke
 
 # Backend
-cargo run -p sourcelab-server -- serve    # Start HTTP server
-cargo run -p sourcelab-server -- migrate  # Apply migrations
-cargo run -p sourcelab-server -- healthcheck  # Check health
+cargo run -p sourcelab-server -- serve
+cargo run -p sourcelab-server -- migrate
+cargo run -p sourcelab-server -- healthcheck
 
 # Frontend
-npm --prefix apps/web run dev       # Vite dev server (hot reload)
-npm --prefix apps/web run build     # Build for production
-npm --prefix apps/web run check     # Svelte type-check
-npm --prefix apps/web run lint      # Biome lint
-npm --prefix apps/web run test      # Vitest
+npm --prefix apps/web run dev
+npm --prefix apps/web run build
+npm --prefix apps/web run check
+npm --prefix apps/web run lint
+npm --prefix apps/web run test
 
-# Quality (from AGENT_PROMPT.md - not yet in CI)
+# Quality
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
-
-## NOTES
-
-- **No CI/CD yet**: `.github/workflows/` does not exist despite documented requirements
-- **No Docker**: `Dockerfile` and `docker-compose.yml` documented in DEPLOYMENT.md but not implemented
-- **Rust edition 2024 + rust-version 1.96**: Future/unstable targets - may fail on current stable toolchain
-- **Lore integration pending**: Requires crate extraction from `loreserver` binary
-- **`.omo/` directory**: Internal agent tooling state (session continuation files)
-- **`AGENT_PROMPT.md`**: Full implementation specification - read before making architectural changes
-- **`DESIGN.md`**: Visual contract for UI (dark theme, token system, accessibility rules)
+```

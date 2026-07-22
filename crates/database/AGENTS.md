@@ -1,30 +1,53 @@
 ## OVERVIEW
-SeaORM persistence layer: connection, config, health, migrations-facing entities, backend-specific tuning.
+SeaORM persistence layer. It owns database infrastructure, persistence entities,
+domain mappings, repositories, and an authentication adapter. Server services use
+the repository/domain boundary; SeaORM `Entity`, `Model`, and `ActiveModel` types
+remain inside this crate.
 
 ## STRUCTURE
-- `src/` — crate implementation.
-- `src/entities/` — SeaORM entity modules only.
-- `tests/` — integration coverage only.
-
-## WHERE TO LOOK
-- `src/lib.rs` — crate surface; module wiring.
-- `src/connection.rs` — `Database` wrapper; connect / pool / backend selection.
-- `src/config.rs` — `DatabaseConfig`; `SOURCELAB_DATABASE_URL`; pool sizing knobs.
-- `src/health.rs` — `SELECT 1`; backend / migration / pool status payload.
-- `src/entities/` — `app_metadata`, `schema_version`; persistence-only models.
+- `src/lib.rs` — crate surface and repository re-exports.
+- `src/config.rs` — `DatabaseConfig`, environment parsing, backend and pool settings.
+- `src/connection.rs` — `Database` wrapper around `DatabaseConnection`.
+- `src/health.rs` — connectivity and migration-status reporting.
+- `src/error.rs` — database errors and domain-error conversion.
+- `src/entities/` — SeaORM models and relations for users, sessions, organisations,
+  memberships, projects, repositories, issues, comments, app metadata, and schema version.
+- `src/repositories/` — persistence operations for those domain aggregates.
+- `src/mapping/` — conversions between SeaORM models/active models and domain types.
+- `src/auth.rs` — `sourcelab_auth` user/session repository adapter; not wired into
+  the active runtime path.
 - `tests/integration.rs` — in-memory SQLite integration coverage.
 
-## CONVENTIONS
-- `DatabaseConfig` from env only; no ad hoc URL parsing outside config.
-- SQLite init pragmas mandatory: `foreign_keys=ON`, `WAL`, `busy_timeout=5000`.
-- Health check stays cheap; no schema scans, no heavy queries.
-- Entity code stays local to `src/entities/`; no leaking `Model` / `ActiveModel` upward.
-- Backend portability first: SQLite, PostgreSQL, MySQL paths stay aligned.
-- MariaDB treated as conditional MySQL compatibility; only suite-passed versions.
+## LAYERS
+- **Entities** describe tables and relations only. Do not use their `Model`,
+  `ActiveModel`, or `Entity` types outside this crate.
+- **Mapping** is the translation boundary. Keep UUID, timestamp, defaults, and
+  persistence representation details here; do not duplicate conversions in callers.
+- **Repositories** wrap `&DatabaseConnection`, perform SeaORM queries, and return
+  domain values. They are not the same thing as entities and must not expose entities.
+  Add persistence behavior here rather than in handlers or domain code.
+- **`auth.rs`** is an inactive implementation of the auth crate's user/session
+  repository traits. The active server wiring is `crates/server/src/authentication.rs`.
 
-## ANTI-PATTERNS
-- No raw SQL for routine connection / health / metadata flows when SeaORM or SeaQuery can express it.
-- No backend-specific assumptions in shared code; gate quirks at backend edge.
-- No filesystem or repo-path coupling in tests; use in-memory SQLite fixtures.
-- No direct entity access from handlers or domain callers.
-- No silent fallback if `SOURCELAB_DATABASE_URL` missing or invalid.
+## CONNECTION, CONFIG, AND HEALTH
+- `DatabaseConfig` reads `SOURCELAB_DATABASE_URL` and pool-related environment
+  settings; keep URL parsing and backend selection in `config.rs`.
+- `Database::new` establishes the SeaORM connection. Call
+  `apply_sqlite_pragmas()` for SQLite: `foreign_keys=ON`, `journal_mode=WAL`,
+  and `busy_timeout=5000`.
+- `health_check()` performs a lightweight connectivity check and probes
+  `seaql_migrations`. Its applied-count and last-migration values are not yet
+  authoritative; do not turn it into a schema scan or expensive diagnostic query.
+
+## MIGRATIONS AND PORTABILITY
+- Migrations live in `crates/migration`; this crate consumes the migration API.
+- Preserve SQLite, PostgreSQL, and MySQL portability. Keep dialect-specific behavior
+  at the backend edge and use SeaQuery/SeaORM where the existing policy permits.
+- Do not expose migration internals or persistence entities through server APIs.
+
+## TESTS
+- Use the in-memory SQLite fixture in `tests/integration.rs`; do not depend on files,
+  repository paths, or an external database.
+- Integration coverage exercises connection setup, SQLite pragmas, health before and
+  after migrations, migration state, foreign-key enforcement, and domain round trips
+  across users, organisations, projects, repositories, memberships, issues, and comments.
