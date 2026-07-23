@@ -1,15 +1,15 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { repositoryResponseSchema } from '$lib/api/repos';
-  import { authState, initialiseAuth } from '$lib/auth.svelte';
   import {
-    fetchTree,
     fetchHistory,
     fetchReadme,
-    type TreeEntry,
+    fetchTree,
     type HistoryEntry,
+    type TreeEntry,
   } from '$lib/api/lore';
+  import { fetchRepository } from '$lib/api/repos';
+  import { authState, initialiseAuth } from '$lib/auth.svelte';
   // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
   import Icon from '$lib/components/Icon.svelte';
 
@@ -30,6 +30,7 @@
     created_at: string;
   } | null>(null);
 
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let files = $state<TreeEntry[]>([]);
   let history = $state<HistoryEntry[]>([]);
   let readme = $state<string | null>(null);
@@ -48,13 +49,9 @@
     error = null;
 
     // Fetch repository metadata
-    fetch(`/api/v1/repos/${repoId}`, { credentials: 'same-origin' })
-      .then((res) => {
-        if (!res.ok) throw new Error('Repository not found');
-        return res.json();
-      })
-      .then((data: unknown) => {
-        repository = repositoryResponseSchema.parse(data);
+    fetchRepository(repoId)
+      .then((data) => {
+        repository = data;
         // Load tree, history, and README in parallel
         return Promise.allSettled([
           fetchTree(repoId, currentPath || undefined).then((r) => {
@@ -84,6 +81,7 @@
       });
   });
 
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const navigateToPath = (path: string): void => {
     currentPath = path;
     if (!repoId) return;

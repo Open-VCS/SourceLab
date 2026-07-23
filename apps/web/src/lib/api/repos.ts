@@ -22,3 +22,10 @@ export const fetchUserRepos = async (): Promise<UserReposResponse> => {
   const payload = await requestJson('/api/v1/user/repos');
   return userReposResponseSchema.parse(payload);
 };
+
+export const fetchRepository = async (
+  id: string,
+): Promise<RepositoryResponse> => {
+  const payload = await requestJson(`/api/v1/repos/${id}`);
+  return repositoryResponseSchema.parse(payload);
+};
