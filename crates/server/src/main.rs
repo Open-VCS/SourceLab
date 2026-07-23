@@ -45,6 +45,8 @@ mod openapi;
         sourcelab_server::handlers::project::get_project,
         sourcelab_server::handlers::project::update_project,
         sourcelab_server::handlers::project::delete_project,
+        sourcelab_server::handlers::project::list_user_projects,
+        sourcelab_server::handlers::project::get_or_create_default_project,
         sourcelab_server::handlers::repository::list_repositories,
         sourcelab_server::handlers::repository::list_user_repositories,
         sourcelab_server::handlers::repository::create_repository,

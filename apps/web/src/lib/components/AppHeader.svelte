@@ -1,4 +1,6 @@
 <script lang="ts">
+  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
@@ -9,6 +11,7 @@
   import Icon from './Icon.svelte';
 
   let menuOpen = $state(false);
+  let showCreateMenu = $state(false);
   let menuButton: HTMLButtonElement;
 
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
@@ -42,6 +45,7 @@
       event.preventDefault();
       closeMenu(true);
     }
+    if (event.key === 'Escape' && showCreateMenu) showCreateMenu = false;
   };
 </script>
 
@@ -75,6 +79,32 @@
       </div>
     </nav>
     <div class="app-header__actions">
+      {#if authState.isAuthenticated}
+        <div class="create-dropdown">
+          <button
+            class="create-button"
+            type="button"
+            aria-expanded={showCreateMenu}
+            aria-haspopup="menu"
+            onclick={() => (showCreateMenu = !showCreateMenu)}
+          >
+            <Icon name="plus" />
+            <span>Create</span>
+          </button>
+          {#if showCreateMenu}
+            <div class="create-menu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                onclick={() => {
+                  showCreateMenu = false;
+                  goto('/repositories/new');
+                }}
+              ><Icon name="folder" /> New repository</button>
+            </div>
+          {/if}
+        </div>
+      {/if}
       {#if authState.isAuthenticated}
         <span class="auth-username auth-username--desktop" aria-label="Signed in as {authState.user?.username}">
           {authState.user?.username}
@@ -163,6 +193,13 @@
     gap: var(--space-2);
   }
 
+  .create-dropdown { position: relative; }
+  .create-button { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); cursor: pointer; }
+  .create-button:hover { border-color: var(--color-signal-1); }
+  .create-menu { position: absolute; top: calc(100% + var(--space-2)); right: 0; z-index: var(--z-popover); min-width: 200px; padding: var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-3); }
+  .create-menu button { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 40px; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-control); color: var(--color-ink-1); background: transparent; text-align: left; font: var(--type-body) var(--font-ui); cursor: pointer; }
+  .create-menu button:hover { background: var(--color-surface-selected); }
+
   .auth-username {
     color: var(--color-ink-3);
     font: var(--type-caption) var(--font-ui);
@@ -224,5 +261,7 @@
 
   @media (max-width: 640px) {
     .app-header__inner { width: calc(100% - var(--space-6) * 2); }
+    .create-button span { display: none; }
+    .create-button { padding: var(--space-2); }
   }
 </style>

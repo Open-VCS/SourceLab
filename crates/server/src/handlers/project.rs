@@ -255,6 +255,60 @@ pub async fn delete_project(
     Ok(HttpResponse::NoContent().finish())
 }
 
+
+/// List projects the authenticated user has access to.
+///
+/// Requires a valid session cookie.
+#[utoipa::path(
+    get,
+    path = "/api/v1/user/projects",
+    tag = "projects",
+    responses(
+        (status = 200, description = "List of projects", body = Vec<ProjectResponse>),
+        (status = 401, description = "Not authenticated")
+    )
+)]
+#[get("/api/v1/user/projects")]
+pub async fn list_user_projects(
+    state: web::Data<AppState>,
+    req: actix_web::HttpRequest,
+) -> Result<HttpResponse, AppError> {
+    let caller_id = state.authorize_request(&req).await?;
+
+    let service = ProjectService::new(&state.database);
+    let projects = service.list_for_user(caller_id).await?;
+
+    let responses: Vec<ProjectResponse> = projects.into_iter().map(ProjectResponse::from).collect();
+    Ok(HttpResponse::Ok().json(responses))
+}
+
+/// Get or create a default project for the authenticated user.
+///
+/// If the user has no projects, creates a default organisation and project.
+/// Requires a valid session cookie.
+#[utoipa::path(
+    get,
+    path = "/api/v1/user/default-project",
+    tag = "projects",
+    responses(
+        (status = 200, description = "Default project", body = ProjectResponse),
+        (status = 401, description = "Not authenticated")
+    )
+)]
+#[get("/api/v1/user/default-project")]
+pub async fn get_or_create_default_project(
+    state: web::Data<AppState>,
+    req: actix_web::HttpRequest,
+) -> Result<HttpResponse, AppError> {
+    let caller_id = state.authorize_request(&req).await?;
+
+    let service = ProjectService::new(&state.database);
+    let project = service.get_or_create_default(caller_id).await?;
+
+    Ok(HttpResponse::Ok().json(ProjectResponse::from(project)))
+}
+
+
 /// Parse organisation ID from path parameter.
 fn parse_org_id(path: &str) -> Result<OrganisationId, AppError> {
     let uuid = uuid::Uuid::parse_str(path)
