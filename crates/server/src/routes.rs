@@ -38,6 +38,8 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(handlers::project::get_project);
     cfg.service(handlers::project::update_project);
     cfg.service(handlers::project::delete_project);
+    cfg.service(handlers::project::list_user_projects);
+    cfg.service(handlers::project::get_or_create_default_project);
 
     // Repository routes
     cfg.service(handlers::repository::list_repositories);

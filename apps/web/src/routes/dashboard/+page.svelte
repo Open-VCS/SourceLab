@@ -125,11 +125,9 @@
           <span>Start with an intention</span>
         </div>
         <div class="action-grid">
-          <button class="action-button" type="button"><span class="action-icon" aria-hidden="true">A</span><span>Agent</span></button>
-          <button class="action-button" type="button"><Icon name="plus" /><span>Create issue</span></button>
-          <button class="action-button" type="button"><Icon name="file-text" /><span>Write code</span></button>
-          <button class="action-button" type="button"><Icon name="folder" /><span>Git</span></button>
-          <button class="action-button" type="button"><Icon name="arrow-right" /><span>Pull requests</span></button>
+          <a class="action-button" href="/repositories/new"><Icon name="plus" /><span>New repository</span></a>
+          <a class="action-button" href="/explore"><Icon name="search" /><span>Explore</span></a>
+          <a class="action-button" href="/dashboard"><Icon name="arrow-right" /><span>My pull requests</span></a>
         </div>
       </section>
 
@@ -270,10 +268,9 @@
   kbd { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }
 
   .quick-actions, .activity-section { padding-top: var(--space-8); }
-  .action-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-2); margin-top: var(--space-4); }
-  .action-button { display: grid; gap: var(--space-2); min-height: 72px; padding: var(--space-3); place-items: center; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-caption) var(--font-ui); cursor: pointer; }
+  .action-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); margin-top: var(--space-4); }
+  .action-button { display: grid; gap: var(--space-2); min-height: 72px; padding: var(--space-3); place-items: center; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-caption) var(--font-ui); cursor: pointer; text-decoration: none; text-align: center; }
   .action-button:hover { border-color: var(--color-signal-1); color: var(--color-signal-1); background: var(--color-surface-selected); }
-  .action-icon { color: var(--color-signal-1); font-size: 18px; }
   .activity-list { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
   .state-message { margin: var(--space-4) 0 0; padding: var(--space-4); border: 1px dashed var(--color-line-2); border-radius: var(--radius-panel); color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
   .state-message--error { color: var(--color-status-error); }

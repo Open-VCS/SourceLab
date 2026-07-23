@@ -6,7 +6,7 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
     QueryOrder, Set,
 };
-use sourcelab_domain::{OrganisationId, Project, ProjectId};
+use sourcelab_domain::{OrganisationId, Project, ProjectId, UserId};
 
 use crate::entities::project;
 use crate::error::{DbError, Result};
@@ -85,6 +85,20 @@ impl<'a> ProjectRepository<'a> {
             .iter()
             .map(|m| project_map::model_to_domain(m).map_err(DbError::Internal))
             .collect()
+    }
+
+    /// List all projects the user has access to via organisation memberships.
+    pub async fn list_by_user(&self, user_id: UserId) -> Result<Vec<Project>> {
+        let membership_repo = crate::repositories::MembershipRepository::new(self.db);
+        let memberships = membership_repo.list_by_user(user_id).await?;
+
+        let mut all_projects = Vec::new();
+        for membership in &memberships {
+            let projects = self.list_by_organisation(membership.organisation_id).await?;
+            all_projects.extend(projects);
+        }
+
+        Ok(all_projects)
     }
 
     /// Update a project's slug and name.

@@ -60,7 +60,7 @@
       <ul>
       {#each repositories as repository}
         <li>
-          <a class="repository-link" href="/explore">
+          <a class="repository-link" href="/repos/{repository.id}">
             <span class="repository-mark" aria-hidden="true"><Icon name="folder" /></span>
             <span class="repository-copy">
               <strong>{repository.slug}</strong>
