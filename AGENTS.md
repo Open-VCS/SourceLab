@@ -23,6 +23,8 @@ scripts/                  Node ESM orchestration modules
 justfile                  development commands
 ```
 
+> **Note:** `Lore_repo/` is read-only vendor code. Do not integrate with or modify it — reference only. SourceLab must use the Lore CLI to interact with Lore.
+
 `crates/lore-integration` is a current workspace member and a server
 dependency. It is the typed boundary; `Lore_repo` remains vendor code and must
 not be modified or treated as an application module.
