@@ -63,3 +63,4 @@ branded_id!(RepositoryId);
 branded_id!(RepositoryStorageId);
 branded_id!(IssueId);
 branded_id!(CommentId);
+branded_id!(PullRequestId);

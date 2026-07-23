@@ -62,4 +62,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(handlers::comment::get_comment);
     cfg.service(handlers::comment::update_comment);
     cfg.service(handlers::comment::delete_comment);
+
+    // Pull request routes
+    cfg.service(handlers::pull_request::list_user_pull_requests);
 }

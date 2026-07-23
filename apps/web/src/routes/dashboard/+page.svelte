@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { fetchUserIssues, type Issue } from '$lib/api/issues';
+  import { fetchUserPulls, type PullRequest } from '$lib/api/pulls';
   import { fetchUserRepos, type Repository } from '$lib/api/repos';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
@@ -8,7 +9,7 @@
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import DashboardSidebar from '$lib/dashboard/DashboardSidebar.svelte';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
-  import { changelogEntries, pullRequests } from '$lib/dashboard/placeholder';
+  import { changelogEntries } from '$lib/dashboard/placeholder';
 
   export const prerender = false;
 
@@ -29,13 +30,19 @@
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let issues = $state<Issue[]>([]);
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  let pullRequests = $state<PullRequest[]>([]);
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let reposLoading = $state(false);
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let issuesLoading = $state(false);
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  let pullsLoading = $state(false);
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let reposError = $state<string | null>(null);
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let issuesError = $state<string | null>(null);
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  let pullsError = $state<string | null>(null);
 
   $effect(() => {
     if (!authState.isAuthenticated) return;
@@ -64,6 +71,19 @@
       })
       .finally(() => {
         issuesLoading = false;
+      });
+
+    pullsLoading = true;
+    pullsError = null;
+    void fetchUserPulls()
+      .then((data) => {
+        pullRequests = data;
+      })
+      .catch((error: unknown) => {
+        pullsError = error instanceof Error ? error.message : 'Unable to load pull requests';
+      })
+      .finally(() => {
+        pullsLoading = false;
       });
   });
 
@@ -118,21 +138,28 @@
           <h2 id="pull-requests-title">Pull requests</h2>
           <a class="view-link" href="/explore">View all <Icon name="arrow-right" /></a>
         </div>
-        <div class="activity-list">
-          {#each pullRequests as pullRequest}
-            <article class="activity-card">
-              <div class="activity-card__icon activity-card__icon--review" aria-hidden="true">↗</div>
-              <div class="activity-card__body">
-                <h3>{pullRequest.title}</h3>
-                <p><span class="mono">{pullRequest.repository}</span> · {pullRequest.updated}</p>
-              </div>
-              <div class="activity-card__meta">
-                <span class="status status--{pullRequest.status === 'Draft' ? 'draft' : 'review'}">{pullRequest.status}</span>
-                <span class="comments"><Icon name="file-text" /> {pullRequest.comments}</span>
-              </div>
-            </article>
-          {/each}
-        </div>
+        {#if pullsLoading}
+          <p class="state-message" aria-live="polite">Loading pull requests…</p>
+        {:else if pullsError}
+          <p class="state-message state-message--error" role="alert">{pullsError}</p>
+        {:else if pullRequests.length === 0}
+          <p class="state-message">No pull requests assigned to you yet.</p>
+        {:else}
+          <div class="activity-list">
+            {#each pullRequests as pullRequest}
+              <article class="activity-card">
+                <div class="activity-card__icon activity-card__icon--review" aria-hidden="true">↗</div>
+                <div class="activity-card__body">
+                  <h3>{pullRequest.title}</h3>
+                  <p><span class="mono">{pullRequest.repository_id}</span> · {pullRequest.updated_at}</p>
+                </div>
+                <div class="activity-card__meta">
+                  <span class="status status--{pullRequest.state === 'open' ? 'review' : 'draft'}">{pullRequest.state}</span>
+                </div>
+              </article>
+            {/each}
+          </div>
+        {/if}
       </section>
 
       <section class="activity-section" aria-labelledby="issues-title">
@@ -264,7 +291,6 @@
   .status--review, .status--open { color: var(--color-signal-1); background: var(--color-signal-subtle); }
   .status--draft { color: var(--color-ink-2); background: var(--color-surface-3); }
   .status--progress { color: var(--color-status-attention); background: var(--color-surface-selected); }
-  .comments { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }
 
   .dashboard-rail { display: grid; gap: var(--space-8); }
   .promo-card { padding: var(--space-5); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-3); }

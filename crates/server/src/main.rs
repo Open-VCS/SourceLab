@@ -62,6 +62,7 @@ mod openapi;
         sourcelab_server::handlers::comment::get_comment,
         sourcelab_server::handlers::comment::update_comment,
         sourcelab_server::handlers::comment::delete_comment,
+        sourcelab_server::handlers::pull_request::list_user_pull_requests,
     ),
     components(schemas(
         sourcelab_server::handlers::auth::AuthRegisterRequest,
@@ -98,6 +99,8 @@ mod openapi;
         sourcelab_server::handlers::comment::CreateCommentRequest,
         sourcelab_server::handlers::comment::UpdateCommentRequest,
         sourcelab_server::handlers::comment::CommentResponse,
+        sourcelab_server::handlers::pull_request::PullRequestResponse,
+        sourcelab_domain::pull_requests::PullRequestState,
     )),
     tags(
         (name = "auth", description = "Authentication endpoints"),
@@ -108,7 +111,8 @@ mod openapi;
         (name = "projects", description = "Project management"),
         (name = "repositories", description = "Repository management"),
         (name = "issues", description = "Issue tracking"),
-        (name = "comments", description = "Issue comments")
+        (name = "comments", description = "Issue comments"),
+        (name = "pull_requests", description = "Pull request management")
     )
 )]
 struct ApiDoc;

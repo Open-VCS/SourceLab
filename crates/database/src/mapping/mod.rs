@@ -10,4 +10,5 @@ pub mod organisation;
 pub mod project;
 pub mod repository;
 pub mod session;
+pub mod pull_request;
 pub mod user;

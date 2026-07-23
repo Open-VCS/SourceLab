@@ -9,6 +9,7 @@ pub mod health;
 pub mod id;
 pub mod identity;
 pub mod issues;
+pub mod pull_requests;
 pub mod lore;
 pub mod pagination;
 pub mod services;
@@ -18,11 +19,12 @@ pub use access::{
 };
 pub use error::{DomainError, Result};
 pub use id::{
-    CommentId, IssueId, MembershipId, OrganisationId, ProjectId, RepositoryId, RepositoryStorageId,
-    SessionId, UserId,
+    CommentId, IssueId, MembershipId, OrganisationId, ProjectId, PullRequestId, RepositoryId,
+    RepositoryStorageId, SessionId, UserId,
 };
 pub use identity::{Session, User};
 pub use issues::{Issue, IssueComment, IssueState};
+pub use pull_requests::{PullRequest, PullRequestState};
 pub use lore::{
     ChangeEntry, ChangeKind, ChangeSet, FileContent, HistoryPage, HistoryQuery,
     LoreIntegrationError, LoreRepositoryId, LoreRepositoryService, LoreRevisionId,

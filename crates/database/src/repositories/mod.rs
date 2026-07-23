@@ -11,6 +11,7 @@ pub mod project_repo;
 pub mod repository_repo;
 pub mod session_repo;
 pub mod user_repo;
+pub mod pull_request_repo;
 
 pub use issue_comment_repo::IssueCommentRepository;
 pub use issue_repo::IssueRepository;
@@ -20,3 +21,4 @@ pub use project_repo::ProjectRepository;
 pub use repository_repo::RepositoryRepository;
 pub use session_repo::SessionRepository;
 pub use user_repo::UserRepository;
+pub use pull_request_repo::PullRequestRepository;
