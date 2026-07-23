@@ -15,6 +15,7 @@ mod m20260721_000010_create_issue_comments;
 mod m20260721_000011_add_auth_columns;
 mod m20260721_000012_add_session_last_rotated_at;
 mod m20260721_000013_create_pull_requests;
+mod m20260722_000001_add_lore_identity_to_repositories;
 
 pub struct Migrator;
 
@@ -35,6 +36,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20260721_000011_add_auth_columns::Migration),
             Box::new(m20260721_000012_add_session_last_rotated_at::Migration),
             Box::new(m20260721_000013_create_pull_requests::Migration),
+            Box::new(m20260722_000001_add_lore_identity_to_repositories::Migration),
         ]
     }
 }

@@ -151,6 +151,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     let db_config = DatabaseConfig::from_env();
     let server_config = sourcelab_server::ServerConfig::from_env();
+    let lore_config = sourcelab_server::LoreConfig::from_env();
 
     let database = Database::new(db_config).await?;
 
@@ -162,7 +163,21 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     sourcelab_migration::run_migrations(database.connection()).await?;
     info!("migrations complete");
 
-    let state = sourcelab_server::AppState::new(database, server_config.clone());
+    // Spawn lore process if enabled
+    let lore_manager = if lore_config.enabled {
+        let mut manager = sourcelab_server::LoreProcessManager::new(lore_config);
+        if let Err(e) = manager.start().await {
+            tracing::error!(error = %e, "failed to start loreserver; continuing without lore");
+            None
+        } else {
+            Some(std::sync::Arc::new(tokio::sync::Mutex::new(manager)))
+        }
+    } else {
+        None
+    };
+
+    let state =
+        sourcelab_server::AppState::new(database, server_config.clone(), lore_manager.clone());
 
     info!(address = %server_config.bind_address, "starting sourcelab server");
 
@@ -215,6 +230,12 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     .bind(&server_config.bind_address)?
     .run()
     .await?;
+
+    // Gracefully shutdown lore process after Actix stops
+    if let Some(lore) = lore_manager {
+        let mut manager = lore.lock().await;
+        manager.shutdown().await;
+    }
 
     Ok(())
 }

@@ -15,7 +15,8 @@ pub mod pull_requests;
 pub mod services;
 
 pub use access::{
-    Membership, MembershipRole, Organisation, Permission, Project, Repository, RepositoryVisibility,
+    Membership, MembershipRole, Organisation, Permission, Project, Repository,
+    RepositoryProvisioningState, RepositoryVisibility,
 };
 pub use error::{DomainError, Result};
 pub use id::{

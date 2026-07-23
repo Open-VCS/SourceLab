@@ -40,7 +40,7 @@ mod tests {
             .unwrap();
 
         let config = ServerConfig::default();
-        let state = AppState::new(database, config);
+        let state = AppState::new(database, config, None);
 
         App::new()
             .app_data(web::Data::new(state))

@@ -1,6 +1,6 @@
 use sourcelab_domain::{
     IssueState, LoreIntegrationError, MembershipRole, Permission, RepositoryPath,
-    RepositoryVisibility, UserId,
+    RepositoryProvisioningState, RepositoryStorageId, RepositoryVisibility, UserId,
 };
 
 #[test]
@@ -176,4 +176,130 @@ fn repository_path_non_root_is_not_root() {
 
     // Then: it is not root.
     assert!(!path.is_root());
+}
+
+#[test]
+fn provisioning_state_legal_transition_provisioning_to_active() {
+    // Given: a repository in provisioning state.
+    let from = RepositoryProvisioningState::Provisioning;
+
+    // When: transitioning to active.
+    let result = from.transition_to(RepositoryProvisioningState::Active);
+
+    // Then: the transition is legal.
+    assert!(result.is_ok());
+    assert_eq!(result.unwrap(), RepositoryProvisioningState::Active);
+}
+
+#[test]
+fn provisioning_state_legal_transition_provisioning_to_failed() {
+    let from = RepositoryProvisioningState::Provisioning;
+    let result = from.transition_to(RepositoryProvisioningState::Failed);
+    assert!(result.is_ok());
+    assert_eq!(result.unwrap(), RepositoryProvisioningState::Failed);
+}
+
+#[test]
+fn provisioning_state_legal_transition_failed_to_provisioning() {
+    let from = RepositoryProvisioningState::Failed;
+    let result = from.transition_to(RepositoryProvisioningState::Provisioning);
+    assert!(result.is_ok());
+    assert_eq!(result.unwrap(), RepositoryProvisioningState::Provisioning);
+}
+
+#[test]
+fn provisioning_state_legal_transition_active_to_deleting() {
+    let from = RepositoryProvisioningState::Active;
+    let result = from.transition_to(RepositoryProvisioningState::Deleting);
+    assert!(result.is_ok());
+    assert_eq!(result.unwrap(), RepositoryProvisioningState::Deleting);
+}
+
+#[test]
+fn provisioning_state_legal_transition_deleting_to_failed() {
+    let from = RepositoryProvisioningState::Deleting;
+    let result = from.transition_to(RepositoryProvisioningState::Failed);
+    assert!(result.is_ok());
+    assert_eq!(result.unwrap(), RepositoryProvisioningState::Failed);
+}
+
+#[test]
+fn provisioning_state_illegal_transition_provisioning_to_deleting() {
+    let from = RepositoryProvisioningState::Provisioning;
+    let result = from.transition_to(RepositoryProvisioningState::Deleting);
+    assert!(result.is_err());
+    assert_eq!(
+        result.unwrap_err(),
+        RepositoryProvisioningState::Provisioning
+    );
+}
+
+#[test]
+fn provisioning_state_illegal_transition_active_to_provisioning() {
+    let from = RepositoryProvisioningState::Active;
+    let result = from.transition_to(RepositoryProvisioningState::Provisioning);
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err(), RepositoryProvisioningState::Active);
+}
+
+#[test]
+fn provisioning_state_illegal_transition_active_to_failed() {
+    let from = RepositoryProvisioningState::Active;
+    let result = from.transition_to(RepositoryProvisioningState::Failed);
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err(), RepositoryProvisioningState::Active);
+}
+
+#[test]
+fn provisioning_state_illegal_transition_deleting_to_active() {
+    let from = RepositoryProvisioningState::Deleting;
+    let result = from.transition_to(RepositoryProvisioningState::Active);
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err(), RepositoryProvisioningState::Deleting);
+}
+
+#[test]
+fn provisioning_state_illegal_transition_same_state() {
+    let from = RepositoryProvisioningState::Active;
+    let result = from.transition_to(RepositoryProvisioningState::Active);
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err(), RepositoryProvisioningState::Active);
+}
+
+#[test]
+fn provisioning_state_string_roundtrip_is_exhaustive() {
+    let states = [
+        RepositoryProvisioningState::Provisioning,
+        RepositoryProvisioningState::Active,
+        RepositoryProvisioningState::Failed,
+        RepositoryProvisioningState::Deleting,
+    ];
+    for state in states {
+        let s = state.as_str();
+        let back = RepositoryProvisioningState::from_database_str(s).unwrap();
+        assert_eq!(state, back);
+    }
+}
+
+#[test]
+fn provisioning_state_unknown_string_is_rejected() {
+    assert!(RepositoryProvisioningState::from_database_str("unknown").is_err());
+    assert!(RepositoryProvisioningState::from_database_str("").is_err());
+    assert!(RepositoryProvisioningState::from_database_str("ACTIVE").is_err());
+}
+
+#[test]
+fn repository_remote_name_derived_from_storage_id() {
+    // Given: a storage ID.
+    let storage_id = RepositoryStorageId::new();
+
+    // When: deriving the remote name.
+    let name = sourcelab_domain::Repository::remote_name_from_storage_id(&storage_id);
+
+    // Then: the name is 'sl-<uuid>' and is deterministic.
+    assert!(name.starts_with("sl-"));
+    assert_eq!(name, format!("sl-{}", storage_id.as_uuid()));
+    // Derived again: same result.
+    let name2 = sourcelab_domain::Repository::remote_name_from_storage_id(&storage_id);
+    assert_eq!(name, name2);
 }

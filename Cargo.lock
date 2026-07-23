@@ -3267,6 +3267,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "dotenvy",
+ "libc",
  "reqwest",
  "sea-orm",
  "sea-orm-migration",

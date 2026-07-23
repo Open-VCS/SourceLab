@@ -143,6 +143,303 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(comment.body, "A comment");
+
+        // Verify new Lore identity fields on created repository.
+        assert_eq!(
+            repo.lore_repository_id, None,
+            "new repository should have no lore ID"
+        );
+        assert!(
+            repo.lore_remote_name.starts_with("sl-"),
+            "remote name must start with sl-"
+        );
+        assert_eq!(
+            repo.lore_remote_name,
+            format!("sl-{}", storage_id.as_uuid())
+        );
+        assert_eq!(
+            repo.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Provisioning
+        );
+
+        // Reload by ID preserves fields.
+        let found = repo_repo.find_by_id(repo.id).await.unwrap().unwrap();
+        assert_eq!(found.lore_repository_id, None);
+        assert_eq!(found.lore_remote_name, repo.lore_remote_name);
+        assert_eq!(found.provisioning_state, repo.provisioning_state);
+
+        // Reload by remote name.
+        let found = repo_repo
+            .find_by_lore_remote_name(&repo.lore_remote_name)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.id, repo.id);
+    }
+
+    #[tokio::test]
+    async fn test_provisioning_state_transition() {
+        let db = create_test_db().await;
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection())
+            .await
+            .unwrap();
+
+        // Setup: create org, project, repository.
+        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org = org_repo.create("acme", "Acme Corp").await.unwrap();
+        let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
+        let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
+        let repo_repo = sourcelab_database::RepositoryRepository::new(db.connection());
+        let storage_id = sourcelab_domain::RepositoryStorageId::new();
+        let repo = repo_repo
+            .create(
+                project.id,
+                storage_id,
+                "repo",
+                sourcelab_domain::RepositoryVisibility::Private,
+            )
+            .await
+            .unwrap();
+
+        // Initial state is provisioning.
+        assert_eq!(
+            repo.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Provisioning
+        );
+
+        // Legal transition: provisioning → active.
+        let repo = repo_repo
+            .transition_provisioning_state(
+                repo.id,
+                sourcelab_domain::RepositoryProvisioningState::Provisioning,
+                sourcelab_domain::RepositoryProvisioningState::Active,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            repo.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Active
+        );
+
+        // Legal transition: active → deleting.
+        let repo = repo_repo
+            .transition_provisioning_state(
+                repo.id,
+                sourcelab_domain::RepositoryProvisioningState::Active,
+                sourcelab_domain::RepositoryProvisioningState::Deleting,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            repo.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Deleting
+        );
+
+        // Illegal transition: deleting → active should fail.
+        let result = repo_repo
+            .transition_provisioning_state(
+                repo.id,
+                sourcelab_domain::RepositoryProvisioningState::Deleting,
+                sourcelab_domain::RepositoryProvisioningState::Active,
+            )
+            .await;
+        assert!(result.is_err(), "illegal transition should fail");
+
+        // Legal transition: deleting → failed (cleanup after error).
+        let repo = repo_repo
+            .transition_provisioning_state(
+                repo.id,
+                sourcelab_domain::RepositoryProvisioningState::Deleting,
+                sourcelab_domain::RepositoryProvisioningState::Failed,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            repo.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Failed
+        );
+
+        // Legal transition: failed → provisioning (retry).
+        let repo = repo_repo
+            .transition_provisioning_state(
+                repo.id,
+                sourcelab_domain::RepositoryProvisioningState::Failed,
+                sourcelab_domain::RepositoryProvisioningState::Provisioning,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            repo.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Provisioning
+        );
+    }
+
+    #[tokio::test]
+    async fn test_set_lore_repository_id() {
+        let db = create_test_db().await;
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection())
+            .await
+            .unwrap();
+
+        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org = org_repo.create("acme", "Acme Corp").await.unwrap();
+        let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
+        let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
+        let repo_repo = sourcelab_database::RepositoryRepository::new(db.connection());
+        let storage_id = sourcelab_domain::RepositoryStorageId::new();
+        let repo = repo_repo
+            .create(
+                project.id,
+                storage_id,
+                "repo",
+                sourcelab_domain::RepositoryVisibility::Private,
+            )
+            .await
+            .unwrap();
+
+        // Initially no lore ID.
+        assert!(repo.lore_repository_id.is_none());
+        assert_eq!(
+            repo.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Provisioning
+        );
+
+        // Set lore ID (provisioning → active).
+        let lore_id = sourcelab_domain::LoreRepositoryId::new("opaque-lore-123".to_string());
+        let repo = repo_repo
+            .set_lore_repository_id(repo.id, lore_id.clone())
+            .await
+            .unwrap();
+        assert_eq!(repo.lore_repository_id, Some(lore_id));
+        assert_eq!(
+            repo.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Active
+        );
+
+        // Reload by ID: lore ID is preserved.
+        let found = repo_repo.find_by_id(repo.id).await.unwrap().unwrap();
+        assert_eq!(
+            found.lore_repository_id,
+            Some(sourcelab_domain::LoreRepositoryId::new(
+                "opaque-lore-123".to_string()
+            ))
+        );
+        assert_eq!(
+            found.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Active
+        );
+    }
+
+    #[tokio::test]
+    async fn test_lore_remote_name_uniqueness() {
+        let db = create_test_db().await;
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection())
+            .await
+            .unwrap();
+
+        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org = org_repo.create("acme", "Acme Corp").await.unwrap();
+        let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
+        let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
+
+        let repo_repo = sourcelab_database::RepositoryRepository::new(db.connection());
+        let sid1 = sourcelab_domain::RepositoryStorageId::new();
+        let repo1 = repo_repo
+            .create(
+                project.id,
+                sid1,
+                "repo1",
+                sourcelab_domain::RepositoryVisibility::Private,
+            )
+            .await
+            .unwrap();
+
+        let sid2 = sourcelab_domain::RepositoryStorageId::new();
+        let repo2 = repo_repo
+            .create(
+                project.id,
+                sid2,
+                "repo2",
+                sourcelab_domain::RepositoryVisibility::Private,
+            )
+            .await
+            .unwrap();
+
+        // Different storage IDs produce different remote names.
+        assert_ne!(repo1.lore_remote_name, repo2.lore_remote_name);
+        assert!(repo1.lore_remote_name.starts_with("sl-"));
+        assert!(repo2.lore_remote_name.starts_with("sl-"));
+
+        // Each is unique and findable.
+        let found1 = repo_repo
+            .find_by_lore_remote_name(&repo1.lore_remote_name)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found1.id, repo1.id);
+
+        let found2 = repo_repo
+            .find_by_lore_remote_name(&repo2.lore_remote_name)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found2.id, repo2.id);
+
+        // Non-existent name returns None.
+        let not_found = repo_repo
+            .find_by_lore_remote_name("sl-00000000-0000-0000-0000-000000000000")
+            .await
+            .unwrap();
+        assert!(not_found.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_legacy_row_metadata_only() {
+        let db = create_test_db().await;
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection())
+            .await
+            .unwrap();
+
+        // Create org + project so the FK constraint is satisfied.
+        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org = org_repo.create("legacy-org", "Legacy Org").await.unwrap();
+        let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
+        let project = project_repo
+            .create(org.id, "legacy-proj", "Legacy Proj")
+            .await
+            .unwrap();
+
+        // Simulate a legacy row by inserting directly.
+        db.connection()
+            .execute_raw(sea_orm::Statement::from_string(
+                sea_orm::DatabaseBackend::Sqlite,
+                format!(
+                    "INSERT INTO repositories (id, project_id, storage_id, slug, visibility, lore_repository_id, lore_remote_name, provisioning_state, created_at) VALUES ('00000000-0000-0000-0000-000000000001', '{}', '00000000-0000-0000-0000-000000000098', 'legacy', 'private', NULL, 'sl-00000000-0000-0000-0000-000000000098', 'failed', '2026-01-01T00:00:00Z')",
+                    project.id.as_uuid()
+                ),
+            ))
+            .await
+            .unwrap();
+
+        let repo_repo = sourcelab_database::RepositoryRepository::new(db.connection());
+        let found = repo_repo
+            .find_by_lore_remote_name("sl-00000000-0000-0000-0000-000000000098")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(found.lore_repository_id.is_none());
+        assert_eq!(
+            found.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Failed
+        );
+        assert_eq!(
+            found.lore_remote_name,
+            "sl-00000000-0000-0000-0000-000000000098"
+        );
     }
 
     #[tokio::test]
