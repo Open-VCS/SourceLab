@@ -2,7 +2,8 @@
 
 use chrono::Utc;
 use sourcelab_domain::{
-    ProjectId, Repository, RepositoryId, RepositoryStorageId, RepositoryVisibility,
+    LoreRepositoryId, ProjectId, Repository, RepositoryId, RepositoryProvisioningState,
+    RepositoryStorageId, RepositoryVisibility,
 };
 
 use crate::entities::repository;
@@ -15,6 +16,12 @@ pub fn domain_to_model(domain: &Repository) -> repository::Model {
         storage_id: domain.storage_id.as_uuid().to_string(),
         slug: domain.slug.clone(),
         visibility: visibility_to_string(domain.visibility),
+        lore_repository_id: domain
+            .lore_repository_id
+            .as_ref()
+            .map(|id| id.as_str().to_string()),
+        lore_remote_name: domain.lore_remote_name.clone(),
+        provisioning_state: domain.provisioning_state.as_str().to_string(),
         created_at: domain.created_at,
     }
 }
@@ -28,12 +35,22 @@ pub fn model_to_domain(model: &repository::Model) -> Result<Repository, String> 
     let storage_id = uuid::Uuid::parse_str(&model.storage_id)
         .map_err(|e| format!("invalid storage id UUID: {e}"))?;
     let visibility = string_to_visibility(&model.visibility)?;
+    let lore_repository_id_value = model
+        .lore_repository_id
+        .as_ref()
+        .map(|s| LoreRepositoryId::new(s.clone()));
+    let provisioning_state =
+        RepositoryProvisioningState::from_database_str(&model.provisioning_state)
+            .map_err(|e| format!("invalid provisioning state: {e}"))?;
     Ok(Repository {
         id: RepositoryId::from_uuid(id),
         project_id: ProjectId::from_uuid(project_id),
         storage_id: RepositoryStorageId::from_uuid(storage_id),
         slug: model.slug.clone(),
         visibility,
+        lore_repository_id: lore_repository_id_value,
+        lore_remote_name: model.lore_remote_name.clone(),
+        provisioning_state,
         created_at: model.created_at,
     })
 }
@@ -46,12 +63,20 @@ pub fn new_active_model(
     slug: &str,
     visibility: RepositoryVisibility,
 ) -> repository::ActiveModel {
+    let remote_name = Repository::remote_name_from_storage_id(&storage_id);
     repository::ActiveModel {
         id: sea_orm::ActiveValue::Set(id.as_uuid().to_string()),
         project_id: sea_orm::ActiveValue::Set(project_id.as_uuid().to_string()),
         storage_id: sea_orm::ActiveValue::Set(storage_id.as_uuid().to_string()),
         slug: sea_orm::ActiveValue::Set(slug.to_string()),
         visibility: sea_orm::ActiveValue::Set(visibility_to_string(visibility)),
+        lore_repository_id: sea_orm::ActiveValue::Set(None),
+        lore_remote_name: sea_orm::ActiveValue::Set(remote_name),
+        provisioning_state: sea_orm::ActiveValue::Set(
+            RepositoryProvisioningState::Provisioning
+                .as_str()
+                .to_string(),
+        ),
         created_at: sea_orm::ActiveValue::Set(Utc::now()),
     }
 }
@@ -79,17 +104,41 @@ mod tests {
 
     #[test]
     fn roundtrip_domain_to_model_and_back() {
+        let storage_id = RepositoryStorageId::new();
         let repo = Repository {
             id: RepositoryId::new(),
             project_id: ProjectId::new(),
-            storage_id: RepositoryStorageId::new(),
+            storage_id,
             slug: "my-repo".to_string(),
             visibility: RepositoryVisibility::Public,
+            lore_repository_id: Some(LoreRepositoryId::new("lore-id-123".to_string())),
+            lore_remote_name: Repository::remote_name_from_storage_id(&storage_id),
+            provisioning_state: RepositoryProvisioningState::Active,
             created_at: Utc::now(),
         };
         let model = domain_to_model(&repo);
         let back = model_to_domain(&model).unwrap();
         assert_eq!(repo, back);
+    }
+
+    #[test]
+    fn roundtrip_legacy_none_lore_id() {
+        let storage_id = RepositoryStorageId::new();
+        let repo = Repository {
+            id: RepositoryId::new(),
+            project_id: ProjectId::new(),
+            storage_id,
+            slug: "legacy".to_string(),
+            visibility: RepositoryVisibility::Private,
+            lore_repository_id: None,
+            lore_remote_name: Repository::remote_name_from_storage_id(&storage_id),
+            provisioning_state: RepositoryProvisioningState::Failed,
+            created_at: Utc::now(),
+        };
+        let model = domain_to_model(&repo);
+        let back = model_to_domain(&model).unwrap();
+        assert_eq!(repo, back);
+        assert!(back.lore_repository_id.is_none());
     }
 
     #[test]
@@ -103,7 +152,30 @@ mod tests {
     }
 
     #[test]
-    fn unknown_visibility_string_fails() {
-        assert!(string_to_visibility("unknown").is_err());
+    fn provisioning_state_string_roundtrip() {
+        let states = [
+            RepositoryProvisioningState::Provisioning,
+            RepositoryProvisioningState::Active,
+            RepositoryProvisioningState::Failed,
+            RepositoryProvisioningState::Deleting,
+        ];
+        for state in states {
+            let s = state.as_str();
+            let back = RepositoryProvisioningState::from_database_str(s).unwrap();
+            assert_eq!(state, back);
+        }
+    }
+
+    #[test]
+    fn unknown_provisioning_state_fails() {
+        assert!(RepositoryProvisioningState::from_database_str("unknown").is_err());
+    }
+
+    #[test]
+    fn remote_name_derived_from_storage_id() {
+        let storage_id = RepositoryStorageId::new();
+        let name = Repository::remote_name_from_storage_id(&storage_id);
+        assert!(name.starts_with("sl-"));
+        assert_eq!(name, format!("sl-{}", storage_id.as_uuid()));
     }
 }

@@ -7,10 +7,12 @@ pub mod authentication;
 pub mod config;
 pub mod error;
 pub mod handlers;
+pub mod lore;
 pub mod routes;
 pub mod services;
 pub mod state;
 pub mod storage;
 
 pub use config::ServerConfig;
+pub use lore::{LoreConfig, LoreProcessManager, LoreStatus};
 pub use state::AppState;

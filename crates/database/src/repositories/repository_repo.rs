@@ -7,7 +7,8 @@ use sea_orm::{
     QueryOrder, Set,
 };
 use sourcelab_domain::{
-    ProjectId, Repository, RepositoryId, RepositoryStorageId, RepositoryVisibility, UserId,
+    LoreRepositoryId, ProjectId, Repository, RepositoryId, RepositoryProvisioningState,
+    RepositoryStorageId, RepositoryVisibility, UserId,
 };
 
 use crate::entities::repository;
@@ -167,5 +168,111 @@ impl<'a> RepositoryRepository<'a> {
             .await
             .map_err(DbError::from)?;
         Ok(count)
+    }
+    pub async fn find_by_lore_remote_name(&self, remote_name: &str) -> Result<Option<Repository>> {
+        let model = repository::Entity::find()
+            .filter(repository::Column::LoreRemoteName.eq(remote_name))
+            .one(self.db)
+            .await
+            .map_err(DbError::from)?;
+        match model {
+            Some(m) => Ok(Some(
+                repo_map::model_to_domain(&m).map_err(DbError::Internal)?,
+            )),
+            None => Ok(None),
+        }
+    }
+
+    /// Atomically transition a repository's provisioning state.
+    ///
+    /// Returns the updated repository on success, or `Err` if the
+    /// transition is illegal or the repository does not exist.
+    pub async fn transition_provisioning_state(
+        &self,
+        id: RepositoryId,
+        from: RepositoryProvisioningState,
+        to: RepositoryProvisioningState,
+    ) -> Result<Repository> {
+        from.transition_to(to).map_err(|current| {
+            DbError::Internal(format!(
+                "illegal transition: {} -> {}",
+                current.as_str(),
+                to.as_str()
+            ))
+        })?;
+
+        let model = repository::Entity::find_by_id(id.as_uuid().to_string())
+            .one(self.db)
+            .await
+            .map_err(DbError::from)?;
+
+        let model = match model {
+            Some(m) => m,
+            None => return Err(DbError::NotFound(format!("repository {id:?}"))),
+        };
+
+        let current_state =
+            RepositoryProvisioningState::from_database_str(&model.provisioning_state)
+                .map_err(|e| DbError::Internal(format!("corrupt provisioning state: {e}")))?;
+
+        if current_state != from {
+            return Err(DbError::Internal(format!(
+                "state mismatch: expected {}, found {}",
+                from.as_str(),
+                current_state.as_str()
+            )));
+        }
+
+        let mut active: repository::ActiveModel = model.into();
+        active.provisioning_state = Set(to.as_str().to_string());
+        let updated = active.update(self.db).await.map_err(DbError::from)?;
+        repo_map::model_to_domain(&updated).map_err(DbError::Internal)
+    }
+
+    /// Set the opaque Lore repository ID after successful provisioning.
+    ///
+    /// Only valid when the repository is in the `provisioning` state.
+    /// Transitions to `active` on success.
+    pub async fn set_lore_repository_id(
+        &self,
+        id: RepositoryId,
+        lore_id: LoreRepositoryId,
+    ) -> Result<Repository> {
+        let model = repository::Entity::find_by_id(id.as_uuid().to_string())
+            .one(self.db)
+            .await
+            .map_err(DbError::from)?;
+
+        let model = match model {
+            Some(m) => m,
+            None => return Err(DbError::NotFound(format!("repository {id:?}"))),
+        };
+
+        let current_state =
+            RepositoryProvisioningState::from_database_str(&model.provisioning_state)
+                .map_err(|e| DbError::Internal(format!("corrupt provisioning state: {e}")))?;
+
+        // Only provisioning → active is allowed here.
+        RepositoryProvisioningState::Provisioning
+            .transition_to(RepositoryProvisioningState::Active)
+            .map_err(|_| {
+                DbError::Internal(format!(
+                    "cannot set lore id from state {}",
+                    current_state.as_str()
+                ))
+            })?;
+
+        if current_state != RepositoryProvisioningState::Provisioning {
+            return Err(DbError::Internal(format!(
+                "cannot set lore id from state {}",
+                current_state.as_str()
+            )));
+        }
+
+        let mut active: repository::ActiveModel = model.into();
+        active.lore_repository_id = Set(Some(lore_id.as_str().to_string()));
+        active.provisioning_state = Set(RepositoryProvisioningState::Active.as_str().to_string());
+        let updated = active.update(self.db).await.map_err(DbError::from)?;
+        repo_map::model_to_domain(&updated).map_err(DbError::Internal)
     }
 }

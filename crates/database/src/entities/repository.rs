@@ -13,6 +13,9 @@ pub struct Model {
     pub storage_id: String,
     pub slug: String,
     pub visibility: String,
+    pub lore_repository_id: Option<String>,
+    pub lore_remote_name: String,
+    pub provisioning_state: String,
     pub created_at: DateTime<Utc>,
 }
 

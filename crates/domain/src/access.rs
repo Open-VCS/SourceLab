@@ -3,6 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::lore::LoreRepositoryId;
 use crate::{MembershipId, OrganisationId, ProjectId, RepositoryId, RepositoryStorageId, UserId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +120,82 @@ impl RepositoryVisibility {
     }
 }
 
+/// Provisioning lifecycle state for a repository in the Lore remote store.
+///
+/// # Legal transitions
+///
+/// ```text
+/// provisioning → active | failed
+/// failed      → provisioning
+/// active      → deleting
+/// deleting    → (terminal: row removed or failed)
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RepositoryProvisioningState {
+    /// Lore remote creation is in progress.
+    Provisioning,
+    /// Repository is active and browsable in the Lore remote store.
+    Active,
+    /// Provisioning or a subsequent operation failed.
+    Failed,
+    /// Repository is being removed from the Lore remote store.
+    Deleting,
+}
+
+impl RepositoryProvisioningState {
+    /// Derive the canonical database string representation.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Provisioning => "provisioning",
+            Self::Active => "active",
+            Self::Failed => "failed",
+            Self::Deleting => "deleting",
+        }
+    }
+
+    /// Parse from a database string.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` for unrecognised state strings.
+    pub fn from_database_str(s: &str) -> Result<Self, String> {
+        match s {
+            "provisioning" => Ok(Self::Provisioning),
+            "active" => Ok(Self::Active),
+            "failed" => Ok(Self::Failed),
+            "deleting" => Ok(Self::Deleting),
+            _ => Err(format!("unknown provisioning state: {s}")),
+        }
+    }
+
+    /// Attempt to transition to the given state.
+    ///
+    /// Returns `Ok(next)` if the transition is legal, `Err(current)` otherwise.
+    ///
+    /// Legal transitions:
+    /// - `provisioning → active | failed`
+    /// - `failed → provisioning`
+    /// - `active → deleting`
+    /// - `deleting → failed`
+    pub const fn transition_to(self, next: Self) -> Result<Self, Self> {
+        match (self, next) {
+            (Self::Provisioning, Self::Active) => Ok(next),
+            (Self::Provisioning, Self::Failed) => Ok(next),
+            (Self::Failed, Self::Provisioning) => Ok(next),
+            (Self::Active, Self::Deleting) => Ok(next),
+            (Self::Deleting, Self::Failed) => Ok(next),
+            _ => Err(self),
+        }
+    }
+}
+
+/// Canonical repository identity persisted by SourceLab.
+///
+/// `lore_repository_id` is opaque and set only after successful Lore
+/// provisioning. `lore_remote_name` is immutable and derived solely from
+/// the generated `storage_id` (`sl-<storage-id>`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Repository {
     pub id: RepositoryId,
@@ -126,5 +203,18 @@ pub struct Repository {
     pub storage_id: RepositoryStorageId,
     pub slug: String,
     pub visibility: RepositoryVisibility,
+    pub lore_repository_id: Option<LoreRepositoryId>,
+    pub lore_remote_name: String,
+    pub provisioning_state: RepositoryProvisioningState,
     pub created_at: DateTime<Utc>,
+}
+
+impl Repository {
+    /// Compute the immutable remote name from a storage ID.
+    ///
+    /// Format: `sl-<uuid>`
+    #[must_use]
+    pub fn remote_name_from_storage_id(storage_id: &RepositoryStorageId) -> String {
+        format!("sl-{}", storage_id.as_uuid())
+    }
 }

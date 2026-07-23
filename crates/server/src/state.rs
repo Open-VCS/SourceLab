@@ -5,8 +5,10 @@ use std::sync::Arc;
 use actix_web::HttpRequest;
 use sourcelab_database::Database;
 use sourcelab_domain::UserId;
+use tokio::sync::Mutex;
 
 use crate::error::AppError;
+use crate::lore::LoreProcessManager;
 
 /// Shared application state.
 #[derive(Clone)]
@@ -15,14 +17,20 @@ pub struct AppState {
     pub database: Arc<Database>,
     /// Server configuration.
     pub config: crate::ServerConfig,
+    /// Optional Lore process manager.
+    pub lore: Option<Arc<Mutex<LoreProcessManager>>>,
 }
 
 impl AppState {
-    /// Creates a new `AppState`.
-    pub fn new(database: Database, config: crate::ServerConfig) -> Self {
+    pub fn new(
+        database: Database,
+        config: crate::ServerConfig,
+        lore: Option<Arc<Mutex<LoreProcessManager>>>,
+    ) -> Self {
         Self {
             database: Arc::new(database),
             config,
+            lore,
         }
     }
 
