@@ -87,7 +87,10 @@ impl LoreCliConfig {
     /// Format: `lore://127.0.0.1:<port>/sl-<storage-id>`
     #[must_use]
     pub fn remote_url(&self, remote_name: &str) -> String {
-        format!("lore://{}:{}/{}", self.server_host, self.server_port, remote_name)
+        format!(
+            "lore://{}:{}/{}",
+            self.server_host, self.server_port, remote_name
+        )
     }
 }
 
