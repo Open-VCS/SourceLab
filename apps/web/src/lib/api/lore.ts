@@ -1,0 +1,129 @@
+import { z } from 'zod';
+import { requestJson } from './request';
+
+// Tree entry schema
+export const treeEntrySchema = z.object({
+  path: z.string(),
+  kind: z.enum(['file', 'dir']),
+});
+
+export const treeResponseSchema = z.object({
+  entries: z.array(treeEntrySchema),
+  revision: z.string(),
+});
+
+export type TreeEntry = z.infer<typeof treeEntrySchema>;
+export type TreeResponse = z.infer<typeof treeResponseSchema>;
+
+// File content schema
+export const fileResponseSchema = z.object({
+  content: z.string(),
+  is_binary: z.boolean(),
+  path: z.string(),
+  revision: z.string(),
+});
+
+export type FileResponse = z.infer<typeof fileResponseSchema>;
+
+// History entry schema
+export const historyEntrySchema = z.object({
+  revision: z.string(),
+  summary: z.string(),
+});
+
+export const historyResponseSchema = z.object({
+  entries: z.array(historyEntrySchema),
+  has_more: z.boolean(),
+});
+
+export type HistoryEntry = z.infer<typeof historyEntrySchema>;
+export type HistoryResponse = z.infer<typeof historyResponseSchema>;
+
+// README schema
+export const readmeResponseSchema = z.object({
+  content: z.string(),
+  path: z.string(),
+});
+
+export type ReadmeResponse = z.infer<typeof readmeResponseSchema>;
+
+// Commit request/response
+export const commitRequestSchema = z.object({
+  message: z.string().min(1),
+  files: z.array(z.string()),
+});
+
+export const commitResponseSchema = z.object({
+  revision: z.string(),
+  message: z.string(),
+});
+
+export type CommitRequest = z.infer<typeof commitRequestSchema>;
+export type CommitResponse = z.infer<typeof commitResponseSchema>;
+
+/**
+ * Fetch the tree listing for a repository.
+ */
+export const fetchTree = async (
+  repoId: string,
+  path?: string,
+  revision?: string,
+): Promise<TreeResponse> => {
+  const params = new URLSearchParams();
+  if (path) params.set('path', path);
+  if (revision) params.set('revision', revision);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  const payload = await requestJson(`/api/v1/repos/${repoId}/tree${query}`);
+  return treeResponseSchema.parse(payload);
+};
+
+/**
+ * Fetch file content from a repository.
+ */
+export const fetchFile = async (
+  repoId: string,
+  path: string,
+  revision?: string,
+): Promise<FileResponse> => {
+  const params = new URLSearchParams({ path });
+  if (revision) params.set('revision', revision);
+  const payload = await requestJson(`/api/v1/repos/${repoId}/file?${params.toString()}`);
+  return fileResponseSchema.parse(payload);
+};
+
+/**
+ * Fetch commit history for a repository.
+ */
+export const fetchHistory = async (
+  repoId: string,
+  limit?: number,
+): Promise<HistoryResponse> => {
+  const params = new URLSearchParams();
+  if (limit) params.set('limit', limit.toString());
+  const query = params.toString() ? `?${params.toString()}` : '';
+  const payload = await requestJson(`/api/v1/repos/${repoId}/history${query}`);
+  return historyResponseSchema.parse(payload);
+};
+
+/**
+ * Fetch README content from a repository.
+ */
+export const fetchReadme = async (repoId: string): Promise<ReadmeResponse> => {
+  const payload = await requestJson(`/api/v1/repos/${repoId}/readme`);
+  return readmeResponseSchema.parse(payload);
+};
+
+/**
+ * Commit files to a repository.
+ */
+export const commitFiles = async (
+  repoId: string,
+  request: CommitRequest,
+): Promise<CommitResponse> => {
+  const payload = await requestJson(`/api/v1/repos/${repoId}/commit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  return commitResponseSchema.parse(payload);
+};

@@ -91,6 +91,69 @@ impl LoreCliAdapter {
         &self.registry
     }
 
+    /// Returns the workspace path for a repository storage ID.
+    #[must_use]
+    pub fn workspace_path(&self, storage_id: &str) -> std::path::PathBuf {
+        self.runner.config().workspace_path(storage_id)
+    }
+
+    /// Stage files in a repository workspace.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` if the stage command fails.
+    pub async fn stage_files(
+        &self,
+        workspace: &std::path::Path,
+        paths: &[&str],
+    ) -> Result<(), LoreIntegrationError> {
+        let mut args = vec!["stage"];
+        args.extend(paths);
+        let output = self.runner.run_offline(workspace, &args, self.runner.config().operation_timeout)
+            .await
+            .map_err(Self::map_cli_error)?;
+        Self::require_success(output.exit_code, &ParsedEvents::from_stdout(&output.stdout))
+    }
+
+    /// Commit staged changes in a repository workspace.
+    ///
+    /// Returns the revision hash on success.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` if the commit command fails.
+    pub async fn commit(
+        &self,
+        workspace: &std::path::Path,
+        message: &str,
+    ) -> Result<String, LoreIntegrationError> {
+        let args = vec!["commit", message];
+        let output = self.runner.run_offline(workspace, &args, self.runner.config().operation_timeout)
+            .await
+            .map_err(Self::map_cli_error)?;
+        let parsed = ParsedEvents::from_stdout(&output.stdout);
+        Self::require_success(output.exit_code, &parsed)?;
+        Ok(parsed
+            .event_as::<crate::events::RevisionCommitRevisionData>("revisionCommitRevision")
+            .map(|d| d.revision)
+            .unwrap_or_default())
+    }
+
+    /// Push committed changes to the remote server.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` if the push command fails.
+    pub async fn push(
+        &self,
+        workspace: &std::path::Path,
+    ) -> Result<(), LoreIntegrationError> {
+        let args = vec!["push"];
+        let output = self.runner.run_online(workspace, &args, self.runner.config().operation_timeout)
+            .await
+            .map_err(Self::map_cli_error)?;
+        Self::require_success(output.exit_code, &ParsedEvents::from_stdout(&output.stdout))
+    }
     /// Maps a CLI error to `LoreIntegrationError`.
     pub(crate) fn map_cli_error(err: CliError) -> LoreIntegrationError {
         match err {

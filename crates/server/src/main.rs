@@ -65,6 +65,11 @@ mod openapi;
         sourcelab_server::handlers::comment::update_comment,
         sourcelab_server::handlers::comment::delete_comment,
         sourcelab_server::handlers::pull_request::list_user_pull_requests,
+        sourcelab_server::handlers::lore::get_tree,
+        sourcelab_server::handlers::lore::get_file,
+        sourcelab_server::handlers::lore::get_history,
+        sourcelab_server::handlers::lore::get_readme,
+        sourcelab_server::handlers::lore::commit_files,
     ),
     components(schemas(
         sourcelab_server::handlers::auth::AuthRegisterRequest,
@@ -101,8 +106,18 @@ mod openapi;
         sourcelab_server::handlers::comment::CreateCommentRequest,
         sourcelab_server::handlers::comment::UpdateCommentRequest,
         sourcelab_server::handlers::comment::CommentResponse,
+        sourcelab_server::handlers::comment::UpdateCommentRequest,
+        sourcelab_server::handlers::comment::CommentResponse,
         sourcelab_server::handlers::pull_request::PullRequestResponse,
         sourcelab_domain::pull_requests::PullRequestState,
+        sourcelab_server::handlers::lore::TreeEntryResponse,
+        sourcelab_server::handlers::lore::TreeResponse,
+        sourcelab_server::handlers::lore::FileResponse,
+        sourcelab_server::handlers::lore::HistoryEntryResponse,
+        sourcelab_server::handlers::lore::HistoryResponse,
+        sourcelab_server::handlers::lore::ReadmeResponse,
+        sourcelab_server::handlers::lore::CommitRequest,
+        sourcelab_server::handlers::lore::CommitResponse,
     )),
     tags(
         (name = "auth", description = "Authentication endpoints"),
@@ -165,7 +180,7 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
 
     // Spawn lore process if enabled
     let lore_manager = if lore_config.enabled {
-        let mut manager = sourcelab_server::LoreProcessManager::new(lore_config);
+        let mut manager = sourcelab_server::LoreProcessManager::new(lore_config.clone());
         if let Err(e) = manager.start().await {
             tracing::error!(error = %e, "failed to start loreserver; continuing without lore");
             None

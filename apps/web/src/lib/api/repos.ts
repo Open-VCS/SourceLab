@@ -7,6 +7,8 @@ export const repositoryResponseSchema = z.object({
   project_id: z.uuid(),
   slug: z.string().min(1),
   visibility: z.string().min(1),
+  provisioning_state: z.string().min(1),
+  lore_remote_name: z.string().min(1),
   created_at: z.string(),
 });
 
