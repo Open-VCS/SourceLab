@@ -6,6 +6,8 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use nix::sys::signal::{self, Signal};
+use nix::unistd::Pid;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{Mutex, oneshot};
@@ -250,12 +252,10 @@ impl LoreProcessManager {
         let pid = state.pid;
         let timeout = self.config.shutdown_timeout;
 
-        // Send SIGTERM via kill syscall (pid is known)
+        // Send SIGTERM via safe nix API
         if let Some(pid) = pid {
             info!(pid, "sending SIGTERM to loreserver");
-            unsafe {
-                libc::kill(pid as i32, libc::SIGTERM);
-            }
+            let _ = signal::kill(Pid::from_raw(pid as i32), Signal::SIGTERM);
         }
 
         // Wait for process to exit or timeout
@@ -268,9 +268,7 @@ impl LoreProcessManager {
             if start.elapsed() > timeout {
                 if let Some(pid) = pid {
                     warn!(pid, "force-killing loreserver after timeout");
-                    unsafe {
-                        libc::kill(pid as i32, libc::SIGKILL);
-                    }
+                    let _ = signal::kill(Pid::from_raw(pid as i32), Signal::SIGKILL);
                 }
                 break;
             }
