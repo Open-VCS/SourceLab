@@ -1,6 +1,4 @@
-//! Tree, file, and history browsing tests.
-
-use sourcelab_domain::lore::{RepositoryPath, RevisionSelector};
+use sourcelab_domain::lore::{LoreRepositoryService, RepositoryPath, RevisionSelector};
 
 use super::{location_path, random_location, stage_and_commit, test_adapter_with_root};
 
@@ -130,7 +128,9 @@ async fn history_cursor_returns_unsupported() {
     stage_and_commit(&storage_path, "a.txt", "a", "first");
     let query = sourcelab_domain::lore::HistoryQuery {
         limit: 10,
-        cursor: Some(sourcelab_domain::lore::LoreRevisionId::new("abc".to_string())),
+        cursor: Some(sourcelab_domain::lore::LoreRevisionId::new(
+            "abc".to_string(),
+        )),
     };
     let result = adapter.history(info.handle, query).await;
     assert!(matches!(

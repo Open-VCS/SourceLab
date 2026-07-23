@@ -10,7 +10,6 @@ mod lifecycle;
 use sourcelab_domain::lore::RepositoryLocation;
 use sourcelab_lore_integration::{LoreCliAdapter, LoreCliConfig};
 use std::path::PathBuf;
-use tempfile::TempDir;
 
 pub(crate) async fn test_adapter_with_root(storage_root: &std::path::Path) -> LoreCliAdapter {
     let mut config = LoreCliConfig::discover().expect("lore binary must exist");

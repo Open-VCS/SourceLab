@@ -53,7 +53,11 @@ impl LoreCliAdapter {
         config: &LoreCliConfig,
     ) -> Result<LoreVersionInfo, LoreIntegrationError> {
         let output = runner
-            .run(Path::new("."), &["--version"], std::time::Duration::from_secs(5))
+            .run(
+                Path::new("."),
+                &["--version"],
+                std::time::Duration::from_secs(5),
+            )
             .await
             .map_err(|e| {
                 warn!("Failed to probe lore version: {e}");
@@ -88,10 +92,7 @@ impl LoreCliAdapter {
     }
 
     /// Resolves a `RepositoryLocation` to a filesystem path using the config.
-    pub(crate) fn resolve_path(
-        config: &LoreCliConfig,
-        location: &RepositoryLocation,
-    ) -> PathBuf {
+    pub(crate) fn resolve_path(config: &LoreCliConfig, location: &RepositoryLocation) -> PathBuf {
         config.repository_path(&location.storage_id.to_string())
     }
 

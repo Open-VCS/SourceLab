@@ -1,7 +1,4 @@
-//! Adversarial tests: malformed input, stale state, misleading success,
-//! temp file cleanup, concurrency, and edge cases.
-
-use sourcelab_domain::lore::{RepositoryPath, RevisionSelector};
+use sourcelab_domain::lore::{LoreRepositoryService, RepositoryPath, RevisionSelector};
 
 use super::{location_path, random_location, stage_and_commit, test_adapter_with_root};
 
@@ -57,7 +54,10 @@ async fn temp_files_cleaned_up_after_file_read() {
                 .is_some_and(|n| n.starts_with(".sourcelab-tmp"))
         })
         .collect();
-    assert!(entries.is_empty(), "no temp files should remain: {entries:?}");
+    assert!(
+        entries.is_empty(),
+        "no temp files should remain: {entries:?}"
+    );
 }
 
 #[tokio::test]

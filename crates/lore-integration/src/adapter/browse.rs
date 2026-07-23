@@ -1,9 +1,8 @@
 //! Tree, file, history, and revision browsing operations.
 
 use sourcelab_domain::lore::{
-    FileContent, HistoryPage, HistoryQuery, LoreIntegrationError, LoreRevisionId,
-    RepositoryHandle, RepositoryPath, Revision, RevisionSelector, TreeEntry, TreeEntryKind,
-    TreeListing,
+    FileContent, HistoryPage, HistoryQuery, LoreIntegrationError, LoreRevisionId, RepositoryHandle,
+    RepositoryPath, Revision, RevisionSelector, TreeEntry, TreeEntryKind, TreeListing,
 };
 use tracing::warn;
 
@@ -93,7 +92,12 @@ impl LoreCliAdapter {
                 .run_cwd_only(
                     &repo_path,
                     &[
-                        "file", "write", "--path", file_path.as_str(), "--output", &tmp_name,
+                        "file",
+                        "write",
+                        "--path",
+                        file_path.as_str(),
+                        "--output",
+                        &tmp_name,
                     ],
                     self.runner.config().operation_timeout,
                 )
