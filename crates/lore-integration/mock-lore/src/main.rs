@@ -13,8 +13,8 @@ fn main() {
     // Check for --version flag first
     let args: Vec<String> = env::args().collect();
     if args.iter().any(|a| a == "--version") {
-        let version = env::var("MOCK_LORE_VERSION")
-            .unwrap_or_else(|_| "lore 0.8.5+312".to_string());
+        let version =
+            env::var("MOCK_LORE_VERSION").unwrap_or_else(|_| "lore 0.8.5+312".to_string());
         print!("{version}");
         io::stdout().flush().ok();
         return;
@@ -24,14 +24,14 @@ fn main() {
 
     match mode.as_str() {
         "version" => {
-            let version = env::var("MOCK_LORE_VERSION")
-                .unwrap_or_else(|_| "lore 0.8.5+312".to_string());
+            let version =
+                env::var("MOCK_LORE_VERSION").unwrap_or_else(|_| "lore 0.8.5+312".to_string());
             print!("{version}");
             io::stdout().flush().ok();
         }
         "incompatible-version" => {
-            let version = env::var("MOCK_LORE_VERSION")
-                .unwrap_or_else(|_| "lore 0.7.0".to_string());
+            let version =
+                env::var("MOCK_LORE_VERSION").unwrap_or_else(|_| "lore 0.7.0".to_string());
             print!("{version}");
             io::stdout().flush().ok();
         }

@@ -9,9 +9,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use sourcelab_domain::lore::{
-    LoreIntegrationError, LoreRepositoryService, RepositoryLocation,
-};
+use sourcelab_domain::lore::{LoreIntegrationError, LoreRepositoryService, RepositoryLocation};
 use sourcelab_lore_integration::{LoreCliAdapter, LoreCliConfig};
 use tempfile::TempDir;
 
@@ -206,7 +204,10 @@ async fn timeout_kills_child_returns_busy() {
     config.operation_timeout = std::time::Duration::from_millis(200);
     let adapter = LoreCliAdapter::new(config).await.unwrap();
     let result = adapter.create_repository(random_location()).await;
-    assert!(matches!(result.err(), Some(LoreIntegrationError::RepositoryBusy)));
+    assert!(matches!(
+        result.err(),
+        Some(LoreIntegrationError::RepositoryBusy)
+    ));
     // Verify no actively running orphan (zombies are expected after kill_on_drop)
     std::thread::sleep(std::time::Duration::from_millis(300));
     let output = Command::new("ps")
