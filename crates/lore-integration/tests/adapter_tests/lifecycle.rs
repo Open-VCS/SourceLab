@@ -31,7 +31,7 @@ async fn timeout_config_is_respected() {
     let tmp = tempfile::TempDir::new().unwrap();
     let mut config =
         sourcelab_lore_integration::LoreCliConfig::discover().expect("binary must exist");
-    config.storage_root = tmp.path().to_path_buf();
+    config.workspace_root = tmp.path().to_path_buf();
     config.operation_timeout = std::time::Duration::from_secs(60);
     let adapter = sourcelab_lore_integration::LoreCliAdapter::new(config)
         .await

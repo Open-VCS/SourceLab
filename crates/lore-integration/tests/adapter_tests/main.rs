@@ -11,9 +11,11 @@ use sourcelab_domain::lore::RepositoryLocation;
 use sourcelab_lore_integration::{LoreCliAdapter, LoreCliConfig};
 use std::path::PathBuf;
 
-pub(crate) async fn test_adapter_with_root(storage_root: &std::path::Path) -> LoreCliAdapter {
+pub(crate) async fn test_adapter_with_root(workspace_root: &std::path::Path) -> LoreCliAdapter {
     let mut config = LoreCliConfig::discover().expect("lore binary must exist");
-    config.storage_root = storage_root.to_path_buf();
+    config.workspace_root = workspace_root.to_path_buf();
+    // Use non-default ports to avoid conflicts with running server.
+    config.server_port = 41437;
     LoreCliAdapter::new(config)
         .await
         .expect("adapter creation must succeed")
@@ -61,8 +63,8 @@ pub(crate) fn stage_and_commit(
 }
 
 pub(crate) fn location_path(
-    storage_root: &std::path::Path,
+    workspace_root: &std::path::Path,
     location: &RepositoryLocation,
 ) -> PathBuf {
-    storage_root.join(location.storage_id.to_string())
+    workspace_root.join(location.storage_id.to_string())
 }

@@ -19,6 +19,8 @@ pub struct AppState {
     pub config: crate::ServerConfig,
     /// Optional Lore process manager.
     pub lore: Option<Arc<Mutex<LoreProcessManager>>>,
+    /// Optional Lore CLI adapter for repository operations.
+    pub lore_adapter: Option<Arc<sourcelab_lore_integration::LoreCliAdapter>>,
 }
 
 impl AppState {
@@ -26,11 +28,13 @@ impl AppState {
         database: Database,
         config: crate::ServerConfig,
         lore: Option<Arc<Mutex<LoreProcessManager>>>,
+        lore_adapter: Option<Arc<sourcelab_lore_integration::LoreCliAdapter>>,
     ) -> Self {
         Self {
             database: Arc::new(database),
             config,
             lore,
+            lore_adapter,
         }
     }
 

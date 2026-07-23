@@ -23,8 +23,9 @@ pub struct CliOutput {
 
 /// Runs lore CLI commands using explicit argv via `tokio::process::Command`.
 ///
-/// All invocations use `--json --offline --non-interactive --no-pager` as
-/// global flags. The runner enforces `kill_on_drop` and bounded timeouts.
+/// All invocations use `--json --non-interactive --no-pager` as global flags.
+/// Online commands omit `--offline` to reach the managed server.
+/// The runner enforces `kill_on_drop` and bounded timeouts.
 pub struct CliRunner {
     config: LoreCliConfig,
 }
@@ -48,106 +49,74 @@ impl CliRunner {
     /// most commands) or an empty directory (for `repository create`). The
     /// runner sets `current_dir` to `repo_path` for CWD-sensitive commands.
     ///
+    /// Uses `--offline` for local-only operations (dump, verify, stage, commit,
+    /// file write, history from local workspace).
+    ///
     /// # Errors
     ///
     /// Returns `Err` if the process cannot be spawned, times out, or if
     /// stdout/stderr exceeds the configured size limit.
-    pub async fn run(
+    pub async fn run_offline(
         &self,
         repo_path: &Path,
         args: &[&str],
         operation_timeout: Duration,
     ) -> Result<CliOutput, CliError> {
-        let output = timeout(operation_timeout, self.spawn_and_capture(repo_path, args))
-            .await
-            .map_err(|_| CliError::Timeout(operation_timeout))??;
-
+        let output = timeout(
+            operation_timeout,
+            self.spawn_with_flag(repo_path, args, true),
+        )
+        .await
+        .map_err(|_| CliError::Timeout(operation_timeout))??;
         Ok(output)
     }
 
-    /// Invokes the lore binary without `--repository`, using only CWD.
+    /// Invokes the lore binary in online mode (no `--offline`).
     ///
-    /// This is needed for `file write` which resolves `--path` relative to CWD
-    /// rather than using `--repository`.
+    /// Used for commands that must reach the managed loreserver:
+    /// `repository create`, `repository list`, `repository clone`, etc.
     ///
     /// # Errors
     ///
     /// Returns `Err` if the process cannot be spawned, times out, or if
     /// stdout/stderr exceeds the configured size limit.
-    pub async fn run_cwd_only(
+    pub async fn run_online(
         &self,
         cwd: &Path,
         args: &[&str],
         operation_timeout: Duration,
     ) -> Result<CliOutput, CliError> {
-        let output = timeout(operation_timeout, self.spawn_cwd_only(cwd, args))
+        let output = timeout(operation_timeout, self.spawn_with_flag(cwd, args, false))
             .await
             .map_err(|_| CliError::Timeout(operation_timeout))??;
-
         Ok(output)
     }
 
-    /// Spawns the process with only CWD (no --repository).
-    async fn spawn_cwd_only(&self, cwd: &Path, args: &[&str]) -> Result<CliOutput, CliError> {
-        let mut child = Command::new(&self.config.binary_path)
-            .arg("--json")
-            .arg("--offline")
+    /// Spawns the process with or without `--offline`.
+    async fn spawn_with_flag(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        offline: bool,
+    ) -> Result<CliOutput, CliError> {
+        let mut cmd = Command::new(&self.config.binary_path);
+        cmd.arg("--json")
             .arg("--non-interactive")
             .arg("--no-pager")
-            .args(args)
+            .arg("--repository")
+            .arg(cwd);
+
+        if offline {
+            cmd.arg("--offline");
+        }
+
+        cmd.args(args)
             .current_dir(cwd)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(CliError::Spawn)?;
+            .kill_on_drop(true);
 
-        let mut stdout = String::new();
-        let mut stderr = String::new();
-
-        if let Some(ref mut out) = child.stdout {
-            let bytes = read_bounded(out, self.config.max_output_bytes).await?;
-            stdout = String::from_utf8_lossy(&bytes).to_string();
-        }
-
-        if let Some(ref mut err) = child.stderr {
-            let bytes = read_bounded(err, self.config.max_output_bytes).await?;
-            stderr = String::from_utf8_lossy(&bytes).to_string();
-        }
-
-        let status = child
-            .wait()
-            .await
-            .map_err(|e| CliError::Wait(e.to_string()))?;
-
-        let exit_code = status.code().unwrap_or(-1);
-
-        Ok(CliOutput {
-            exit_code,
-            stdout,
-            stderr,
-        })
-    }
-    /// Spawns the process and captures output.
-    async fn spawn_and_capture(
-        &self,
-        repo_path: &Path,
-        args: &[&str],
-    ) -> Result<CliOutput, CliError> {
-        let mut child = Command::new(&self.config.binary_path)
-            .arg("--json")
-            .arg("--repository")
-            .arg(repo_path)
-            .arg("--offline")
-            .arg("--non-interactive")
-            .arg("--no-pager")
-            .args(args)
-            .current_dir(repo_path)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(CliError::Spawn)?;
+        let mut child = cmd.spawn().map_err(CliError::Spawn)?;
 
         let mut stdout = String::new();
         let mut stderr = String::new();
@@ -183,7 +152,7 @@ async fn read_bounded(
     reader: &mut (impl tokio::io::AsyncRead + Unpin),
     max_bytes: usize,
 ) -> Result<Vec<u8>, CliError> {
-    let mut buf = Vec::with_capacity(min(max_bytes, 64 * 1024));
+    let mut buf = Vec::with_capacity(core::cmp::min(max_bytes, 64 * 1024));
     let mut temp = [0u8; 8192];
     let mut total = 0usize;
     loop {
@@ -230,8 +199,4 @@ pub enum CliError {
     Wait(String),
     #[error("process output exceeded {0} byte limit")]
     OutputTooLarge(usize),
-}
-
-fn min(a: usize, b: usize) -> usize {
-    if a < b { a } else { b }
 }

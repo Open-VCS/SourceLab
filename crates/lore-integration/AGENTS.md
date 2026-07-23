@@ -1,16 +1,5 @@
 # Lore Integration Guide
 
-## Status
-
-This crate is a **disabled, first-party integration adapter**. It is currently
-commented out of the Cargo workspace because its Lore dependencies are blocked.
-Do not describe or wire it as production-enabled until those dependencies are
-available and the workspace configuration is intentionally restored.
-
-The adapter is substantial (about 670 lines) and has unit/integration tests,
-but the existence of tests does not make this crate an active runtime path.
-Keep changes here isolated from the active server and database crates.
-
 ## Boundary
 
 `LoreAdapter` implements the domain-layer `LoreRepositoryService` trait. The
@@ -36,15 +25,31 @@ generated-identifier and storage-location rules.
   `LoreIntegrationError` at the domain boundary. Preserve meaningful variant
   semantics instead of leaking raw integer codes.
 
+## Online mode
+
+The adapter operates online against the managed loreserver. The `runner`
+module provides `run_online` (no `--offline` flag) for commands that must
+reach the server, and `run_offline` (with `--offline`) for local-only
+operations like dump, verify, stage, commit, and file write.
+
+Repository URLs follow the format `lore://127.0.0.1:<port>/sl-<storage-id>`
+and workspace caches are generated under the trusted workspace root.
+
+## Provisioning service
+
+The `LoreProvisioningService` coordinates database state with remote Lore
+operations. It implements idempotent provisioning: insert provisioning record,
+remote create, parse real Lore ID from NDJSON, atomic conditional set Lore ID
++ Active state. On interruption/failure marks Failed truthfully; retry
+reconciles by remote name and never duplicates.
+
 ## Timeouts and cancellation
 
 Every asynchronous Lore operation must run through the adapter's timeout
 wrapper, using the operation-specific duration. A timeout is an adapter error,
-not a successful partial result. Today, timeout relies on `tokio::time::timeout`
-dropping the operation future; explicit cancellation-token wiring and cleanup
-guarantees are not implemented. Do not claim them until executable tests cover
-them. Do not add blocking waits to request paths or make shutdown implicit in
-`Drop`; shutdown is explicit because other threads may still use Lore.
+not a successful partial result. Do not add blocking waits to request paths or
+make shutdown implicit in `Drop`; shutdown is explicit because other threads
+may still use Lore.
 
 ## Vendor rule
 
@@ -56,7 +61,7 @@ record the limitation and map it safely; never bypass the adapter boundary.
 
 ## Verification
 
-When the dependency block is lifted, run the crate's tests plus workspace
-format, clippy, and test checks. Until then, validate documentation and
-boundary changes without claiming that the adapter builds or runs in the
-active product.
+Run `cargo clippy -p sourcelab-lore-integration --all-targets --all-features -- -D warnings`
+and `cargo test -p sourcelab-lore-integration --all-features` to validate
+adapter and provisioning changes. Real-binary tests require the supplied
+`lore` binary at `ThirdParty/lore/lore`.

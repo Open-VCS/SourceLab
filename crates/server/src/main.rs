@@ -176,8 +176,33 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
 
-    let state =
-        sourcelab_server::AppState::new(database, server_config.clone(), lore_manager.clone());
+    // Construct Lore CLI adapter if lore is enabled
+    let lore_adapter = if lore_config.enabled {
+        let mut adapter_config =
+            sourcelab_lore_integration::LoreCliConfig::new(lore_config.cli_binary.clone());
+        adapter_config.workspace_root = lore_config.data_root.join("workspaces");
+        adapter_config.server_host = lore_config.bind_host.clone();
+        adapter_config.server_port = lore_config.lore_port;
+        match sourcelab_lore_integration::LoreCliAdapter::new(adapter_config).await {
+            Ok(adapter) => {
+                info!("Lore CLI adapter initialized");
+                Some(std::sync::Arc::new(adapter))
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "failed to initialize Lore CLI adapter; continuing without lore integration");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    let state = sourcelab_server::AppState::new(
+        database,
+        server_config.clone(),
+        lore_manager.clone(),
+        lore_adapter,
+    );
 
     info!(address = %server_config.bind_address, "starting sourcelab server");
 

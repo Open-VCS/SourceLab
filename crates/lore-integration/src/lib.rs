@@ -9,16 +9,18 @@
 //!
 //! This crate never spawns shell processes, links Lore crates, or exposes Lore
 //! event types across the domain boundary. All repository paths are resolved
-//! through a trusted in-memory registry.
+//! through a trusted workspace cache registry.
 
 pub mod adapter;
 pub mod config;
 pub mod events;
+pub mod provisioning;
 pub mod registry;
 pub mod runner;
 pub mod version;
 
 pub use adapter::LoreCliAdapter;
 pub use config::LoreCliConfig;
+pub use provisioning::{LoreProvisioningError, LoreProvisioningService};
 pub use registry::RepositoryRegistry;
 pub use version::LoreVersionInfo;

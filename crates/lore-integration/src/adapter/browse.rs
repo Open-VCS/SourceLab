@@ -41,7 +41,7 @@ impl LoreCliAdapter {
 
         let output = self
             .runner
-            .run(&repo_path, &args, self.runner.config().operation_timeout)
+            .run_offline(&repo_path, &args, self.runner.config().operation_timeout)
             .await
             .map_err(Self::map_cli_error)?;
 
@@ -89,7 +89,7 @@ impl LoreCliAdapter {
         let result = async {
             let output = self
                 .runner
-                .run_cwd_only(
+                .run_online(
                     &repo_path,
                     &[
                         "file",
@@ -152,7 +152,7 @@ impl LoreCliAdapter {
 
         let output = self
             .runner
-            .run(&repo_path, &args, self.runner.config().operation_timeout)
+            .run_offline(&repo_path, &args, self.runner.config().operation_timeout)
             .await
             .map_err(Self::map_cli_error)?;
 
@@ -201,7 +201,7 @@ impl LoreCliAdapter {
 
         let output = self
             .runner
-            .run(&repo_path, &args, self.runner.config().operation_timeout)
+            .run_offline(&repo_path, &args, self.runner.config().operation_timeout)
             .await
             .map_err(Self::map_cli_error)?;
 

@@ -15,7 +15,7 @@ sourcelab-domain.workspace = true
 sourcelab-database.workspace = true
 sourcelab-migration.workspace = true
 sourcelab-auth.workspace = true
-# sourcelab-lore-integration.workspace = true  # Disabled due to broken Lore dependency
+sourcelab-lore-integration.workspace = true
 
 actix-web.workspace = true
 actix-files.workspace = true
