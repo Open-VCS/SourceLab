@@ -5,12 +5,12 @@
 //! - `provisioning_state`: TEXT NOT NULL, one of `provisioning|active|failed|deleting`.
 //!
 //! Existing rows are preserved as legacy/unprovisioned: `provisioning_state = 'failed'`,
-//! `lore_repository_id = NULL`, and `lore_remote_name = 'sl-' || storage_id`.
+//! `lore_repository_id = NULL`, and `lore_remote_name = 'sl-<storage_id>'`.
 //!
 //! All columns are added as NOT NULL (with defaults) so that SQLite does not
 //! require a `MODIFY COLUMN` step, which it does not support.
-
 use sea_orm_migration::prelude::*;
+use sea_query::{Alias, Expr, ExprTrait, Query};
 
 #[derive(DeriveMigrationName)]
 pub struct Migration;
@@ -64,21 +64,35 @@ impl MigrationTrait for Migration {
             )
             .await?;
 
-        // 4. Backfill lore_remote_name for all rows: 'sl-' || storage_id.
-        //    Uses raw SQL because the concatenation operator is portable across
-        //    SQLite (||), PostgreSQL (||), and MySQL (CONCAT is not needed here
-        //    because UPDATE with || works on all three via SeaORM's execute_unprepared).
-        //
-        //    Note: MySQL does NOT support || as concatenation by default. However,
-        //    SeaORM's execute_unprepared runs through the connection driver which
-        //    sets PIPES_AS_CONCAT. If that is not set, this backfill must be
-        //    performed in application code. The portable fallback is to use the
-        //    storage_id as-is and let the application recompute the name.
+        // 4. Portable backfill: compute 'sl-<storage_id>' in Rust, not SQL.
+        //    Select rows where lore_remote_name is still the empty default,
+        //    derive the remote name in Rust via `format!("sl-{}", storage_id)`,
+        //    then issue a parameterized UPDATE per row.  This avoids MySQL's
+        //    lack of default || concatenation support.
         let conn = manager.get_connection();
-        conn.execute_unprepared(
-            "UPDATE repositories SET lore_remote_name = 'sl-' || storage_id WHERE lore_remote_name = ''",
-        )
-        .await?;
+
+        let select = Query::select()
+            .column(Alias::new("id"))
+            .column(Alias::new("storage_id"))
+            .from(Alias::new("repositories"))
+            .and_where(Expr::col(Alias::new("lore_remote_name")).equals(""))
+            .to_owned();
+
+        let rows = conn.query_all(&select).await?;
+
+        for row in &rows {
+            let id: String = row.try_get("", "id")?;
+            let storage_id: String = row.try_get("", "storage_id")?;
+            let remote_name = format!("sl-{}", storage_id);
+
+            let update = Query::update()
+                .table(Alias::new("repositories"))
+                .value(Alias::new("lore_remote_name"), remote_name)
+                .and_where(Expr::col(Alias::new("id")).equals(id))
+                .to_owned();
+
+            conn.execute(&update).await?;
+        }
 
         // 5. Add unique index on lore_remote_name.
         manager

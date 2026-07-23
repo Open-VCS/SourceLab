@@ -22,6 +22,10 @@ pub enum DbError {
     #[error("not found: {0}")]
     NotFound(String),
 
+    /// State conflict: the entity's current state does not match the expected state.
+    #[error("conflict: {0}")]
+    Conflict(String),
+
     /// Internal error.
     #[error("internal error: {0}")]
     Internal(String),
@@ -40,6 +44,7 @@ impl From<DbError> for sourcelab_domain::DomainError {
             DbError::Connection(msg) => Self::DependencyUnavailable(format!("database: {msg}")),
             DbError::Migration(msg) => Self::Internal(format!("migration: {msg}")),
             DbError::Query(msg) => Self::Internal(format!("query: {msg}")),
+            DbError::Conflict(msg) => Self::InvalidOperation(msg),
             DbError::Internal(msg) => Self::Internal(msg),
         }
     }
