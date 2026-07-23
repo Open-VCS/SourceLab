@@ -164,4 +164,21 @@ impl<'a> IssueRepository<'a> {
             .map_err(DbError::from)?;
         Ok(count)
     }
+
+    /// List all issues across repositories the user has access to.
+    /// Returns issues ordered by created_at descending (most recent first).
+    pub async fn list_by_user(&self, user_id: UserId) -> Result<Vec<Issue>> {
+        let repo_repo = crate::repositories::RepositoryRepository::new(self.db);
+        let repos = repo_repo.list_by_user(user_id).await?;
+
+        let mut all_issues = Vec::new();
+        for repo in repos {
+            let issues = self.list_by_repository(repo.id).await?;
+            all_issues.extend(issues);
+        }
+
+        all_issues.sort_by_key(|b| std::cmp::Reverse(b.created_at));
+
+        Ok(all_issues)
+    }
 }

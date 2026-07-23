@@ -45,6 +45,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(handlers::repository::get_repository);
     cfg.service(handlers::repository::update_repository);
     cfg.service(handlers::repository::delete_repository);
+    cfg.service(handlers::repository::list_user_repositories);
 
     // Issue routes
     cfg.service(handlers::issue::list_issues);
@@ -53,6 +54,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(handlers::issue::update_issue);
     cfg.service(handlers::issue::close_issue);
     cfg.service(handlers::issue::delete_issue);
+    cfg.service(handlers::issue::list_user_issues);
 
     // Comment routes
     cfg.service(handlers::comment::list_comments);

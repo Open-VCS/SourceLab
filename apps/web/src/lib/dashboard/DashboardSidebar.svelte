@@ -1,10 +1,23 @@
 <script lang="ts">
+  import type { Repository } from '$lib/api/repos';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from '$lib/components/Icon.svelte';
-  import type { Repository } from './placeholder';
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
-  let { repositories, username }: { readonly repositories: readonly Repository[]; readonly username: string } = $props();
+  let {
+    // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+    repositories,
+    // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+    username,
+    // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+    loading = false,
+    // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+    error = null,
+  }: {
+    readonly repositories: readonly Repository[];
+    readonly username: string;
+    readonly loading?: boolean;
+    readonly error?: string | null;
+  } = $props();
 </script>
 
 <aside class="dashboard-sidebar" aria-label="Personal navigation">
@@ -37,19 +50,27 @@
         <Icon name="search" />
       </button>
     </div>
-    <ul>
+    {#if loading}
+      <p class="repository-state" aria-live="polite">Loading repositories…</p>
+    {:else if error}
+      <p class="repository-state repository-state--error" role="alert">{error}</p>
+    {:else if repositories.length === 0}
+      <p class="repository-state">No repositories yet.</p>
+    {:else}
+      <ul>
       {#each repositories as repository}
         <li>
           <a class="repository-link" href="/explore">
             <span class="repository-mark" aria-hidden="true"><Icon name="folder" /></span>
             <span class="repository-copy">
-              <strong>{repository.name}</strong>
-              <small>{repository.updated}</small>
+              <strong>{repository.slug}</strong>
+              <small>{repository.visibility}</small>
             </span>
           </a>
         </li>
       {/each}
-    </ul>
+      </ul>
+    {/if}
     <a class="view-link" href="/explore">View all repositories <Icon name="arrow-right" /></a>
   </section>
 </aside>
@@ -69,6 +90,8 @@
   .section-label { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
   .section-label h2 { color: var(--color-ink-1); font: 600 var(--type-caption) var(--font-ui); letter-spacing: .04em; text-transform: uppercase; }
   .repository-list ul { display: grid; gap: var(--space-2); margin: var(--space-3) 0 0; padding: 0; list-style: none; }
+  .repository-state { margin: var(--space-3) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+  .repository-state--error { color: var(--color-status-error); }
   .repository-link { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-control); text-decoration: none; }
   .repository-link:hover { background: var(--color-surface-2); }
   .repository-mark { display: grid; width: 24px; height: 24px; place-items: center; color: var(--color-signal-1); }

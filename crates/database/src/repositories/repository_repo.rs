@@ -7,7 +7,7 @@ use sea_orm::{
     QueryOrder, Set,
 };
 use sourcelab_domain::{
-    ProjectId, Repository, RepositoryId, RepositoryStorageId, RepositoryVisibility,
+    ProjectId, Repository, RepositoryId, RepositoryStorageId, RepositoryVisibility, UserId,
 };
 
 use crate::entities::repository;
@@ -103,6 +103,28 @@ impl<'a> RepositoryRepository<'a> {
             .iter()
             .map(|m| repo_map::model_to_domain(m).map_err(DbError::Internal))
             .collect()
+    }
+
+    /// List all repositories the user has access to via organisation memberships.
+    pub async fn list_by_user(&self, user_id: UserId) -> Result<Vec<Repository>> {
+        let membership_repo = crate::repositories::MembershipRepository::new(self.db);
+        let memberships = membership_repo.list_by_user(user_id).await?;
+
+        let org_ids: Vec<sourcelab_domain::OrganisationId> =
+            memberships.iter().map(|m| m.organisation_id).collect();
+
+        let project_repo = crate::repositories::ProjectRepository::new(self.db);
+        let mut all_repos = Vec::new();
+
+        for org_id in &org_ids {
+            let projects = project_repo.list_by_organisation(*org_id).await?;
+            for project in projects {
+                let repos = self.list_by_project(project.id).await?;
+                all_repos.extend(repos);
+            }
+        }
+
+        Ok(all_repos)
     }
 
     /// Update a repository's slug and visibility.

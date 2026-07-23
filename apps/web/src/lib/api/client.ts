@@ -9,7 +9,7 @@ import {
 // In dev the Vite proxy forwards /health and /ready directly to the backend.
 // In prod the backend serves static assets and API from the same origin.
 
-const requestJson = async (
+export const requestJson = async (
   path: string,
   allowUnhealthyResponse = false,
 ): Promise<unknown> => {

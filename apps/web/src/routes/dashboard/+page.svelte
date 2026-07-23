@@ -1,17 +1,14 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { fetchUserIssues, type Issue } from '$lib/api/issues';
+  import { fetchUserRepos, type Repository } from '$lib/api/repos';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from '$lib/components/Icon.svelte';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import DashboardSidebar from '$lib/dashboard/DashboardSidebar.svelte';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
-  import {
-    changelogEntries,
-    issues,
-    pullRequests,
-    repositories,
-  } from '$lib/dashboard/placeholder';
+  import { changelogEntries, pullRequests } from '$lib/dashboard/placeholder';
 
   export const prerender = false;
 
@@ -25,6 +22,49 @@
     if (hour < 12) return 'Good morning';
     if (hour < 18) return 'Good afternoon';
     return 'Good evening';
+  });
+
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  let repos = $state<Repository[]>([]);
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  let issues = $state<Issue[]>([]);
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  let reposLoading = $state(false);
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  let issuesLoading = $state(false);
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  let reposError = $state<string | null>(null);
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  let issuesError = $state<string | null>(null);
+
+  $effect(() => {
+    if (!authState.isAuthenticated) return;
+
+    reposLoading = true;
+    reposError = null;
+    void fetchUserRepos()
+      .then((data) => {
+        repos = data;
+      })
+      .catch((error: unknown) => {
+        reposError = error instanceof Error ? error.message : 'Unable to load repositories';
+      })
+      .finally(() => {
+        reposLoading = false;
+      });
+
+    issuesLoading = true;
+    issuesError = null;
+    void fetchUserIssues()
+      .then((data) => {
+        issues = data;
+      })
+      .catch((error: unknown) => {
+        issuesError = error instanceof Error ? error.message : 'Unable to load issues';
+      })
+      .finally(() => {
+        issuesLoading = false;
+      });
   });
 
   $effect(() => {
@@ -45,7 +85,7 @@
   </section>
 {:else if authState.isAuthenticated}
   <div class="dashboard-shell">
-    <DashboardSidebar {repositories} {username} />
+    <DashboardSidebar repositories={repos} {username} loading={reposLoading} error={reposError} />
 
     <main class="dashboard-main" aria-labelledby="dashboard-title">
       <section class="welcome-section">
@@ -100,21 +140,28 @@
           <h2 id="issues-title">Issues</h2>
           <a class="view-link" href="/explore">View all <Icon name="arrow-right" /></a>
         </div>
-        <div class="activity-list">
+        {#if issuesLoading}
+          <p class="state-message" aria-live="polite">Loading issues…</p>
+        {:else if issuesError}
+          <p class="state-message state-message--error" role="alert">{issuesError}</p>
+        {:else if issues.length === 0}
+          <p class="state-message">No issues assigned to you yet.</p>
+        {:else}
+          <div class="activity-list">
           {#each issues as issue}
             <article class="activity-card">
               <div class="activity-card__icon activity-card__icon--issue" aria-hidden="true">#</div>
               <div class="activity-card__body">
                 <h3>{issue.title}</h3>
-                <p><span class="mono">{issue.repository}</span> · {issue.updated}</p>
+                <p><span class="mono">{issue.repository_id}</span> · {issue.created_at}</p>
               </div>
               <div class="activity-card__meta">
-                <span class="status status--{issue.status === 'Open' ? 'open' : 'progress'}">{issue.status}</span>
-                <span class="comments"><Icon name="file-text" /> {issue.comments}</span>
+                <span class="status status--{issue.state === 'open' ? 'open' : 'progress'}">{issue.state}</span>
               </div>
             </article>
           {/each}
-        </div>
+          </div>
+        {/if}
       </section>
     </main>
 
@@ -201,6 +248,8 @@
   .action-button:hover { border-color: var(--color-signal-1); color: var(--color-signal-1); background: var(--color-surface-selected); }
   .action-icon { color: var(--color-signal-1); font-size: 18px; }
   .activity-list { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
+  .state-message { margin: var(--space-4) 0 0; padding: var(--space-4); border: 1px dashed var(--color-line-2); border-radius: var(--radius-panel); color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
+  .state-message--error { color: var(--color-status-error); }
   .activity-card { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .activity-card:hover { border-color: var(--color-line-2); background: var(--color-surface-3); }
   .activity-card__icon { display: grid; width: 28px; height: 28px; place-items: center; border-radius: var(--radius-control); font: 600 var(--type-body) var(--font-mono); }
