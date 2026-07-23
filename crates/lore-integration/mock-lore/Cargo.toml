@@ -1,0 +1,8 @@
+[package]
+name = "mock-lore"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "mock-lore"
+path = "src/main.rs"
