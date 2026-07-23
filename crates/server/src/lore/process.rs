@@ -184,13 +184,16 @@ impl LoreProcessManager {
         tokio::spawn(async move {
             let start = tokio::time::Instant::now();
             loop {
-                if tokio::time::timeout(
+                let result = tokio::time::timeout(
                     std::time::Duration::from_secs(2),
                     reqwest::get(&health_url),
                 )
-                .await
-                .is_ok()
-                {
+                .await;
+                let healthy = match result {
+                    Ok(Ok(resp)) => resp.status().is_success(),
+                    _ => false,
+                };
+                if healthy {
                     let mut st = poll_state.lock().await;
                     if st.status == LoreStatus::Starting {
                         st.status = LoreStatus::Ready;

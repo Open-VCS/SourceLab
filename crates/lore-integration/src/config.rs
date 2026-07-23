@@ -87,6 +87,20 @@ impl LoreCliConfig {
     /// Format: `lore://127.0.0.1:<port>/sl-<storage-id>`
     #[must_use]
     pub fn remote_url(&self, remote_name: &str) -> String {
-        format!("lore://{}/{}", self.server_host, remote_name)
+        format!("lore://{}:{}/{}", self.server_host, self.server_port, remote_name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_url_includes_port() {
+        let mut config = LoreCliConfig::new(PathBuf::from("/usr/bin/lore"));
+        config.server_host = "127.0.0.1".to_string();
+        config.server_port = 41035;
+        let url = config.remote_url("sl-test");
+        assert_eq!(url, "lore://127.0.0.1:41035/sl-test");
     }
 }

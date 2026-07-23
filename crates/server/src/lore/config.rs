@@ -180,8 +180,12 @@ impl LoreConfig {
     }
 
     /// Returns the path to the generated TOML config file.
+    ///
+    /// The loreserver expects config files named `<environment>.toml` (e.g.
+    /// `local.toml`) under the `--config` directory. The `config` crate's
+    /// `File::with_name` resolves extensions automatically.
     pub fn config_path(&self) -> PathBuf {
-        self.data_root.join("lore-server-config")
+        self.data_root.join("local.toml")
     }
 
     /// Returns the path to the immutable store directory.
