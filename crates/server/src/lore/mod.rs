@@ -7,5 +7,5 @@ mod config;
 mod process;
 pub mod toml;
 
-pub use config::{LoreConfig, LoreConfigError};
+pub use config::{EnvLookup, LoreConfig, LoreConfigError, MapEnvLookup};
 pub use process::{LoreProcessManager, LoreStatus};
