@@ -134,3 +134,46 @@ fn repository_path_when_relative_is_supplied_is_retained() {
     // Then: Lore receives the relative path unchanged.
     assert!(matches!(result, Ok(value) if value.as_str() == path));
 }
+
+#[test]
+fn repository_path_root_creates_root() {
+    // Given: a root path.
+    let path = RepositoryPath::root();
+
+    // Then: it is recognized as root.
+    assert!(path.is_root());
+    assert_eq!(path.as_str(), "");
+}
+
+#[test]
+fn repository_path_parse_rejects_root() {
+    // Given: an empty string.
+    let result = RepositoryPath::parse("");
+
+    // Then: parse rejects it (use RepositoryPath::root() instead).
+    assert!(matches!(
+        result,
+        Err(LoreIntegrationError::InvalidRepositoryPath)
+    ));
+}
+
+#[test]
+fn repository_path_parse_rejects_dot() {
+    // Given: "." path.
+    let result = RepositoryPath::parse(".");
+
+    // Then: parse rejects it (use RepositoryPath::root() instead).
+    assert!(matches!(
+        result,
+        Err(LoreIntegrationError::InvalidRepositoryPath)
+    ));
+}
+
+#[test]
+fn repository_path_non_root_is_not_root() {
+    // Given: a valid relative path.
+    let path = RepositoryPath::parse("src/main.rs").unwrap();
+
+    // Then: it is not root.
+    assert!(!path.is_root());
+}
