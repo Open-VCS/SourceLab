@@ -6,11 +6,11 @@
 
 use actix_web::{HttpResponse, get, post, web};
 use serde::{Deserialize, Serialize};
+use sourcelab_domain::lore::LoreRepositoryService;
 use sourcelab_domain::lore::{
     HistoryQuery, LoreIntegrationError, LoreRevisionId, RepositoryLocation, RepositoryPath,
     RevisionSelector, TreeEntryKind,
 };
-use sourcelab_domain::lore::LoreRepositoryService;
 use sourcelab_domain::{DomainError, RepositoryId, RepositoryStorageId};
 use utoipa::ToSchema;
 
@@ -147,24 +147,33 @@ pub async fn get_tree(
     };
 
     // Open the repository handle
-    let handle = adapter.open_repository(location).await.map_err(map_lore_err)?;
+    let handle = adapter
+        .open_repository(location)
+        .await
+        .map_err(map_lore_err)?;
 
     // Parse revision selector
     let selector = parse_revision_selector(query.revision.as_deref());
 
     // Parse path
     let repo_path = match query.path.as_deref() {
-        Some(p) if !p.is_empty() => RepositoryPath::parse(p).map_err(|_| {
-            DomainError::InvalidOperation("invalid repository path".to_string())
-        })?,
+        Some(p) if !p.is_empty() => RepositoryPath::parse(p)
+            .map_err(|_| DomainError::InvalidOperation("invalid repository path".to_string()))?,
         _ => RepositoryPath::root(),
     };
 
     // Get tree listing
-    let listing = adapter.tree(handle, selector, repo_path).await.map_err(map_lore_err)?;
+    let listing = adapter
+        .tree(handle, selector, repo_path)
+        .await
+        .map_err(map_lore_err)?;
 
     // Get current revision info
-    let revision = listing.entries.first().map(|_| "HEAD".to_string()).unwrap_or_else(|| "HEAD".to_string());
+    let revision = listing
+        .entries
+        .first()
+        .map(|_| "HEAD".to_string())
+        .unwrap_or_else(|| "HEAD".to_string());
 
     let entries: Vec<TreeEntryResponse> = listing
         .entries
@@ -218,15 +227,20 @@ pub async fn get_file(
         storage_id,
     };
 
-    let handle = adapter.open_repository(location).await.map_err(map_lore_err)?;
+    let handle = adapter
+        .open_repository(location)
+        .await
+        .map_err(map_lore_err)?;
 
     let selector = parse_revision_selector(query.revision.as_deref());
 
-    let file_path = RepositoryPath::parse(&query.path).map_err(|_| {
-        DomainError::InvalidOperation("invalid file path".to_string())
-    })?;
+    let file_path = RepositoryPath::parse(&query.path)
+        .map_err(|_| DomainError::InvalidOperation("invalid file path".to_string()))?;
 
-    let content = adapter.file(handle, selector, file_path.clone()).await.map_err(map_lore_err)?;
+    let content = adapter
+        .file(handle, selector, file_path.clone())
+        .await
+        .map_err(map_lore_err)?;
 
     // Truncate very large text files for display
     let display_content = if content.is_binary {
@@ -283,7 +297,10 @@ pub async fn get_history(
         storage_id,
     };
 
-    let handle = adapter.open_repository(location).await.map_err(map_lore_err)?;
+    let handle = adapter
+        .open_repository(location)
+        .await
+        .map_err(map_lore_err)?;
 
     let limit = query.limit.unwrap_or(50).min(200);
     let history_query = HistoryQuery {
@@ -291,7 +308,10 @@ pub async fn get_history(
         cursor: None,
     };
 
-    let page = adapter.history(handle, history_query).await.map_err(map_lore_err)?;
+    let page = adapter
+        .history(handle, history_query)
+        .await
+        .map_err(map_lore_err)?;
 
     let entries: Vec<HistoryEntryResponse> = page
         .revisions
@@ -348,12 +368,21 @@ pub async fn get_readme(
         storage_id,
     };
 
-    let handle = adapter.open_repository(location).await.map_err(map_lore_err)?;
+    let handle = adapter
+        .open_repository(location)
+        .await
+        .map_err(map_lore_err)?;
 
     let selector = RevisionSelector::Branch("main".to_string());
 
     // Try common README filenames
-    let candidates = ["README.md", "readme.md", "README.rst", "README.txt", "README"];
+    let candidates = [
+        "README.md",
+        "readme.md",
+        "README.rst",
+        "README.txt",
+        "README",
+    ];
 
     for candidate in &candidates {
         let path = match RepositoryPath::parse(candidate) {
@@ -373,7 +402,9 @@ pub async fn get_readme(
         }
     }
 
-    Err(AppError(DomainError::NotFound("README not found".to_string())))
+    Err(AppError(DomainError::NotFound(
+        "README not found".to_string(),
+    )))
 }
 
 /// Stage and commit files to a repository.
@@ -430,7 +461,10 @@ pub async fn commit_files(
             DomainError::PermissionDenied("not a member of this organisation".to_string())
         })?;
 
-    if !membership.role.allows(sourcelab_domain::Permission::PushRepository) {
+    if !membership
+        .role
+        .allows(sourcelab_domain::Permission::PushRepository)
+    {
         return Err(AppError(DomainError::PermissionDenied(
             "insufficient permissions to push".to_string(),
         )));
@@ -478,7 +512,9 @@ fn parse_repo_id(path: &str) -> Result<RepositoryId, AppError> {
 }
 
 /// Require the Lore adapter to be available.
-fn require_adapter(state: &AppState) -> Result<&sourcelab_lore_integration::LoreCliAdapter, AppError> {
+fn require_adapter(
+    state: &AppState,
+) -> Result<&sourcelab_lore_integration::LoreCliAdapter, AppError> {
     state.lore_adapter.as_deref().ok_or_else(|| {
         AppError(DomainError::DependencyUnavailable(
             "lore integration is not available".to_string(),
@@ -493,7 +529,10 @@ async fn get_repository_with_permission(
     caller_id: sourcelab_domain::UserId,
 ) -> Result<sourcelab_domain::Repository, AppError> {
     let service = crate::services::RepositoryService::new(&state.database);
-    service.get(repo_id, caller_id).await.map_err(AppError::from)
+    service
+        .get(repo_id, caller_id)
+        .await
+        .map_err(AppError::from)
 }
 
 /// Parse a revision selector from an optional string.
@@ -514,18 +553,18 @@ fn parse_revision_selector(revision: Option<&str>) -> RevisionSelector {
 /// Map a Lore integration error to a domain error.
 fn map_lore_err(err: LoreIntegrationError) -> AppError {
     match err {
-        LoreIntegrationError::RepositoryNotFound => {
-            AppError(DomainError::NotFound("repository not found in Lore".to_string()))
-        }
-        LoreIntegrationError::RepositoryBusy => {
-            AppError(DomainError::DependencyUnavailable("repository is busy".to_string()))
-        }
-        LoreIntegrationError::IncompatibleVersion => {
-            AppError(DomainError::DependencyUnavailable("Lore version incompatible".to_string()))
-        }
-        LoreIntegrationError::InvalidRepositoryPath => {
-            AppError(DomainError::InvalidOperation("invalid repository path".to_string()))
-        }
+        LoreIntegrationError::RepositoryNotFound => AppError(DomainError::NotFound(
+            "repository not found in Lore".to_string(),
+        )),
+        LoreIntegrationError::RepositoryBusy => AppError(DomainError::DependencyUnavailable(
+            "repository is busy".to_string(),
+        )),
+        LoreIntegrationError::IncompatibleVersion => AppError(DomainError::DependencyUnavailable(
+            "Lore version incompatible".to_string(),
+        )),
+        LoreIntegrationError::InvalidRepositoryPath => AppError(DomainError::InvalidOperation(
+            "invalid repository path".to_string(),
+        )),
         _ => AppError(DomainError::Internal(format!("lore error: {err}"))),
     }
 }

@@ -57,9 +57,7 @@ impl LoreProvisioningService {
             .await
             .map_err(|e| LoreProvisioningError::Database(e.to_string()))?
             .ok_or_else(|| {
-                LoreProvisioningError::Database(format!(
-                    "repository {repository_id:?} not found"
-                ))
+                LoreProvisioningError::Database(format!("repository {repository_id:?} not found"))
             })?;
 
         // If already Active with a Lore ID, nothing to do.
