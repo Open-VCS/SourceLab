@@ -240,10 +240,7 @@ impl<'a> RepositoryService<'a> {
     }
 
     /// List all repositories the user has access to.
-    pub async fn list_for_user(
-        &self,
-        caller_id: UserId,
-    ) -> Result<Vec<Repository>, DomainError> {
+    pub async fn list_for_user(&self, caller_id: UserId) -> Result<Vec<Repository>, DomainError> {
         let conn = self.db.connection();
         let repo_repo = RepositoryRepository::new(conn);
 

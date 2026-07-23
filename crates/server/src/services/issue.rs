@@ -320,10 +320,7 @@ impl<'a> IssueService<'a> {
     }
 
     /// List all issues the user has access to across their repositories.
-    pub async fn list_for_user(
-        &self,
-        caller_id: UserId,
-    ) -> Result<Vec<Issue>, DomainError> {
+    pub async fn list_for_user(&self, caller_id: UserId) -> Result<Vec<Issue>, DomainError> {
         let conn = self.db.connection();
         let issue_repo = IssueRepository::new(conn);
 

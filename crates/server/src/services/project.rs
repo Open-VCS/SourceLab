@@ -1,7 +1,11 @@
 //! Project service with permission checks.
 
-use sourcelab_database::{Database, MembershipRepository, OrganisationRepository, ProjectRepository};
-use sourcelab_domain::{DomainError, MembershipRole, OrganisationId, Permission, Project, ProjectId, UserId};
+use sourcelab_database::{
+    Database, MembershipRepository, OrganisationRepository, ProjectRepository,
+};
+use sourcelab_domain::{
+    DomainError, MembershipRole, OrganisationId, Permission, Project, ProjectId, UserId,
+};
 
 /// Service for project operations with permission checks.
 pub struct ProjectService<'a> {
@@ -216,10 +220,7 @@ impl<'a> ProjectService<'a> {
     }
 
     /// List all projects the user has access to.
-    pub async fn list_for_user(
-        &self,
-        caller_id: UserId,
-    ) -> Result<Vec<Project>, DomainError> {
+    pub async fn list_for_user(&self, caller_id: UserId) -> Result<Vec<Project>, DomainError> {
         let conn = self.db.connection();
         let project_repo = ProjectRepository::new(conn);
 
@@ -232,10 +233,7 @@ impl<'a> ProjectService<'a> {
     /// Get or create a default project for the user.
     ///
     /// If the user has no projects, creates a default organisation and project.
-    pub async fn get_or_create_default(
-        &self,
-        caller_id: UserId,
-    ) -> Result<Project, DomainError> {
+    pub async fn get_or_create_default(&self, caller_id: UserId) -> Result<Project, DomainError> {
         let conn = self.db.connection();
         let project_repo = ProjectRepository::new(conn);
 

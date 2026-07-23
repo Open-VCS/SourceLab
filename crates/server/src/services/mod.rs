@@ -8,13 +8,13 @@ pub mod issue;
 pub mod membership;
 pub mod organisation;
 pub mod project;
-pub mod repository;
 pub mod pull_request;
+pub mod repository;
 
 pub use comment::CommentService;
 pub use issue::IssueService;
 pub use membership::MembershipService;
 pub use organisation::OrganisationService;
 pub use project::ProjectService;
-pub use repository::RepositoryService;
 pub use pull_request::PullRequestService;
+pub use repository::RepositoryService;

@@ -27,10 +27,22 @@ impl MigrationTrait for Migration {
                             .string_len(36)
                             .not_null(),
                     )
-                    .col(ColumnDef::new(PullRequests::AuthorId).string_len(36).not_null())
-                    .col(ColumnDef::new(PullRequests::Title).string_len(255).not_null())
+                    .col(
+                        ColumnDef::new(PullRequests::AuthorId)
+                            .string_len(36)
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(PullRequests::Title)
+                            .string_len(255)
+                            .not_null(),
+                    )
                     .col(ColumnDef::new(PullRequests::Description).text().not_null())
-                    .col(ColumnDef::new(PullRequests::State).string_len(20).not_null())
+                    .col(
+                        ColumnDef::new(PullRequests::State)
+                            .string_len(20)
+                            .not_null(),
+                    )
                     .col(
                         ColumnDef::new(PullRequests::SourceBranch)
                             .string_len(255)
@@ -41,8 +53,16 @@ impl MigrationTrait for Migration {
                             .string_len(255)
                             .not_null(),
                     )
-                    .col(ColumnDef::new(PullRequests::CreatedAt).timestamp().not_null())
-                    .col(ColumnDef::new(PullRequests::UpdatedAt).timestamp().not_null())
+                    .col(
+                        ColumnDef::new(PullRequests::CreatedAt)
+                            .timestamp()
+                            .not_null(),
+                    )
+                    .col(
+                        ColumnDef::new(PullRequests::UpdatedAt)
+                            .timestamp()
+                            .not_null(),
+                    )
                     .foreign_key(
                         ForeignKey::create()
                             .name("fk_pull_requests_repository_id")

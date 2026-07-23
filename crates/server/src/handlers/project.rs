@@ -255,7 +255,6 @@ pub async fn delete_project(
     Ok(HttpResponse::NoContent().finish())
 }
 
-
 /// List projects the authenticated user has access to.
 ///
 /// Requires a valid session cookie.
@@ -307,7 +306,6 @@ pub async fn get_or_create_default_project(
 
     Ok(HttpResponse::Ok().json(ProjectResponse::from(project)))
 }
-
 
 /// Parse organisation ID from path parameter.
 fn parse_org_id(path: &str) -> Result<OrganisationId, AppError> {

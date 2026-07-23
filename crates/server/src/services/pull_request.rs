@@ -15,10 +15,7 @@ impl<'a> PullRequestService<'a> {
     }
 
     /// List all pull requests the user has access to across their repositories.
-    pub async fn list_for_user(
-        &self,
-        caller_id: UserId,
-    ) -> Result<Vec<PullRequest>, DomainError> {
+    pub async fn list_for_user(&self, caller_id: UserId) -> Result<Vec<PullRequest>, DomainError> {
         let conn = self.db.connection();
         let pr_repo = PullRequestRepository::new(conn);
 

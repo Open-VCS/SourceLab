@@ -8,7 +8,7 @@ pub mod issue_comment;
 pub mod membership;
 pub mod organisation;
 pub mod project;
+pub mod pull_request;
 pub mod repository;
 pub mod session;
-pub mod pull_request;
 pub mod user;

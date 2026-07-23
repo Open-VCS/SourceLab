@@ -10,5 +10,5 @@ pub mod issue;
 pub mod membership;
 pub mod organisation;
 pub mod project;
-pub mod repository;
 pub mod pull_request;
+pub mod repository;

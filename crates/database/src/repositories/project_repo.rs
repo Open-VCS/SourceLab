@@ -94,7 +94,9 @@ impl<'a> ProjectRepository<'a> {
 
         let mut all_projects = Vec::new();
         for membership in &memberships {
-            let projects = self.list_by_organisation(membership.organisation_id).await?;
+            let projects = self
+                .list_by_organisation(membership.organisation_id)
+                .await?;
             all_projects.extend(projects);
         }
 
