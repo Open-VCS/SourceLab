@@ -77,85 +77,129 @@ pub enum LoreConfigError {
     },
 }
 
+/// A trait for looking up environment variables, enabling test injection.
+pub trait EnvLookup {
+    /// Returns the value of the environment variable `key`, or `None` if unset.
+    fn var(&self, key: &str) -> Option<String>;
+}
+
+/// Production env lookup backed by `std::env::var`.
+struct StdEnvLookup;
+
+impl EnvLookup for StdEnvLookup {
+    fn var(&self, key: &str) -> Option<String> {
+        std::env::var(key).ok()
+    }
+}
+
+/// A lookup backed by a `HashMap` for deterministic tests.
+pub struct MapEnvLookup {
+    vars: std::collections::HashMap<String, String>,
+}
+
+impl MapEnvLookup {
+    /// Creates a new empty map.
+    pub fn new() -> Self {
+        Self {
+            vars: std::collections::HashMap::new(),
+        }
+    }
+
+    /// Inserts a key-value pair.
+    pub fn insert(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        self.vars.insert(key.into(), value.into());
+    }
+}
+
+impl Default for MapEnvLookup {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl EnvLookup for MapEnvLookup {
+    fn var(&self, key: &str) -> Option<String> {
+        self.vars.get(key).cloned()
+    }
+}
+
+/// Helper to parse a boolean env var value.
+fn env_bool(lookup: &impl EnvLookup, key: &str) -> bool {
+    lookup
+        .var(key)
+        .map(|v| v == "true" || v == "1")
+        .unwrap_or(false)
+}
+
+/// Helper to parse a string env var with a default.
+fn env_str(lookup: &impl EnvLookup, key: &str, default: &str) -> String {
+    lookup.var(key).unwrap_or_else(|| default.to_string())
+}
+
+/// Helper to parse a path env var with a default.
+fn env_path(lookup: &impl EnvLookup, key: &str, default: &str) -> PathBuf {
+    PathBuf::from(env_str(lookup, key, default))
+}
+
+/// Helper to parse a u16 env var with a default.
+fn env_u16(lookup: &impl EnvLookup, key: &str, default: u16) -> u16 {
+    lookup
+        .var(key)
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
+
+/// Helper to parse a Duration-from-secs env var with a default.
+fn env_duration_secs(lookup: &impl EnvLookup, key: &str, default: u64) -> Duration {
+    Duration::from_secs(env_u16(lookup, &format!("{key}_SECS"), default as u16) as u64)
+}
+
+/// Helper to parse a usize env var with a default.
+fn env_usize(lookup: &impl EnvLookup, key: &str, default: usize) -> usize {
+    lookup
+        .var(key)
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
+
 impl LoreConfig {
-    /// Creates a new `LoreConfig` from environment variables.
+    /// Creates a new `LoreConfig` from the process environment.
     ///
     /// # Environment Variables
     ///
     /// - `SOURCELAB_LORE_ENABLED`: Enable Lore supervision (default: `false`)
-    /// - `SOURCELAB_LORE_SERVER_BINARY`: Path to `loreserver` (default: `ThirdParty/lore/loreserver`)
-    /// - `SOURCELAB_LORE_CLI_BINARY`: Path to `lore` CLI (default: `ThirdParty/lore/lore`)
-    /// - `SOURCELAB_LORE_DATA_ROOT`: Persistent data directory (default: `./data/lore`)
+    /// - `SOURCELAB_LORE_SERVER_BINARY`: Path to `loreserver`
+    /// - `SOURCELAB_LORE_CLI_BINARY`: Path to `lore` CLI
+    /// - `SOURCELAB_LORE_DATA_ROOT`: Persistent data directory
     /// - `SOURCELAB_LORE_BIND_HOST`: Bind host (default: `127.0.0.1`)
     /// - `SOURCELAB_LORE_PORT`: gRPC+QUIC port (default: `41337`)
     /// - `SOURCELAB_LORE_HEALTH_PORT`: HTTP health port (default: `41339`)
-    /// - `SOURCELAB_LORE_START_TIMEOUT_SECS`: Start timeout in seconds (default: `30`)
-    /// - `SOURCELAB_LORE_SHUTDOWN_TIMEOUT_SECS`: Shutdown timeout in seconds (default: `10`)
-    /// - `SOURCELAB_LORE_MAX_LOG_LINES`: Max log lines to retain (default: `1000`)
-    /// - `SOURCELAB_LORE_INSECURE_DEVELOPMENT`: Allow non-loopback no-auth binds
+    /// - `SOURCELAB_LORE_START_TIMEOUT_SECS`: Start timeout (default: `30`)
+    /// - `SOURCELAB_LORE_SHUTDOWN_TIMEOUT_SECS`: Shutdown timeout (default: `10`)
+    /// - `SOURCELAB_LORE_MAX_LOG_LINES`: Max log lines (default: `1000`)
+    /// - `SOURCELAB_LORE_INSECURE_DEVELOPMENT`: Allow non-loopback no-auth
     pub fn from_env() -> Self {
-        let enabled = std::env::var("SOURCELAB_LORE_ENABLED")
-            .map(|v| v == "true" || v == "1")
-            .unwrap_or(false);
+        Self::from_lookup(&StdEnvLookup)
+    }
 
-        let server_binary = std::env::var("SOURCELAB_LORE_SERVER_BINARY")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("ThirdParty/lore/loreserver"));
-
-        let cli_binary = std::env::var("SOURCELAB_LORE_CLI_BINARY")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("ThirdParty/lore/lore"));
-
-        let data_root = std::env::var("SOURCELAB_LORE_DATA_ROOT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from("./data/lore"));
-
-        let bind_host =
-            std::env::var("SOURCELAB_LORE_BIND_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
-
-        let lore_port = std::env::var("SOURCELAB_LORE_PORT")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(41337);
-
-        let health_port = std::env::var("SOURCELAB_LORE_HEALTH_PORT")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(41339);
-
-        let start_timeout = std::env::var("SOURCELAB_LORE_START_TIMEOUT_SECS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .map(Duration::from_secs)
-            .unwrap_or(Duration::from_secs(30));
-
-        let shutdown_timeout = std::env::var("SOURCELAB_LORE_SHUTDOWN_TIMEOUT_SECS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .map(Duration::from_secs)
-            .unwrap_or(Duration::from_secs(10));
-
-        let max_log_lines = std::env::var("SOURCELAB_LORE_MAX_LOG_LINES")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(1000);
-
-        let insecure_development = std::env::var("SOURCELAB_LORE_INSECURE_DEVELOPMENT")
-            .map(|v| v == "true" || v == "1")
-            .unwrap_or(false);
-
+    /// Creates a `LoreConfig` from an injected env lookup (test-safe).
+    pub fn from_lookup(lookup: &impl EnvLookup) -> Self {
         Self {
-            enabled,
-            server_binary,
-            cli_binary,
-            data_root,
-            bind_host,
-            lore_port,
-            health_port,
-            start_timeout,
-            shutdown_timeout,
-            max_log_lines,
-            insecure_development,
+            enabled: env_bool(lookup, "SOURCELAB_LORE_ENABLED"),
+            server_binary: env_path(
+                lookup,
+                "SOURCELAB_LORE_SERVER_BINARY",
+                "ThirdParty/lore/loreserver",
+            ),
+            cli_binary: env_path(lookup, "SOURCELAB_LORE_CLI_BINARY", "ThirdParty/lore/lore"),
+            data_root: env_path(lookup, "SOURCELAB_LORE_DATA_ROOT", "./data/lore"),
+            bind_host: env_str(lookup, "SOURCELAB_LORE_BIND_HOST", "127.0.0.1"),
+            lore_port: env_u16(lookup, "SOURCELAB_LORE_PORT", 41337),
+            health_port: env_u16(lookup, "SOURCELAB_LORE_HEALTH_PORT", 41339),
+            start_timeout: env_duration_secs(lookup, "SOURCELAB_LORE_START_TIMEOUT", 30),
+            shutdown_timeout: env_duration_secs(lookup, "SOURCELAB_LORE_SHUTDOWN_TIMEOUT", 10),
+            max_log_lines: env_usize(lookup, "SOURCELAB_LORE_MAX_LOG_LINES", 1000),
+            insecure_development: env_bool(lookup, "SOURCELAB_LORE_INSECURE_DEVELOPMENT"),
         }
     }
 
@@ -206,11 +250,9 @@ impl LoreConfig {
         }
 
         // Create data root
-        std::fs::create_dir_all(&self.data_root).map_err(|e| {
-            LoreConfigError::DataRootCreationFailed {
-                path: self.data_root.clone(),
-                source: e,
-            }
+        std::fs::create_dir_all(&self.data_root).map_err(|e| LoreConfigError::DataRootCreationFailed {
+            path: self.data_root.clone(),
+            source: e,
         })?;
 
         Ok(())
@@ -249,20 +291,34 @@ mod tests {
 
     #[test]
     fn loopback_detection() {
-        let mut config = LoreConfig::default();
-        config.bind_host = "127.0.0.1".to_string();
+        let config = LoreConfig {
+            bind_host: "127.0.0.1".to_string(),
+            ..Default::default()
+        };
         assert!(config.is_loopback());
 
-        config.bind_host = "localhost".to_string();
+        let config = LoreConfig {
+            bind_host: "localhost".to_string(),
+            ..Default::default()
+        };
         assert!(config.is_loopback());
 
-        config.bind_host = "::1".to_string();
+        let config = LoreConfig {
+            bind_host: "::1".to_string(),
+            ..Default::default()
+        };
         assert!(config.is_loopback());
 
-        config.bind_host = "0.0.0.0".to_string();
+        let config = LoreConfig {
+            bind_host: "0.0.0.0".to_string(),
+            ..Default::default()
+        };
         assert!(!config.is_loopback());
 
-        config.bind_host = "192.168.1.1".to_string();
+        let config = LoreConfig {
+            bind_host: "192.168.1.1".to_string(),
+            ..Default::default()
+        };
         assert!(!config.is_loopback());
     }
 
@@ -316,5 +372,30 @@ mod tests {
             ..Default::default()
         };
         assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn from_lookup_reads_injected_values() {
+        let mut lookup = MapEnvLookup::new();
+        lookup.insert("SOURCELAB_LORE_ENABLED", "true");
+        lookup.insert("SOURCELAB_LORE_PORT", "50000");
+        lookup.insert("SOURCELAB_LORE_HEALTH_PORT", "50001");
+        lookup.insert("SOURCELAB_LORE_BIND_HOST", "127.0.0.1");
+
+        let config = LoreConfig::from_lookup(&lookup);
+        assert!(config.enabled);
+        assert_eq!(config.lore_port, 50000);
+        assert_eq!(config.health_port, 50001);
+        assert_eq!(config.bind_host, "127.0.0.1");
+    }
+
+    #[test]
+    fn from_lookup_defaults_when_empty() {
+        let lookup = MapEnvLookup::new();
+        let config = LoreConfig::from_lookup(&lookup);
+        assert!(!config.enabled);
+        assert_eq!(config.lore_port, 41337);
+        assert_eq!(config.health_port, 41339);
+        assert_eq!(config.bind_host, "127.0.0.1");
     }
 }
