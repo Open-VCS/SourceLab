@@ -3,9 +3,10 @@
 //! All operations are transactional. SeaORM is kept internal.
 
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, Set,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait,
+    PaginatorTrait, QueryFilter, QueryOrder, Set,
 };
+use sea_query::{Alias, Expr, ExprTrait, Query};
 use sourcelab_domain::{
     LoreRepositoryId, ProjectId, Repository, RepositoryId, RepositoryProvisioningState,
     RepositoryStorageId, RepositoryVisibility, UserId,
@@ -185,14 +186,16 @@ impl<'a> RepositoryRepository<'a> {
 
     /// Atomically transition a repository's provisioning state.
     ///
-    /// Returns the updated repository on success, or `Err` if the
-    /// transition is illegal or the repository does not exist.
+    /// A single conditional UPDATE `SET provisioning_state = to`
+    /// `WHERE id = ? AND provisioning_state = from` ensures no TOCTOU race.
+    /// Returns `Err(Conflict)` when the row exists but its state has changed.
     pub async fn transition_provisioning_state(
         &self,
         id: RepositoryId,
         from: RepositoryProvisioningState,
         to: RepositoryProvisioningState,
     ) -> Result<Repository> {
+        // Validate the transition is legal at the domain level.
         from.transition_to(to).map_err(|current| {
             DbError::Internal(format!(
                 "illegal transition: {} -> {}",
@@ -201,78 +204,99 @@ impl<'a> RepositoryRepository<'a> {
             ))
         })?;
 
+        // Single atomic conditional UPDATE.
+        let update = Query::update()
+            .table(Alias::new("repositories"))
+            .value(Alias::new("provisioning_state"), to.as_str())
+            .and_where(Expr::col(Alias::new("id")).equals(id.as_uuid().to_string()))
+            .and_where(Expr::col(Alias::new("provisioning_state")).equals(from.as_str()))
+            .to_owned();
+
+        let result = self.db.execute(&update).await.map_err(DbError::from)?;
+
+        if result.rows_affected() == 0 {
+            // Distinguish not-found from stale-state.
+            let existing = repository::Entity::find_by_id(id.as_uuid().to_string())
+                .one(self.db)
+                .await
+                .map_err(DbError::from)?;
+
+            return match existing {
+                None => Err(DbError::NotFound(format!("repository {id:?}"))),
+                Some(_) => Err(DbError::Conflict(
+                    "stale transition: repository state has changed since read".into(),
+                )),
+            };
+        }
+
+        // Fetch and return the updated repository.
         let model = repository::Entity::find_by_id(id.as_uuid().to_string())
             .one(self.db)
             .await
-            .map_err(DbError::from)?;
+            .map_err(DbError::from)?
+            .ok_or_else(|| DbError::NotFound(format!("repository {id:?}")))?;
 
-        let model = match model {
-            Some(m) => m,
-            None => return Err(DbError::NotFound(format!("repository {id:?}"))),
-        };
-
-        let current_state =
-            RepositoryProvisioningState::from_database_str(&model.provisioning_state)
-                .map_err(|e| DbError::Internal(format!("corrupt provisioning state: {e}")))?;
-
-        if current_state != from {
-            return Err(DbError::Internal(format!(
-                "state mismatch: expected {}, found {}",
-                from.as_str(),
-                current_state.as_str()
-            )));
-        }
-
-        let mut active: repository::ActiveModel = model.into();
-        active.provisioning_state = Set(to.as_str().to_string());
-        let updated = active.update(self.db).await.map_err(DbError::from)?;
-        repo_map::model_to_domain(&updated).map_err(DbError::Internal)
+        repo_map::model_to_domain(&model).map_err(DbError::Internal)
     }
 
-    /// Set the opaque Lore repository ID after successful provisioning.
+    /// Atomically set the opaque Lore repository ID and transition to active.
     ///
-    /// Only valid when the repository is in the `provisioning` state.
-    /// Transitions to `active` on success.
+    /// A single conditional UPDATE `SET lore_repository_id = ?,
+    /// provisioning_state = 'active' WHERE id = ? AND
+    /// provisioning_state = 'provisioning'` ensures no TOCTOU race.
+    /// Returns `Err(Conflict)` when the row exists but is not in provisioning state.
     pub async fn set_lore_repository_id(
         &self,
         id: RepositoryId,
         lore_id: LoreRepositoryId,
     ) -> Result<Repository> {
+        // Single atomic conditional UPDATE: only succeeds from provisioning state.
+        let update = Query::update()
+            .table(Alias::new("repositories"))
+            .value(Alias::new("lore_repository_id"), lore_id.as_str())
+            .value(
+                Alias::new("provisioning_state"),
+                RepositoryProvisioningState::Active.as_str(),
+            )
+            .and_where(Expr::col(Alias::new("id")).equals(id.as_uuid().to_string()))
+            .and_where(
+                Expr::col(Alias::new("provisioning_state"))
+                    .equals(RepositoryProvisioningState::Provisioning.as_str()),
+            )
+            .to_owned();
+
+        let result = self.db.execute(&update).await.map_err(DbError::from)?;
+
+        if result.rows_affected() == 0 {
+            // Distinguish not-found from invalid-state.
+            let existing = repository::Entity::find_by_id(id.as_uuid().to_string())
+                .one(self.db)
+                .await
+                .map_err(DbError::from)?;
+
+            return match existing {
+                None => Err(DbError::NotFound(format!("repository {id:?}"))),
+                Some(model) => {
+                    let state =
+                        RepositoryProvisioningState::from_database_str(&model.provisioning_state)
+                            .map_err(|e| {
+                            DbError::Internal(format!("corrupt provisioning state: {e}"))
+                        })?;
+                    Err(DbError::Conflict(format!(
+                        "cannot set lore id from state {}",
+                        state.as_str()
+                    )))
+                }
+            };
+        }
+
+        // Fetch and return the updated repository.
         let model = repository::Entity::find_by_id(id.as_uuid().to_string())
             .one(self.db)
             .await
-            .map_err(DbError::from)?;
+            .map_err(DbError::from)?
+            .ok_or_else(|| DbError::NotFound(format!("repository {id:?}")))?;
 
-        let model = match model {
-            Some(m) => m,
-            None => return Err(DbError::NotFound(format!("repository {id:?}"))),
-        };
-
-        let current_state =
-            RepositoryProvisioningState::from_database_str(&model.provisioning_state)
-                .map_err(|e| DbError::Internal(format!("corrupt provisioning state: {e}")))?;
-
-        // Only provisioning → active is allowed here.
-        RepositoryProvisioningState::Provisioning
-            .transition_to(RepositoryProvisioningState::Active)
-            .map_err(|_| {
-                DbError::Internal(format!(
-                    "cannot set lore id from state {}",
-                    current_state.as_str()
-                ))
-            })?;
-
-        if current_state != RepositoryProvisioningState::Provisioning {
-            return Err(DbError::Internal(format!(
-                "cannot set lore id from state {}",
-                current_state.as_str()
-            )));
-        }
-
-        let mut active: repository::ActiveModel = model.into();
-        active.lore_repository_id = Set(Some(lore_id.as_str().to_string()));
-        active.provisioning_state = Set(RepositoryProvisioningState::Active.as_str().to_string());
-        let updated = active.update(self.db).await.map_err(DbError::from)?;
-        repo_map::model_to_domain(&updated).map_err(DbError::Internal)
+        repo_map::model_to_domain(&model).map_err(DbError::Internal)
     }
 }

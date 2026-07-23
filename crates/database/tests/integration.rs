@@ -475,4 +475,189 @@ mod tests {
             .await;
         assert!(result.is_err(), "FK violation should fail");
     }
+
+    #[tokio::test]
+    async fn test_stale_provisioning_transition() {
+        let db = create_test_db().await;
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection())
+            .await
+            .unwrap();
+
+        // Setup.
+        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org = org_repo.create("acme", "Acme Corp").await.unwrap();
+        let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
+        let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
+        let repo_repo = sourcelab_database::RepositoryRepository::new(db.connection());
+        let storage_id = sourcelab_domain::RepositoryStorageId::new();
+        let repo = repo_repo
+            .create(
+                project.id,
+                storage_id,
+                "repo",
+                sourcelab_domain::RepositoryVisibility::Private,
+            )
+            .await
+            .unwrap();
+
+        // Transition provisioning → active.
+        let repo = repo_repo
+            .transition_provisioning_state(
+                repo.id,
+                sourcelab_domain::RepositoryProvisioningState::Provisioning,
+                sourcelab_domain::RepositoryProvisioningState::Active,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            repo.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Active
+        );
+
+        // Stale transition: try provisioning → active again (repo is now active).
+        let result = repo_repo
+            .transition_provisioning_state(
+                repo.id,
+                sourcelab_domain::RepositoryProvisioningState::Provisioning,
+                sourcelab_domain::RepositoryProvisioningState::Active,
+            )
+            .await;
+        assert!(result.is_err(), "stale transition should fail");
+        // Verify it is a Conflict error (not NotFound or illegal transition).
+        let err_msg = result.unwrap_err().to_string();
+        assert!(
+            err_msg.contains("stale transition") || err_msg.contains("conflict"),
+            "expected conflict error, got: {err_msg}"
+        );
+
+        // The repo still exists and is active.
+        let found = repo_repo.find_by_id(repo.id).await.unwrap().unwrap();
+        assert_eq!(
+            found.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Active
+        );
+    }
+
+    #[tokio::test]
+    async fn test_stale_set_lore_repository_id() {
+        let db = create_test_db().await;
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection())
+            .await
+            .unwrap();
+
+        // Setup.
+        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org = org_repo.create("acme", "Acme Corp").await.unwrap();
+        let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
+        let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
+        let repo_repo = sourcelab_database::RepositoryRepository::new(db.connection());
+        let storage_id = sourcelab_domain::RepositoryStorageId::new();
+        let repo = repo_repo
+            .create(
+                project.id,
+                storage_id,
+                "repo",
+                sourcelab_domain::RepositoryVisibility::Private,
+            )
+            .await
+            .unwrap();
+
+        // Set lore ID once (provisioning → active).
+        let lore_id = sourcelab_domain::LoreRepositoryId::new("first-id".to_string());
+        let _repo = repo_repo
+            .set_lore_repository_id(repo.id, lore_id)
+            .await
+            .unwrap();
+
+        // Try to set lore ID again (repo is now active, not provisioning).
+        let lore_id2 = sourcelab_domain::LoreRepositoryId::new("second-id".to_string());
+        let result = repo_repo.set_lore_repository_id(repo.id, lore_id2).await;
+        assert!(
+            result.is_err(),
+            "setting lore id from active state should fail"
+        );
+        let err_msg = result.unwrap_err().to_string();
+        assert!(
+            err_msg.contains("cannot set lore id"),
+            "expected invalid-state error, got: {err_msg}"
+        );
+
+        // The original lore ID is preserved.
+        let found = repo_repo.find_by_id(repo.id).await.unwrap().unwrap();
+        assert_eq!(
+            found.lore_repository_id,
+            Some(sourcelab_domain::LoreRepositoryId::new(
+                "first-id".to_string()
+            ))
+        );
+        assert_eq!(
+            found.provisioning_state,
+            sourcelab_domain::RepositoryProvisioningState::Active
+        );
+    }
+
+    #[tokio::test]
+    async fn test_opaque_lore_id_roundtrip() {
+        let db = create_test_db().await;
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection())
+            .await
+            .unwrap();
+
+        // Setup.
+        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org = org_repo.create("acme", "Acme Corp").await.unwrap();
+        let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
+        let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
+        let repo_repo = sourcelab_database::RepositoryRepository::new(db.connection());
+        let storage_id = sourcelab_domain::RepositoryStorageId::new();
+        let repo = repo_repo
+            .create(
+                project.id,
+                storage_id,
+                "repo",
+                sourcelab_domain::RepositoryVisibility::Private,
+            )
+            .await
+            .unwrap();
+
+        // Verify initial fields.
+        assert!(repo.lore_repository_id.is_none());
+        assert!(
+            repo.lore_remote_name.starts_with("sl-"),
+            "remote name must start with sl-"
+        );
+        assert_eq!(
+            repo.lore_remote_name,
+            format!("sl-{}", storage_id.as_uuid())
+        );
+
+        // Set opaque lore ID.
+        let opaque_id = "repo-abc-123-def-456";
+        let lore_id = sourcelab_domain::LoreRepositoryId::new(opaque_id.to_string());
+        let repo = repo_repo
+            .set_lore_repository_id(repo.id, lore_id.clone())
+            .await
+            .unwrap();
+
+        // Verify opaque ID is stored.
+        assert_eq!(repo.lore_repository_id, Some(lore_id.clone()));
+        assert_eq!(
+            repo.lore_repository_id.as_ref().unwrap().as_str(),
+            opaque_id
+        );
+
+        // Reload and verify persistence.
+        let found = repo_repo.find_by_id(repo.id).await.unwrap().unwrap();
+        assert_eq!(
+            found.lore_repository_id,
+            Some(sourcelab_domain::LoreRepositoryId::new(
+                opaque_id.to_string()
+            ))
+        );
+        // Remote name is immutable.
+        assert_eq!(found.lore_remote_name, repo.lore_remote_name);
+    }
 }
