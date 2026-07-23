@@ -4,14 +4,14 @@
   import {
     fetchHistory,
     fetchReadme,
-    fetchTree,
     type HistoryEntry,
-    type TreeEntry,
   } from '$lib/api/lore';
   import { fetchRepository } from '$lib/api/repos';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
   import Icon from '$lib/components/Icon.svelte';
+  // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
+  import RepositoryBrowser from './RepositoryBrowser.svelte';
 
   export const prerender = false;
   initialiseAuth();
@@ -21,7 +21,6 @@
   let loading = $state(true);
   // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   let error = $state<string | null>(null);
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   let repository = $state<{
     id: string;
     slug: string;
@@ -30,11 +29,9 @@
     created_at: string;
   } | null>(null);
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
-  let files = $state<TreeEntry[]>([]);
   let history = $state<HistoryEntry[]>([]);
+  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   let readme = $state<string | null>(null);
-  let currentPath = $state('');
 
   // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   const commitCount = $derived(history.length);
@@ -52,11 +49,8 @@
     fetchRepository(repoId)
       .then((data) => {
         repository = data;
-        // Load tree, history, and README in parallel
+        // Load page-level history and README in parallel; the browser owns its tree state.
         return Promise.allSettled([
-          fetchTree(repoId, currentPath || undefined).then((r) => {
-            files = r.entries;
-          }),
           fetchHistory(repoId, 10).then((r) => {
             history = r.entries;
           }),
@@ -67,9 +61,8 @@
       })
       .then((results) => {
         // Check if any critical fetch failed
-        const treeResult = results[0];
-        if (treeResult.status === 'rejected' && !readme) {
-          // Only set error if README also failed (empty repo is ok)
+        const readmeResult = results[1];
+        if (readmeResult.status === 'rejected' && !repository) {
           error = 'Failed to load repository content';
         }
       })
@@ -80,17 +73,6 @@
         loading = false;
       });
   });
-
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
-  const navigateToPath = (path: string): void => {
-    currentPath = path;
-    if (!repoId) return;
-    fetchTree(repoId, path || undefined)
-      .then((r) => {
-        files = r.entries;
-      })
-      .catch(() => {});
-  };
 
   // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   const formatDate = (revision: string): string => {
@@ -141,30 +123,7 @@
 
     <div class="repo-layout">
       <main class="repo-main">
-        <section class="file-browser" aria-labelledby="files-heading">
-          <div class="file-browser__header">
-            <h2 id="files-heading"><Icon name="folder" /> main</h2>
-            <span>{commitCount} commit{commitCount !== 1 ? 's' : ''}</span>
-          </div>
-          {#if files.length === 0}
-            <div class="file-empty">
-              <p>No files yet. Upload files to get started.</p>
-            </div>
-          {:else}
-            <div class="file-list">
-              {#each files as file}
-                <button
-                  class="file-row"
-                  type="button"
-                  onclick={() => navigateToPath(file.path)}
-                >
-                  <span class="file-icon"><Icon name={file.kind === 'dir' ? 'folder' : 'file-text'} /></span>
-                  <span class="file-name">{file.path}</span>
-                </button>
-              {/each}
-            </div>
-          {/if}
-        </section>
+        <RepositoryBrowser repoId={repoId ?? ''} commitCount={commitCount} />
 
         {#if readme}
           <section class="readme" aria-labelledby="readme-heading">
@@ -234,7 +193,6 @@
   .repo-main { min-width: 0; }
   .file-browser, .readme, .history { overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
   .file-browser__header { justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
-  .file-browser__header h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 500 var(--type-body) var(--font-ui); }
   .file-list, .readme__content, .history-list { background: var(--color-surface-2); }
   .file-empty { padding: var(--space-8); text-align: center; color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
   .file-row { display: grid; grid-template-columns: 24px minmax(120px, 1fr); gap: var(--space-3); align-items: center; min-height: 40px; padding: var(--space-2) var(--space-4); border: none; border-bottom: 1px solid var(--color-line-1); font: var(--type-meta) var(--font-ui); background: transparent; cursor: pointer; width: 100%; text-align: left; }

@@ -18,8 +18,8 @@ const rootEntries = [
 
 const childEntries = [{ path: 'docs/hello.txt', kind: 'file' }] as const;
 const evidenceDirectory = process.cwd().endsWith('/apps/web')
-  ? '../../.omo/evidence/task-2-sourcelab-dogfooding-mvp-baseline'
-  : '.omo/evidence/task-2-sourcelab-dogfooding-mvp-baseline';
+  ? '../../.omo/evidence/task-2-sourcelab-dogfooding-mvp'
+  : '.omo/evidence/task-2-sourcelab-dogfooding-mvp';
 
 const fulfillJson = async (route: Route, body: unknown, status = 200): Promise<void> => {
   await route.fulfill({
@@ -138,18 +138,18 @@ test('text file navigation displays the exact text response', async ({ page }) =
   await page.getByRole('button', { name: 'docs' }).click();
   await page.getByRole('button', { name: 'docs/hello.txt' }).click();
 
-  await capture(page, 'text-file', 1280);
   await expect(page.getByRole('heading', { name: 'hello.txt' })).toBeVisible();
   await expect(page.getByText('hello from Lore')).toBeVisible();
+  await capture(page, 'text-file', 1280);
 });
 
 test('binary file navigation gives a factual binary notice', async ({ page }) => {
   await openRepository(page);
   await page.getByRole('button', { name: 'image.bin' }).click();
 
-  await capture(page, 'binary-file', 375);
   await expect(page.getByRole('heading', { name: 'image.bin' })).toBeVisible();
   await expect(page.getByText('Binary file cannot be displayed in the browser.')).toBeVisible();
+  await capture(page, 'binary-file', 375);
 });
 
 test('malformed tree responses produce a visible repository content error', async ({ page }) => {
@@ -157,8 +157,8 @@ test('malformed tree responses produce a visible repository content error', asyn
   await installAuthenticatedRepositoryRoutes(page, { malformedTree: true });
   await openRepository(page);
 
-  await capture(page, 'malformed-tree', 1280);
   await expect(page.getByRole('alert')).toContainText('Failed to load repository content');
+  await capture(page, 'malformed-tree', 1280);
 });
 
 test('empty root shows a factual empty-directory state', async ({ page }) => {
@@ -166,9 +166,9 @@ test('empty root shows a factual empty-directory state', async ({ page }) => {
   await installAuthenticatedRepositoryRoutes(page, { emptyRoot: true });
   await openRepository(page);
 
-  await capture(page, 'empty-root', 375);
-  await expect(page.getByText('This directory is empty.')).toBeVisible();
+  await expect(page.getByText('This managed Lore directory contains no files.')).toBeVisible();
   await expect(page.getByText(/Upload files to get started/i)).toHaveCount(0);
+  await capture(page, 'empty-root', 375);
 });
 
 test('back and breadcrumb navigation recover the root tree after entering docs', async ({ page }) => {
