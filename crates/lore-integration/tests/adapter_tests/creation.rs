@@ -1,4 +1,4 @@
-//! Construction, version gate, create, open, validate, and delete tests.
+use sourcelab_domain::lore::LoreRepositoryService;
 
 use super::{random_location, test_adapter_with_root};
 
