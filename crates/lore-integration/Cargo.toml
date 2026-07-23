@@ -13,38 +13,25 @@ name = "sourcelab_lore_integration"
 # SourceLab domain types
 sourcelab-domain = { path = "../domain" }
 
-# Lore crates (pinned to local workspace at Lore_repo/)
-# These are linked directly from the Lore source repository.
-lore = { path = "../../Lore_repo/lore" }
-lore-base = { path = "../../Lore_repo/lore-base" }
-lore-revision = { path = "../../Lore_repo/lore-revision" }
-lore-storage = { path = "../../Lore_repo/lore-storage" }
-lore-transport = { path = "../../Lore_repo/lore-transport" }
-
 # Async runtime
 tokio = { workspace = true }
 
 # Error handling
 thiserror = { workspace = true }
 
-# Tracing
-tracing = { workspace = true }
-
-# UUIDs
-uuid = { workspace = true }
-
-# Timeouts
-tokio-util = { version = "0.7", features = ["rt"] }
-
-# Async traits
-async-trait = { workspace = true }
-
 # Serialization
 serde = { workspace = true }
 serde_json = { workspace = true }
 
-[dev-dependencies]
-# Testing
+# Tracing
+tracing = { workspace = true }
+
+# UUIDs for repository registry
+uuid = { workspace = true }
+
+# Temporary files for file write operations
 tempfile = "3"
-tokio = { workspace = true, features = ["test-util"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "macros"] }
 tracing-subscriber = { workspace = true }

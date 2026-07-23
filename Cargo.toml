@@ -6,6 +6,7 @@ members = [
     "crates/migration",
     "crates/server",
     "crates/auth",
+    "crates/lore-integration",
 ]
 
 [workspace.package]
@@ -78,5 +79,5 @@ async-trait = "0.1"
 sourcelab-domain = { path = "crates/domain" }
 sourcelab-database = { path = "crates/database" }
 sourcelab-migration = { path = "crates/migration" }
-# sourcelab-lore-integration = { path = "crates/lore-integration" }  # Disabled due to broken Lore dependency
+sourcelab-lore-integration = { path = "crates/lore-integration" }
 sourcelab-auth = { path = "crates/auth" }

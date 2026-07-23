@@ -3227,6 +3227,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sourcelab-lore-integration"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sourcelab-domain",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
 name = "sourcelab-migration"
 version = "0.1.0"
 dependencies = [

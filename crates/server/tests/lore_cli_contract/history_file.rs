@@ -10,8 +10,7 @@ fn history_after_commit() {
     let runner = LoreCliRunner::discover();
     let (_create, _tmp, repo_path) = runner.create_disposable();
 
-    let commit =
-        runner.stage_and_commit(&repo_path, "testfile.txt", "hello world", "first commit");
+    let commit = runner.stage_and_commit(&repo_path, "testfile.txt", "hello world", "first commit");
     assert!(commit.is_success(), "commit must succeed");
 
     let history = runner.run(&repo_path, &["history"]);

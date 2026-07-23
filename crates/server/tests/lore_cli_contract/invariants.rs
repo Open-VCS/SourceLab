@@ -1,6 +1,6 @@
 //! Parser robustness, completion semantics, isolation, and cleanup tests.
 
-use super::runner::{parse_ndjson, LoreCliRunner};
+use super::runner::{LoreCliRunner, parse_ndjson};
 use super::types::*;
 
 #[test]
