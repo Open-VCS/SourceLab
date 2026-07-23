@@ -67,4 +67,11 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 
     // Pull request routes
     cfg.service(handlers::pull_request::list_user_pull_requests);
+
+    // Lore browsing routes
+    cfg.service(handlers::lore::get_tree);
+    cfg.service(handlers::lore::get_file);
+    cfg.service(handlers::lore::get_history);
+    cfg.service(handlers::lore::get_readme);
+    cfg.service(handlers::lore::commit_files);
 }

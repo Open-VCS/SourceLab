@@ -35,6 +35,8 @@ pub struct RepositoryResponse {
     pub project_id: String,
     pub slug: String,
     pub visibility: RepositoryVisibility,
+    pub provisioning_state: String,
+    pub lore_remote_name: String,
     pub created_at: String,
 }
 
@@ -45,6 +47,8 @@ impl From<sourcelab_domain::Repository> for RepositoryResponse {
             project_id: r.project_id.as_uuid().to_string(),
             slug: r.slug,
             visibility: r.visibility,
+            provisioning_state: r.provisioning_state.as_str().to_string(),
+            lore_remote_name: r.lore_remote_name,
             created_at: r.created_at.to_rfc3339(),
         }
     }
@@ -118,6 +122,24 @@ pub async fn create_repository(
     let repo = service
         .create(project_id, &body.slug, body.visibility, caller_id)
         .await?;
+
+    // Provision on managed Lore server if adapter is available.
+    // Provisioning is best-effort: the repository is already persisted
+    // and can be retried later.
+    let repo = if let Some(adapter) = state.lore_adapter.as_deref() {
+        let provisioning = sourcelab_lore_integration::LoreProvisioningService::new(
+            state.database.clone(),
+        );
+        match provisioning.provision(repo.id, repo.storage_id, adapter).await {
+            Ok(provisioned) => provisioned,
+            Err(e) => {
+                tracing::warn!(error = %e, repository_id = %repo.id, "lore provisioning failed; repository created without remote");
+                repo
+            }
+        }
+    } else {
+        repo
+    };
 
     Ok(HttpResponse::Created().json(RepositoryResponse::from(repo)))
 }
