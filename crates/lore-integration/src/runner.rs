@@ -178,6 +178,7 @@ impl CliRunner {
 }
 
 /// Reads from an async reader up to `max_bytes`, returning what was read.
+/// Returns `Err(OutputTooLarge)` if the stream contains more data.
 async fn read_bounded(
     reader: &mut (impl tokio::io::AsyncRead + Unpin),
     max_bytes: usize,
@@ -198,6 +199,18 @@ async fn read_bounded(
         buf.extend_from_slice(&temp[..take]);
         total += take;
         if total >= max_bytes {
+            // Drain remaining data to detect true overflow vs exact-fit.
+            let mut overflow = 0u64;
+            let mut drain = [0u8; 8192];
+            loop {
+                match reader.read(&mut drain).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => overflow += n as u64,
+                }
+            }
+            if overflow > 0 {
+                return Err(CliError::OutputTooLarge(max_bytes));
+            }
             break;
         }
     }
@@ -207,21 +220,16 @@ async fn read_bounded(
 /// Errors from CLI invocation.
 #[derive(Debug, thiserror::Error)]
 pub enum CliError {
-    /// Failed to spawn the process.
     #[error("failed to spawn lore binary: {0}")]
     Spawn(std::io::Error),
-
-    /// The operation timed out.
     #[error("lore operation timed out after {0:?}")]
     Timeout(Duration),
-
-    /// Failed to read stdout/stderr.
     #[error("failed to read process output: {0}")]
     ReadOutput(String),
-
-    /// Failed to wait for process completion.
     #[error("failed to wait for process: {0}")]
     Wait(String),
+    #[error("process output exceeded {0} byte limit")]
+    OutputTooLarge(usize),
 }
 
 fn min(a: usize, b: usize) -> usize {
