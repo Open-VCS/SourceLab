@@ -109,7 +109,9 @@ impl LoreCliAdapter {
     ) -> Result<(), LoreIntegrationError> {
         let mut args = vec!["stage"];
         args.extend(paths);
-        let output = self.runner.run_offline(workspace, &args, self.runner.config().operation_timeout)
+        let output = self
+            .runner
+            .run_offline(workspace, &args, self.runner.config().operation_timeout)
             .await
             .map_err(Self::map_cli_error)?;
         Self::require_success(output.exit_code, &ParsedEvents::from_stdout(&output.stdout))
@@ -128,7 +130,9 @@ impl LoreCliAdapter {
         message: &str,
     ) -> Result<String, LoreIntegrationError> {
         let args = vec!["commit", message];
-        let output = self.runner.run_offline(workspace, &args, self.runner.config().operation_timeout)
+        let output = self
+            .runner
+            .run_offline(workspace, &args, self.runner.config().operation_timeout)
             .await
             .map_err(Self::map_cli_error)?;
         let parsed = ParsedEvents::from_stdout(&output.stdout);
@@ -144,12 +148,11 @@ impl LoreCliAdapter {
     /// # Errors
     ///
     /// Returns `Err` if the push command fails.
-    pub async fn push(
-        &self,
-        workspace: &std::path::Path,
-    ) -> Result<(), LoreIntegrationError> {
+    pub async fn push(&self, workspace: &std::path::Path) -> Result<(), LoreIntegrationError> {
         let args = vec!["push"];
-        let output = self.runner.run_online(workspace, &args, self.runner.config().operation_timeout)
+        let output = self
+            .runner
+            .run_online(workspace, &args, self.runner.config().operation_timeout)
             .await
             .map_err(Self::map_cli_error)?;
         Self::require_success(output.exit_code, &ParsedEvents::from_stdout(&output.stdout))

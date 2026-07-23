@@ -127,10 +127,12 @@ pub async fn create_repository(
     // Provisioning is best-effort: the repository is already persisted
     // and can be retried later.
     let repo = if let Some(adapter) = state.lore_adapter.as_deref() {
-        let provisioning = sourcelab_lore_integration::LoreProvisioningService::new(
-            state.database.clone(),
-        );
-        match provisioning.provision(repo.id, repo.storage_id, adapter).await {
+        let provisioning =
+            sourcelab_lore_integration::LoreProvisioningService::new(state.database.clone());
+        match provisioning
+            .provision(repo.id, repo.storage_id, adapter)
+            .await
+        {
             Ok(provisioned) => provisioned,
             Err(e) => {
                 tracing::warn!(error = %e, repository_id = %repo.id, "lore provisioning failed; repository created without remote");
