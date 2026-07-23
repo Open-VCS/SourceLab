@@ -312,3 +312,33 @@ fn parse_issue_id(s: &str) -> Result<IssueId, AppError> {
         .map_err(|_| DomainError::InvalidOperation("invalid issue ID".to_string()))?;
     Ok(IssueId::from_uuid(uuid))
 }
+
+/// List issues across repositories the authenticated user has access to.
+///
+/// Returns all issues from repositories the user can view.
+/// Requires a valid session cookie.
+#[utoipa::path(
+    get,
+    path = "/api/v1/user/issues",
+    tag = "issues",
+    responses(
+        (status = 200, description = "List of issues", body = Vec<IssueResponse>),
+        (status = 401, description = "Not authenticated")
+    )
+)]
+#[get("/api/v1/user/issues")]
+pub async fn list_user_issues(
+    state: web::Data<AppState>,
+    req: actix_web::HttpRequest,
+) -> Result<HttpResponse, AppError> {
+    let caller_id = state.authorize_request(&req).await?;
+
+    let service = IssueService::new(&state.database);
+    let issues = service.list_for_user(caller_id).await?;
+
+    let responses: Vec<IssueResponse> = issues
+        .into_iter()
+        .map(IssueResponse::from)
+        .collect();
+    Ok(HttpResponse::Ok().json(responses))
+}

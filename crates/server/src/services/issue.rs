@@ -318,4 +318,18 @@ impl<'a> IssueService<'a> {
 
         issue_repo.delete(issue_id).await.map_err(DomainError::from)
     }
+
+    /// List all issues the user has access to across their repositories.
+    pub async fn list_for_user(
+        &self,
+        caller_id: UserId,
+    ) -> Result<Vec<Issue>, DomainError> {
+        let conn = self.db.connection();
+        let issue_repo = IssueRepository::new(conn);
+
+        issue_repo
+            .list_by_user(caller_id)
+            .await
+            .map_err(DomainError::from)
+    }
 }

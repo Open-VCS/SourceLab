@@ -226,6 +226,33 @@ pub async fn delete_repository(
     Ok(HttpResponse::NoContent().finish())
 }
 
+
+/// List repositories the authenticated user has access to.
+///
+/// Requires a valid session cookie.
+#[utoipa::path(
+    get,
+    path = "/api/v1/user/repos",
+    tag = "repositories",
+    responses(
+        (status = 200, description = "List of repositories", body = Vec<RepositoryResponse>),
+        (status = 401, description = "Not authenticated")
+    )
+)]
+#[get("/api/v1/user/repos")]
+pub async fn list_user_repositories(
+    state: web::Data<AppState>,
+    req: actix_web::HttpRequest,
+) -> Result<HttpResponse, AppError> {
+    let caller_id = state.authorize_request(&req).await?;
+
+    let service = RepositoryService::new(&state.database);
+    let repos = service.list_for_user(caller_id).await?;
+
+    let responses: Vec<RepositoryResponse> =
+        repos.into_iter().map(RepositoryResponse::from).collect();
+    Ok(HttpResponse::Ok().json(responses))
+}
 /// Parse project ID from path parameter.
 fn parse_project_id(path: &str) -> Result<ProjectId, AppError> {
     let uuid = uuid::Uuid::parse_str(path)
