@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createRepository } from '../src/lib/api/create-repo';
@@ -18,7 +18,6 @@ const repositoryPayload = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.resetModules();
   vi.doUnmock('$app/navigation');
   vi.doUnmock('$lib/api/create-repo');
   vi.doUnmock('$lib/api/projects');
@@ -72,14 +71,40 @@ describe('repository API missing behavior', () => {
 });
 
 describe('repository creation navigation missing behavior', () => {
-  it('navigates to the returned repository ID after successful creation', () => {
-    // Given the new-repository route source and its successful create path.
-    const source = readFileSync('src/routes/repositories/new/+page.svelte', 'utf8');
+  it('navigates to the returned repository ID after success and does not navigate on failure', async () => {
+    // Given an authenticated form with one failed create followed by one successful create.
+    const goto = vi.fn(() => Promise.resolve());
+    vi.doMock('$app/navigation', () => ({ goto }));
+    vi.doMock('$lib/auth.svelte', () => ({
+      authState: { status: 'authenticated', isAuthenticated: true, user: { username: 'alice' } },
+      initialiseAuth: vi.fn(),
+    }));
+    vi.doMock('$lib/api/projects', () => ({
+      fetchUserDefaultProject: vi.fn(() => Promise.resolve({ id: projectId, name: 'Alice' })),
+    }));
+    vi.doMock('$lib/api/create-repo', () => ({
+      createRepository: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Repository creation failed'))
+        .mockResolvedValue(repositoryPayload),
+    }));
 
-    // When the route chooses its post-create navigation target.
-    const navigatesToReturnedRepository = /goto\(\s*`\/repos\/\$\{[^}]+\}`\s*\)/.test(source);
+    const { default: NewRepositoryPage } = await import('../src/routes/repositories/new/+page.svelte');
+    const view = render(NewRepositoryPage);
+    const repositoryName = await waitFor(() => view.getByLabelText('Repository name *'));
+    const form = view.getByRole('button', { name: 'Create repository' }).closest('form');
+    if (!(form instanceof HTMLFormElement)) throw new Error('Repository form was not rendered');
 
-    // Then the observable URL target must preserve the exact returned repository ID.
-    expect(navigatesToReturnedRepository).toBe(true);
+    // When the failed creation is submitted, the route reports the error without navigation.
+    await fireEvent.input(repositoryName, { target: { value: 'baseline-repository' } });
+    await fireEvent.submit(form);
+    await waitFor(() => expect(view.getByRole('alert').textContent).toContain('Repository creation failed'));
+    expect(goto).not.toHaveBeenCalled();
+
+    // When the successful creation is submitted, navigation exposes the returned repository ID.
+    await fireEvent.submit(form);
+
+    // Then the observable destination is the returned repository URL, not a generic dashboard.
+    await waitFor(() => expect(goto).toHaveBeenCalledWith(`/repos/${repositoryId}`));
   });
 });

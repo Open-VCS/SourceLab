@@ -1,9 +1,9 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
 
-  import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { createRepository } from '$lib/api/create-repo';
   import { fetchUserDefaultProject } from '$lib/api/projects';
+  import { authState, initialiseAuth } from '$lib/auth.svelte';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from '$lib/components/Icon.svelte';
 
@@ -47,8 +47,8 @@
     loading = true;
     error = null;
     try {
-      await createRepository(defaultProject.id, slug, visibility);
-      await goto('/dashboard');
+      const created = await createRepository(defaultProject.id, slug, visibility);
+      await goto(`/repos/${created.id}`);
     } catch (reason: unknown) {
       error = reason instanceof Error ? reason.message : 'Failed to create repository';
     } finally {
