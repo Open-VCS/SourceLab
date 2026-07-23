@@ -8,7 +8,9 @@ mod real_binary;
 use sourcelab_server::lore::toml::{
     ensure_store_dirs, generate_loreserver_toml, write_loreserver_toml,
 };
-use sourcelab_server::lore::{LoreConfig, LoreConfigError, LoreProcessManager, LoreStatus};
+use sourcelab_server::lore::{
+    LoreConfig, LoreConfigError, LoreProcessManager, LoreStatus, MapEnvLookup,
+};
 
 /// Returns true if the loreserver binary is available for integration tests.
 fn loreserver_available() -> bool {
@@ -30,26 +32,16 @@ fn config_defaults_are_safe() {
 
 #[test]
 fn config_from_env_overrides() {
-    // SAFETY: these tests run single-threaded with no concurrent env access
-    unsafe {
-        std::env::set_var("SOURCELAB_LORE_ENABLED", "true");
-        std::env::set_var("SOURCELAB_LORE_PORT", "50000");
-        std::env::set_var("SOURCELAB_LORE_HEALTH_PORT", "50001");
-        std::env::set_var("SOURCELAB_LORE_BIND_HOST", "127.0.0.1");
-    }
+    let mut lookup = MapEnvLookup::new();
+    lookup.insert("SOURCELAB_LORE_ENABLED", "true");
+    lookup.insert("SOURCELAB_LORE_PORT", "50000");
+    lookup.insert("SOURCELAB_LORE_HEALTH_PORT", "50001");
+    lookup.insert("SOURCELAB_LORE_BIND_HOST", "127.0.0.1");
 
-    let config = LoreConfig::from_env();
+    let config = LoreConfig::from_lookup(&lookup);
     assert!(config.enabled);
     assert_eq!(config.lore_port, 50000);
     assert_eq!(config.health_port, 50001);
-
-    // Clean up
-    unsafe {
-        std::env::remove_var("SOURCELAB_LORE_ENABLED");
-        std::env::remove_var("SOURCELAB_LORE_PORT");
-        std::env::remove_var("SOURCELAB_LORE_HEALTH_PORT");
-        std::env::remove_var("SOURCELAB_LORE_BIND_HOST");
-    }
 }
 
 #[test]
@@ -168,7 +160,7 @@ fn ensure_store_dirs_creates_directories() {
 
 #[tokio::test]
 async fn disabled_manager_starts_immediately() {
-    let config = LoreConfig::default(); // enabled = false
+    let config = LoreConfig::default();
     let mut manager = LoreProcessManager::new(config);
     manager.start().await.unwrap();
     assert_eq!(manager.status().await, LoreStatus::Disabled);
