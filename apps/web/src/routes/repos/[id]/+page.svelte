@@ -1,84 +1,95 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
-  import { page } from '$app/state';
-  import {
-    fetchHistory,
-    fetchReadme,
-    type HistoryEntry,
-  } from '$lib/api/lore';
-  import { fetchRepository } from '$lib/api/repos';
-  import { authState, initialiseAuth } from '$lib/auth.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
-  import Icon from '$lib/components/Icon.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
-  import RepositoryBrowser from './RepositoryBrowser.svelte';
+import { goto } from '$app/navigation';
+import { page } from '$app/state';
+import { fetchHistory, fetchReadme, type HistoryEntry } from '$lib/api/lore';
+import { fetchRepository } from '$lib/api/repos';
+import { authState, initialiseAuth } from '$lib/auth.svelte';
+// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
+import Icon from '$lib/components/Icon.svelte';
+// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
+import RepositoryBrowser from './RepositoryBrowser.svelte';
 
-  export const prerender = false;
-  initialiseAuth();
+export const prerender = false;
+initialiseAuth();
 
-  const repoId = $derived(page.params.id);
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-  let loading = $state(true);
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-  let error = $state<string | null>(null);
-  let repository = $state<{
-    id: string;
-    slug: string;
-    visibility: string;
-    provisioning_state: string;
-    created_at: string;
-  } | null>(null);
+const repoId = $derived(page.params.id);
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+let loading = $state(true);
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+let error = $state<string | null>(null);
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+let repository = $state<{
+  id: string;
+  slug: string;
+  visibility: string;
+  provisioning_state: string;
+  created_at: string;
+} | null>(null);
 
-  let history = $state<HistoryEntry[]>([]);
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-  let readme = $state<string | null>(null);
+let history = $state<HistoryEntry[]>([]);
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+let readme = $state<string | null>(null);
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+let contentWarning = $state<string | null>(null);
 
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-  const commitCount = $derived(history.length);
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+const commitCount = $derived(history.length);
 
-  $effect(() => {
-    if (authState.status === 'anonymous') void goto('/sign-in', { replaceState: true });
-  });
+$effect(() => {
+  if (authState.status === 'anonymous')
+    void goto('/sign-in', { replaceState: true });
+});
 
-  $effect(() => {
-    if (!authState.isAuthenticated || !repoId) return;
-    loading = true;
-    error = null;
+$effect(() => {
+  if (!authState.isAuthenticated || !repoId) return;
+  loading = true;
+  error = null;
+  contentWarning = null;
 
-    // Fetch repository metadata
-    fetchRepository(repoId)
-      .then((data) => {
-        repository = data;
-        // Load page-level history and README in parallel; the browser owns its tree state.
-        return Promise.allSettled([
-          fetchHistory(repoId, 10).then((r) => {
-            history = r.entries;
-          }),
-          fetchReadme(repoId).then((r) => {
-            readme = r.content;
-          }),
-        ]);
-      })
-      .then((results) => {
-        // Check if any critical fetch failed
-        const readmeResult = results[1];
-        if (readmeResult.status === 'rejected' && !repository) {
-          error = 'Failed to load repository content';
-        }
-      })
-      .catch((cause: unknown) => {
-        error = cause instanceof Error ? cause.message : 'Failed to load repository';
-      })
-      .finally(() => {
-        loading = false;
-      });
-  });
+  // Fetch repository metadata
+  fetchRepository(repoId)
+    .then((data) => {
+      repository = data;
+      // Load page-level history and README in parallel; the browser owns its tree state.
+      return Promise.allSettled([
+        fetchHistory(repoId, 10).then((r) => {
+          history = r.entries;
+        }),
+        fetchReadme(repoId).then((r) => {
+          readme = r.content;
+        }),
+      ]);
+    })
+    .then((results) => {
+      const [historyResult, readmeResult] = results;
+      const warnings: string[] = [];
+      if (historyResult.status === 'rejected')
+        warnings.push('Repository history could not be loaded.');
+      if (
+        readmeResult.status === 'rejected' &&
+        !isExpectedReadmeAbsence(readmeResult.reason)
+      ) {
+        warnings.push('README could not be loaded.');
+      }
+      contentWarning = warnings.length > 0 ? warnings.join(' ') : null;
+    })
+    .catch((cause: unknown) => {
+      error =
+        cause instanceof Error ? cause.message : 'Failed to load repository';
+    })
+    .finally(() => {
+      loading = false;
+    });
+});
 
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-  const formatDate = (revision: string): string => {
-    // Lore revisions don't have timestamps, show a short hash
-    return revision.slice(0, 8);
-  };
+const isExpectedReadmeAbsence = (cause: unknown): boolean =>
+  cause instanceof Error && /\b404\b|not found/i.test(cause.message);
+
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+const formatDate = (revision: string): string => {
+  // Lore revisions don't have timestamps, show a short hash
+  return revision.slice(0, 8);
+};
 </script>
 
 <svelte:head>
@@ -123,6 +134,9 @@
 
     <div class="repo-layout">
       <main class="repo-main">
+        {#if contentWarning}
+          <div class="repo-content-warning" role="alert">{contentWarning}</div>
+        {/if}
         <RepositoryBrowser repoId={repoId ?? ''} commitCount={commitCount} />
 
         {#if readme}
@@ -191,6 +205,7 @@
   .repo-tab:focus-visible, .button:focus-visible, .repo-error a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
   .repo-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--space-8); padding-top: var(--space-6); }
   .repo-main { min-width: 0; }
+  .repo-content-warning { margin-bottom: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-status-attention); border-radius: var(--radius-control); color: var(--color-status-attention); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
   .file-browser, .readme, .history { overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
   .file-browser__header { justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
   .file-list, .readme__content, .history-list { background: var(--color-surface-2); }

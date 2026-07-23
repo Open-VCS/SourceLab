@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, type Page, type Route, test } from '@playwright/test';
 
 const repositoryId = '00000000-0000-4000-8000-000000000042';
 const repository = {
@@ -21,7 +21,11 @@ const evidenceDirectory = process.cwd().endsWith('/apps/web')
   ? '../../.omo/evidence/task-2-sourcelab-dogfooding-mvp'
   : '.omo/evidence/task-2-sourcelab-dogfooding-mvp';
 
-const fulfillJson = async (route: Route, body: unknown, status = 200): Promise<void> => {
+const fulfillJson = async (
+  route: Route,
+  body: unknown,
+  status = 200,
+): Promise<void> => {
   await route.fulfill({
     status,
     contentType: 'application/json',
@@ -31,7 +35,12 @@ const fulfillJson = async (route: Route, body: unknown, status = 200): Promise<v
 
 const installAuthenticatedRepositoryRoutes = async (
   page: Page,
-  options: { readonly malformedTree?: boolean; readonly emptyRoot?: boolean } = {},
+  options: {
+    readonly emptyRoot?: boolean;
+    readonly historyError?: boolean;
+    readonly malformedTree?: boolean;
+    readonly readmeNotFound?: boolean;
+  } = {},
 ): Promise<void> => {
   await page.route('**/api/v1/auth/me**', (route) =>
     fulfillJson(route, {
@@ -42,15 +51,26 @@ const installAuthenticatedRepositoryRoutes = async (
       },
     }),
   );
-  await page.route(`**/api/v1/repos/${repositoryId}`, (route) => fulfillJson(route, repository));
+  await page.route(`**/api/v1/repos/${repositoryId}`, (route) =>
+    fulfillJson(route, repository),
+  );
   await page.route(`**/api/v1/repos/${repositoryId}/history**`, (route) =>
-    fulfillJson(route, {
-      entries: [{ revision: 'abcdef0123456789', summary: 'baseline repository state' }],
-      has_more: false,
-    }),
+    options.historyError
+      ? fulfillJson(route, { error: 'History unavailable' }, 503)
+      : fulfillJson(route, {
+          entries: [
+            {
+              revision: 'abcdef0123456789',
+              summary: 'baseline repository state',
+            },
+          ],
+          has_more: false,
+        }),
   );
   await page.route(`**/api/v1/repos/${repositoryId}/readme`, (route) =>
-    fulfillJson(route, { path: 'README.md', content: '# Dogfooding MVP' }),
+    options.readmeNotFound
+      ? fulfillJson(route, { error: 'README not found' }, 404)
+      : fulfillJson(route, { path: 'README.md', content: '# Dogfooding MVP' }),
   );
   await page.route(`**/api/v1/repos/${repositoryId}/tree**`, async (route) => {
     if (options.malformedTree) {
@@ -58,7 +78,11 @@ const installAuthenticatedRepositoryRoutes = async (
       return;
     }
     const path = new URL(route.request().url()).searchParams.get('path');
-    const entries = options.emptyRoot ? [] : path === 'docs' ? childEntries : rootEntries;
+    const entries = options.emptyRoot
+      ? []
+      : path === 'docs'
+        ? childEntries
+        : rootEntries;
     await fulfillJson(route, { entries, revision: 'abcdef0123456789' });
   });
   await page.route(`**/api/v1/repos/${repositoryId}/file**`, (route) => {
@@ -83,10 +107,16 @@ const installAuthenticatedRepositoryRoutes = async (
 const openRepository = async (page: Page, width = 1280): Promise<void> => {
   await page.setViewportSize({ width, height: 900 });
   await page.goto(`/repos/${repositoryId}`);
-  await expect(page.getByRole('heading', { level: 1, name: 'dogfooding-mvp' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'dogfooding-mvp' }),
+  ).toBeVisible();
 };
 
-const capture = async (page: Page, name: string, width: 375 | 1280): Promise<void> => {
+const capture = async (
+  page: Page,
+  name: string,
+  width: 375 | 768 | 1280,
+): Promise<void> => {
   await page.setViewportSize({ width, height: 900 });
   await page.screenshot({
     path: `${evidenceDirectory}/${name}-${width}.png`,
@@ -101,7 +131,9 @@ test.beforeEach(async ({ page }, testInfo) => {
   testInfo.attachments.push({
     name: 'fixture',
     contentType: 'text/plain',
-    body: Buffer.from('authenticated preview routes: auth/me, repository, tree, history, README, file'),
+    body: Buffer.from(
+      'authenticated preview routes: auth/me, repository, tree, history, README, file',
+    ),
   });
 });
 
@@ -111,29 +143,42 @@ test.afterEach(async ({ page }, testInfo) => {
   });
 });
 
-test('baseline: authenticated repository metadata and root tree render', async ({ page }) => {
+test('baseline: authenticated repository metadata and root tree render', async ({
+  page,
+}) => {
   await openRepository(page);
 
   await expect(page.locator('.repo-owner')).toHaveText('preview-user');
-  await expect(page.getByRole('heading', { level: 1, name: 'dogfooding-mvp' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'dogfooding-mvp' }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'docs' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'image.bin' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'README' })).toBeVisible();
   await expect(page.getByText('# Dogfooding MVP')).toBeVisible();
   await capture(page, 'baseline-root', 375);
+  await capture(page, 'baseline-root', 768);
   await capture(page, 'baseline-root', 1280);
 });
 
-test('directory navigation exposes the child tree and a breadcrumb location', async ({ page }) => {
+test('directory navigation exposes the child tree and a breadcrumb location', async ({
+  page,
+}) => {
   await openRepository(page);
 
   await page.getByRole('button', { name: 'docs' }).click();
-  await expect(page.getByRole('button', { name: 'docs/hello.txt' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'docs/hello.txt' }),
+  ).toBeVisible();
   await capture(page, 'directory-navigation', 375);
-  await expect(page.getByRole('link', { name: 'docs', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'docs', exact: true }),
+  ).toBeVisible();
 });
 
-test('text file navigation displays the exact text response', async ({ page }) => {
+test('text file navigation displays the exact text response', async ({
+  page,
+}) => {
   await openRepository(page);
   await page.getByRole('button', { name: 'docs' }).click();
   await page.getByRole('button', { name: 'docs/hello.txt' }).click();
@@ -143,22 +188,60 @@ test('text file navigation displays the exact text response', async ({ page }) =
   await capture(page, 'text-file', 1280);
 });
 
-test('binary file navigation gives a factual binary notice', async ({ page }) => {
+test('binary file navigation gives a factual binary notice', async ({
+  page,
+}) => {
   await openRepository(page);
   await page.getByRole('button', { name: 'image.bin' }).click();
 
   await expect(page.getByRole('heading', { name: 'image.bin' })).toBeVisible();
-  await expect(page.getByText('Binary file cannot be displayed in the browser.')).toBeVisible();
+  await expect(
+    page.getByText('Binary file cannot be displayed in the browser.'),
+  ).toBeVisible();
   await capture(page, 'binary-file', 375);
 });
 
-test('malformed tree responses produce a visible repository content error', async ({ page }) => {
+test('malformed tree responses produce a visible repository content error', async ({
+  page,
+}) => {
   await page.unrouteAll();
   await installAuthenticatedRepositoryRoutes(page, { malformedTree: true });
   await openRepository(page);
 
-  await expect(page.getByRole('alert')).toContainText('Failed to load repository content');
+  await expect(page.getByRole('alert')).toContainText(
+    'Failed to load repository content',
+  );
   await capture(page, 'malformed-tree', 1280);
+});
+
+test('history failure leaves the repository visible with a concise content warning', async ({
+  page,
+}) => {
+  await page.unrouteAll();
+  await installAuthenticatedRepositoryRoutes(page, { historyError: true });
+  await openRepository(page);
+
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'dogfooding-mvp' }),
+  ).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText(
+    'Repository history could not be loaded.',
+  );
+  await expect(page.getByRole('button', { name: 'docs' })).toBeVisible();
+  await capture(page, 'history-warning', 768);
+});
+
+test('missing README is an expected absence without a content warning', async ({
+  page,
+}) => {
+  await page.unrouteAll();
+  await installAuthenticatedRepositoryRoutes(page, { readmeNotFound: true });
+  await openRepository(page);
+
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'dogfooding-mvp' }),
+  ).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('empty root shows a factual empty-directory state', async ({ page }) => {
@@ -166,19 +249,27 @@ test('empty root shows a factual empty-directory state', async ({ page }) => {
   await installAuthenticatedRepositoryRoutes(page, { emptyRoot: true });
   await openRepository(page);
 
-  await expect(page.getByText('This managed Lore directory contains no files.')).toBeVisible();
+  await expect(
+    page.getByText('This managed Lore directory contains no files.'),
+  ).toBeVisible();
   await expect(page.getByText(/Upload files to get started/i)).toHaveCount(0);
   await capture(page, 'empty-root', 375);
 });
 
-test('back and breadcrumb navigation recover the root tree after entering docs', async ({ page }) => {
+test('back and breadcrumb navigation recover the root tree after entering docs', async ({
+  page,
+}) => {
   await openRepository(page);
   await page.getByRole('button', { name: 'docs' }).click();
-  await expect(page.getByRole('button', { name: 'docs/hello.txt' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'docs/hello.txt' }),
+  ).toBeVisible();
 
   await page.getByRole('link', { name: 'root', exact: true }).click();
   await expect(page.getByRole('button', { name: 'image.bin' })).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole('button', { name: 'docs/hello.txt' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'docs/hello.txt' }),
+  ).toBeVisible();
   await capture(page, 'back-breadcrumb-recovery', 1280);
 });
