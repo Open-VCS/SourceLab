@@ -50,8 +50,7 @@ async fn real_binary_spawn_and_health() {
     assert!(config.config_path().exists());
 
     // Verify UDP port (QUIC) is bound — attempt bind should fail with AddrInUse
-    let udp_bound = tokio::net::UdpSocket::bind(format!("127.0.0.1:{}", config.lore_port))
-        .await;
+    let udp_bound = tokio::net::UdpSocket::bind(format!("127.0.0.1:{}", config.lore_port)).await;
     assert!(
         udp_bound.is_err(),
         "UDP port {} should be bound by loreserver",

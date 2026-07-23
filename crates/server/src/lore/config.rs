@@ -3,6 +3,10 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use super::env::{
+    EnvLookup, StdEnvLookup, env_bool, env_duration_secs, env_path, env_str, env_u16, env_usize,
+};
+
 /// Configuration for the supervised `loreserver` child process.
 ///
 /// All fields are validated at construction time. The config is
@@ -75,91 +79,6 @@ pub enum LoreConfigError {
         path: PathBuf,
         source: std::io::Error,
     },
-}
-
-/// A trait for looking up environment variables, enabling test injection.
-pub trait EnvLookup {
-    /// Returns the value of the environment variable `key`, or `None` if unset.
-    fn var(&self, key: &str) -> Option<String>;
-}
-
-/// Production env lookup backed by `std::env::var`.
-struct StdEnvLookup;
-
-impl EnvLookup for StdEnvLookup {
-    fn var(&self, key: &str) -> Option<String> {
-        std::env::var(key).ok()
-    }
-}
-
-/// A lookup backed by a `HashMap` for deterministic tests.
-pub struct MapEnvLookup {
-    vars: std::collections::HashMap<String, String>,
-}
-
-impl MapEnvLookup {
-    /// Creates a new empty map.
-    pub fn new() -> Self {
-        Self {
-            vars: std::collections::HashMap::new(),
-        }
-    }
-
-    /// Inserts a key-value pair.
-    pub fn insert(&mut self, key: impl Into<String>, value: impl Into<String>) {
-        self.vars.insert(key.into(), value.into());
-    }
-}
-
-impl Default for MapEnvLookup {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl EnvLookup for MapEnvLookup {
-    fn var(&self, key: &str) -> Option<String> {
-        self.vars.get(key).cloned()
-    }
-}
-
-/// Helper to parse a boolean env var value.
-fn env_bool(lookup: &impl EnvLookup, key: &str) -> bool {
-    lookup
-        .var(key)
-        .map(|v| v == "true" || v == "1")
-        .unwrap_or(false)
-}
-
-/// Helper to parse a string env var with a default.
-fn env_str(lookup: &impl EnvLookup, key: &str, default: &str) -> String {
-    lookup.var(key).unwrap_or_else(|| default.to_string())
-}
-
-/// Helper to parse a path env var with a default.
-fn env_path(lookup: &impl EnvLookup, key: &str, default: &str) -> PathBuf {
-    PathBuf::from(env_str(lookup, key, default))
-}
-
-/// Helper to parse a u16 env var with a default.
-fn env_u16(lookup: &impl EnvLookup, key: &str, default: u16) -> u16 {
-    lookup
-        .var(key)
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
-}
-
-/// Helper to parse a Duration-from-secs env var with a default.
-fn env_duration_secs(lookup: &impl EnvLookup, key: &str, default: u64) -> Duration {
-    Duration::from_secs(env_u16(lookup, &format!("{key}_SECS"), default as u16) as u64)
-}
-
-/// Helper to parse a usize env var with a default.
-fn env_usize(lookup: &impl EnvLookup, key: &str, default: usize) -> usize {
-    lookup
-        .var(key)
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
 }
 
 impl LoreConfig {
@@ -250,9 +169,11 @@ impl LoreConfig {
         }
 
         // Create data root
-        std::fs::create_dir_all(&self.data_root).map_err(|e| LoreConfigError::DataRootCreationFailed {
-            path: self.data_root.clone(),
-            source: e,
+        std::fs::create_dir_all(&self.data_root).map_err(|e| {
+            LoreConfigError::DataRootCreationFailed {
+                path: self.data_root.clone(),
+                source: e,
+            }
         })?;
 
         Ok(())
@@ -282,6 +203,7 @@ impl LoreConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lore::env::MapEnvLookup;
 
     #[test]
     fn default_config_is_disabled() {

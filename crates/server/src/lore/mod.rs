@@ -4,8 +4,10 @@
 //! TOML generation, health polling, and graceful shutdown.
 
 mod config;
+pub mod env;
 mod process;
 pub mod toml;
 
-pub use config::{EnvLookup, LoreConfig, LoreConfigError, MapEnvLookup};
+pub use config::{LoreConfig, LoreConfigError};
+pub use env::{EnvLookup, MapEnvLookup};
 pub use process::{LoreProcessManager, LoreStatus};
