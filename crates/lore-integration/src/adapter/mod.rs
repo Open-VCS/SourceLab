@@ -115,6 +115,10 @@ impl LoreCliAdapter {
                 warn!("Failed waiting for lore process: {e}");
                 LoreIntegrationError::Internal
             }
+            CliError::OutputTooLarge(limit) => {
+                warn!(limit, "Process output exceeded byte limit");
+                LoreIntegrationError::ResourceLimitExceeded
+            }
         }
     }
 
