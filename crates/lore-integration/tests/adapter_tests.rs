@@ -156,7 +156,7 @@ async fn tree_empty_repository() {
 
     let info = adapter.create_repository(location).await.unwrap();
     let selector = RevisionSelector::Branch("HEAD".to_string());
-    let root = RepositoryPath::parse("test").unwrap();
+    let root = RepositoryPath::root();
     let tree = adapter.tree(info.handle, selector, root).await.unwrap();
     assert!(
         tree.entries.is_empty(),
@@ -175,7 +175,7 @@ async fn tree_after_commit() {
     stage_and_commit(&storage_path, "hello.txt", "hello", "first commit");
 
     let selector = RevisionSelector::Branch("HEAD".to_string());
-    let root = RepositoryPath::parse("test").unwrap();
+    let root = RepositoryPath::root();
     let tree = adapter.tree(info.handle, selector, root).await.unwrap();
     assert!(!tree.entries.is_empty());
     assert!(tree.entries.iter().any(|e| e.path.as_str() == "hello.txt"));

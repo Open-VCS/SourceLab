@@ -66,6 +66,22 @@ pub enum RevisionSelector {
 pub struct RepositoryPath(String);
 
 impl RepositoryPath {
+    /// Creates a root path representing the repository root directory.
+    ///
+    /// Root paths are a SourceLab-owned concept for tree traversal at the
+    /// repository root. They are distinct from user-supplied paths parsed
+    /// through `parse()`, which rejects empty and `.` paths.
+    #[must_use]
+    pub fn root() -> Self {
+        Self(String::new())
+    }
+
+    /// Returns true if this path represents the repository root.
+    #[must_use]
+    pub fn is_root(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn parse(value: &str) -> Result<Self, LoreIntegrationError> {
         if value.is_empty()
             || value.starts_with('/')
