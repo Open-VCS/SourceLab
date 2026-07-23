@@ -3236,6 +3236,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sourcelab-database",
  "sourcelab-domain",
  "tempfile",
  "thiserror",
@@ -3276,6 +3277,7 @@ dependencies = [
  "sourcelab-auth",
  "sourcelab-database",
  "sourcelab-domain",
+ "sourcelab-lore-integration",
  "sourcelab-migration",
  "tempfile",
  "thiserror",

@@ -10,8 +10,9 @@ repository.workspace = true
 name = "sourcelab_lore_integration"
 
 [dependencies]
-# SourceLab domain types
+# SourceLab domain and database types
 sourcelab-domain = { path = "../domain" }
+sourcelab-database = { path = "../database" }
 
 # Async runtime
 tokio = { workspace = true }
@@ -29,9 +30,7 @@ tracing = { workspace = true }
 # UUIDs for repository registry
 uuid = { workspace = true }
 
-# Temporary files for file write operations
-tempfile = "3"
-
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util", "macros"] }
 tracing-subscriber = { workspace = true }
+tempfile = "3"

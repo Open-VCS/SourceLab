@@ -8,7 +8,7 @@ mod browse;
 mod create_open;
 mod lifecycle;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use sourcelab_domain::lore::{LoreIntegrationError, LoreRepositoryService, RepositoryLocation};
@@ -53,7 +53,7 @@ impl LoreCliAdapter {
         config: &LoreCliConfig,
     ) -> Result<LoreVersionInfo, LoreIntegrationError> {
         let output = runner
-            .run(
+            .run_offline(
                 Path::new("."),
                 &["--version"],
                 std::time::Duration::from_secs(5),
@@ -89,11 +89,6 @@ impl LoreCliAdapter {
     #[must_use]
     pub fn registry(&self) -> &RepositoryRegistry {
         &self.registry
-    }
-
-    /// Resolves a `RepositoryLocation` to a filesystem path using the config.
-    pub(crate) fn resolve_path(config: &LoreCliConfig, location: &RepositoryLocation) -> PathBuf {
-        config.repository_path(&location.storage_id.to_string())
     }
 
     /// Maps a CLI error to `LoreIntegrationError`.

@@ -19,9 +19,9 @@ const DEFAULT_MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 pub struct LoreCliConfig {
     /// Path to the `lore` binary.
     pub binary_path: PathBuf,
-    /// Root directory for repository storage. Each repository gets a
+    /// Root directory for repository workspace caches. Each repository gets a
     /// subdirectory named by its `RepositoryStorageId` UUID.
-    pub storage_root: PathBuf,
+    pub workspace_root: PathBuf,
     /// Minimum supported Lore version (e.g. "0.8.5").
     pub minimum_version: String,
     /// Default timeout for operations.
@@ -34,24 +34,30 @@ pub struct LoreCliConfig {
     pub max_concurrent_ops: usize,
     /// Maximum bytes captured from stdout/stderr per invocation.
     pub max_output_bytes: usize,
+    /// Managed loreserver bind host (default "127.0.0.1").
+    pub server_host: String,
+    /// Managed loreserver gRPC+QUIC port (default 41337).
+    pub server_port: u16,
 }
 
 impl LoreCliConfig {
     /// Creates a configuration with the given binary path and defaults.
     ///
-    /// The `storage_root` is set to the current directory; callers should
+    /// The `workspace_root` is set to the current directory; callers should
     /// override it before use.
     #[must_use]
     pub fn new(binary_path: PathBuf) -> Self {
         Self {
             binary_path,
-            storage_root: PathBuf::from("."),
+            workspace_root: PathBuf::from("."),
             minimum_version: "0.8.5".to_string(),
             operation_timeout: DEFAULT_OPERATION_TIMEOUT,
             create_timeout: DEFAULT_CREATE_TIMEOUT,
             verify_timeout: DEFAULT_VERIFY_TIMEOUT,
             max_concurrent_ops: DEFAULT_MAX_CONCURRENT_OPS,
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
+            server_host: "127.0.0.1".to_string(),
+            server_port: 41337,
         }
     }
 
@@ -68,11 +74,19 @@ impl LoreCliConfig {
         Ok(Self::new(binary))
     }
 
-    /// Derives the filesystem path for a repository from its storage ID.
+    /// Derives the filesystem path for a workspace cache from its storage ID.
     ///
-    /// The path is `{storage_root}/{storage_id}`.
+    /// The path is `{workspace_root}/{storage_id}`.
     #[must_use]
-    pub fn repository_path(&self, storage_id: &str) -> PathBuf {
-        self.storage_root.join(storage_id)
+    pub fn workspace_path(&self, storage_id: &str) -> PathBuf {
+        self.workspace_root.join(storage_id)
+    }
+
+    /// Returns the canonical remote URL for a repository.
+    ///
+    /// Format: `lore://127.0.0.1:<port>/sl-<storage-id>`
+    #[must_use]
+    pub fn remote_url(&self, remote_name: &str) -> String {
+        format!("lore://{}/{}", self.server_host, remote_name)
     }
 }

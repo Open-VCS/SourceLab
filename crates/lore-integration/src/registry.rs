@@ -1,6 +1,6 @@
-//! In-memory repository handle registry.
+//! Workspace cache registry.
 //!
-//! Maps `RepositoryHandle` identifiers to trusted filesystem paths.
+//! Maps `RepositoryHandle` identifiers to trusted filesystem workspace paths.
 //! Paths are only registered through `create` or `open` operations;
 //! user-provided repository IDs are never turned into physical paths.
 
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use sourcelab_domain::lore::{LoreIntegrationError, RepositoryHandle};
 use tokio::sync::RwLock;
 
-/// In-memory registry mapping repository handles to filesystem paths.
+/// Registry mapping repository handles to workspace cache paths.
 ///
 /// This registry is owned by the adapter and resolves handles to trusted
 /// paths that were registered at `create` or `open` time.
@@ -29,13 +29,13 @@ impl RepositoryRegistry {
         }
     }
 
-    /// Registers a repository handle with its filesystem path.
+    /// Registers a repository handle with its workspace cache path.
     pub async fn register(&self, handle: &RepositoryHandle, path: PathBuf) {
         let mut map = self.inner.write().await;
         map.insert(handle.repository_id.as_str().to_string(), path);
     }
 
-    /// Resolves a repository handle to its filesystem path.
+    /// Resolves a repository handle to its workspace cache path.
     ///
     /// # Errors
     ///
