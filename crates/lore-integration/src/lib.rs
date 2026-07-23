@@ -1,28 +1,24 @@
-//! SourceLab Lore Repository Service Adapter
+//! SourceLab Lore CLI Adapter
 //!
-//! This crate provides a typed adapter that bridges SourceLab's domain layer
-//! to the real Lore repository engine. It implements the `LoreRepositoryService`
-//! trait using direct Rust crate linking (no subprocess, no FFI).
+//! Typed adapter bridging SourceLab's domain layer to the real Lore repository
+//! engine through `tokio::process::Command`. Implements `LoreRepositoryService`
+//! by invoking the supplied Lore binary with explicit argv, bounded timeouts,
+//! bounded concurrency, and deterministic NDJSON event parsing.
 //!
-//! ## Integration Architecture
+//! # Safety
 //!
-//! The adapter wraps Lore's async Rust API and provides:
-//! - Typed error mapping from Lore errors to `LoreIntegrationError`
-//! - Cancellation support via `CancellationToken`
-//! - Timeout enforcement per operation
-//! - Version readiness checks
-//! - Event collection from Lore's callback system
-//!
-//! ## Safety
-//!
-//! This crate never spawns `loreserver` subprocesses, shells out to CLI tools,
-//! or exposes internal Lore types across the domain boundary.
+//! This crate never spawns shell processes, links Lore crates, or exposes Lore
+//! event types across the domain boundary. All repository paths are resolved
+//! through a trusted in-memory registry.
 
 pub mod adapter;
-pub mod error;
-pub mod event_collector;
+pub mod config;
+pub mod events;
+pub mod registry;
+pub mod runner;
 pub mod version;
 
-pub use adapter::LoreAdapter;
-pub use error::LoreAdapterError;
+pub use adapter::LoreCliAdapter;
+pub use config::LoreCliConfig;
+pub use registry::RepositoryRegistry;
 pub use version::LoreVersionInfo;

@@ -1,286 +1,274 @@
-//! Core adapter implementation bridging SourceLab domain to Lore engine.
+//! Lore CLI adapter implementing `LoreRepositoryService`.
+//!
+//! Each method invokes the Lore binary via `CliRunner`, parses NDJSON events,
+//! and maps them to domain types. Repository handles are resolved through the
+//! trusted in-memory `RepositoryRegistry`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use lore_revision::interface::{LoreEventCallback, LoreGlobalArgs};
 use sourcelab_domain::lore::{
-    ChangeEntry, ChangeKind, FileContent, HistoryPage, HistoryQuery, LoreIntegrationError,
-    LoreRepositoryId, LoreRepositoryService, LoreRevisionId, RepositoryHandle, RepositoryInfo,
-    RepositoryLocation, RepositoryPath, Revision, RevisionSelector, TreeEntry, TreeEntryKind,
-    TreeListing,
+    ChangeSet, FileContent, HistoryPage, HistoryQuery, LoreIntegrationError, LoreRepositoryId,
+    LoreRepositoryService, LoreRevisionId, RepositoryHandle, RepositoryInfo, RepositoryLocation,
+    RepositoryPath, Revision, RevisionSelector, TreeEntry, TreeEntryKind, TreeListing,
 };
-use tokio::sync::Mutex;
-use tokio::time::timeout;
-use tracing::{debug, error, info, warn};
+use tokio::sync::Semaphore;
+use tracing::{debug, warn};
 
-use crate::error::LoreAdapterError;
-use crate::event_collector::EventCollector;
+use crate::config::LoreCliConfig;
+use crate::events::ParsedEvents;
+use crate::registry::RepositoryRegistry;
+use crate::runner::{CliError, CliRunner};
 use crate::version::LoreVersionInfo;
 
-/// Default timeout for Lore operations (30 seconds).
-const DEFAULT_OPERATION_TIMEOUT: Duration = Duration::from_secs(30);
+/// Maximum bytes allowed for file content retrieval (64 MiB).
+const MAX_FILE_CONTENT_BYTES: usize = 64 * 1024 * 1024;
 
-/// Default timeout for repository creation (60 seconds).
-const CREATE_REPOSITORY_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// Default timeout for integrity verification (120 seconds).
-const VERIFY_INTEGRITY_TIMEOUT: Duration = Duration::from_secs(120);
-
-/// Configuration for the Lore adapter.
-#[derive(Debug, Clone)]
-pub struct LoreAdapterConfig {
-    /// Default timeout for operations.
-    pub operation_timeout: Duration,
-    /// Timeout for repository creation.
-    pub create_timeout: Duration,
-    /// Timeout for integrity verification.
-    pub verify_timeout: Duration,
-    /// Maximum number of concurrent operations.
-    pub max_concurrent_ops: usize,
+/// The Lore CLI adapter implementing `LoreRepositoryService`.
+pub struct LoreCliAdapter {
+    runner: CliRunner,
+    registry: RepositoryRegistry,
+    semaphore: Arc<Semaphore>,
+    version: LoreVersionInfo,
 }
 
-impl Default for LoreAdapterConfig {
-    fn default() -> Self {
-        Self {
-            operation_timeout: DEFAULT_OPERATION_TIMEOUT,
-            create_timeout: CREATE_REPOSITORY_TIMEOUT,
-            verify_timeout: VERIFY_INTEGRITY_TIMEOUT,
-            max_concurrent_ops: 4,
-        }
-    }
-}
-
-/// The SourceLab Lore adapter implementing `LoreRepositoryService`.
-///
-/// This adapter wraps Lore's async Rust API and provides:
-/// - Typed error mapping
-/// - Cancellation support
-/// - Timeout enforcement
-/// - Event collection
-/// - Version compatibility checks
-pub struct LoreAdapter {
-    /// Adapter configuration.
-    config: LoreAdapterConfig,
-    /// Shared state for the adapter.
-    state: Arc<Mutex<AdapterState>>,
-}
-
-/// Internal adapter state.
-struct AdapterState {
-    /// Whether the adapter has been initialized.
-    initialized: bool,
-    /// Version information.
-    version_info: LoreVersionInfo,
-}
-
-impl LoreAdapter {
-    /// Creates a new Lore adapter with the given configuration.
+impl LoreCliAdapter {
+    /// Creates a new adapter after verifying the binary version.
     ///
     /// # Errors
     ///
-    /// Returns `LoreAdapterError` if initialization fails.
-    pub fn new(config: LoreAdapterConfig) -> Result<Self, LoreAdapterError> {
-        let version_info = LoreVersionInfo::current();
-        version_info.check_compatibility()?;
+    /// Returns `Err` if the binary cannot be located, the version cannot
+    /// be parsed, or the version is incompatible.
+    pub async fn new(config: LoreCliConfig) -> Result<Self, LoreIntegrationError> {
+        let runner = CliRunner::new(config.clone());
+        let version = Self::probe_version(&runner, &config).await?;
+        debug!(version = %version.full_version, "Lore CLI adapter initialized");
 
-        info!(
-            version = %version_info.library_version,
-            "Lore adapter created"
-        );
-
+        let semaphore = Arc::new(Semaphore::new(config.max_concurrent_ops));
         Ok(Self {
-            config,
-            state: Arc::new(Mutex::new(AdapterState {
-                initialized: true,
-                version_info,
-            })),
+            runner,
+            registry: RepositoryRegistry::new(),
+            semaphore,
+            version,
         })
     }
 
-    /// Creates a new Lore adapter with default configuration.
-    ///
-    /// # Errors
-    ///
-    /// Returns `LoreAdapterError` if initialization fails.
-    pub fn with_defaults() -> Result<Self, LoreAdapterError> {
-        Self::new(LoreAdapterConfig::default())
-    }
+    /// Probes the binary version and checks compatibility.
+    async fn probe_version(
+        runner: &CliRunner,
+        config: &LoreCliConfig,
+    ) -> Result<LoreVersionInfo, LoreIntegrationError> {
+        let output = runner
+            .run(Path::new("."), &["--version"], Duration::from_secs(5))
+            .await
+            .map_err(|e| {
+                warn!("Failed to probe lore version: {e}");
+                LoreIntegrationError::IncompatibleVersion
+            })?;
 
-    /// Returns the version information for the linked Lore library.
-    #[must_use]
-    pub fn version_info(&self) -> LoreVersionInfo {
-        self.state
-            .blocking_lock()
-            .version_info
-            .clone()
-    }
+        let version_str = &output.stdout;
+        let version = LoreVersionInfo::parse(version_str).map_err(|e| {
+            warn!("Failed to parse lore version '{version_str}': {e}");
+            LoreIntegrationError::IncompatibleVersion
+        })?;
 
-    /// Returns true if the adapter is initialized and ready.
-    #[must_use]
-    pub fn is_ready(&self) -> bool {
-        self.state
-            .blocking_lock()
-            .initialized
-    }
-
-    /// Shuts down the Lore adapter, cleaning up resources.
-    ///
-    /// This should be called when the adapter is no longer needed.
-    pub fn shutdown(&self) {
-        info!("Shutting down Lore adapter");
-        lore::shutdown();
-    }
-
-    /// Creates default global args for a Lore operation.
-    fn global_args(repository_path: &Path) -> LoreGlobalArgs {
-        LoreGlobalArgs {
-            repository_path: lore_revision::interface::LoreString::from_path(repository_path),
-            ..Default::default()
+        if !version.is_compatible(&config.minimum_version) {
+            warn!(
+                detected = %version.full_version,
+                minimum = %config.minimum_version,
+                "Lore version is incompatible"
+            );
+            return Err(LoreIntegrationError::IncompatibleVersion);
         }
+
+        Ok(version)
     }
 
-    /// Executes an operation with timeout and cancellation support.
-    async fn execute_with_timeout<F, T>(
-        &self,
-        operation_name: &str,
-        timeout_duration: Duration,
-        operation: F,
-    ) -> Result<T, LoreAdapterError>
-    where
-        F: std::future::Future<Output = Result<T, LoreAdapterError>> + Send,
-        T: Send,
-    {
-        debug!(operation = operation_name, "Executing Lore operation");
+    /// Returns the detected Lore version.
+    #[must_use]
+    pub fn version(&self) -> &LoreVersionInfo {
+        &self.version
+    }
 
-        match timeout(timeout_duration, operation).await {
-            Ok(result) => result,
-            Err(_) => {
-                warn!(
-                    operation = operation_name,
-                    timeout_secs = timeout_duration.as_secs(),
-                    "Lore operation timed out"
-                );
-                Err(LoreAdapterError::Timeout(timeout_duration))
+    /// Returns the repository registry.
+    #[must_use]
+    pub fn registry(&self) -> &RepositoryRegistry {
+        &self.registry
+    }
+
+    /// Resolves a `RepositoryLocation` to a filesystem path using the config.
+    fn resolve_path(config: &LoreCliConfig, location: &RepositoryLocation) -> PathBuf {
+        config.repository_path(&location.storage_id.to_string())
+    }
+
+    /// Maps a CLI error to `LoreIntegrationError`.
+    fn map_cli_error(err: CliError) -> LoreIntegrationError {
+        match err {
+            CliError::Timeout(d) => {
+                warn!(timeout_secs = d.as_secs(), "Lore operation timed out");
+                LoreIntegrationError::RepositoryBusy
+            }
+            CliError::Spawn(e) => {
+                warn!("Failed to spawn lore binary: {e}");
+                LoreIntegrationError::Internal
+            }
+            CliError::ReadOutput(e) => {
+                warn!("Failed to read lore output: {e}");
+                LoreIntegrationError::Internal
+            }
+            CliError::Wait(e) => {
+                warn!("Failed waiting for lore process: {e}");
+                LoreIntegrationError::Internal
             }
         }
     }
 
-    /// Maps a Lore error code to a `LoreAdapterError`.
-    fn map_error_code(code: i32) -> LoreAdapterError {
-        LoreAdapterError::from(code)
+    /// Validates a command completed successfully and returns parsed events.
+    fn require_success(exit_code: i32, parsed: &ParsedEvents) -> Result<(), LoreIntegrationError> {
+        if exit_code == 2 {
+            return Err(LoreIntegrationError::InvalidRepositoryPath);
+        }
+        let complete = parsed.command_complete().ok_or_else(|| {
+            warn!("No complete event in lore output");
+            LoreIntegrationError::Internal
+        })?;
+        if complete.status != 0 {
+            warn!(
+                status = complete.status,
+                error = %complete.error.message,
+                "Lore command failed"
+            );
+            return Err(Self::map_status(complete.status));
+        }
+        Ok(())
     }
 
-    /// Validates a repository handle and extracts the path.
-    fn validate_repository(
-        &self,
-        _repository: &RepositoryHandle,
-    ) -> Result<String, LoreIntegrationError> {
-        // For now, we'll use the repository ID as the path
-        // In a real implementation, this would look up the path from storage
-        Ok(_repository.repository_id.as_str().to_string())
+    /// Maps a lore status code to a domain error.
+    fn map_status(status: i32) -> LoreIntegrationError {
+        match status {
+            1 => LoreIntegrationError::InvalidRepositoryPath,
+            2 => LoreIntegrationError::RepositoryNotFound,
+            3 => LoreIntegrationError::RepositoryNotFound,
+            _ => LoreIntegrationError::Internal,
+        }
     }
 }
 
-impl LoreRepositoryService for LoreAdapter {
+impl LoreRepositoryService for LoreCliAdapter {
     async fn create_repository(
         &self,
         location: RepositoryLocation,
     ) -> Result<RepositoryInfo, LoreIntegrationError> {
-        let repository_path = Path::new(location.storage_id.as_str());
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| LoreIntegrationError::RepositoryBusy)?;
 
-        self.execute_with_timeout(
-            "create_repository",
-            self.config.create_timeout,
-            async move {
-                let globals = Self::global_args(repository_path);
-                let collector = EventCollector::new();
-                let callback = collector.callback();
+        let repo_url = format!("lore://localhost/{}", location.repository_id.as_str());
+        let storage_path = Self::resolve_path(self.runner.config(), &location);
 
-                let args = lore::repository::LoreRepositoryCreateArgs {
-                    repository_url: lore_revision::interface::LoreString::from_path(repository_path),
-                    description: Default::default(),
-                    id: Default::default(),
-                    use_shared_store: 0,
-                    shared_store_path: Default::default(),
-                };
+        // Ensure the storage directory exists for create
+        tokio::fs::create_dir_all(&storage_path)
+            .await
+            .map_err(|e| {
+                warn!("Failed to create storage dir: {e}");
+                LoreIntegrationError::StorageFailure
+            })?;
 
-                let status = lore::repository::create(globals, args, callback).await;
+        let output = self
+            .runner
+            .run(
+                &storage_path,
+                &["repository", "create", &repo_url],
+                self.runner.config().create_timeout,
+            )
+            .await
+            .map_err(Self::map_cli_error)?;
 
-                if status != 0 {
-                    return Err(Self::map_error_code(status).into());
-                }
+        let parsed = ParsedEvents::from_stdout(&output.stdout);
+        Self::require_success(output.exit_code, &parsed)?;
 
-                Ok(RepositoryInfo {
-                    handle: RepositoryHandle {
-                        repository_id: LoreRepositoryId::new(
-                            location.repository_id.to_string(),
-                        ),
-                    },
-                    integration_version: LoreVersionInfo::library_version(),
-                })
-            },
-        )
-        .await?
+        let _create_data: crate::events::RepositoryCreateData =
+            parsed.event_as("repositoryCreate").ok_or_else(|| {
+                warn!("Missing repositoryCreate event");
+                LoreIntegrationError::Internal
+            })?;
+
+        let handle = RepositoryHandle {
+            repository_id: LoreRepositoryId::new(location.repository_id.to_string()),
+        };
+
+        self.registry.register(&handle, storage_path).await;
+
+        Ok(RepositoryInfo {
+            handle,
+            integration_version: self.version.full_version.clone(),
+        })
     }
 
     async fn open_repository(
         &self,
         location: RepositoryLocation,
     ) -> Result<RepositoryHandle, LoreIntegrationError> {
-        let repository_path = Path::new(location.storage_id.as_str());
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| LoreIntegrationError::RepositoryBusy)?;
 
-        self.execute_with_timeout(
-            "open_repository",
-            self.config.operation_timeout,
-            async move {
-                // Opening a repository in Lore is implicit - just verify it exists
-                if !repository_path.exists() {
-                    return Err(LoreIntegrationError::RepositoryNotFound);
-                }
+        let storage_path = Self::resolve_path(self.runner.config(), &location);
 
-                // Return the handle with the repository ID
-                Ok(RepositoryHandle {
-                    repository_id: LoreRepositoryId::new(
-                        location.repository_id.to_string(),
-                    ),
-                })
-            },
-        )
-        .await?
+        // Validate the repository exists by running dump
+        let output = self
+            .runner
+            .run(
+                &storage_path,
+                &["repository", "dump"],
+                self.runner.config().operation_timeout,
+            )
+            .await
+            .map_err(Self::map_cli_error)?;
+
+        let parsed = ParsedEvents::from_stdout(&output.stdout);
+        Self::require_success(output.exit_code, &parsed)?;
+
+        let handle = RepositoryHandle {
+            repository_id: LoreRepositoryId::new(location.repository_id.to_string()),
+        };
+
+        self.registry.register(&handle, storage_path).await;
+
+        Ok(handle)
     }
 
     async fn validate_repository(
         &self,
         repository: RepositoryHandle,
     ) -> Result<(), LoreIntegrationError> {
-        let repository_path = self.validate_repository(&repository)?;
-        let path = Path::new(&repository_path);
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| LoreIntegrationError::RepositoryBusy)?;
 
-        self.execute_with_timeout(
-            "validate_repository",
-            self.config.verify_timeout,
-            async move {
-                let globals = Self::global_args(path);
-                let collector = EventCollector::new();
-                let callback = collector.callback();
+        let repo_path = self.registry.resolve(&repository).await?;
 
-                let args = lore::repository::LoreRepositoryVerifyStateArgs {
-                    path: Default::default(),
-                    heal: 0,
-                };
+        let output = self
+            .runner
+            .run(
+                &repo_path,
+                &["repository", "verify"],
+                self.runner.config().verify_timeout,
+            )
+            .await
+            .map_err(Self::map_cli_error)?;
 
-                let status = lore::repository::verify_state(globals, args, callback).await;
+        let parsed = ParsedEvents::from_stdout(&output.stdout);
+        Self::require_success(output.exit_code, &parsed)?;
 
-                if status != 0 {
-                    return Err(Self::map_error_code(status).into());
-                }
-
-                Ok(())
-            },
-        )
-        .await?
+        Ok(())
     }
 
     async fn history(
@@ -288,53 +276,53 @@ impl LoreRepositoryService for LoreAdapter {
         repository: RepositoryHandle,
         query: HistoryQuery,
     ) -> Result<HistoryPage, LoreIntegrationError> {
-        let repository_path = self.validate_repository(&repository)?;
-        let path = Path::new(&repository_path);
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| LoreIntegrationError::RepositoryBusy)?;
 
-        self.execute_with_timeout(
-            "history",
-            self.config.operation_timeout,
-            async move {
-                let globals = Self::global_args(path);
-                let collector = EventCollector::new();
-                let callback = collector.callback();
+        let repo_path = self.registry.resolve(&repository).await?;
 
-                let args = lore::revision::LoreRevisionHistoryArgs {
-                    revision: Default::default(),
-                    branch: Default::default(),
-                    date: 0,
-                    length: query.limit,
-                    only_branch: 0,
-                };
+        let limit_str = query.limit.to_string();
+        let mut args = vec!["history"];
+        if query.limit > 0 {
+            args.push(&limit_str);
+        }
 
-                let status = lore::revision::history(globals, args, callback).await;
+        let output = self
+            .runner
+            .run(&repo_path, &args, self.runner.config().operation_timeout)
+            .await
+            .map_err(Self::map_cli_error)?;
 
-                if status != 0 {
-                    return Err(Self::map_error_code(status).into());
-                }
+        let parsed = ParsedEvents::from_stdout(&output.stdout);
+        Self::require_success(output.exit_code, &parsed)?;
 
-                // Parse events to build history page
-                let events = collector.events();
-                let mut revisions = Vec::new();
+        let entries: Vec<crate::events::RevisionHistoryEntryData> = parsed
+            .events_with_tag("revisionHistoryEntry")
+            .iter()
+            .filter_map(|e| serde_json::from_value(e.data.clone()).ok())
+            .collect();
 
-                for event in &events {
-                    if let Some(message) = &event.message {
-                        // Parse revision info from event messages
-                        // In a real implementation, we'd parse the actual event data
-                        revisions.push(Revision {
-                            id: LoreRevisionId::new(message.clone()),
-                            summary: String::new(),
-                        });
-                    }
-                }
+        let revisions: Vec<Revision> = entries
+            .iter()
+            .map(|e| Revision {
+                id: LoreRevisionId::new(e.revision.clone()),
+                summary: String::new(),
+            })
+            .collect();
 
-                Ok(HistoryPage {
-                    revisions,
-                    next_cursor: None,
-                })
-            },
-        )
-        .await?
+        let next_cursor = if revisions.len() == query.limit as usize {
+            revisions.last().map(|r| r.id.clone())
+        } else {
+            None
+        };
+
+        Ok(HistoryPage {
+            revisions,
+            next_cursor,
+        })
     }
 
     async fn revision(
@@ -342,49 +330,42 @@ impl LoreRepositoryService for LoreAdapter {
         repository: RepositoryHandle,
         selector: RevisionSelector,
     ) -> Result<Revision, LoreIntegrationError> {
-        let repository_path = self.validate_repository(&repository)?;
-        let path = Path::new(&repository_path);
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| LoreIntegrationError::RepositoryBusy)?;
 
-        let revision_ref = match &selector {
-            RevisionSelector::Revision(id) => id.as_str().to_string(),
-            RevisionSelector::Branch(branch) => branch.clone(),
+        let repo_path = self.registry.resolve(&repository).await?;
+
+        // Branch selectors: run dump without --revision (current state).
+        // Revision selectors: pass the actual hash.
+        let args = match &selector {
+            RevisionSelector::Branch(_) => vec!["repository", "dump"],
+            RevisionSelector::Revision(id) => {
+                vec!["repository", "dump", "--revision", id.as_str()]
+            }
         };
 
-        self.execute_with_timeout(
-            "revision",
-            self.config.operation_timeout,
-            async move {
-                let globals = Self::global_args(path);
-                let collector = EventCollector::new();
-                let callback = collector.callback();
+        let output = self
+            .runner
+            .run(&repo_path, &args, self.runner.config().operation_timeout)
+            .await
+            .map_err(Self::map_cli_error)?;
 
-                let args = lore::revision::LoreRevisionInfoArgs {
-                    revision: lore_revision::interface::LoreString::from_str(&revision_ref),
-                    delta: 0,
-                    metadata: 0,
-                };
+        let parsed = ParsedEvents::from_stdout(&output.stdout);
+        Self::require_success(output.exit_code, &parsed)?;
 
-                let status = lore::revision::info(globals, args, callback).await;
+        let dump_data: crate::events::RepositoryStateDumpData =
+            parsed.event_as("repositoryStateDump").ok_or_else(|| {
+                warn!("Missing repositoryStateDump event");
+                LoreIntegrationError::Internal
+            })?;
 
-                if status != 0 {
-                    return Err(Self::map_error_code(status).into());
-                }
-
-                // Parse events to get revision info
-                let events = collector.events();
-                let summary = events
-                    .iter()
-                    .find(|e| e.event_type == "RevisionInfo")
-                    .and_then(|e| e.message.clone())
-                    .unwrap_or_default();
-
-                Ok(Revision {
-                    id: LoreRevisionId::new(revision_ref),
-                    summary,
-                })
-            },
-        )
-        .await?
+        Ok(Revision {
+            id: LoreRevisionId::new(dump_data.revision),
+            summary: String::new(),
+        })
     }
 
     async fn tree(
@@ -393,278 +374,164 @@ impl LoreRepositoryService for LoreAdapter {
         selector: RevisionSelector,
         _path: RepositoryPath,
     ) -> Result<TreeListing, LoreIntegrationError> {
-        let repository_path = self.validate_repository(&repository)?;
-        let path = Path::new(&repository_path);
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| LoreIntegrationError::RepositoryBusy)?;
 
-        let revision_ref = match &selector {
-            RevisionSelector::Revision(id) => id.as_str().to_string(),
-            RevisionSelector::Branch(branch) => branch.clone(),
+        let repo_path = self.registry.resolve(&repository).await?;
+
+        // Branch selectors: run dump without --revision (current state).
+        // Revision selectors: pass the actual hash.
+        let args = match &selector {
+            RevisionSelector::Branch(_) => vec!["repository", "dump"],
+            RevisionSelector::Revision(id) => {
+                vec!["repository", "dump", "--revision", id.as_str()]
+            }
         };
 
-        self.execute_with_timeout(
-            "tree",
-            self.config.operation_timeout,
-            async move {
-                let globals = Self::global_args(path);
-                let collector = EventCollector::new();
-                let callback = collector.callback();
+        let output = self
+            .runner
+            .run(&repo_path, &args, self.runner.config().operation_timeout)
+            .await
+            .map_err(Self::map_cli_error)?;
 
-                // Use revision info with delta to get file listing
-                let args = lore::revision::LoreRevisionInfoArgs {
-                    revision: lore_revision::interface::LoreString::from_str(&revision_ref),
-                    delta: 1, // Enable delta to get file changes
-                    metadata: 0,
+        let parsed = ParsedEvents::from_stdout(&output.stdout);
+        Self::require_success(output.exit_code, &parsed)?;
+
+        let nodes: Vec<crate::events::RepositoryStateDumpNodeData> = parsed
+            .events_with_tag("repositoryStateDumpNode")
+            .iter()
+            .filter_map(|e| serde_json::from_value(e.data.clone()).ok())
+            .collect();
+
+        let entries: Vec<TreeEntry> = nodes
+            .iter()
+            .filter_map(|node| {
+                let kind = if node.mode & 0o040000 != 0 {
+                    TreeEntryKind::Directory
+                } else {
+                    TreeEntryKind::File
                 };
+                let path = RepositoryPath::parse(&node.name).ok()?;
+                Some(TreeEntry { path, kind })
+            })
+            .collect();
 
-                let status = lore::revision::info(globals, args, callback).await;
-
-                if status != 0 {
-                    return Err(Self::map_error_code(status).into());
-                }
-
-                // Parse events to build tree listing
-                let events = collector.events();
-                let mut entries = Vec::new();
-
-                for event in &events {
-                    if let Some(message) = &event.message {
-                        // Parse tree entry from event
-                        // In a real implementation, we'd parse the actual event data
-                        entries.push(TreeEntry {
-                            path: RepositoryPath::parse(message)
-                                .unwrap_or_else(|_| RepositoryPath::parse(".").unwrap()),
-                            kind: TreeEntryKind::File,
-                        });
-                    }
-                }
-
-                Ok(TreeListing { entries })
-            },
-        )
-        .await?
+        Ok(TreeListing { entries })
     }
 
     async fn file(
         &self,
         repository: RepositoryHandle,
-        selector: RevisionSelector,
+        _selector: RevisionSelector,
         file_path: RepositoryPath,
     ) -> Result<FileContent, LoreIntegrationError> {
-        let repository_path = self.validate_repository(&repository)?;
-        let path = Path::new(&repository_path);
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| LoreIntegrationError::RepositoryBusy)?;
 
-        let revision_ref = match &selector {
-            RevisionSelector::Revision(id) => id.as_str().to_string(),
-            RevisionSelector::Branch(branch) => branch.clone(),
-        };
+        let repo_path = self.registry.resolve(&repository).await?;
 
-        self.execute_with_timeout(
-            "file",
-            self.config.operation_timeout,
-            async move {
-                let globals = Self::global_args(path);
-                let collector = EventCollector::new();
-                let callback = collector.callback();
+        // Create a temporary output file within the repo directory.
+        // The `file write --output` path must be relative to CWD (the repo root).
+        let tmp_name = format!(".sourcelab-tmp-{}.txt", uuid::Uuid::new_v4());
+        let output_abs = repo_path.join(&tmp_name);
 
-                let args = lore::file::LoreFileDumpArgs {
-                    address: Default::default(),
-                    path: lore_revision::interface::LoreString::from_str(file_path.as_str()),
-                };
+        let result = async {
+            let output = self
+                .runner
+                .run_cwd_only(
+                    &repo_path,
+                    &[
+                        "file",
+                        "write",
+                        "--path",
+                        file_path.as_str(),
+                        "--output",
+                        &tmp_name,
+                    ],
+                    self.runner.config().operation_timeout,
+                )
+                .await
+                .map_err(Self::map_cli_error)?;
 
-                let status = lore::file::dump(globals, args, callback).await;
+            let parsed = ParsedEvents::from_stdout(&output.stdout);
+            Self::require_success(output.exit_code, &parsed)?;
 
-                if status != 0 {
-                    return Err(Self::map_error_code(status).into());
-                }
+            // Read the output file
+            let bytes = tokio::fs::read(&output_abs).await.map_err(|e| {
+                warn!("Failed to read output file: {e}");
+                LoreIntegrationError::StorageFailure
+            })?;
 
-                // Parse events to get file content
-                let events = collector.events();
-                let content = events
-                    .iter()
-                    .find(|e| e.event_type == "FileContent")
-                    .and_then(|e| e.message.clone())
-                    .unwrap_or_default();
+            Ok::<_, LoreIntegrationError>(bytes)
+        }
+        .await;
 
-                // Determine if content is binary by checking for null bytes
-                let bytes = content.into_bytes();
-                let is_binary = bytes.contains(&0);
+        // Always clean up the temp file
+        let _ = tokio::fs::remove_file(&output_abs).await;
 
-                Ok(FileContent { bytes, is_binary })
-            },
-        )
-        .await?
+        let bytes = result?;
+        if bytes.len() > MAX_FILE_CONTENT_BYTES {
+            return Err(LoreIntegrationError::ResourceLimitExceeded);
+        }
+
+        let is_binary = bytes.contains(&0);
+        Ok(FileContent { bytes, is_binary })
     }
 
     async fn compare(
         &self,
-        repository: RepositoryHandle,
-        base: RevisionSelector,
-        head: RevisionSelector,
-    ) -> Result<sourcelab_domain::lore::ChangeSet, LoreIntegrationError> {
-        let repository_path = self.validate_repository(&repository)?;
-        let path = Path::new(&repository_path);
-
-        let base_ref = match &base {
-            RevisionSelector::Revision(id) => id.as_str().to_string(),
-            RevisionSelector::Branch(branch) => branch.clone(),
-        };
-
-        let head_ref = match &head {
-            RevisionSelector::Revision(id) => id.as_str().to_string(),
-            RevisionSelector::Branch(branch) => branch.clone(),
-        };
-
-        self.execute_with_timeout(
-            "compare",
-            self.config.operation_timeout,
-            async move {
-                let globals = Self::global_args(path);
-                let collector = EventCollector::new();
-                let callback = collector.callback();
-
-                let args = lore::revision::LoreRevisionDiffArgs {
-                    revision_source: lore_revision::interface::LoreString::from_str(&base_ref),
-                    revision_target: lore_revision::interface::LoreString::from_str(&head_ref),
-                    paths: Default::default(),
-                };
-
-                let status = lore::revision::diff(globals, args, callback).await;
-
-                if status != 0 {
-                    return Err(Self::map_error_code(status).into());
-                }
-
-                // Parse events to build change set
-                let events = collector.events();
-                let mut entries = Vec::new();
-
-                for event in &events {
-                    if let Some(message) = &event.message {
-                        // Parse diff entry from event
-                        // In a real implementation, we'd parse the actual event data
-                        entries.push(ChangeEntry {
-                            path: RepositoryPath::parse(message)
-                                .unwrap_or_else(|_| RepositoryPath::parse(".").unwrap()),
-                            kind: ChangeKind::Modified,
-                        });
-                    }
-                }
-
-                Ok(sourcelab_domain::lore::ChangeSet { entries })
-            },
-        )
-        .await?
+        _repository: RepositoryHandle,
+        _base: RevisionSelector,
+        _head: RevisionSelector,
+    ) -> Result<ChangeSet, LoreIntegrationError> {
+        Err(LoreIntegrationError::UnsupportedOperation)
     }
 
     async fn verify_integrity(
         &self,
         repository: RepositoryHandle,
     ) -> Result<(), LoreIntegrationError> {
-        let repository_path = self.validate_repository(&repository)?;
-        let path = Path::new(&repository_path);
-
-        self.execute_with_timeout(
-            "verify_integrity",
-            self.config.verify_timeout,
-            async move {
-                let globals = Self::global_args(path);
-                let collector = EventCollector::new();
-                let callback = collector.callback();
-
-                let args = lore::repository::LoreRepositoryVerifyStateArgs {
-                    path: Default::default(),
-                    heal: 0,
-                };
-
-                let status = lore::repository::verify_state(globals, args, callback).await;
-
-                if status != 0 {
-                    return Err(Self::map_error_code(status).into());
-                }
-
-                // Check for error events
-                if collector.has_errors() {
-                    let errors = collector.error_messages();
-                    return Err(LoreIntegrationError::IntegrityFailure);
-                }
-
-                Ok(())
-            },
-        )
-        .await?
+        self.validate_repository(repository).await
     }
 
     async fn delete_repository(
         &self,
         repository: RepositoryHandle,
     ) -> Result<(), LoreIntegrationError> {
-        let repository_path = self.validate_repository(&repository)?;
-        let path = Path::new(&repository_path);
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| LoreIntegrationError::RepositoryBusy)?;
 
-        self.execute_with_timeout(
-            "delete_repository",
-            self.config.operation_timeout,
-            async move {
-                let globals = Self::global_args(path);
-                let collector = EventCollector::new();
-                let callback = collector.callback();
+        let repo_path = self.registry.resolve(&repository).await?;
 
-                let args = lore::repository::LoreRepositoryDeleteArgs {
-                    repository_url: lore_revision::interface::LoreString::from_path(path),
-                };
+        let output = self
+            .runner
+            .run(
+                &repo_path,
+                &["repository", "delete", "lore://localhost/placeholder"],
+                self.runner.config().operation_timeout,
+            )
+            .await
+            .map_err(Self::map_cli_error)?;
 
-                let status = lore::repository::delete(globals, args, callback).await;
+        let parsed = ParsedEvents::from_stdout(&output.stdout);
 
-                if status != 0 {
-                    return Err(Self::map_error_code(status).into());
-                }
-
-                Ok(())
-            },
-        )
-        .await?
-    }
-}
-
-impl Drop for LoreAdapter {
-    fn drop(&mut self) {
-        if self.state.blocking_lock().initialized {
-            debug!("LoreAdapter dropped, cleaning up");
-            // Don't call lore::shutdown() here as it might be called from other threads
-            // The shutdown should be explicit via the shutdown() method
+        if output.exit_code == 0
+            && let Some(complete) = parsed.command_complete()
+            && complete.status == 0
+        {
+            self.registry.unregister(&repository).await;
+            return Ok(());
         }
-    }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_adapter_creation() {
-        let adapter = LoreAdapter::with_defaults();
-        assert!(adapter.is_ok());
-    }
-
-    #[test]
-    fn test_adapter_config_default() {
-        let config = LoreAdapterConfig::default();
-        assert_eq!(config.operation_timeout, DEFAULT_OPERATION_TIMEOUT);
-        assert_eq!(config.create_timeout, CREATE_REPOSITORY_TIMEOUT);
-        assert_eq!(config.verify_timeout, VERIFY_INTEGRITY_TIMEOUT);
-        assert_eq!(config.max_concurrent_ops, 4);
-    }
-
-    #[test]
-    fn test_adapter_version_info() {
-        let adapter = LoreAdapter::with_defaults().unwrap();
-        let version = adapter.version_info();
-        assert!(!version.library_version.is_empty());
-    }
-
-    #[test]
-    fn test_adapter_ready_state() {
-        let adapter = LoreAdapter::with_defaults().unwrap();
-        assert!(adapter.is_ready());
+        Err(LoreIntegrationError::UnsupportedOperation)
     }
 }
