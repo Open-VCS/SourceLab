@@ -336,9 +336,6 @@ pub async fn list_user_issues(
     let service = IssueService::new(&state.database);
     let issues = service.list_for_user(caller_id).await?;
 
-    let responses: Vec<IssueResponse> = issues
-        .into_iter()
-        .map(IssueResponse::from)
-        .collect();
+    let responses: Vec<IssueResponse> = issues.into_iter().map(IssueResponse::from).collect();
     Ok(HttpResponse::Ok().json(responses))
 }

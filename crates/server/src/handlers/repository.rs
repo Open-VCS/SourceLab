@@ -226,7 +226,6 @@ pub async fn delete_repository(
     Ok(HttpResponse::NoContent().finish())
 }
 
-
 /// List repositories the authenticated user has access to.
 ///
 /// Requires a valid session cookie.

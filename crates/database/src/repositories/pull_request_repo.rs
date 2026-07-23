@@ -21,7 +21,10 @@ impl<'a> PullRequestRepository<'a> {
     }
 
     /// List all pull requests for a repository, ordered by creation date (newest first).
-    pub async fn list_by_repository(&self, repository_id: RepositoryId) -> Result<Vec<PullRequest>> {
+    pub async fn list_by_repository(
+        &self,
+        repository_id: RepositoryId,
+    ) -> Result<Vec<PullRequest>> {
         let models = pull_request::Entity::find()
             .filter(pull_request::Column::RepositoryId.eq(repository_id.as_uuid().to_string()))
             .order_by_desc(pull_request::Column::CreatedAt)

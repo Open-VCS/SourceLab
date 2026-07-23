@@ -275,10 +275,7 @@ impl LoreCommandResult {
 
     /// Whether the command succeeded (exit 0 + first complete with status 0).
     pub fn is_success(&self) -> bool {
-        self.exit_code == 0
-            && self
-                .command_complete()
-                .is_some_and(|c| c.status == 0)
+        self.exit_code == 0 && self.command_complete().is_some_and(|c| c.status == 0)
     }
 
     /// All events with the given tag name.
@@ -457,10 +454,16 @@ fn baseline_binary_accepts_json_flag() {
     // Every line of stdout should be valid JSON
     for line in dump.stdout.lines().filter(|l| !l.trim().is_empty()) {
         let parsed: Result<serde_json::Value, _> = serde_json::from_str(line);
-        assert!(parsed.is_ok(), "Every stdout line should be valid JSON: {line}");
+        assert!(
+            parsed.is_ok(),
+            "Every stdout line should be valid JSON: {line}"
+        );
     }
 
-    assert!(!dump.events.is_empty(), "Should produce at least one NDJSON event");
+    assert!(
+        !dump.events.is_empty(),
+        "Should produce at least one NDJSON event"
+    );
 
     let complete = dump.complete_event();
     assert!(complete.is_some(), "Must have a terminal 'complete' event");
@@ -518,10 +521,7 @@ fn repository_dump_success_on_empty_repo() {
     assert!(!begins.is_empty(), "Must emit 'repositoryDumpBegin'");
 
     let state_dumps = dump.events_with_tag("repositoryStateDump");
-    assert!(
-        !state_dumps.is_empty(),
-        "Must emit 'repositoryStateDump'"
-    );
+    assert!(!state_dumps.is_empty(), "Must emit 'repositoryStateDump'");
 
     let state_data: RepositoryStateDumpData = dump
         .event_as("repositoryStateDump")
@@ -544,12 +544,8 @@ fn repository_dump_after_commit() {
     let runner = LoreCliRunner::discover();
     let (_create, _tmp, repo_path) = runner.create_disposable();
 
-    let commit = runner.stage_and_commit(
-        &repo_path,
-        "testfile.txt",
-        "hello world",
-        "initial commit",
-    );
+    let commit =
+        runner.stage_and_commit(&repo_path, "testfile.txt", "hello world", "initial commit");
     assert!(commit.is_success(), "commit must succeed");
 
     let dump = runner.run(&repo_path, &["repository", "dump"]);
@@ -560,7 +556,10 @@ fn repository_dump_after_commit() {
         .expect("repositoryStateDump must parse");
 
     assert_eq!(state_data.revisionNumber, 1);
-    assert!(state_data.treeSize > 0, "treeSize should be non-zero after commit");
+    assert!(
+        state_data.treeSize > 0,
+        "treeSize should be non-zero after commit"
+    );
     assert_ne!(
         state_data.revision,
         "0000000000000000000000000000000000000000000000000000000000000000"
@@ -613,12 +612,7 @@ fn history_after_commit() {
     let runner = LoreCliRunner::discover();
     let (_create, _tmp, repo_path) = runner.create_disposable();
 
-    let commit = runner.stage_and_commit(
-        &repo_path,
-        "testfile.txt",
-        "hello world",
-        "first commit",
-    );
+    let commit = runner.stage_and_commit(&repo_path, "testfile.txt", "hello world", "first commit");
     assert!(commit.is_success(), "commit must succeed");
 
     let history = runner.run(&repo_path, &["history"]);
@@ -645,7 +639,10 @@ fn history_after_commit() {
 
     // Metadata events accompany each entry
     let metadata_events = history.events_with_tag("metadata");
-    assert!(!metadata_events.is_empty(), "History entries should have metadata");
+    assert!(
+        !metadata_events.is_empty(),
+        "History entries should have metadata"
+    );
 }
 
 #[test]
@@ -661,7 +658,11 @@ fn history_with_length_limit() {
     assert_eq!(history.exit_code, 0, "history with length should exit 0");
 
     let entries = history.events_with_tag("revisionHistoryEntry");
-    assert_eq!(entries.len(), 1, "Length limit 1 should return exactly one entry");
+    assert_eq!(
+        entries.len(),
+        1,
+        "Length limit 1 should return exactly one entry"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -673,12 +674,8 @@ fn file_write_success_from_repo_cwd() {
     let runner = LoreCliRunner::discover();
     let (_create, _tmp, repo_path) = runner.create_disposable();
 
-    let commit = runner.stage_and_commit(
-        &repo_path,
-        "testfile.txt",
-        "hello world\n",
-        "add test file",
-    );
+    let commit =
+        runner.stage_and_commit(&repo_path, "testfile.txt", "hello world\n", "add test file");
     assert!(commit.is_success(), "commit must succeed");
 
     // file write resolves --path relative to CWD, so we must run from repo root.
@@ -707,7 +704,10 @@ fn file_write_success_from_repo_cwd() {
     assert_eq!(exit_code, 0, "file write should exit 0, stdout: {stdout}");
 
     let written = std::fs::read(&output_path).expect("Output file must exist");
-    assert_eq!(written, b"hello world\n", "Written content must match source");
+    assert_eq!(
+        written, b"hello world\n",
+        "Written content must match source"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -723,7 +723,10 @@ fn repository_delete_local() {
     assert!(repo_path.join(".lore").exists(), "Repo must have .lore dir");
 
     // Use `repository delete` with the local path
-    let result = runner.run(&repo_path, &["repository", "delete", "lore://localhost/test-repo"]);
+    let result = runner.run(
+        &repo_path,
+        &["repository", "delete", "lore://localhost/test-repo"],
+    );
 
     // The command may succeed or fail depending on offline mode.
     // Either way, we document the behavior.
@@ -745,10 +748,8 @@ fn dump_fails_on_nonexistent_repository() {
     let result = runner.run(repo_path, &["repository", "dump"]);
 
     // Should fail: either exit != 0 or complete status != 0
-    let has_failure = result.exit_code != 0
-        || result
-            .complete_event()
-            .is_some_and(|c| c.status != 0);
+    let has_failure =
+        result.exit_code != 0 || result.complete_event().is_some_and(|c| c.status != 0);
     assert!(
         has_failure,
         "dump on non-existent repo should fail: {:?}",
@@ -764,10 +765,8 @@ fn verify_fails_on_nonexistent_repository() {
 
     let result = runner.run(repo_path, &["repository", "verify"]);
 
-    let has_failure = result.exit_code != 0
-        || result
-            .complete_event()
-            .is_some_and(|c| c.status != 0);
+    let has_failure =
+        result.exit_code != 0 || result.complete_event().is_some_and(|c| c.status != 0);
     assert!(
         has_failure,
         "verify on non-existent repo should fail: {:?}",
@@ -787,13 +786,22 @@ fn commit_fails_when_nothing_staged() {
     let result = runner.run(&repo_path, &["commit", "empty commit"]);
 
     // Should fail with exit != 0 or complete.status != 0
-    assert_ne!(result.exit_code, 0, "commit with nothing staged should fail");
+    assert_ne!(
+        result.exit_code, 0,
+        "commit with nothing staged should fail"
+    );
 
     let complete = result
         .complete_event()
         .expect("Should have complete event on failure");
-    assert_ne!(complete.status, 0, "complete status should be non-zero on failure");
-    assert!(!complete.error.message.is_empty(), "Error message must be present");
+    assert_ne!(
+        complete.status, 0,
+        "complete status should be non-zero on failure"
+    );
+    assert!(
+        !complete.error.message.is_empty(),
+        "Error message must be present"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -829,7 +837,11 @@ NOT_VALID_JSON
 {"tagName":"log","data":{"level":"info","category":0,"timestamp":0,"location":"test","message":"ok"}}"#;
 
     let events = parse_ndjson(input);
-    assert_eq!(events.len(), 2, "Should parse 2 valid lines, skip the bad one");
+    assert_eq!(
+        events.len(),
+        2,
+        "Should parse 2 valid lines, skip the bad one"
+    );
     assert_eq!(events[0].tagName, "complete");
     assert_eq!(events[1].tagName, "log");
 }
@@ -851,10 +863,7 @@ fn every_successful_command_ends_with_complete_event() {
     let runner = LoreCliRunner::discover();
     let (_create, _tmp, repo_path) = runner.create_disposable();
 
-    let commands: Vec<Vec<&str>> = vec![
-        vec!["repository", "dump"],
-        vec!["repository", "verify"],
-    ];
+    let commands: Vec<Vec<&str>> = vec![vec!["repository", "dump"], vec!["repository", "verify"]];
 
     for cmd in &commands {
         let result = runner.run(&repo_path, cmd);
@@ -1015,12 +1024,7 @@ fn repository_dump_with_revision_flag() {
     let runner = LoreCliRunner::discover();
     let (_create, _tmp, repo_path) = runner.create_disposable();
 
-    let commit = runner.stage_and_commit(
-        &repo_path,
-        "testfile.txt",
-        "content",
-        "test commit",
-    );
+    let commit = runner.stage_and_commit(&repo_path, "testfile.txt", "content", "test commit");
     assert!(commit.is_success());
 
     // Extract the revision from the commit event
@@ -1031,12 +1035,7 @@ fn repository_dump_with_revision_flag() {
     // Dump with explicit revision
     let dump = runner.run(
         &repo_path,
-        &[
-            "repository",
-            "dump",
-            "--revision",
-            &rev_data.revision,
-        ],
+        &["repository", "dump", "--revision", &rev_data.revision],
     );
     assert_eq!(dump.exit_code, 0, "dump with --revision should exit 0");
 

@@ -23,8 +23,8 @@ pub fn domain_to_model(domain: &PullRequest) -> pull_request::Model {
 
 /// Convert a SeaORM entity model to a domain PullRequest.
 pub fn model_to_domain(model: &pull_request::Model) -> Result<PullRequest, String> {
-    let id =
-        uuid::Uuid::parse_str(&model.id).map_err(|e| format!("invalid pull request id UUID: {e}"))?;
+    let id = uuid::Uuid::parse_str(&model.id)
+        .map_err(|e| format!("invalid pull request id UUID: {e}"))?;
     let repo_id = uuid::Uuid::parse_str(&model.repository_id)
         .map_err(|e| format!("invalid repository id UUID: {e}"))?;
     let author_id = uuid::Uuid::parse_str(&model.author_id)

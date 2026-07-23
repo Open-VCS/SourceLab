@@ -9,9 +9,9 @@ pub mod health;
 pub mod id;
 pub mod identity;
 pub mod issues;
-pub mod pull_requests;
 pub mod lore;
 pub mod pagination;
+pub mod pull_requests;
 pub mod services;
 
 pub use access::{
@@ -24,7 +24,6 @@ pub use id::{
 };
 pub use identity::{Session, User};
 pub use issues::{Issue, IssueComment, IssueState};
-pub use pull_requests::{PullRequest, PullRequestState};
 pub use lore::{
     ChangeEntry, ChangeKind, ChangeSet, FileContent, HistoryPage, HistoryQuery,
     LoreIntegrationError, LoreRepositoryId, LoreRepositoryService, LoreRevisionId,
@@ -32,3 +31,4 @@ pub use lore::{
     RevisionSelector, TreeEntry, TreeEntryKind, TreeListing,
 };
 pub use pagination::{IssueFilterParams, PaginatedResponse, PaginationParams};
+pub use pull_requests::{PullRequest, PullRequestState};
