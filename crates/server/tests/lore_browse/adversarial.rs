@@ -5,9 +5,12 @@ use super::*;
 #[test]
 fn traversal_recorded() {
     let (_, cli_binary) = preflight_binaries();
+    let tmp = tempfile::TempDir::new().expect("create temp");
+    let ws = tmp.path().join("traversal-ws");
+    std::fs::create_dir_all(&ws).expect("create ws");
     let result = run_lore_cli_offline(
         &cli_binary,
-        std::path::Path::new("."),
+        &ws,
         &[
             "repository",
             "create",
