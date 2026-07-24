@@ -188,7 +188,7 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|e| format!("failed to initialize Lore stores: {e}"))?;
         let adapter = sourcelab_lore_lib::LoreLibAdapter::new(stores, lib_config);
         info!("Lore in-process adapter initialized");
-        Some(std::sync::Arc::new(adapter) as Arc<dyn sourcelab_domain::lore::LoreRepositoryService>)
+        Some(std::sync::Arc::new(adapter))
     } else {
         None
     };
@@ -247,4 +247,36 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     .await?;
 
     Ok(())
+}
+
+async fn cmd_migrate() -> Result<(), Box<dyn std::error::Error>> {
+    let db_config = DatabaseConfig::from_env();
+    let database = Database::new(db_config).await?;
+
+    database.apply_sqlite_pragmas().await?;
+
+    info!("applying database migrations");
+    sourcelab_migration::run_migrations(database.connection()).await?;
+
+    Ok(())
+}
+
+async fn cmd_healthcheck() -> Result<(), Box<dyn std::error::Error>> {
+    let config = sourcelab_server::ServerConfig::from_env();
+    let url = format!("http://{}/health", config.bind_address);
+
+    match reqwest::get(&url).await {
+        Ok(resp) if resp.status().is_success() => {
+            println!("healthy");
+            Ok(())
+        }
+        Ok(resp) => {
+            eprintln!("unhealthy: status {}", resp.status());
+            std::process::exit(1);
+        }
+        Err(e) => {
+            eprintln!("unhealthy: {e}");
+            std::process::exit(1);
+        }
+    }
 }

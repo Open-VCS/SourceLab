@@ -1,16 +1,12 @@
-//! Health and readiness handlers.
-
 use actix_web::{HttpResponse, get, web};
 use sourcelab_domain::health::{
     ComponentHealth, ComponentStatus, DatabaseDiagnostics, DiagnosticsResponse, HealthResponse,
     HealthStatus, LoreDiagnostics, LoreStatus, ReadinessResponse,
 };
 
-use crate::{error::AppError, lore::LoreStatus as ManagedLoreStatus, state::AppState};
+use crate::error::AppError;
+use crate::state::AppState;
 
-/// Health check endpoint.
-///
-/// Returns 200 if the process is running.
 #[utoipa::path(
     get,
     path = "/health",
@@ -28,9 +24,6 @@ pub async fn health(_state: web::Data<AppState>) -> HttpResponse {
     HttpResponse::Ok().json(response)
 }
 
-/// Readiness check endpoint.
-///
-/// Returns 200 if the database and dependencies are usable.
 #[utoipa::path(
     get,
     path = "/ready",
@@ -58,30 +51,11 @@ pub async fn ready(state: web::Data<AppState>) -> Result<HttpResponse, AppError>
         message: Some(format!("backend={}", db_health.backend)),
     }];
 
-    // Add lore component if managed
-    if let Some(lore) = &state.lore {
-        let lore_status = lore.lock().await.status().await;
-        let (component_status, message) = match lore_status {
-            ManagedLoreStatus::Ready => (ComponentStatus::Ready, "loreserver healthy".to_string()),
-            ManagedLoreStatus::Starting => {
-                (ComponentStatus::NotReady, "loreserver starting".to_string())
-            }
-            ManagedLoreStatus::Exited => {
-                (ComponentStatus::NotReady, "loreserver exited".to_string())
-            }
-            ManagedLoreStatus::Disabled => (
-                ComponentStatus::Ready,
-                "lore supervision disabled".to_string(),
-            ),
-            ManagedLoreStatus::NotStarted => (
-                ComponentStatus::NotReady,
-                "loreserver not started".to_string(),
-            ),
-        };
+    if state.lore_adapter.is_some() {
         components.push(ComponentHealth {
             name: "lore".to_string(),
-            status: component_status,
-            message: Some(message),
+            status: ComponentStatus::Ready,
+            message: Some("lore adapter initialized".to_string()),
         });
     }
 
@@ -107,9 +81,6 @@ pub async fn ready(state: web::Data<AppState>) -> Result<HttpResponse, AppError>
     }
 }
 
-/// Diagnostics endpoint.
-///
-/// Returns detailed system information.
 #[utoipa::path(
     get,
     path = "/api/v1/diagnostics",
@@ -126,34 +97,15 @@ pub async fn diagnostics(state: web::Data<AppState>) -> Result<HttpResponse, App
         .await
         .map_err(|e| sourcelab_domain::DomainError::Internal(e.to_string()))?;
 
-    let lore_diagnostics = if let Some(lore) = &state.lore {
-        let lore_status = lore.lock().await.status().await;
-        let (status, message) = match lore_status {
-            ManagedLoreStatus::Ready => {
-                (LoreStatus::Available, "loreserver is healthy".to_string())
-            }
-            ManagedLoreStatus::Starting => (
-                LoreStatus::NotConfigured,
-                "loreserver is starting".to_string(),
-            ),
-            ManagedLoreStatus::Exited => (
-                LoreStatus::NotConfigured,
-                "loreserver has exited".to_string(),
-            ),
-            ManagedLoreStatus::Disabled => (
-                LoreStatus::NotConfigured,
-                "lore supervision disabled".to_string(),
-            ),
-            ManagedLoreStatus::NotStarted => (
-                LoreStatus::NotConfigured,
-                "loreserver not started".to_string(),
-            ),
-        };
-        LoreDiagnostics { status, message }
+    let lore_diagnostics = if state.lore_adapter.is_some() {
+        LoreDiagnostics {
+            status: LoreStatus::Available,
+            message: "Lore adapter initialized".to_string(),
+        }
     } else {
         LoreDiagnostics {
             status: LoreStatus::NotConfigured,
-            message: "Lore supervision not configured".to_string(),
+            message: "Lore integration not configured".to_string(),
         }
     };
 

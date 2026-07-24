@@ -9,4 +9,5 @@ mod config;
 mod store;
 
 pub use adapter::LoreLibAdapter;
+pub use store::initialize_stores;
 pub use config::LoreLibConfig;
