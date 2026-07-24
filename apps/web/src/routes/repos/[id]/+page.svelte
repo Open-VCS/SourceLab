@@ -120,7 +120,7 @@ const formatDate = (revision: string): string => {
           {/if}
         </div>
         <div class="repo-actions">
-          <a class="button" href="/repos/{repoId}"><Icon name="folder" /> Code</a>
+          <a class="button" href="/repos/{repoId}" aria-label="Code tab"><Icon name="folder" /> Code</a>
           <a class="button" href="/repos/{repoId}/issues"><Icon name="file-text" /> Issues</a>
         </div>
       </div>
@@ -262,5 +262,5 @@ const formatDate = (revision: string): string => {
   .sidebar-meta { display: flex; gap: var(--space-4); margin-top: var(--space-3); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .sidebar-meta strong { color: var(--color-ink-1); }
   @media (max-width: 1024px) { .repo-layout { grid-template-columns: 1fr; } .repo-sidebar { order: -1; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 640px) { .repo-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } .repo-title h1 { font-size: 26px; } .repo-description { margin-left: 0; } .repo-sidebar { grid-template-columns: 1fr; gap: var(--space-5); } .file-row { grid-template-columns: 24px minmax(0, 1fr); min-height: 40px; } .readme__content { padding: var(--space-4); } }
+  @media (max-width: 640px) { .repo-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } .repo-title h1 { font-size: 26px; } .repo-description { margin-left: 0; } .repo-sidebar { grid-template-columns: 1fr; gap: var(--space-5); } .file-row { grid-template-columns: 24px minmax(0, 1fr); min-height: 40px; } .readme__content { padding: var(--space-4); } .repo-tab { padding: var(--space-1) var(--space-2); } }
 </style>
