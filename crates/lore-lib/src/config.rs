@@ -4,9 +4,13 @@ use std::time::Duration;
 /// Configuration for the in-process Lore adapter.
 #[derive(Debug, Clone)]
 pub struct LoreLibConfig {
-    /// Root directory for Lore store data (immutable, mutable stores).
-    pub data_root: PathBuf,
-
+    /// Root directory for Lore repository workspaces.
+    /// Each repository gets a subdirectory named by its `RepositoryStorageId` UUID.
+    pub workspace_root: PathBuf,
+    /// Temporary directory for file content extraction (UUID-named subdirs).
+    pub temp_root: PathBuf,
+    /// Maximum file content size that can be read (default 100 MiB).
+    pub max_file_size: u64,
     /// Timeout for read operations.
     pub operation_timeout: Duration,
 }
@@ -14,20 +18,10 @@ pub struct LoreLibConfig {
 impl Default for LoreLibConfig {
     fn default() -> Self {
         Self {
-            data_root: PathBuf::from("./.data/lore"),
-            operation_timeout: Duration::from_secs(30),
+            workspace_root: PathBuf::from("./.data/lore/workspaces"),
+            temp_root: std::env::temp_dir().join("sourcelab-lore"),
+            max_file_size: 100 * 1024 * 1024,
+            operation_timeout: Duration::from_secs(60),
         }
-    }
-}
-
-impl LoreLibConfig {
-    /// Path to the immutable store directory.
-    pub fn immutable_store_path(&self) -> PathBuf {
-        self.data_root.join("immutable")
-    }
-
-    /// Path to the mutable store directory.
-    pub fn mutable_store_path(&self) -> PathBuf {
-        self.data_root.join("mutable")
     }
 }

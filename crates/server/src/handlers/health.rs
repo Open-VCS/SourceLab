@@ -41,7 +41,7 @@ pub async fn ready(state: web::Data<AppState>) -> Result<HttpResponse, AppError>
         .await
         .map_err(|e| sourcelab_domain::DomainError::Internal(e.to_string()))?;
 
-    let mut components = vec![ComponentHealth {
+    let components = vec![ComponentHealth {
         name: "database".to_string(),
         status: if db_health.connected {
             ComponentStatus::Ready
@@ -50,14 +50,6 @@ pub async fn ready(state: web::Data<AppState>) -> Result<HttpResponse, AppError>
         },
         message: Some(format!("backend={}", db_health.backend)),
     }];
-
-    if state.lore_adapter.is_some() {
-        components.push(ComponentHealth {
-            name: "lore".to_string(),
-            status: ComponentStatus::Ready,
-            message: Some("lore adapter initialized".to_string()),
-        });
-    }
 
     let overall_status = if components
         .iter()

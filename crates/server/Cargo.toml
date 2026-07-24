@@ -41,7 +41,6 @@ reqwest.workspace = true
 thiserror.workspace = true
 async-trait.workspace = true
 url.workspace = true
-nix = { version = "0.29", features = ["signal"] }
 
 [dev-dependencies]
 actix-rt = { workspace = true, features = ["macros"] }
