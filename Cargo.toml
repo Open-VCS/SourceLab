@@ -8,6 +8,7 @@ members = [
     "crates/auth",
     "crates/lore-integration",
     "crates/lore-integration/mock-lore",
+    "crates/lore-lib",
 ]
 
 [workspace.package]
@@ -81,4 +82,15 @@ sourcelab-domain = { path = "crates/domain" }
 sourcelab-database = { path = "crates/database" }
 sourcelab-migration = { path = "crates/migration" }
 sourcelab-lore-integration = { path = "crates/lore-integration" }
+sourcelab-lore-lib = { path = "crates/lore-lib" }
 sourcelab-auth = { path = "crates/auth" }
+
+# Lore fork library crates (from lore-rust-library submodule)
+lore-base = { path = "ThirdParty/lore-rust-library/lore-base" }
+lore-storage = { path = "ThirdParty/lore-rust-library/lore-storage" }
+lore-revision = { path = "ThirdParty/lore-rust-library/lore-revision" }
+lore-proto = { path = "ThirdParty/lore-rust-library/lore-proto" }
+
+# Patch quinn-proto with Lore's vendored version (needed by lore-transport)
+[patch.crates-io]
+quinn-proto = { path = "ThirdParty/lore-rust-library/vendor/quinn-proto" }
