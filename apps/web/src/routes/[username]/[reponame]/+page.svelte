@@ -8,6 +8,7 @@ import { authState, initialiseAuth } from '$lib/auth.svelte';
 import Icon from '$lib/components/Icon.svelte';
 // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import RepositoryBrowser from './RepositoryBrowser.svelte';
+import CodeDropdown from './CodeDropdown.svelte';
 
 export const prerender = false;
 initialiseAuth();
@@ -25,9 +26,10 @@ let repository = $state<{
   owner: string;
   visibility: string;
   provisioning_state: string;
+  lore_remote_name: string;
+  lore_remote_url: string | null;
   created_at: string;
 } | null>(null);
-
 let history = $state<HistoryEntry[]>([]);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let readme = $state<string | null>(null);
@@ -124,7 +126,7 @@ const formatDate = (revision: string): string => {
           {/if}
         </div>
         <div class="repo-actions">
-          <a class="button" href="/{username}/{reponame}" aria-label="Code tab"><Icon name="folder" /> Code</a>
+          <CodeDropdown loreRemoteUrl={repository.lore_remote_url} />
           <a class="button" href="/{username}/{reponame}/issues"><Icon name="file-text" /> Issues</a>
         </div>
       </div>

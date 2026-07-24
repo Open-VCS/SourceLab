@@ -111,6 +111,14 @@ impl LoreCliAdapter {
         self.runner.config().workspace_path(storage_id)
     }
 
+    /// Returns the canonical remote URL for a repository remote name.
+    ///
+    /// Format: `lore://127.0.0.1:<port>/<remote-name>`
+    #[must_use]
+    pub fn remote_url(&self, remote_name: &str) -> String {
+        self.runner.config().remote_url(remote_name)
+    }
+
     /// Stage files in a repository workspace.
     ///
     /// # Errors
