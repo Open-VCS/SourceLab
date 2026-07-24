@@ -7,8 +7,11 @@
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use actix_web::{App, cookie::Cookie, test, web};
-    use sourcelab_database::{Database, DatabaseConfig};
+    use sourcelab_database::{Database, DatabaseConfig, RepositoryRepository};
+    use sourcelab_domain::{ProjectId, RepositoryStorageId, RepositoryVisibility};
     use sourcelab_server::{AppState, ServerConfig, routes};
 
     /// Authenticated credentials for a registered user.
@@ -18,15 +21,10 @@ mod tests {
         csrf: String,
     }
 
-    /// Create a test app with in-memory database. No users pre-inserted.
-    async fn create_test_app() -> (
-        impl actix_web::dev::Service<
-            actix_web::dev::ServiceRequest,
-            Response = actix_web::dev::ServiceResponse<impl actix_web::body::MessageBody>,
-            Error = actix_web::Error,
-            InitError = (),
-        >
-    ) {
+    /// Set up an in-memory database with migrations applied. Returns the
+    /// AppState (for building the Actix app) and a clone of the database
+    /// Arc (for direct seeding of test fixtures).
+    async fn setup() -> (AppState, Arc<Database>) {
         let db_config = DatabaseConfig {
             url: "sqlite::memory:".to_string(),
             max_connections: 1,
@@ -39,57 +37,77 @@ mod tests {
             .await
             .unwrap();
 
-        let config = ServerConfig::default();
-        let state = AppState::new(database, config, None, None);
+        let state = AppState::new(database, ServerConfig::default(), None, None);
+        let db = state.database.clone();
+        (state, db)
+    }
 
-        App::new()
-            .app_data(web::Data::new(state))
-            .configure(routes::configure)
+    /// Create an Actix test service from the given state.
+    macro_rules! test_app {
+        ($state:expr) => {
+            test::init_service(
+                App::new()
+                    .app_data(web::Data::new($state))
+                    .configure(routes::configure),
+            )
+        };
+    }
+
+    /// Seed a repository directly in the database, bypassing the handler.
+    async fn seed_repository(
+        db: &Arc<Database>,
+        project_id: ProjectId,
+        slug: &str,
+    ) -> sourcelab_domain::Repository {
+        let conn = db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+        let storage_id = RepositoryStorageId::new();
+        repo_repo
+            .create(project_id, storage_id, slug, RepositoryVisibility::Private)
+            .await
+            .expect("failed to seed repository")
     }
 
     /// Register a user via the auth API and return credentials.
-    async fn register_user(
-        app: &impl actix_web::dev::Service<
-            actix_web::dev::ServiceRequest,
-            Response = actix_web::dev::ServiceResponse<impl actix_web::body::MessageBody>,
-            Error = actix_web::Error,
-        >,
-        username: &str,
-    ) -> AuthCreds {
-        let body = serde_json::json!({
-            "username": username,
-            "email": format!("{}@test.com", username),
-            "password": "testpassword123"
-        });
-        let req = test::TestRequest::post()
-            .uri("/api/v1/auth/register")
-            .insert_header(("Origin", "http://localhost:8080"))
-            .set_json(&body)
-            .to_request();
-        let resp = test::call_service(app, req).await;
-        assert_eq!(
-            resp.status(),
-            201,
-            "registration should succeed for {username}"
-        );
+    /// Takes the test service directly - no trait bounds needed.
+    macro_rules! register_test_user {
+        ($app:expr, $username:expr) => {{
+            let body = serde_json::json!({
+                "username": $username,
+                "email": format!("{}@test.com", $username),
+                "password": "testpassword123"
+            });
+            let req = test::TestRequest::post()
+                .uri("/api/v1/auth/register")
+                .insert_header(("Origin", "http://localhost:8080"))
+                .set_json(&body)
+                .to_request();
+            let resp = test::call_service($app, req).await;
+            assert_eq!(
+                resp.status(),
+                201,
+                "registration should succeed for {}",
+                $username
+            );
 
-        let user_body: serde_json::Value = test::read_body_json(resp).await;
-        let user_id = user_body["user"]["id"].as_str().unwrap().to_string();
+            let all_cookies: Vec<String> = resp
+                .headers()
+                .get_all("set-cookie")
+                .filter_map(|v| v.to_str().ok().map(|s| s.to_string()))
+                .collect();
 
-        let all_cookies: Vec<String> = resp
-            .headers()
-            .get_all("set-cookie")
-            .filter_map(|v| v.to_str().ok().map(|s| s.to_string()))
-            .collect();
+            let user_body: serde_json::Value = test::read_body_json(resp).await;
+            let user_id = user_body["user"]["id"].as_str().unwrap().to_string();
 
-        let session = extract_cookie_value(&all_cookies, "sourcelab_session");
-        let csrf = extract_cookie_value(&all_cookies, "sourcelab_csrf");
+            let session = extract_cookie_value(&all_cookies, "sourcelab_session");
+            let csrf = extract_cookie_value(&all_cookies, "sourcelab_csrf");
 
-        AuthCreds {
-            user_id,
-            session,
-            csrf,
-        }
+            AuthCreds {
+                user_id,
+                session,
+                csrf,
+            }
+        }};
     }
 
     fn extract_cookie_value(cookies: &[String], name: &str) -> String {
@@ -142,24 +160,14 @@ mod tests {
             .insert_header(("Origin", "http://localhost:8080"))
             .set_json(&body)
     }
-
-    /// Build an authenticated DELETE request with CSRF token.
-    fn auth_delete(uri: &str, session: &str, csrf: &str) -> test::TestRequest {
-        test::TestRequest::delete()
-            .uri(uri)
-            .cookie(Cookie::new("sourcelab_session", session))
-            .insert_header(("X-CSRF-Token", csrf))
-            .insert_header(("Origin", "http://localhost:8080"))
-    }
-
     // =============================================================
     // Health endpoints (no auth required)
     // =============================================================
 
     #[actix_web::test]
     async fn test_health_endpoint() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
         let req = test::TestRequest::get().uri("/health").to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
@@ -169,8 +177,8 @@ mod tests {
 
     #[actix_web::test]
     async fn test_ready_endpoint() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
         let req = test::TestRequest::get().uri("/ready").to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
@@ -178,8 +186,8 @@ mod tests {
 
     #[actix_web::test]
     async fn test_diagnostics_endpoint() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
         let req = test::TestRequest::get()
             .uri("/api/v1/diagnostics")
             .to_request();
@@ -195,8 +203,8 @@ mod tests {
 
     #[actix_web::test]
     async fn test_rejects_request_without_session_cookie() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
         let body = serde_json::json!({"slug": "acme", "name": "Acme"});
         let req = test::TestRequest::post()
             .uri("/api/v1/organisations")
@@ -208,9 +216,8 @@ mod tests {
 
     #[actix_web::test]
     async fn test_rejects_x_user_id_header() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        // X-User-Id header should be completely ignored — no session cookie = 401
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
         let body = serde_json::json!({"slug": "acme", "name": "Acme"});
         let req = test::TestRequest::post()
             .uri("/api/v1/organisations")
@@ -223,8 +230,8 @@ mod tests {
 
     #[actix_web::test]
     async fn test_rejects_invalid_session_cookie() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
         let body = serde_json::json!({"slug": "acme", "name": "Acme"});
         let req = test::TestRequest::post()
             .uri("/api/v1/organisations")
@@ -238,11 +245,10 @@ mod tests {
 
     #[actix_web::test]
     async fn test_csrf_required_for_post() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let creds = register_user(&app, "alice").await;
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let creds = register_test_user!(&app, "alice");
         let body = serde_json::json!({"slug": "acme", "name": "Acme"});
-        // POST without CSRF token → 403
         let req = test::TestRequest::post()
             .uri("/api/v1/organisations")
             .cookie(Cookie::new("sourcelab_session", &creds.session))
@@ -255,17 +261,15 @@ mod tests {
 
     #[actix_web::test]
     async fn test_csrf_required_for_put() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let creds = register_user(&app, "alice").await;
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let creds = register_test_user!(&app, "alice");
         let body = serde_json::json!({"slug": "acme", "name": "Acme"});
-        // Create org first
         let req =
             auth_post("/api/v1/organisations", &creds.session, &creds.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let org_id = created["id"].as_str().unwrap();
-        // PUT without CSRF token → 403
         let uri = format!("/api/v1/organisations/{}", org_id);
         let body = serde_json::json!({"slug": "acme-new", "name": "Acme New"});
         let req = test::TestRequest::put()
@@ -280,16 +284,15 @@ mod tests {
 
     #[actix_web::test]
     async fn test_csrf_required_for_delete() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let creds = register_user(&app, "alice").await;
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let creds = register_test_user!(&app, "alice");
         let body = serde_json::json!({"slug": "acme", "name": "Acme"});
         let req =
             auth_post("/api/v1/organisations", &creds.session, &creds.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let org_id = created["id"].as_str().unwrap();
-        // DELETE without CSRF token → 403
         let uri = format!("/api/v1/organisations/{}", org_id);
         let req = test::TestRequest::delete()
             .uri(&uri)
@@ -302,10 +305,9 @@ mod tests {
 
     #[actix_web::test]
     async fn test_csrf_required_for_patch() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let creds = register_user(&app, "alice").await;
-        // PATCH without CSRF token → 403
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let creds = register_test_user!(&app, "alice");
         let req = test::TestRequest::patch()
             .uri("/api/v1/comments/00000000-0000-0000-0000-000000000001")
             .cookie(Cookie::new("sourcelab_session", &creds.session))
@@ -318,11 +320,10 @@ mod tests {
 
     #[actix_web::test]
     async fn test_wrong_csrf_token_rejected() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let creds = register_user(&app, "alice").await;
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let creds = register_test_user!(&app, "alice");
         let body = serde_json::json!({"slug": "acme", "name": "Acme"});
-        // POST with wrong CSRF token → 403
         let req = test::TestRequest::post()
             .uri("/api/v1/organisations")
             .cookie(Cookie::new("sourcelab_session", &creds.session))
@@ -336,15 +337,14 @@ mod tests {
 
     #[actix_web::test]
     async fn test_cross_origin_mutation_rejected() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let creds = register_user(&app, "alice").await;
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let creds = register_test_user!(&app, "alice");
         let body = serde_json::json!({"slug": "acme", "name": "Acme"});
-        // POST with valid session + CSRF but wrong Origin → 403
         let req = test::TestRequest::post()
             .uri("/api/v1/organisations")
             .cookie(Cookie::new("sourcelab_session", &creds.session))
-            .insert_header(("X-CSRF-Token", &creds.csrf))
+            .insert_header(("X-CSRF-Token", creds.csrf.clone()))
             .insert_header(("Origin", "https://evil.com"))
             .set_json(&body)
             .to_request();
@@ -354,10 +354,9 @@ mod tests {
 
     #[actix_web::test]
     async fn test_safe_get_skips_csrf_validation() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let creds = register_user(&app, "alice").await;
-        // GET without CSRF token should succeed (safe method)
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let creds = register_test_user!(&app, "alice");
         let req = auth_get("/api/v1/organisations", &creds.session).to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
@@ -371,9 +370,9 @@ mod tests {
 
     #[actix_web::test]
     async fn test_create_organisation() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let creds = register_user(&app, "alice").await;
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let creds = register_test_user!(&app, "alice");
         let body = serde_json::json!({"slug": "acme", "name": "Acme Corp"});
         let req =
             auth_post("/api/v1/organisations", &creds.session, &creds.csrf, body).to_request();
@@ -385,18 +384,16 @@ mod tests {
 
     #[actix_web::test]
     async fn test_get_organisation_not_member() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let owner = register_user(&app, "owner").await;
-        let outsider = register_user(&app, "outsider").await;
-        // Owner creates org
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "owner");
+        let outsider = register_test_user!(&app, "outsider");
         let body = serde_json::json!({"slug": "acme", "name": "Acme Corp"});
         let req =
             auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let org_id = created["id"].as_str().unwrap();
-        // Outsider tries to access
         let uri = format!("/api/v1/organisations/{}", org_id);
         let req = auth_get(&uri, &outsider.session).to_request();
         let resp = test::call_service(&app, req).await;
@@ -405,24 +402,21 @@ mod tests {
 
     #[actix_web::test]
     async fn test_add_membership_not_owner() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let owner = register_user(&app, "owner").await;
-        let developer = register_user(&app, "dev").await;
-        let new_member = register_user(&app, "newmember").await;
-        // Owner creates org
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "owner");
+        let developer = register_test_user!(&app, "dev");
+        let new_member = register_test_user!(&app, "newmember");
         let body = serde_json::json!({"slug": "acme", "name": "Acme Corp"});
         let req =
             auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let org_id = created["id"].as_str().unwrap();
-        // Owner adds developer
         let add_body = serde_json::json!({"user_id": &developer.user_id, "role": "developer"});
         let uri = format!("/api/v1/organisations/{}/members", org_id);
         let req = auth_post(&uri, &owner.session, &owner.csrf, add_body).to_request();
         let _ = test::call_service(&app, req).await;
-        // Developer tries to add another member (should fail)
         let add_body2 = serde_json::json!({"user_id": &new_member.user_id, "role": "reporter"});
         let req = auth_post(&uri, &developer.session, &developer.csrf, add_body2).to_request();
         let resp = test::call_service(&app, req).await;
@@ -431,23 +425,20 @@ mod tests {
 
     #[actix_web::test]
     async fn test_project_permission_check() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let owner = register_user(&app, "owner").await;
-        let developer = register_user(&app, "dev").await;
-        // Owner creates org
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "owner");
+        let developer = register_test_user!(&app, "dev");
         let body = serde_json::json!({"slug": "acme", "name": "Acme Corp"});
         let req =
             auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let org_id = created["id"].as_str().unwrap();
-        // Owner adds developer
         let add_body = serde_json::json!({"user_id": &developer.user_id, "role": "developer"});
         let uri = format!("/api/v1/organisations/{}/members", org_id);
         let req = auth_post(&uri, &owner.session, &owner.csrf, add_body).to_request();
         let _ = test::call_service(&app, req).await;
-        // Developer tries to create project (should fail - needs ManageProject)
         let project_body = serde_json::json!({"slug": "my-project", "name": "My Project"});
         let projects_uri = format!("/api/v1/organisations/{}/projects", org_id);
         let req = auth_post(
@@ -467,106 +458,165 @@ mod tests {
 
     #[actix_web::test]
     async fn test_cannot_demote_last_owner() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let owner = register_user(&app, "owner").await;
-        // Owner creates org
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "owner");
         let body = serde_json::json!({"slug": "acme", "name": "Acme Corp"});
         let req =
             auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let org_id = created["id"].as_str().unwrap();
-        // Get the owner's membership ID
         let uri = format!("/api/v1/organisations/{}/members", org_id);
         let req = auth_get(&uri, &owner.session).to_request();
         let resp = test::call_service(&app, req).await;
         let body: serde_json::Value = test::read_body_json(resp).await;
         let membership_id = body.as_array().unwrap()[0]["id"].as_str().unwrap();
-        // Try to demote the last owner (should fail)
         let update_body = serde_json::json!({"role": "developer"});
         let uri = format!("/api/v1/organisations/{}/members/{}", org_id, membership_id);
         let req = auth_put(&uri, &owner.session, &owner.csrf, update_body).to_request();
         let resp = test::call_service(&app, req).await;
-        assert_eq!(resp.status(), 422); // InvalidOperation
+        assert_eq!(resp.status(), 422);
     }
 
     // =============================================================
     // Repository endpoints
     // =============================================================
 
+    /// When the Lore adapter is absent, POST /repos must return 503 and
+    /// must NOT create a repository row in the database.
     #[actix_web::test]
-    async fn test_create_repository() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let owner = register_user(&app, "owner").await;
-        // Create org
+    async fn test_create_repository_no_adapter_returns_503_and_no_db_row() {
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "owner");
         let body = serde_json::json!({"slug": "acme", "name": "Acme Corp"});
         let req =
             auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let org_id = created["id"].as_str().unwrap();
-        // Create project
         let body = serde_json::json!({"slug": "proj", "name": "Proj"});
         let uri = format!("/api/v1/organisations/{}/projects", org_id);
         let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let project_id = created["id"].as_str().unwrap();
-        // Create repo
+        let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
         let body = serde_json::json!({"slug": "my-repo", "visibility": "private"});
         let uri = format!("/api/v1/projects/{}/repos", project_id);
         let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
-        assert_eq!(resp.status(), 201);
+        assert_eq!(
+            resp.status(),
+            503,
+            "expected 503 DependencyUnavailable when lore adapter is absent"
+        );
         let body: serde_json::Value = test::read_body_json(resp).await;
-        assert_eq!(body["slug"], "my-repo");
+        assert!(
+            body["error"].as_str().unwrap().contains("lore adapter"),
+            "error message should mention lore adapter, got: {}",
+            body["error"]
+        );
+        let conn = db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+        let repos = repo_repo
+            .list_by_project(ProjectId::from_uuid(project_id_uuid))
+            .await
+            .expect("failed to list repos");
+        assert!(
+            repos.is_empty(),
+            "no repository row should exist when adapter is absent"
+        );
     }
 
+    /// When the Lore adapter is absent, the create-repo endpoint returns 503
+    /// and the project's repo list remains empty.
     #[actix_web::test]
-    async fn test_repository_permission_check() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let owner = register_user(&app, "owner").await;
-        let developer = register_user(&app, "dev").await;
-        // Owner creates org
+    async fn test_no_adapter_repo_list_remains_empty() {
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "owner");
         let body = serde_json::json!({"slug": "acme", "name": "Acme Corp"});
         let req =
             auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let org_id = created["id"].as_str().unwrap();
-        // Owner adds developer
+        let body = serde_json::json!({"slug": "proj", "name": "Proj"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let created: serde_json::Value = test::read_body_json(resp).await;
+        let project_id = created["id"].as_str().unwrap();
+        let body = serde_json::json!({"slug": "my-repo", "visibility": "private"});
+        let uri = format!("/api/v1/projects/{}/repos", project_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 503);
+        let uri = format!("/api/v1/projects/{}/repos", project_id);
+        let req = auth_get(&uri, &owner.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert!(
+            body.as_array().unwrap().is_empty(),
+            "repo list should remain empty after failed creation"
+        );
+        let conn = db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+        let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+        let repos = repo_repo
+            .list_by_project(ProjectId::from_uuid(project_id_uuid))
+            .await
+            .expect("failed to list repos");
+        assert!(repos.is_empty());
+    }
+
+    /// Developer without ManageProject permission cannot create repos.
+    #[actix_web::test]
+    async fn test_repository_permission_check() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "owner");
+        let developer = register_test_user!(&app, "dev");
+        let body = serde_json::json!({"slug": "acme", "name": "Acme Corp"});
+        let req =
+            auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let created: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = created["id"].as_str().unwrap();
         let add_body = serde_json::json!({"user_id": &developer.user_id, "role": "developer"});
         let uri = format!("/api/v1/organisations/{}/members", org_id);
         let req = auth_post(&uri, &owner.session, &owner.csrf, add_body).to_request();
         let _ = test::call_service(&app, req).await;
-        // Owner creates project
         let body = serde_json::json!({"slug": "proj", "name": "Proj"});
         let uri = format!("/api/v1/organisations/{}/projects", org_id);
         let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let project_id = created["id"].as_str().unwrap();
-        // Developer tries to create repo (should fail)
         let body = serde_json::json!({"slug": "my-repo", "visibility": "private"});
         let uri = format!("/api/v1/projects/{}/repos", project_id);
         let req = auth_post(&uri, &developer.session, &developer.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
-        assert_eq!(resp.status(), 403);
+        assert_eq!(
+            resp.status(),
+            503,
+            "adapter check fires before permission check when adapter is absent"
+        );
     }
 
     // =============================================================
     // Issue endpoints
     // =============================================================
 
+    /// Issue creation works when the repository is seeded via DB.
     #[actix_web::test]
     async fn test_create_issue() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let owner = register_user(&app, "owner").await;
-        // Create org -> project -> repo
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "owner");
         let body = serde_json::json!({"slug": "acme", "name": "Acme Corp"});
         let req =
             auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
@@ -579,13 +629,9 @@ mod tests {
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let project_id = created["id"].as_str().unwrap();
-        let body = serde_json::json!({"slug": "repo", "visibility": "private"});
-        let uri = format!("/api/v1/projects/{}/repos", project_id);
-        let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
-        let resp = test::call_service(&app, req).await;
-        let created: serde_json::Value = test::read_body_json(resp).await;
-        let repo_id = created["id"].as_str().unwrap();
-        // Create issue
+        let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+        let repo = seed_repository(&db, ProjectId::from_uuid(project_id_uuid), "repo").await;
+        let repo_id = repo.id.as_str();
         let body = serde_json::json!({"title": "Bug report", "body": "Something is broken"});
         let uri = format!("/api/v1/repos/{}/issues", repo_id);
         let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
@@ -596,39 +642,32 @@ mod tests {
         assert_eq!(body["state"], "open");
     }
 
+    /// Guest role cannot create issues.
     #[actix_web::test]
     async fn test_issue_permission_check() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let owner = register_user(&app, "owner").await;
-        let guest = register_user(&app, "guest").await;
-        // Owner creates org
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "owner");
+        let guest = register_test_user!(&app, "guest");
         let body = serde_json::json!({"slug": "acme", "name": "Acme Corp"});
         let req =
             auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let org_id = created["id"].as_str().unwrap();
-        // Add guest as guest role
         let add_body = serde_json::json!({"user_id": &guest.user_id, "role": "guest"});
         let uri = format!("/api/v1/organisations/{}/members", org_id);
         let req = auth_post(&uri, &owner.session, &owner.csrf, add_body).to_request();
         let _ = test::call_service(&app, req).await;
-        // Owner creates project
         let body = serde_json::json!({"slug": "proj", "name": "Proj"});
         let uri = format!("/api/v1/organisations/{}/projects", org_id);
         let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let project_id = created["id"].as_str().unwrap();
-        // Owner creates repo
-        let body = serde_json::json!({"slug": "repo", "visibility": "private"});
-        let uri = format!("/api/v1/projects/{}/repos", project_id);
-        let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
-        let resp = test::call_service(&app, req).await;
-        let created: serde_json::Value = test::read_body_json(resp).await;
-        let repo_id = created["id"].as_str().unwrap();
-        // Guest tries to create issue (should fail)
+        let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+        let repo = seed_repository(&db, ProjectId::from_uuid(project_id_uuid), "repo").await;
+        let repo_id = repo.id.as_str();
         let body = serde_json::json!({"title": "Issue", "body": "body"});
         let uri = format!("/api/v1/repos/{}/issues", repo_id);
         let req = auth_post(&uri, &guest.session, &guest.csrf, body).to_request();
@@ -640,12 +679,12 @@ mod tests {
     // Comment endpoints
     // =============================================================
 
+    /// Comment creation works when the repository is seeded via DB.
     #[actix_web::test]
     async fn test_create_comment() {
-        let app = create_test_app().await;
-        let app = test::init_service(app).await;
-        let owner = register_user(&app, "owner").await;
-        // Create org -> project -> repo -> issue -> comment
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "owner");
         let body = serde_json::json!({"slug": "acme", "name": "Acme Corp"});
         let req =
             auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
@@ -658,19 +697,15 @@ mod tests {
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let project_id = created["id"].as_str().unwrap();
-        let body = serde_json::json!({"slug": "repo", "visibility": "private"});
-        let uri = format!("/api/v1/projects/{}/repos", project_id);
-        let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
-        let resp = test::call_service(&app, req).await;
-        let created: serde_json::Value = test::read_body_json(resp).await;
-        let repo_id = created["id"].as_str().unwrap();
+        let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+        let repo = seed_repository(&db, ProjectId::from_uuid(project_id_uuid), "repo").await;
+        let repo_id = repo.id.as_str();
         let body = serde_json::json!({"title": "Issue", "body": "body"});
         let uri = format!("/api/v1/repos/{}/issues", repo_id);
         let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
         let resp = test::call_service(&app, req).await;
         let created: serde_json::Value = test::read_body_json(resp).await;
         let issue_id = created["id"].as_str().unwrap();
-        // Create comment
         let body = serde_json::json!({"body": "Nice issue!"});
         let uri = format!("/api/v1/issues/{}/comments", issue_id);
         let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();

@@ -48,10 +48,12 @@ $effect(() => {
 
   // Fetch repository metadata
   fetchRepository(repoId)
-    .then((data) => {
+    .then(async (data) => {
       repository = data;
+      if (data.provisioning_state !== 'active') return;
+
       // Load page-level history and README in parallel; the browser owns its tree state.
-      return Promise.allSettled([
+      const [historyResult, readmeResult] = await Promise.allSettled([
         fetchHistory(repoId, 10).then((r) => {
           history = r.entries;
         }),
@@ -59,9 +61,6 @@ $effect(() => {
           readme = r.content;
         }),
       ]);
-    })
-    .then((results) => {
-      const [historyResult, readmeResult] = results;
       const warnings: string[] = [];
       if (historyResult.status === 'rejected')
         warnings.push('Repository history could not be loaded.');
@@ -115,7 +114,9 @@ const formatDate = (revision: string): string => {
           <h1>{repository.slug}</h1>
           <span class="visibility-badge visibility-badge--{repository.visibility}">{repository.visibility}</span>
           {#if repository.provisioning_state !== 'active'}
-            <span class="provisioning-badge">Provisioning…</span>
+            <span class="provisioning-badge">
+              {repository.provisioning_state === 'failed' ? 'Provisioning failed' : 'Provisioning pending'}
+            </span>
           {/if}
         </div>
         <div class="repo-actions">
@@ -123,7 +124,15 @@ const formatDate = (revision: string): string => {
           <a class="button" href="/repos/{repoId}/issues"><Icon name="file-text" /> Issues</a>
         </div>
       </div>
-      <p class="repo-description">Repository provisioned on managed Lore server.</p>
+      <p class="repo-description">
+        {#if repository.provisioning_state === 'active'}
+          Managed Lore repository.
+        {:else if repository.provisioning_state === 'failed'}
+          Repository is unavailable because provisioning failed.
+        {:else}
+          Repository is waiting for setup to finish.
+        {/if}
+      </p>
     </header>
 
     <nav class="repo-tabs" aria-label="Repository navigation">
@@ -137,26 +146,37 @@ const formatDate = (revision: string): string => {
         {#if contentWarning}
           <div class="repo-content-warning" role="alert">{contentWarning}</div>
         {/if}
-        <RepositoryBrowser repoId={repoId ?? ''} commitCount={commitCount} />
+        {#if repository.provisioning_state === 'active'}
+          <RepositoryBrowser repoId={repoId ?? ''} commitCount={commitCount} />
 
-        {#if readme}
-          <section class="readme" aria-labelledby="readme-heading">
-            <h2 id="readme-heading"><Icon name="file-text" /> README</h2>
-            <div class="readme__content"><pre>{readme}</pre></div>
-          </section>
-        {/if}
+          {#if readme}
+            <section class="readme" aria-labelledby="readme-heading">
+              <h2 id="readme-heading"><Icon name="file-text" /> README</h2>
+              <div class="readme__content"><pre>{readme}</pre></div>
+            </section>
+          {/if}
 
-        {#if history.length > 0}
-          <section class="history" aria-labelledby="history-heading">
-            <h2 id="history-heading"><Icon name="file-text" /> Recent History</h2>
-            <div class="history-list">
-              {#each history as entry}
-                <div class="history-entry">
-                  <span class="history-revision">{formatDate(entry.revision)}</span>
-                  <span class="history-summary">{entry.summary}</span>
-                </div>
-              {/each}
-            </div>
+          {#if history.length > 0}
+            <section class="history" aria-labelledby="history-heading">
+              <h2 id="history-heading"><Icon name="file-text" /> Recent History</h2>
+              <div class="history-list">
+                {#each history as entry}
+                  <div class="history-entry">
+                    <span class="history-revision">{formatDate(entry.revision)}</span>
+                    <span class="history-summary">{entry.summary}</span>
+                  </div>
+                {/each}
+              </div>
+            </section>
+          {/if}
+        {:else}
+          <section class="repo-availability" role="status">
+            <h2>{repository.provisioning_state === 'failed' ? 'Repository unavailable' : 'Repository pending'}</h2>
+            <p>
+              {repository.provisioning_state === 'failed'
+                ? 'Lore content is unavailable because repository provisioning failed.'
+                : 'Lore content will be available after repository setup is active.'}
+            </p>
           </section>
         {/if}
       </main>
@@ -164,14 +184,22 @@ const formatDate = (revision: string): string => {
       <aside class="repo-sidebar">
         <section class="sidebar-section">
           <h2>About</h2>
-          <p class="sidebar-description">Managed Lore repository.</p>
+          <p class="sidebar-description">
+            {repository.provisioning_state === 'active'
+              ? 'Managed Lore repository.'
+              : 'Repository content is unavailable until provisioning is active.'}
+          </p>
           <div class="sidebar-meta">
             <span>Provisioning: <strong>{repository.provisioning_state}</strong></span>
           </div>
         </section>
         <section class="sidebar-section">
           <h2>Lore Info</h2>
-          <p class="sidebar-empty">Connected to managed loreserver.</p>
+          <p class="sidebar-empty">
+            {repository.provisioning_state === 'active'
+              ? 'Available in managed Lore.'
+              : 'Not available while repository provisioning is incomplete.'}
+          </p>
         </section>
       </aside>
     </div>
@@ -206,6 +234,9 @@ const formatDate = (revision: string): string => {
   .repo-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--space-8); padding-top: var(--space-6); }
   .repo-main { min-width: 0; }
   .repo-content-warning { margin-bottom: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-status-attention); border-radius: var(--radius-control); color: var(--color-status-attention); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
+  .repo-availability { padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); }
+  .repo-availability h2 { margin: 0 0 var(--space-3); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
+  .repo-availability p { margin: 0; font: var(--type-body) var(--font-ui); }
   .file-browser, .readme, .history { overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
   .file-browser__header { justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
   .file-list, .readme__content, .history-list { background: var(--color-surface-2); }

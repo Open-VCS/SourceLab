@@ -118,30 +118,34 @@ pub async fn create_repository(
     let caller_id = state.authorize_request(&req).await?;
     let project_id = parse_project_id(&path)?;
 
+    // Lore adapter is required for repository creation.
+    // Fail-fast before creating any database row.
+    let adapter = state.lore_adapter.as_deref().ok_or_else(|| {
+        DomainError::DependencyUnavailable("lore adapter is not configured".to_string())
+    })?;
+
     let service = RepositoryService::new(&state.database);
     let repo = service
         .create(project_id, &body.slug, body.visibility, caller_id)
         .await?;
 
-    // Provision on managed Lore server if adapter is available.
-    // Provisioning is best-effort: the repository is already persisted
-    // and can be retried later.
-    let repo = if let Some(adapter) = state.lore_adapter.as_deref() {
-        let provisioning =
-            sourcelab_lore_integration::LoreProvisioningService::new(state.database.clone());
-        match provisioning
-            .provision(repo.id, repo.storage_id, adapter)
-            .await
-        {
-            Ok(provisioned) => provisioned,
-            Err(e) => {
-                tracing::warn!(error = %e, repository_id = %repo.id, "lore provisioning failed; repository created without remote");
-                repo
+    // Provision on managed Lore server.
+    let provisioning =
+        sourcelab_lore_integration::LoreProvisioningService::new(state.database.clone());
+    let repo = provisioning
+        .provision(repo.id, repo.storage_id, adapter)
+        .await
+        .map_err(|e| match e {
+            sourcelab_lore_integration::LoreProvisioningError::Database(msg) => {
+                DomainError::Internal(format!("database error during provisioning: {msg}"))
             }
-        }
-    } else {
-        repo
-    };
+            sourcelab_lore_integration::LoreProvisioningError::Lore(msg) => {
+                DomainError::Internal(format!("lore provisioning failed: {msg}"))
+            }
+            sourcelab_lore_integration::LoreProvisioningError::Conflict(msg) => {
+                DomainError::InvalidOperation(format!("provisioning conflict: {msg}"))
+            }
+        })?;
 
     Ok(HttpResponse::Created().json(RepositoryResponse::from(repo)))
 }
