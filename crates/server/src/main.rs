@@ -192,9 +192,15 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
 
     // Construct Lore CLI adapter — mandatory when enabled
     let lore_adapter = if lore_config.enabled {
+        let cli_binary = tokio::fs::canonicalize(&lore_config.cli_binary)
+            .await
+            .unwrap_or_else(|_| lore_config.cli_binary.clone());
+        let workspace_root = tokio::fs::canonicalize(lore_config.data_root.join("workspaces"))
+            .await
+            .unwrap_or_else(|_| lore_config.data_root.join("workspaces"));
         let mut adapter_config =
-            sourcelab_lore_integration::LoreCliConfig::new(lore_config.cli_binary.clone());
-        adapter_config.workspace_root = lore_config.data_root.join("workspaces");
+            sourcelab_lore_integration::LoreCliConfig::new(cli_binary);
+        adapter_config.workspace_root = workspace_root;
         adapter_config.server_host = lore_config.bind_host.clone();
         adapter_config.server_port = lore_config.lore_port;
         let adapter = sourcelab_lore_integration::LoreCliAdapter::new(adapter_config)
