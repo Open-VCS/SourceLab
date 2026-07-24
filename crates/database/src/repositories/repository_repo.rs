@@ -32,11 +32,12 @@ impl<'a> RepositoryRepository<'a> {
         &self,
         project_id: ProjectId,
         storage_id: RepositoryStorageId,
+        owner: &str,
         slug: &str,
         visibility: RepositoryVisibility,
-    ) -> Result<Repository> {
+) -> Result<Repository> {
         let id = RepositoryId::new();
-        let active = repo_map::new_active_model(id, project_id, storage_id, slug, visibility);
+        let active = repo_map::new_active_model(id, project_id, storage_id, owner, slug, visibility);
         let model = active.insert(self.db).await.map_err(DbError::from)?;
         repo_map::model_to_domain(&model).map_err(DbError::Internal)
     }

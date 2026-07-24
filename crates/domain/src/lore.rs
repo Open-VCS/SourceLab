@@ -42,6 +42,7 @@ impl LoreRevisionId {
 pub struct RepositoryLocation {
     pub repository_id: RepositoryId,
     pub storage_id: RepositoryStorageId,
+    pub remote_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

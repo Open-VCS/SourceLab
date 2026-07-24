@@ -35,6 +35,12 @@ pub struct LoreConfig {
     pub max_log_lines: usize,
     /// Whether no-auth non-loopback binds are permitted (insecure dev mode).
     pub insecure_development: bool,
+    /// Whether the internal QUIC endpoint is enabled (default: false).
+    pub quic_internal_enabled: bool,
+    /// Whether the QUIC endpoint is enabled (default: true).
+    pub quic_enabled: bool,
+    /// Whether the gRPC endpoint is enabled (default: true).
+    pub grpc_enabled: bool,
 }
 
 impl Default for LoreConfig {
@@ -51,6 +57,9 @@ impl Default for LoreConfig {
             shutdown_timeout: Duration::from_secs(10),
             max_log_lines: 1000,
             insecure_development: false,
+            quic_internal_enabled: false,
+            quic_enabled: true,
+            grpc_enabled: true,
         }
     }
 }
@@ -97,6 +106,9 @@ impl LoreConfig {
     /// - `SOURCELAB_LORE_SHUTDOWN_TIMEOUT_SECS`: Shutdown timeout (default: `10`)
     /// - `SOURCELAB_LORE_MAX_LOG_LINES`: Max log lines (default: `1000`)
     /// - `SOURCELAB_LORE_INSECURE_DEVELOPMENT`: Allow non-loopback no-auth
+    /// - `SOURCELAB_LORE_QUIC_INTERNAL_ENABLED`: Enable internal QUIC endpoint (default: `false`)
+    /// - `SOURCELAB_LORE_QUIC_ENABLED`: Enable QUIC endpoint (default: `true`)
+    /// - `SOURCELAB_LORE_GRPC_ENABLED`: Enable gRPC endpoint (default: `true`)
     pub fn from_env() -> Self {
         Self::from_lookup(&StdEnvLookup)
     }
@@ -125,6 +137,15 @@ impl LoreConfig {
             shutdown_timeout: env_duration_secs(lookup, "SOURCELAB_LORE_SHUTDOWN_TIMEOUT", 10),
             max_log_lines: env_usize(lookup, "SOURCELAB_LORE_MAX_LOG_LINES", 1000),
             insecure_development: env_bool(lookup, "SOURCELAB_LORE_INSECURE_DEVELOPMENT"),
+            quic_internal_enabled: env_bool(lookup, "SOURCELAB_LORE_QUIC_INTERNAL_ENABLED"),
+            quic_enabled: lookup
+.var("SOURCELAB_LORE_QUIC_ENABLED")
+.map(|v| v != "false" && v != "0")
+.unwrap_or(true),
+            grpc_enabled: lookup
+.var("SOURCELAB_LORE_GRPC_ENABLED")
+.map(|v| v != "false" && v != "0")
+.unwrap_or(true),
         }
     }
 

@@ -115,6 +115,7 @@ mod tests {
             .create(
                 project.id,
                 storage_id,
+                "owner",
                 "my-repo",
                 sourcelab_domain::RepositoryVisibility::Private,
             )
@@ -150,12 +151,12 @@ mod tests {
             "new repository should have no lore ID"
         );
         assert!(
-            repo.lore_remote_name.starts_with("sl-"),
-            "remote name must start with sl-"
+            repo.lore_remote_name.contains('/'),
+            "remote name must be owner/slug format"
         );
         assert_eq!(
             repo.lore_remote_name,
-            format!("sl-{}", storage_id.as_uuid())
+            format!("owner/{}", "my-repo")
         );
         assert_eq!(
             repo.provisioning_state,
@@ -196,6 +197,7 @@ mod tests {
             .create(
                 project.id,
                 storage_id,
+                "owner",
                 "repo",
                 sourcelab_domain::RepositoryVisibility::Private,
             )
@@ -293,6 +295,7 @@ mod tests {
             .create(
                 project.id,
                 storage_id,
+                "owner",
                 "repo",
                 sourcelab_domain::RepositoryVisibility::Private,
             )
@@ -351,6 +354,7 @@ mod tests {
             .create(
                 project.id,
                 sid1,
+                "owner",
                 "repo1",
                 sourcelab_domain::RepositoryVisibility::Private,
             )
@@ -362,16 +366,17 @@ mod tests {
             .create(
                 project.id,
                 sid2,
+                "owner",
                 "repo2",
                 sourcelab_domain::RepositoryVisibility::Private,
             )
             .await
             .unwrap();
 
-        // Different storage IDs produce different remote names.
+        // Different slugs produce different remote names.
         assert_ne!(repo1.lore_remote_name, repo2.lore_remote_name);
-        assert!(repo1.lore_remote_name.starts_with("sl-"));
-        assert!(repo2.lore_remote_name.starts_with("sl-"));
+        assert!(repo1.lore_remote_name.contains('/'));
+        assert!(repo2.lore_remote_name.contains('/'));
 
         // Each is unique and findable.
         let found1 = repo_repo
@@ -390,12 +395,11 @@ mod tests {
 
         // Non-existent name returns None.
         let not_found = repo_repo
-            .find_by_lore_remote_name("sl-00000000-0000-0000-0000-000000000000")
+            .find_by_lore_remote_name("nonexistent/nonexistent")
             .await
             .unwrap();
         assert!(not_found.is_none());
     }
-
     #[tokio::test]
     async fn test_legacy_row_metadata_only() {
         let db = create_test_db().await;
@@ -495,6 +499,7 @@ mod tests {
             .create(
                 project.id,
                 storage_id,
+                "owner",
                 "repo",
                 sourcelab_domain::RepositoryVisibility::Private,
             )
@@ -558,6 +563,7 @@ mod tests {
             .create(
                 project.id,
                 storage_id,
+                "owner",
                 "repo",
                 sourcelab_domain::RepositoryVisibility::Private,
             )
@@ -617,6 +623,7 @@ mod tests {
             .create(
                 project.id,
                 storage_id,
+                "owner",
                 "repo",
                 sourcelab_domain::RepositoryVisibility::Private,
             )
@@ -626,12 +633,12 @@ mod tests {
         // Verify initial fields.
         assert!(repo.lore_repository_id.is_none());
         assert!(
-            repo.lore_remote_name.starts_with("sl-"),
-            "remote name must start with sl-"
+            repo.lore_remote_name.contains('/'),
+            "remote name must be owner/slug format"
         );
         assert_eq!(
             repo.lore_remote_name,
-            format!("sl-{}", storage_id.as_uuid())
+            format!("owner/{}", "repo")
         );
 
         // Set opaque lore ID.

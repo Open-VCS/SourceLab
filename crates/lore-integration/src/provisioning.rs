@@ -98,8 +98,8 @@ impl LoreProvisioningService {
         }
 
         // Check if a remote already exists with this remote_name (reconciliation).
-        let remote_name = Repository::remote_name_from_storage_id(&storage_id);
-        if let Ok(Some(existing_repo)) = repo_repo.find_by_lore_remote_name(&remote_name).await {
+        let remote_name = &repo.lore_remote_name;
+        if let Ok(Some(existing_repo)) = repo_repo.find_by_lore_remote_name(remote_name).await {
             if existing_repo.id != repository_id {
                 warn!(
                     remote_name = %remote_name,
@@ -126,6 +126,7 @@ impl LoreProvisioningService {
         let location = RepositoryLocation {
             repository_id: RepositoryId::from_uuid(*storage_id.as_uuid()),
             storage_id,
+            remote_name: repo.lore_remote_name.clone(),
         };
 
         let info = adapter.create_repository(location).await.map_err(|e| {

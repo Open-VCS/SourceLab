@@ -103,7 +103,7 @@ mod tests {
         let mut config = LoreCliConfig::new(PathBuf::from("/usr/bin/lore"));
         config.server_host = "127.0.0.1".to_string();
         config.server_port = 41035;
-        let url = config.remote_url("sl-test");
-        assert_eq!(url, "lore://127.0.0.1:41035/sl-test");
+        let url = config.remote_url("testuser/test-repo");
+        assert_eq!(url, "lore://127.0.0.1:41035/testuser/test-repo");
     }
 }

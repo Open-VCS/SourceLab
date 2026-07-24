@@ -57,13 +57,14 @@ mod tests {
     async fn seed_repository(
         db: &Arc<Database>,
         project_id: ProjectId,
+        owner: &str,
         slug: &str,
     ) -> sourcelab_domain::Repository {
         let conn = db.connection();
         let repo_repo = RepositoryRepository::new(conn);
         let storage_id = RepositoryStorageId::new();
         repo_repo
-            .create(project_id, storage_id, slug, RepositoryVisibility::Private)
+            .create(project_id, storage_id, owner, slug, RepositoryVisibility::Private)
             .await
             .expect("failed to seed repository")
     }
@@ -630,7 +631,7 @@ mod tests {
         let created: serde_json::Value = test::read_body_json(resp).await;
         let project_id = created["id"].as_str().unwrap();
         let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
-        let repo = seed_repository(&db, ProjectId::from_uuid(project_id_uuid), "repo").await;
+        let repo = seed_repository(&db, ProjectId::from_uuid(project_id_uuid), "owner", "repo").await;
         let repo_id = repo.id.as_str();
         let body = serde_json::json!({"title": "Bug report", "body": "Something is broken"});
         let uri = format!("/api/v1/repos/{}/issues", repo_id);
@@ -666,7 +667,7 @@ mod tests {
         let created: serde_json::Value = test::read_body_json(resp).await;
         let project_id = created["id"].as_str().unwrap();
         let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
-        let repo = seed_repository(&db, ProjectId::from_uuid(project_id_uuid), "repo").await;
+        let repo = seed_repository(&db, ProjectId::from_uuid(project_id_uuid), "owner", "repo").await;
         let repo_id = repo.id.as_str();
         let body = serde_json::json!({"title": "Issue", "body": "body"});
         let uri = format!("/api/v1/repos/{}/issues", repo_id);
@@ -698,7 +699,7 @@ mod tests {
         let created: serde_json::Value = test::read_body_json(resp).await;
         let project_id = created["id"].as_str().unwrap();
         let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
-        let repo = seed_repository(&db, ProjectId::from_uuid(project_id_uuid), "repo").await;
+        let repo = seed_repository(&db, ProjectId::from_uuid(project_id_uuid), "owner", "repo").await;
         let repo_id = repo.id.as_str();
         let body = serde_json::json!({"title": "Issue", "body": "body"});
         let uri = format!("/api/v1/repos/{}/issues", repo_id);

@@ -23,9 +23,7 @@ impl LoreCliAdapter {
             .await
             .map_err(|_| LoreIntegrationError::RepositoryBusy)?;
 
-        let remote_name =
-            sourcelab_domain::Repository::remote_name_from_storage_id(&location.storage_id);
-        let repo_url = self.runner.config().remote_url(&remote_name);
+        let repo_url = self.runner.config().remote_url(&location.remote_name);
         let workspace_path = self
             .runner
             .config()
