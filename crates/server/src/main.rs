@@ -162,7 +162,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 }
-
 async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     let db_config = DatabaseConfig::from_env();
     let server_config = sourcelab_server::ServerConfig::from_env();
@@ -178,39 +177,18 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     sourcelab_migration::run_migrations(database.connection()).await?;
     info!("migrations complete");
 
-    // Spawn lore process — mandatory when enabled
-    let lore_manager = if lore_config.enabled {
-        let mut manager = sourcelab_server::LoreProcessManager::new(lore_config.clone());
-        manager.start().await.map_err(|e| {
-            tracing::error!(error = %e, "failed to start loreserver");
-            format!("Lore is enabled but loreserver failed to start: {e}")
-        })?;
-        Some(std::sync::Arc::new(tokio::sync::Mutex::new(manager)))
-    } else {
-        None
-    };
-
-    // Construct Lore CLI adapter — mandatory when enabled
+    // Initialize in-process Lore adapter
     let lore_adapter = if lore_config.enabled {
-        let cli_binary = tokio::fs::canonicalize(&lore_config.cli_binary)
+        let lib_config = sourcelab_lore_lib::LoreLibConfig {
+            data_root: lore_config.data_root.clone(),
+            operation_timeout: lore_config.start_timeout,
+        };
+        let stores = sourcelab_lore_lib::initialize_stores(&lib_config)
             .await
-            .unwrap_or_else(|_| lore_config.cli_binary.clone());
-        let workspace_root = tokio::fs::canonicalize(lore_config.data_root.join("workspaces"))
-            .await
-            .unwrap_or_else(|_| lore_config.data_root.join("workspaces"));
-        let mut adapter_config =
-            sourcelab_lore_integration::LoreCliConfig::new(cli_binary);
-        adapter_config.workspace_root = workspace_root;
-        adapter_config.server_host = lore_config.bind_host.clone();
-        adapter_config.server_port = lore_config.lore_port;
-        let adapter = sourcelab_lore_integration::LoreCliAdapter::new(adapter_config)
-            .await
-            .map_err(|e| {
-                tracing::error!(error = %e, "failed to initialize Lore CLI adapter");
-                format!("Lore is enabled but CLI adapter initialization failed: {e}")
-            })?;
-        info!("Lore CLI adapter initialized");
-        Some(std::sync::Arc::new(adapter))
+            .map_err(|e| format!("failed to initialize Lore stores: {e}"))?;
+        let adapter = sourcelab_lore_lib::LoreLibAdapter::new(stores, lib_config);
+        info!("Lore in-process adapter initialized");
+        Some(std::sync::Arc::new(adapter) as Arc<dyn sourcelab_domain::lore::LoreRepositoryService>)
     } else {
         None
     };
@@ -218,7 +196,6 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     let state = sourcelab_server::AppState::new(
         database,
         server_config.clone(),
-        lore_manager.clone(),
         lore_adapter,
     );
 
@@ -232,7 +209,6 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
             .wrap(actix_web::middleware::Logger::default())
             .app_data(web::Data::new(state.clone()));
 
-        // OpenAPI JSON endpoint
         let json = openapi_json.clone();
         app = app.route(
             "/api-docs/openapi.json",
@@ -246,16 +222,12 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
             }),
         );
 
-        // Swagger UI
         app = app.service(
             SwaggerUi::new("/api-docs/ui/{_:.*}").url("/api-docs/openapi.json", ApiDoc::openapi()),
         );
 
-        // Application routes
         app = app.configure(sourcelab_server::routes::configure);
 
-        // Serve static frontend assets if the directory exists
-        // MUST be registered AFTER API routes to avoid intercepting /health, /ready, etc.
         if let Some(ref path) = static_path
             && std::path::Path::new(path).exists()
         {
@@ -274,44 +246,5 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     .run()
     .await?;
 
-    // Gracefully shutdown lore process after Actix stops
-    if let Some(lore) = lore_manager {
-        let mut manager = lore.lock().await;
-        manager.shutdown().await;
-    }
-
     Ok(())
-}
-
-async fn cmd_migrate() -> Result<(), Box<dyn std::error::Error>> {
-    let db_config = DatabaseConfig::from_env();
-    let database = Database::new(db_config).await?;
-
-    database.apply_sqlite_pragmas().await?;
-
-    info!("applying database migrations");
-    sourcelab_migration::run_migrations(database.connection()).await?;
-    info!("migrations complete");
-
-    Ok(())
-}
-
-async fn cmd_healthcheck() -> Result<(), Box<dyn std::error::Error>> {
-    let config = sourcelab_server::ServerConfig::from_env();
-    let url = format!("http://{}/health", config.bind_address);
-
-    match reqwest::get(&url).await {
-        Ok(resp) if resp.status().is_success() => {
-            println!("healthy");
-            Ok(())
-        }
-        Ok(resp) => {
-            eprintln!("unhealthy: status {}", resp.status());
-            std::process::exit(1);
-        }
-        Err(e) => {
-            eprintln!("unhealthy: {e}");
-            std::process::exit(1);
-        }
-    }
 }

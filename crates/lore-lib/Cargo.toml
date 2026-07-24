@@ -1,0 +1,27 @@
+[package]
+name = "sourcelab-lore-lib"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "sourcelab_lore_lib"
+
+[dependencies]
+# Domain types
+sourcelab-domain = { workspace = true }
+
+# Lore fork library crates
+lore-base = { workspace = true }
+lore-storage = { workspace = true }
+lore-revision = { workspace = true }
+
+# Async
+tokio = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+
+# Tracing
+tracing = { workspace = true }
