@@ -24,10 +24,11 @@ fn loreserver_available() -> bool {
 #[test]
 fn config_defaults_are_safe() {
     let config = LoreConfig::default();
-    assert!(!config.enabled);
+    assert!(config.enabled);
     assert!(config.is_loopback());
     assert_eq!(config.lore_port, 41337);
     assert_eq!(config.health_port, 41339);
+    assert_eq!(config.data_root, std::path::PathBuf::from("./.data/lore"));
 }
 
 #[test]
@@ -160,7 +161,10 @@ fn ensure_store_dirs_creates_directories() {
 
 #[tokio::test]
 async fn disabled_manager_starts_immediately() {
-    let config = LoreConfig::default();
+    let config = LoreConfig {
+        enabled: false,
+        ..Default::default()
+    };
     let mut manager = LoreProcessManager::new(config);
     manager.start().await.unwrap();
     assert_eq!(manager.status().await, LoreStatus::Disabled);
@@ -168,7 +172,10 @@ async fn disabled_manager_starts_immediately() {
 
 #[tokio::test]
 async fn shutdown_on_disabled_is_noop() {
-    let config = LoreConfig::default();
+    let config = LoreConfig {
+        enabled: false,
+        ..Default::default()
+    };
     let mut manager = LoreProcessManager::new(config);
     manager.shutdown().await;
     assert_eq!(manager.status().await, LoreStatus::NotStarted);
@@ -178,6 +185,7 @@ async fn shutdown_on_disabled_is_noop() {
 async fn prepare_creates_data_dirs_and_toml() {
     let tmp = tempfile::tempdir().unwrap();
     let config = LoreConfig {
+        enabled: false,
         data_root: tmp.path().to_path_buf(),
         ..Default::default()
     };

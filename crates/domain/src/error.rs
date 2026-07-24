@@ -10,6 +10,10 @@ pub enum DomainError {
     #[error("not found: {0}")]
     NotFound(String),
 
+    /// The resource already exists (e.g., duplicate slug).
+    #[error("conflict: {0}")]
+    Conflict(String),
+
     /// The operation is invalid given the current state.
     #[error("invalid operation: {0}")]
     InvalidOperation(String),
@@ -44,6 +48,7 @@ impl DomainError {
     pub fn status_code(&self) -> u16 {
         match self {
             Self::NotFound(_) => 404,
+            Self::Conflict(_) => 409,
             Self::InvalidOperation(_) => 422,
             Self::PermissionDenied(_) => 403,
             Self::DependencyUnavailable(_) => 503,

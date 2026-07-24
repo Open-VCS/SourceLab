@@ -310,7 +310,10 @@ mod tests {
 
     #[tokio::test]
     async fn disabled_manager_starts_immediately() {
-        let config = LoreConfig::default(); // enabled = false
+        let config = LoreConfig {
+            enabled: false,
+            ..Default::default()
+        };
         let mut manager = LoreProcessManager::new(config);
         manager.start().await.unwrap();
         assert_eq!(manager.status().await, LoreStatus::Disabled);
@@ -318,7 +321,10 @@ mod tests {
 
     #[tokio::test]
     async fn shutdown_on_disabled_is_noop() {
-        let config = LoreConfig::default();
+        let config = LoreConfig {
+            enabled: false,
+            ..Default::default()
+        };
         let mut manager = LoreProcessManager::new(config);
         manager.shutdown().await;
         assert_eq!(manager.status().await, LoreStatus::NotStarted);

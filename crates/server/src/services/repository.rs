@@ -2,7 +2,8 @@
 
 use sourcelab_database::{Database, MembershipRepository, ProjectRepository, RepositoryRepository};
 use sourcelab_domain::{
-    DomainError, Permission, ProjectId, Repository, RepositoryId, RepositoryVisibility, UserId,
+    DomainError, Permission, ProjectId, Repository, RepositoryId, RepositoryProvisioningState,
+    RepositoryVisibility, UserId,
 };
 
 /// Service for repository metadata operations with permission checks.
@@ -16,7 +17,14 @@ impl<'a> RepositoryService<'a> {
         Self { db }
     }
 
-    /// Create a new repository. Caller must have ManageProject permission.
+    /// Create a new repository, or retry an existing incomplete one.
+    ///
+    /// If a repository with the same `project_id` + `slug` already exists:
+    /// - `Provisioning` or `Failed`: returns the existing row (caller should
+    ///   pass it to `LoreProvisioningService::provision` to retry).
+    /// - `Active` or `Deleting`: returns `DomainError::Conflict`.
+    ///
+    /// Caller must have `ManageProject` permission.
     pub async fn create(
         &self,
         project_id: ProjectId,
@@ -58,6 +66,27 @@ impl<'a> RepositoryService<'a> {
             ));
         }
 
+        // Check for existing repository with same project+slug.
+        if let Some(existing) = repo_repo
+            .find_by_project_and_slug(project_id, slug)
+            .await
+            .map_err(DomainError::from)?
+        {
+            match existing.provisioning_state {
+                // Incomplete states: reuse the existing row.
+                RepositoryProvisioningState::Provisioning | RepositoryProvisioningState::Failed => {
+                    return Ok(existing);
+                }
+                // Terminal/conflict states: reject.
+                RepositoryProvisioningState::Active | RepositoryProvisioningState::Deleting => {
+                    return Err(DomainError::Conflict(format!(
+                        "repository with slug '{slug}' already exists in project {project_id:?}"
+                    )));
+                }
+            }
+        }
+
+        // No existing row — insert a new one.
         let storage_id = sourcelab_domain::RepositoryStorageId::new();
         repo_repo
             .create(project_id, storage_id, slug, visibility)
