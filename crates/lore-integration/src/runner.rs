@@ -99,19 +99,26 @@ impl CliRunner {
         args: &[&str],
         offline: bool,
     ) -> Result<CliOutput, CliError> {
+        // Canonicalize to an absolute path so `--repository` resolves
+        // unambiguously. Without this, if `--repository` and `current_dir`
+        // point to the same relative path, the child resolves `--repository`
+        // relative to its own CWD producing a double-path like `X/X`.
+        let abs_cwd = tokio::fs::canonicalize(cwd)
+            .await
+            .map_err(CliError::Spawn)?;
         let mut cmd = Command::new(&self.config.binary_path);
         cmd.arg("--json")
             .arg("--non-interactive")
             .arg("--no-pager")
             .arg("--repository")
-            .arg(cwd);
+            .arg(&abs_cwd);
 
         if offline {
             cmd.arg("--offline");
         }
 
         cmd.args(args)
-            .current_dir(cwd)
+            .current_dir(&abs_cwd)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
