@@ -360,7 +360,12 @@ mod tests {
             public_url: public_url.to_string(),
             ..Default::default()
         };
-        let state = AppState::new(database, config, None);
+
+        let state = AppState::new(
+            database,
+            config,
+            None,
+        );
 
         App::new()
             .app_data(web::Data::new(state))

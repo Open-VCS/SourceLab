@@ -9,19 +9,20 @@ license.workspace = true
 name = "sourcelab_lore_lib"
 
 [dependencies]
-# Domain types
 sourcelab-domain = { workspace = true }
 
-# Lore fork library crates
 lore-base = { workspace = true }
 lore-storage = { workspace = true }
 lore-revision = { workspace = true }
+lore = { workspace = true }
 
-# Async
+serde_json = { workspace = true }
 tokio = { workspace = true }
+uuid = { workspace = true }
 
-# Error handling
 thiserror = { workspace = true }
-
-# Tracing
 tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+uuid = { workspace = true }

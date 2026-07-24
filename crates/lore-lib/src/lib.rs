@@ -1,13 +1,11 @@
-//! SourceLab in-process Lore adapter.
-//!
-//! Uses `lore-revision` and `lore-storage` library crates directly instead of
-//! spawning a child process or connecting via gRPC. Replaces both the
-//! `LoreCliAdapter` and the managed loreserver process.
+//! SourceLab Lore adapter.
+//! In-process Lore library adapter using direct `lore` and `lore_revision` API calls.
+//! No gRPC, no loreserver process.
 
 mod adapter;
 mod config;
-mod store;
+mod log;
 
 pub use adapter::LoreLibAdapter;
-pub use store::initialize_stores;
 pub use config::LoreLibConfig;
+pub use log::route_lore_logs;

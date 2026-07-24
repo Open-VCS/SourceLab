@@ -169,24 +169,31 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
 
     let database = Database::new(db_config).await?;
 
-    // Apply SQLite pragmas
     database.apply_sqlite_pragmas().await?;
 
-    // Run migrations
     info!("applying database migrations");
     sourcelab_migration::run_migrations(database.connection()).await?;
     info!("migrations complete");
 
-    // Initialize in-process Lore adapter
+    // Route Lore internal logs through tracing
+    sourcelab_lore_lib::route_lore_logs();
+
+    // Initialize Lore adapter (in-process, no external process)
     let lore_adapter = if lore_config.enabled {
-        let lib_config = sourcelab_lore_lib::LoreLibConfig {
-            data_root: lore_config.data_root.clone(),
-            operation_timeout: lore_config.start_timeout,
+        // Get data root from env or default
+        let data_root = std::env::var("SOURCELAB_LORE_DATA_ROOT")
+            .unwrap_or_else(|_| "./.data/lore".to_string());
+        let workspace_root = std::path::PathBuf::from(&data_root).join("workspaces");
+
+        // Create workspace root if needed
+        tokio::fs::create_dir_all(&workspace_root).await?;
+
+        let config = sourcelab_lore_lib::LoreLibConfig {
+            workspace_root,
+            ..Default::default()
         };
-        let stores = sourcelab_lore_lib::initialize_stores(&lib_config)
-            .await
-            .map_err(|e| format!("failed to initialize Lore stores: {e}"))?;
-        let adapter = sourcelab_lore_lib::LoreLibAdapter::new(stores, lib_config);
+        let adapter = sourcelab_lore_lib::LoreLibAdapter::new(config)
+            .map_err(|e| format!("Lore adapter init failed: {e}"))?;
         info!("Lore in-process adapter initialized");
         Some(std::sync::Arc::new(adapter))
     } else {
@@ -245,6 +252,7 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     .bind(&server_config.bind_address)?
     .run()
     .await?;
+
 
     Ok(())
 }

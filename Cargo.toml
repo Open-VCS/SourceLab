@@ -77,6 +77,12 @@ url = "2"
 # Async traits
 async-trait = "0.1"
 
+# gRPC (for Lore adapter communication with loreserver)
+tonic = "0.14"
+tonic-prost = "0.14"
+prost = "0.14"
+prost-types = "0.14"
+
 # Domain (workspace)
 sourcelab-domain = { path = "crates/domain" }
 sourcelab-database = { path = "crates/database" }
@@ -90,6 +96,7 @@ lore-base = { path = "ThirdParty/lore-rust-library/lore-base" }
 lore-storage = { path = "ThirdParty/lore-rust-library/lore-storage" }
 lore-revision = { path = "ThirdParty/lore-rust-library/lore-revision" }
 lore-proto = { path = "ThirdParty/lore-rust-library/lore-proto" }
+lore = { path = "ThirdParty/lore-rust-library/lore" }
 
 # Patch quinn-proto with Lore's vendored version (needed by lore-transport)
 [patch.crates-io]
