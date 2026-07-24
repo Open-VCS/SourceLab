@@ -86,14 +86,16 @@ impl<'a> RepositoryService<'a> {
             }
         }
 
+        // Resolve owner username.
+        let owner_username = self.resolve_username(caller_id).await?;
+
         // No existing row — insert a new one.
         let storage_id = sourcelab_domain::RepositoryStorageId::new();
         repo_repo
-            .create(project_id, storage_id, slug, visibility)
+            .create(project_id, storage_id, &owner_username, slug, visibility)
             .await
             .map_err(DomainError::from)
     }
-
     /// Get a repository by ID. Caller must be a member of the parent organisation.
     pub async fn get(
         &self,

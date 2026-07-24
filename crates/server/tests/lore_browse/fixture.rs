@@ -99,7 +99,7 @@ async fn todo3_managed_lore_fixture() {
             .expect("project");
         let sid = RepositoryStorageId::new();
         let repo = RepositoryRepository::new(conn)
-            .create(project.id, sid, "test-repo", RepositoryVisibility::Private)
+            .create(project.id, sid, "testuser", "test-repo", RepositoryVisibility::Private)
             .await
             .expect("repository");
         (sid, repo.id)

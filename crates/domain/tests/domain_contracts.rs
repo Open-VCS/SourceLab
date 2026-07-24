@@ -1,6 +1,6 @@
 use sourcelab_domain::{
     IssueState, LoreIntegrationError, MembershipRole, Permission, RepositoryPath,
-    RepositoryProvisioningState, RepositoryStorageId, RepositoryVisibility, UserId,
+    RepositoryProvisioningState, RepositoryVisibility, UserId,
 };
 
 #[test]
@@ -289,17 +289,18 @@ fn provisioning_state_unknown_string_is_rejected() {
 }
 
 #[test]
-fn repository_remote_name_derived_from_storage_id() {
-    // Given: a storage ID.
-    let storage_id = RepositoryStorageId::new();
+fn repository_remote_name_derived_from_owner_and_slug() {
+    // Given: an owner and a slug.
+    let owner = "testuser";
+    let slug = "test-repo";
 
     // When: deriving the remote name.
-    let name = sourcelab_domain::Repository::remote_name_from_storage_id(&storage_id);
+    let name = sourcelab_domain::Repository::format_remote_name(owner, slug);
 
-    // Then: the name is 'sl-<uuid>' and is deterministic.
-    assert!(name.starts_with("sl-"));
-    assert_eq!(name, format!("sl-{}", storage_id.as_uuid()));
+    // Then: the name is '{owner}/{slug}' and is deterministic.
+    assert!(name.contains('/'));
+    assert_eq!(name, format!("{}/{}", owner, slug));
     // Derived again: same result.
-    let name2 = sourcelab_domain::Repository::remote_name_from_storage_id(&storage_id);
+    let name2 = sourcelab_domain::Repository::format_remote_name(owner, slug);
     assert_eq!(name, name2);
 }

@@ -20,7 +20,7 @@ connection_close_timeout_seconds = 5
 runtime_shutdown_timeout_seconds = 25
 
 [server.quic]
-enabled = true
+enabled = {quic_enabled}
 host = "{bind_host}"
 port = {lore_port}
 verify_client_certs = false
@@ -33,12 +33,12 @@ transport_rtt = 100
 handler_timeout_seconds = 50
 
 [server.quic_internal]
-enabled = false
+enabled = {quic_internal_enabled}
 host = "127.0.0.1"
 port = {internal_port}
 
 [server.grpc]
-enabled = true
+enabled = {grpc_enabled}
 host = "{bind_host}"
 port = {lore_port}
 request_handler_timeout_seconds = 50
@@ -85,6 +85,9 @@ history_step_size = 100
         lore_port = config.lore_port,
         health_port = config.health_port,
         internal_port = config.health_port + 1,
+        quic_enabled = config.quic_enabled,
+        grpc_enabled = config.grpc_enabled,
+        quic_internal_enabled = config.quic_internal_enabled,
         immutable = immutable.display(),
         mutable = mutable.display(),
         lock = lock.display(),

@@ -144,6 +144,7 @@ pub async fn get_tree(
     let location = RepositoryLocation {
         repository_id: repo_id,
         storage_id,
+        remote_name: repo.lore_remote_name.clone(),
     };
 
     // Open the repository handle
@@ -225,6 +226,7 @@ pub async fn get_file(
     let location = RepositoryLocation {
         repository_id: repo_id,
         storage_id,
+        remote_name: repo.lore_remote_name.clone(),
     };
 
     let handle = adapter
@@ -295,6 +297,7 @@ pub async fn get_history(
     let location = RepositoryLocation {
         repository_id: repo_id,
         storage_id,
+        remote_name: repo.lore_remote_name.clone(),
     };
 
     let handle = adapter
@@ -366,6 +369,7 @@ pub async fn get_readme(
     let location = RepositoryLocation {
         repository_id: repo_id,
         storage_id,
+        remote_name: repo.lore_remote_name.clone(),
     };
 
     let handle = adapter

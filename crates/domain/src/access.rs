@@ -210,11 +210,11 @@ pub struct Repository {
 }
 
 impl Repository {
-    /// Compute the immutable remote name from a storage ID.
+    /// Compute the immutable remote name from owner and slug.
     ///
-    /// Format: `sl-<uuid>`
+    /// Format: `{owner}/{slug}`
     #[must_use]
-    pub fn remote_name_from_storage_id(storage_id: &RepositoryStorageId) -> String {
-        format!("sl-{}", storage_id.as_uuid())
+    pub fn format_remote_name(owner: &str, slug: &str) -> String {
+        format!("{}/{}", owner, slug)
     }
 }

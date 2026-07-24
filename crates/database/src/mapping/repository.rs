@@ -60,10 +60,11 @@ pub fn new_active_model(
     id: RepositoryId,
     project_id: ProjectId,
     storage_id: RepositoryStorageId,
+    owner: &str,
     slug: &str,
     visibility: RepositoryVisibility,
 ) -> repository::ActiveModel {
-    let remote_name = Repository::remote_name_from_storage_id(&storage_id);
+    let remote_name = Repository::format_remote_name(owner, slug);
     repository::ActiveModel {
         id: sea_orm::ActiveValue::Set(id.as_uuid().to_string()),
         project_id: sea_orm::ActiveValue::Set(project_id.as_uuid().to_string()),
@@ -105,14 +106,16 @@ mod tests {
     #[test]
     fn roundtrip_domain_to_model_and_back() {
         let storage_id = RepositoryStorageId::new();
+        let owner = "testuser";
+        let slug = "my-repo";
         let repo = Repository {
             id: RepositoryId::new(),
             project_id: ProjectId::new(),
             storage_id,
-            slug: "my-repo".to_string(),
+            slug: slug.to_string(),
             visibility: RepositoryVisibility::Public,
             lore_repository_id: Some(LoreRepositoryId::new("lore-id-123".to_string())),
-            lore_remote_name: Repository::remote_name_from_storage_id(&storage_id),
+            lore_remote_name: Repository::format_remote_name(owner, slug),
             provisioning_state: RepositoryProvisioningState::Active,
             created_at: Utc::now(),
         };
@@ -124,14 +127,16 @@ mod tests {
     #[test]
     fn roundtrip_legacy_none_lore_id() {
         let storage_id = RepositoryStorageId::new();
+        let owner = "testuser";
+        let slug = "legacy";
         let repo = Repository {
             id: RepositoryId::new(),
             project_id: ProjectId::new(),
             storage_id,
-            slug: "legacy".to_string(),
+            slug: slug.to_string(),
             visibility: RepositoryVisibility::Private,
             lore_repository_id: None,
-            lore_remote_name: Repository::remote_name_from_storage_id(&storage_id),
+            lore_remote_name: Repository::format_remote_name(owner, slug),
             provisioning_state: RepositoryProvisioningState::Failed,
             created_at: Utc::now(),
         };
@@ -172,10 +177,9 @@ mod tests {
     }
 
     #[test]
-    fn remote_name_derived_from_storage_id() {
-        let storage_id = RepositoryStorageId::new();
-        let name = Repository::remote_name_from_storage_id(&storage_id);
-        assert!(name.starts_with("sl-"));
-        assert_eq!(name, format!("sl-{}", storage_id.as_uuid()));
+    fn remote_name_derived_from_owner_and_slug() {
+        let name = Repository::format_remote_name("testuser", "test-repo");
+        assert!(name.contains('/'));
+        assert_eq!(name, format!("{}/{}", "testuser", "test-repo"));
     }
 }
