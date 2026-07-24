@@ -18,8 +18,8 @@ const rootEntries = [
 
 const childEntries = [{ path: 'docs/hello.txt', kind: 'file' }] as const;
 const evidenceDirectory = process.cwd().endsWith('/apps/web')
-  ? '../../.omo/evidence/task-2-sourcelab-dogfooding-mvp'
-  : '.omo/evidence/task-2-sourcelab-dogfooding-mvp';
+  ? '../../.omo/evidence/live-provisioning-ui-fix'
+  : '.omo/evidence/live-provisioning-ui-fix';
 
 const fulfillJson = async (
   route: Route,
@@ -36,6 +36,7 @@ const fulfillJson = async (
 const installAuthenticatedRepositoryRoutes = async (
   page: Page,
   options: {
+    readonly provisioningState?: string;
     readonly emptyRoot?: boolean;
     readonly historyError?: boolean;
     readonly malformedTree?: boolean;
@@ -52,7 +53,10 @@ const installAuthenticatedRepositoryRoutes = async (
     }),
   );
   await page.route(`**/api/v1/repos/${repositoryId}`, (route) =>
-    fulfillJson(route, repository),
+    fulfillJson(route, {
+      ...repository,
+      provisioning_state: options.provisioningState ?? repository.provisioning_state,
+    }),
   );
   await page.route(`**/api/v1/repos/${repositoryId}/history**`, (route) =>
     options.historyError
@@ -272,4 +276,44 @@ test('back and breadcrumb navigation recover the root tree after entering docs',
     page.getByRole('button', { name: 'docs/hello.txt' }),
   ).toBeVisible();
   await capture(page, 'back-breadcrumb-recovery', 1280);
+});
+
+test('pending repositories stay truthful and make no Lore content requests', async ({
+  page,
+}) => {
+  const contentRequests: string[] = [];
+  page.on('request', (request) => {
+    if (/\/(tree|history|readme|file)(?:\?|$)/.test(new URL(request.url()).pathname))
+      contentRequests.push(request.url());
+  });
+  await page.unrouteAll();
+  await installAuthenticatedRepositoryRoutes(page, { provisioningState: 'pending' });
+  await openRepository(page);
+
+  await expect(page.getByText(/repository is waiting for setup to finish/i)).toBeVisible();
+  await expect(page.getByText(/provisioned|connected/i)).toHaveCount(0);
+  expect(contentRequests).toEqual([]);
+  await capture(page, 'pending', 375);
+  await capture(page, 'pending', 768);
+  await capture(page, 'pending', 1280);
+});
+
+test('failed repositories stay truthful and make no Lore content requests', async ({
+  page,
+}) => {
+  const contentRequests: string[] = [];
+  page.on('request', (request) => {
+    if (/\/(tree|history|readme|file)(?:\?|$)/.test(new URL(request.url()).pathname))
+      contentRequests.push(request.url());
+  });
+  await page.unrouteAll();
+  await installAuthenticatedRepositoryRoutes(page, { provisioningState: 'failed' });
+  await openRepository(page);
+
+  await expect(page.getByText(/repository is unavailable because provisioning failed/i)).toBeVisible();
+  await expect(page.getByText(/provisioned|connected/i)).toHaveCount(0);
+  expect(contentRequests).toEqual([]);
+  await capture(page, 'failed', 375);
+  await capture(page, 'failed', 768);
+  await capture(page, 'failed', 1280);
 });
