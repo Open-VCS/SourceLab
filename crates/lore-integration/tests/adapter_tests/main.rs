@@ -16,6 +16,8 @@ pub(crate) async fn test_adapter_with_root(workspace_root: &std::path::Path) -> 
     config.workspace_root = workspace_root.to_path_buf();
     // Use non-default ports to avoid conflicts with running server.
     config.server_port = 41437;
+    // Disable sync in tests — no managed server is running.
+    config.sync_freshness = None;
     LoreCliAdapter::new(config)
         .await
         .expect("adapter creation must succeed")

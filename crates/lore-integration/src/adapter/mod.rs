@@ -8,8 +8,11 @@ mod browse;
 mod create_open;
 mod lifecycle;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Instant;
 
 use sourcelab_domain::lore::{LoreIntegrationError, LoreRepositoryService, RepositoryLocation};
 use tokio::sync::Semaphore;
@@ -24,12 +27,22 @@ use crate::version::LoreVersionInfo;
 /// Maximum bytes allowed for file content retrieval (64 MiB).
 const MAX_FILE_CONTENT_BYTES: usize = 64 * 1024 * 1024;
 
+/// Per-repository state for coordinating sync freshness.
+struct RepoSyncState {
+    /// Timestamp of the last successful `lore sync`. `None` = never synced.
+    last_synced: Mutex<Option<Instant>>,
+    /// Per-repo mutex ensuring only one sync runs at a time.
+    sync_lock: tokio::sync::Mutex<()>,
+}
+
 /// The Lore CLI adapter implementing `LoreRepositoryService`.
 pub struct LoreCliAdapter {
     pub(crate) runner: CliRunner,
     pub(crate) registry: RepositoryRegistry,
     pub(crate) semaphore: Arc<Semaphore>,
     pub(crate) version: LoreVersionInfo,
+    /// Per-repository sync coordination keyed by storage ID.
+    sync_states: Mutex<HashMap<String, Arc<RepoSyncState>>>,
 }
 
 impl LoreCliAdapter {
@@ -44,6 +57,7 @@ impl LoreCliAdapter {
             registry: RepositoryRegistry::new(),
             semaphore,
             version,
+            sync_states: Mutex::new(HashMap::new()),
         })
     }
 
@@ -156,6 +170,88 @@ impl LoreCliAdapter {
             .await
             .map_err(Self::map_cli_error)?;
         Self::require_success(output.exit_code, &ParsedEvents::from_stdout(&output.stdout))
+    }
+
+    /// Ensures the repository workspace is fresh by syncing from the managed
+    /// Lore server if the configured freshness window has elapsed.
+    ///
+    /// Uses a per-repository lock so concurrent requests share one sync.
+    /// Returns `RepositoryBusy` on sync failure when no prior sync exists
+    /// (so the caller never serves stale data for an empty cache).
+    pub(crate) async fn ensure_fresh(
+        &self,
+        repo_path: &Path,
+        storage_key: &str,
+    ) -> Result<(), LoreIntegrationError> {
+        let freshness = match self.runner.config().sync_freshness {
+            None => return Ok(()),
+            Some(f) => f,
+        };
+
+        // Get or create per-repo state.
+        let state = {
+            let mut map = self.sync_states.lock().unwrap();
+            map.entry(storage_key.to_string())
+                .or_insert_with(|| {
+                    Arc::new(RepoSyncState {
+                        last_synced: Mutex::new(None),
+                        sync_lock: tokio::sync::Mutex::new(()),
+                    })
+                })
+                .clone()
+        };
+
+        // Fast path: check freshness without async lock.
+        {
+            let last = state.last_synced.lock().unwrap();
+            if let Some(t) = *last {
+                if t.elapsed() < freshness {
+                    return Ok(());
+                }
+            }
+        }
+
+        // Stale or never synced — acquire the per-repo lock.
+        let _guard = state.sync_lock.lock().await;
+
+        // Double-check after acquiring lock (another task may have synced).
+        let already_fresh = {
+            let last = state.last_synced.lock().unwrap();
+            last.is_some_and(|t| t.elapsed() < freshness)
+        };
+        if already_fresh {
+            return Ok(());
+        }
+
+        // Actually sync.
+        let was_never_synced = state.last_synced.lock().unwrap().is_none();
+        match self.runner.run_online(
+            repo_path,
+            &["sync"],
+            self.runner.config().operation_timeout,
+        )
+        .await
+        {
+            Ok(output) => {
+                let parsed = ParsedEvents::from_stdout(&output.stdout);
+                if let Err(e) = Self::require_success(output.exit_code, &parsed) {
+                    if was_never_synced {
+                        return Err(e);
+                    }
+                    warn!(error = %e, "sync failed, serving stale workspace");
+                } else {
+                    state.last_synced.lock().unwrap().replace(Instant::now());
+                }
+            }
+            Err(e) => {
+                if was_never_synced {
+                    warn!("sync failed on never-synced workspace: {e}");
+                    return Err(LoreIntegrationError::RepositoryBusy);
+                }
+                warn!(error = %e, "sync failed, serving stale workspace");
+            }
+        }
+        Ok(())
     }
     /// Maps a CLI error to `LoreIntegrationError`.
     pub(crate) fn map_cli_error(err: CliError) -> LoreIntegrationError {
