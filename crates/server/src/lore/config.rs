@@ -40,10 +40,10 @@ pub struct LoreConfig {
 impl Default for LoreConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             server_binary: PathBuf::from("ThirdParty/lore/loreserver"),
             cli_binary: PathBuf::from("ThirdParty/lore/lore"),
-            data_root: PathBuf::from("./data/lore"),
+            data_root: PathBuf::from("./.data/lore"),
             bind_host: "127.0.0.1".to_string(),
             lore_port: 41337,
             health_port: 41339,
@@ -103,15 +103,21 @@ impl LoreConfig {
 
     /// Creates a `LoreConfig` from an injected env lookup (test-safe).
     pub fn from_lookup(lookup: &impl EnvLookup) -> Self {
+        // SOURCELAB_LORE_ENABLED defaults to true when absent;
+        // only explicit "false" or "0" disables Lore.
+        let enabled = lookup
+            .var("SOURCELAB_LORE_ENABLED")
+            .map(|v| v != "false" && v != "0")
+            .unwrap_or(true);
         Self {
-            enabled: env_bool(lookup, "SOURCELAB_LORE_ENABLED"),
+            enabled,
             server_binary: env_path(
                 lookup,
                 "SOURCELAB_LORE_SERVER_BINARY",
                 "ThirdParty/lore/loreserver",
             ),
             cli_binary: env_path(lookup, "SOURCELAB_LORE_CLI_BINARY", "ThirdParty/lore/lore"),
-            data_root: env_path(lookup, "SOURCELAB_LORE_DATA_ROOT", "./data/lore"),
+            data_root: env_path(lookup, "SOURCELAB_LORE_DATA_ROOT", "./.data/lore"),
             bind_host: env_str(lookup, "SOURCELAB_LORE_BIND_HOST", "127.0.0.1"),
             lore_port: env_u16(lookup, "SOURCELAB_LORE_PORT", 41337),
             health_port: env_u16(lookup, "SOURCELAB_LORE_HEALTH_PORT", 41339),
@@ -210,9 +216,10 @@ mod tests {
     use crate::lore::env::MapEnvLookup;
 
     #[test]
-    fn default_config_is_disabled() {
+    fn default_config_is_enabled() {
         let config = LoreConfig::default();
-        assert!(!config.enabled);
+        assert!(config.enabled);
+        assert_eq!(config.data_root, PathBuf::from("./.data/lore"));
     }
 
     #[test]
@@ -250,7 +257,10 @@ mod tests {
 
     #[test]
     fn validate_disabled_config_always_passes() {
-        let config = LoreConfig::default();
+        let config = LoreConfig {
+            enabled: false,
+            ..Default::default()
+        };
         assert!(config.validate().is_ok());
     }
 
@@ -319,9 +329,42 @@ mod tests {
     fn from_lookup_defaults_when_empty() {
         let lookup = MapEnvLookup::new();
         let config = LoreConfig::from_lookup(&lookup);
-        assert!(!config.enabled);
+        assert!(config.enabled);
+        assert_eq!(config.data_root, PathBuf::from("./.data/lore"));
         assert_eq!(config.lore_port, 41337);
         assert_eq!(config.health_port, 41339);
         assert_eq!(config.bind_host, "127.0.0.1");
+    }
+
+    #[test]
+    fn explicit_false_disables_lore() {
+        let mut lookup = MapEnvLookup::new();
+        lookup.insert("SOURCELAB_LORE_ENABLED", "false");
+        let config = LoreConfig::from_lookup(&lookup);
+        assert!(!config.enabled);
+    }
+
+    #[test]
+    fn explicit_true_enables_lore() {
+        let mut lookup = MapEnvLookup::new();
+        lookup.insert("SOURCELAB_LORE_ENABLED", "true");
+        let config = LoreConfig::from_lookup(&lookup);
+        assert!(config.enabled);
+    }
+
+    #[test]
+    fn absent_env_defaults_to_enabled() {
+        let lookup = MapEnvLookup::new();
+        let config = LoreConfig::from_lookup(&lookup);
+        assert!(
+            config.enabled,
+            "Lore should be enabled by default when env var is absent"
+        );
+    }
+
+    #[test]
+    fn default_data_root_is_dotdata_lore() {
+        let config = LoreConfig::default();
+        assert_eq!(config.data_root, PathBuf::from("./.data/lore"));
     }
 }

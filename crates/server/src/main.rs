@@ -178,36 +178,33 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     sourcelab_migration::run_migrations(database.connection()).await?;
     info!("migrations complete");
 
-    // Spawn lore process if enabled
+    // Spawn lore process — mandatory when enabled
     let lore_manager = if lore_config.enabled {
         let mut manager = sourcelab_server::LoreProcessManager::new(lore_config.clone());
-        if let Err(e) = manager.start().await {
-            tracing::error!(error = %e, "failed to start loreserver; continuing without lore");
-            None
-        } else {
-            Some(std::sync::Arc::new(tokio::sync::Mutex::new(manager)))
-        }
+        manager.start().await.map_err(|e| {
+            tracing::error!(error = %e, "failed to start loreserver");
+            format!("Lore is enabled but loreserver failed to start: {e}")
+        })?;
+        Some(std::sync::Arc::new(tokio::sync::Mutex::new(manager)))
     } else {
         None
     };
 
-    // Construct Lore CLI adapter if lore is enabled
+    // Construct Lore CLI adapter — mandatory when enabled
     let lore_adapter = if lore_config.enabled {
         let mut adapter_config =
             sourcelab_lore_integration::LoreCliConfig::new(lore_config.cli_binary.clone());
         adapter_config.workspace_root = lore_config.data_root.join("workspaces");
         adapter_config.server_host = lore_config.bind_host.clone();
         adapter_config.server_port = lore_config.lore_port;
-        match sourcelab_lore_integration::LoreCliAdapter::new(adapter_config).await {
-            Ok(adapter) => {
-                info!("Lore CLI adapter initialized");
-                Some(std::sync::Arc::new(adapter))
-            }
-            Err(e) => {
-                tracing::error!(error = %e, "failed to initialize Lore CLI adapter; continuing without lore integration");
-                None
-            }
-        }
+        let adapter = sourcelab_lore_integration::LoreCliAdapter::new(adapter_config)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, "failed to initialize Lore CLI adapter");
+                format!("Lore is enabled but CLI adapter initialization failed: {e}")
+            })?;
+        info!("Lore CLI adapter initialized");
+        Some(std::sync::Arc::new(adapter))
     } else {
         None
     };
