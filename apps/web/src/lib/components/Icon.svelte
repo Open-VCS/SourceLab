@@ -25,6 +25,12 @@
     <path d="M3 6h7l2 2h9v11H3z" />
   {:else if _props.name === 'home'}
     <path d="m3 11 9-8 9 8M5 10v10h14V10M9 20v-6h6v6" />
+  {:else if _props.name === 'chevron-down'}
+    <path d="m6 9 6 6 6-6" />
+  {:else if _props.name === 'copy'}
+    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  {:else if _props.name === 'download'}
+    <path d="M12 3v13m0 0-4-4m4 4 4-4M4 19h16" />
   {/if}
 </svg>
 

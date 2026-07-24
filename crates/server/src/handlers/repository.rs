@@ -37,12 +37,17 @@ pub struct RepositoryResponse {
     pub visibility: RepositoryVisibility,
     pub provisioning_state: String,
     pub lore_remote_name: String,
+    pub lore_remote_url: Option<String>,
     pub created_at: String,
     pub owner: String,
 }
 
 impl RepositoryResponse {
-    pub fn from_repo(r: sourcelab_domain::Repository, owner: &str) -> Self {
+    pub fn from_repo(
+        r: sourcelab_domain::Repository,
+        owner: &str,
+        lore_remote_url: Option<String>,
+    ) -> Self {
         Self {
             id: r.id.as_uuid().to_string(),
             project_id: r.project_id.as_uuid().to_string(),
@@ -50,6 +55,7 @@ impl RepositoryResponse {
             visibility: r.visibility,
             provisioning_state: r.provisioning_state.as_str().to_string(),
             lore_remote_name: r.lore_remote_name,
+            lore_remote_url,
             created_at: r.created_at.to_rfc3339(),
             owner: owner.to_string(),
         }
@@ -87,8 +93,9 @@ pub async fn list_repositories(
 
     let mut responses = Vec::with_capacity(repos.len());
     for repo in repos {
+        let lore_remote_url = state.lore_adapter.as_ref().map(|a| a.remote_url(&repo.lore_remote_name));
         let owner = service.resolve_owner_for_repo(repo.id).await?;
-        responses.push(RepositoryResponse::from_repo(repo, &owner));
+        responses.push(RepositoryResponse::from_repo(repo, &owner, lore_remote_url));
     }
     Ok(HttpResponse::Ok().json(responses))
 }
@@ -152,8 +159,9 @@ pub async fn create_repository(
             }
         })?;
 
+    let lore_remote_url = state.lore_adapter.as_ref().map(|a| a.remote_url(&repo.lore_remote_name));
     let owner_username = service.resolve_username(caller_id).await?;
-    Ok(HttpResponse::Created().json(RepositoryResponse::from_repo(repo, &owner_username)))
+    Ok(HttpResponse::Created().json(RepositoryResponse::from_repo(repo, &owner_username, lore_remote_url)))
 }
 
 /// Get a repository by ID.
@@ -186,8 +194,9 @@ pub async fn get_repository(
     let service = RepositoryService::new(&state.database);
     let repo = service.get(repo_id, caller_id).await?;
 
+    let lore_remote_url = state.lore_adapter.as_ref().map(|a| a.remote_url(&repo.lore_remote_name));
     let owner = service.resolve_owner_for_repo(repo.id).await?;
-    Ok(HttpResponse::Ok().json(RepositoryResponse::from_repo(repo, &owner)))
+    Ok(HttpResponse::Ok().json(RepositoryResponse::from_repo(repo, &owner, lore_remote_url)))
 }
 
 /// Update a repository's metadata and visibility.
@@ -225,8 +234,9 @@ pub async fn update_repository(
         .update(repo_id, &body.slug, body.visibility, caller_id)
         .await?;
 
+    let lore_remote_url = state.lore_adapter.as_ref().map(|a| a.remote_url(&repo.lore_remote_name));
     let owner = service.resolve_owner_for_repo(repo.id).await?;
-    Ok(HttpResponse::Ok().json(RepositoryResponse::from_repo(repo, &owner)))
+    Ok(HttpResponse::Ok().json(RepositoryResponse::from_repo(repo, &owner, lore_remote_url)))
 }
 
 /// Delete a repository.
@@ -293,7 +303,8 @@ pub async fn get_repository_by_path(
     let repo = service
         .get_by_owner_and_slug(&owner, &slug, caller_id)
         .await?;
-    Ok(HttpResponse::Ok().json(RepositoryResponse::from_repo(repo, &owner)))
+    let lore_remote_url = state.lore_adapter.as_ref().map(|a| a.remote_url(&repo.lore_remote_name));
+    Ok(HttpResponse::Ok().json(RepositoryResponse::from_repo(repo, &owner, lore_remote_url)))
 }
 
 /// List repositories the authenticated user has access to.
@@ -320,8 +331,9 @@ pub async fn list_user_repositories(
 
     let mut responses = Vec::with_capacity(repos.len());
     for repo in repos {
+        let lore_remote_url = state.lore_adapter.as_ref().map(|a| a.remote_url(&repo.lore_remote_name));
         let owner = service.resolve_owner_for_repo(repo.id).await?;
-        responses.push(RepositoryResponse::from_repo(repo, &owner));
+        responses.push(RepositoryResponse::from_repo(repo, &owner, lore_remote_url));
     }
     Ok(HttpResponse::Ok().json(responses))
 }

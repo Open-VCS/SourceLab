@@ -11,6 +11,7 @@ export const repositoryResponseSchema = z.object({
   provisioning_state: z.string().min(1),
   lore_remote_name: z.string().min(1),
   created_at: z.string(),
+  lore_remote_url: z.string().nullable(),
 });
 
 export const userReposResponseSchema = z.array(repositoryResponseSchema);
