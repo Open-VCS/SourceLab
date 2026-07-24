@@ -48,7 +48,7 @@
     error = null;
     try {
       const created = await createRepository(defaultProject.id, slug, visibility);
-      await goto(`/repos/${created.id}`);
+      await goto(`/${created.owner}/${created.slug}`);
     } catch (reason: unknown) {
       error = reason instanceof Error ? reason.message : 'Failed to create repository';
     } finally {

@@ -5,6 +5,7 @@ import { requestJson } from './request';
 export const repositoryResponseSchema = z.object({
   id: z.uuid(),
   project_id: z.uuid(),
+  owner: z.string().min(1),
   slug: z.string().min(1),
   visibility: z.string().min(1),
   provisioning_state: z.string().min(1),
@@ -27,5 +28,13 @@ export const fetchRepository = async (
   id: string,
 ): Promise<RepositoryResponse> => {
   const payload = await requestJson(`/api/v1/repos/${id}`);
+  return repositoryResponseSchema.parse(payload);
+};
+
+export const fetchRepositoryByOwnerAndSlug = async (
+  owner: string,
+  slug: string,
+): Promise<RepositoryResponse> => {
+  const payload = await requestJson(`/api/v1/repos/by-path/${owner}/${slug}`);
   return repositoryResponseSchema.parse(payload);
 };
