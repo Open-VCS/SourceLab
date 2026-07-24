@@ -25,8 +25,10 @@ source and must not be edited.
 - Shutdown is supervised: request graceful termination, wait only up to the
   configured bound, then use the existing forced-termination path if needed.
   Preserve cleanup and observable status/error reporting.
-- Supervision is disabled by default. Disabled configuration must not require
-  Lore binaries, create data roots, or spawn a child.
+- Supervision is enabled by default and mandatory for `sourcelab serve`. If
+  `SOURCELAB_LORE_ENABLED` is not set or is `true`, the server must start
+  the loreserver and CLI adapter or exit with an error. Set
+  `SOURCELAB_LORE_ENABLED=false` to disable for tests or maintenance.
 
 ## SAFETY
 
