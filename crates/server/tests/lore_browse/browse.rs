@@ -147,12 +147,10 @@ async fn todo3_managed_lore_browse_api() {
     cli_config.server_port = lore_port;
     let adapter = Arc::new(LoreCliAdapter::new(cli_config).await.expect("adapter"));
 
-    // When: create Actix test app with real adapter
     let state = AppState::new(
         database,
         ServerConfig::default(),
         None,
-        Some(adapter.clone()),
     );
     let app = test::init_service(
         App::new()

@@ -37,7 +37,7 @@ mod tests {
             .await
             .unwrap();
 
-        let state = AppState::new(database, ServerConfig::default(), None, None);
+        let state = AppState::new(database, ServerConfig::default(), None);
         let db = state.database.clone();
         (state, db)
     }
