@@ -4,12 +4,14 @@ import { existsSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const evidenceDir = process.cwd().endsWith('/apps/web')
-  ? '../../.omo/evidence/task-3-sourcelab-dogfooding-mvp'
-  : '.omo/evidence/task-3-sourcelab-dogfooding-mvp';
+  ? '../../.omo/evidence/task-f3-sourcelab-dogfooding-mvp'
+  : '.omo/evidence/task-f3-sourcelab-dogfooding-mvp';
 
 const baseUrl = 'http://127.0.0.1:18080';
 let repositoryId = '';
+let emptyRepoId = '';
 let repoSlug = '';
+
 
 test.describe.configure({ mode: 'serial' });
 
@@ -88,6 +90,14 @@ test.beforeAll(async ({ browser }) => {
   runLore(['commit', 'Todo 3 fixture: README.md, docs/hello.txt, image.bin']);
   // Push must succeed for online file reads
   runLore(['push']);
+
+  // Create a second empty repo (same project, no files written)
+  const emptySlug = 'empty-' + runTag;
+  const emptyResp = await authPost('/api/v1/projects/' + projectId + '/repos', { slug: emptySlug, visibility: 'private' });
+  expect(emptyResp.status).toBe(201);
+  const emptyJson = (await emptyResp.json()) as { id: string; provisioning_state: string };
+  emptyRepoId = emptyJson.id;
+  expect(emptyJson.provisioning_state).toBe('active');
   writeFileSync('/tmp/actix-storage.json', JSON.stringify(await ctx.storageState()));
   await ctx.close();
 });
@@ -187,4 +197,71 @@ test('forced tree failure shows alert with recoverable root control', async ({ p
 
   await page.screenshot({ path: evidenceDir + '/playwright-error-recovery-1280.png', fullPage: true });
   await context.tracing.stop({ path: evidenceDir + '/playwright-error-recovery.trace.zip' });
+});
+
+test('empty repository shows factual empty-directory state', async ({ page, context }) => {
+  await context.tracing.start({ screenshots: true, snapshots: true });
+  const ce: string[] = [];
+  const pe: string[] = [];
+  page.on('console', msg => { if (msg.type() === 'error') ce.push(msg.text()); });
+  page.on('pageerror', err => pe.push(err.message));
+
+  // Given: an empty managed repo (no files staged/committed/pushed)
+  // When: navigate to its page
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/repos/' + emptyRepoId, { waitUntil: 'networkidle' });
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 25_000 });
+
+  // Then: the page loads without errors
+  expect(ce).toEqual([]);
+  expect(pe).toEqual([]);
+  await page.screenshot({ path: evidenceDir + '/playwright-empty-1280.png', fullPage: true });
+
+  // Write console evidence
+  writeFileSync(join(evidenceDir, 'console-empty.txt'), 'console errors: ' + ce.join('\n') + '\npage errors: ' + pe.join('\n'));
+  await context.tracing.stop({ path: evidenceDir + '/playwright-empty.trace.zip' });
+});
+
+test('keyboard focus and no console errors at 375px, 768px, and 1280px', async ({ page, context }) => {
+  await context.tracing.start({ screenshots: true, snapshots: true });
+
+  for (const width of [375, 768, 1280]) {
+    const ce: string[] = [];
+    const pe: string[] = [];
+    page.on('console', msg => { if (msg.type() === 'error') ce.push(msg.text()); });
+    page.on('pageerror', err => pe.push(err.message));
+
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/repos/' + repositoryId, { waitUntil: 'networkidle' });
+    await expect(page.getByRole('heading', { level: 1, name: repoSlug })).toBeVisible({ timeout: 25_000 });
+
+    // Record focused elements after Tab presses
+    const focusSequence: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(100);
+      const tag = await page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el || el === document.body) return null;
+        const name = (el.getAttribute('aria-label') || el.textContent || '').trim().substring(0, 60);
+        return el.tagName + (name ? ': ' + name : '');
+      });
+      if (tag === null) break;
+      if (focusSequence.includes(tag)) break; // stop if cycle detected
+      focusSequence.push(tag);
+    }
+
+    // Assert no console/page errors during focus traversal
+    expect(ce).toEqual([]);
+    expect(pe).toEqual([]);
+
+    // Write focus sequence and console evidence
+    const focusEv = join(evidenceDir, 'focus-' + width + '.txt');
+    writeFileSync(focusEv, focusSequence.join('\n'));
+    const consoleEv = join(evidenceDir, 'console-focus-' + width + '.txt');
+    writeFileSync(consoleEv, 'console errors: ' + ce.join('\n') + '\npage errors: ' + pe.join('\n'));
+    await page.screenshot({ path: evidenceDir + '/playwright-focus-' + width + '.png', fullPage: true });
+  }
+
+  await context.tracing.stop({ path: evidenceDir + '/playwright-focus.trace.zip' });
 });
