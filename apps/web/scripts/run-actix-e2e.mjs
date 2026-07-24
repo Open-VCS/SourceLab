@@ -3,7 +3,7 @@ import { createWriteStream, mkdirSync, rmSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const root = new URL('..', import.meta.url);
-const logDir = new URL('../../.omo/evidence/task-3-sourcelab-dogfooding-mvp/', root);
+const logDir = new URL('../../.omo/evidence/task-f3-sourcelab-dogfooding-mvp/', root);
 const dbPath = new URL('../../.data/actix-e2e.db', root);
 
 export async function waitForActix(baseUrl, timeoutMs = 120_000) {
