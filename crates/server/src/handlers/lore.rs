@@ -515,10 +515,9 @@ fn parse_repo_id(path: &str) -> Result<RepositoryId, AppError> {
     Ok(RepositoryId::from_uuid(uuid))
 }
 
-/// Require the Lore adapter to be available.
 fn require_adapter(
     state: &AppState,
-) -> Result<&sourcelab_lore_integration::LoreCliAdapter, AppError> {
+) -> Result<&sourcelab_lore_lib::LoreLibAdapter, AppError> {
     state.lore_adapter.as_deref().ok_or_else(|| {
         AppError(DomainError::DependencyUnavailable(
             "lore integration is not available".to_string(),

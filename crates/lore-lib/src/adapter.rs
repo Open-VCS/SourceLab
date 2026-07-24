@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use sourcelab_domain::lore::{
     ChangeSet, FileContent, HistoryPage, HistoryQuery, LoreIntegrationError,
     LoreRepositoryService, RepositoryHandle, RepositoryInfo, RepositoryLocation, RepositoryPath,
@@ -9,17 +7,45 @@ use sourcelab_domain::lore::{
 use crate::config::LoreLibConfig;
 use crate::store::LoreStores;
 
-/// In-process Lore adapter using `lore-revision` and `lore-storage` directly.
 pub struct LoreLibAdapter {
     pub(crate) stores: LoreStores,
     pub(crate) config: LoreLibConfig,
 }
 
 impl LoreLibAdapter {
-    /// Create a new adapter with initialized stores.
     #[must_use]
     pub fn new(stores: LoreStores, config: LoreLibConfig) -> Self {
         Self { stores, config }
+    }
+
+    #[must_use]
+    pub fn remote_url(&self, remote_name: &str) -> String {
+        format!("lore://127.0.0.1:41337/{remote_name}")
+    }
+
+    #[must_use]
+    pub fn workspace_path(&self, _storage_id: &str) -> std::path::PathBuf {
+        self.config.data_root.clone()
+    }
+
+    pub async fn stage_files(
+        &self,
+        _workspace: &std::path::Path,
+        _paths: &[&str],
+    ) -> Result<(), LoreIntegrationError> {
+        Err(LoreIntegrationError::UnsupportedOperation)
+    }
+
+    pub async fn commit(
+        &self,
+        _workspace: &std::path::Path,
+        _message: &str,
+    ) -> Result<String, LoreIntegrationError> {
+        Err(LoreIntegrationError::UnsupportedOperation)
+    }
+
+    pub async fn push(&self, _workspace: &std::path::Path) -> Result<(), LoreIntegrationError> {
+        Err(LoreIntegrationError::UnsupportedOperation)
     }
 }
 
