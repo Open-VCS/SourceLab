@@ -2,7 +2,7 @@
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import { fetchHistory, fetchReadme, type HistoryEntry } from '$lib/api/lore';
-import { fetchRepository } from '$lib/api/repos';
+import { fetchRepositoryByOwnerAndSlug } from '$lib/api/repos';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import Icon from '$lib/components/Icon.svelte';
@@ -12,7 +12,8 @@ import RepositoryBrowser from './RepositoryBrowser.svelte';
 export const prerender = false;
 initialiseAuth();
 
-const repoId = $derived(page.params.id);
+const username = $derived(page.params.username);
+const reponame = $derived(page.params.reponame);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let loading = $state(true);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
@@ -21,6 +22,7 @@ let error = $state<string | null>(null);
 let repository = $state<{
   id: string;
   slug: string;
+  owner: string;
   visibility: string;
   provisioning_state: string;
   created_at: string;
@@ -41,16 +43,18 @@ $effect(() => {
 });
 
 $effect(() => {
-  if (!authState.isAuthenticated || !repoId) return;
+  if (!authState.isAuthenticated || !username || !reponame) return;
   loading = true;
   error = null;
   contentWarning = null;
 
-  // Fetch repository metadata
-  fetchRepository(repoId)
+  // Fetch repository metadata by owner and slug
+  fetchRepositoryByOwnerAndSlug(username, reponame)
     .then(async (data) => {
       repository = data;
       if (data.provisioning_state !== 'active') return;
+
+      const repoId = data.id;
 
       // Load page-level history and README in parallel; the browser owns its tree state.
       const [historyResult, readmeResult] = await Promise.allSettled([
@@ -92,7 +96,7 @@ const formatDate = (revision: string): string => {
 </script>
 
 <svelte:head>
-  <title>{repository?.slug ?? 'Repository'} — SourceLab</title>
+  <title>{username}/{reponame} — SourceLab</title>
 </svelte:head>
 
 {#if authState.status === 'loading' || loading}
@@ -109,7 +113,7 @@ const formatDate = (revision: string): string => {
       <div class="repo-header__main">
         <div class="repo-title">
           <Icon name="folder" />
-          <span class="repo-owner">{authState.user?.username ?? 'owner'}</span>
+          <span class="repo-owner">{username}</span>
           <span class="repo-separator">/</span>
           <h1>{repository.slug}</h1>
           <span class="visibility-badge visibility-badge--{repository.visibility}">{repository.visibility}</span>
@@ -120,8 +124,8 @@ const formatDate = (revision: string): string => {
           {/if}
         </div>
         <div class="repo-actions">
-          <a class="button" href="/repos/{repoId}" aria-label="Code tab"><Icon name="folder" /> Code</a>
-          <a class="button" href="/repos/{repoId}/issues"><Icon name="file-text" /> Issues</a>
+          <a class="button" href="/{username}/{reponame}" aria-label="Code tab"><Icon name="folder" /> Code</a>
+          <a class="button" href="/{username}/{reponame}/issues"><Icon name="file-text" /> Issues</a>
         </div>
       </div>
       <p class="repo-description">
@@ -136,9 +140,9 @@ const formatDate = (revision: string): string => {
     </header>
 
     <nav class="repo-tabs" aria-label="Repository navigation">
-      <a class="repo-tab repo-tab--active" aria-current="page" href="/repos/{repoId}"><Icon name="file-text" /> Code</a>
-      <a class="repo-tab" href="/repos/{repoId}/issues"><Icon name="file-text" /> Issues <span class="tab-count">0</span></a>
-      <a class="repo-tab" href="/repos/{repoId}/pulls"><Icon name="arrow-right" /> Pull requests <span class="tab-count">0</span></a>
+      <a class="repo-tab repo-tab--active" aria-current="page" href="/{username}/{reponame}"><Icon name="file-text" /> Code</a>
+      <a class="repo-tab" href="/{username}/{reponame}/issues"><Icon name="file-text" /> Issues <span class="tab-count">0</span></a>
+      <a class="repo-tab" href="/{username}/{reponame}/pulls"><Icon name="arrow-right" /> Pull requests <span class="tab-count">0</span></a>
     </nav>
 
     <div class="repo-layout">
@@ -147,7 +151,7 @@ const formatDate = (revision: string): string => {
           <div class="repo-content-warning" role="alert">{contentWarning}</div>
         {/if}
         {#if repository.provisioning_state === 'active'}
-          <RepositoryBrowser repoId={repoId ?? ''} commitCount={commitCount} />
+          <RepositoryBrowser repoId={repository.id ?? ''} commitCount={commitCount} />
 
           {#if readme}
             <section class="readme" aria-labelledby="readme-heading">

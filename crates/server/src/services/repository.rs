@@ -1,6 +1,6 @@
 //! Repository metadata service with permission checks.
 
-use sourcelab_database::{Database, MembershipRepository, ProjectRepository, RepositoryRepository};
+use sourcelab_database::{Database, MembershipRepository, ProjectRepository, RepositoryRepository, UserRepository};
 use sourcelab_domain::{
     DomainError, Permission, ProjectId, Repository, RepositoryId, RepositoryProvisioningState,
     RepositoryVisibility, UserId,
@@ -277,5 +277,124 @@ impl<'a> RepositoryService<'a> {
             .list_by_user(caller_id)
             .await
             .map_err(DomainError::from)
+    }
+
+    /// Resolve the owner username for a repository by walking its project's organisation.
+    pub async fn resolve_owner_for_repo(&self, repo_id: RepositoryId) -> Result<String, DomainError> {
+        let conn = self.db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+        let membership_repo = MembershipRepository::new(conn);
+        let user_repo = UserRepository::new(conn);
+
+        let repo = repo_repo
+            .find_by_id(repo_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("repository {repo_id:?}")))?;
+
+        let project = ProjectRepository::new(conn)
+            .find_by_id(repo.project_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("project {:?}", repo.project_id)))?;
+
+        let memberships = membership_repo
+            .list_by_organisation(project.organisation_id)
+            .await
+            .map_err(DomainError::from)?;
+
+        let owner_membership = memberships
+            .into_iter()
+            .find(|m| m.role == sourcelab_domain::MembershipRole::Owner)
+            .ok_or_else(|| {
+                DomainError::NotFound("no owner found for organisation".to_string())
+            })?;
+
+        let owner_user = user_repo
+            .find_by_id(owner_membership.user_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound("owner user not found".to_string()))?;
+
+        Ok(owner_user.username)
+    }
+
+    /// Resolve a user's username by ID.
+    pub async fn resolve_username(&self, user_id: UserId) -> Result<String, DomainError> {
+        let conn = self.db.connection();
+        let user_repo = UserRepository::new(conn);
+        let user = user_repo
+            .find_by_id(user_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("user {user_id:?}")))?;
+        Ok(user.username)
+    }
+
+    /// Get a repository by owner username and slug.
+    ///
+    /// Looks up the user's organisations, iterates their projects, and finds
+    /// the first project with a matching repository slug.
+    pub async fn get_by_owner_and_slug(
+        &self,
+        owner: &str,
+        slug: &str,
+        caller_id: UserId,
+    ) -> Result<Repository, DomainError> {
+        let conn = self.db.connection();
+        let user_repo = UserRepository::new(conn);
+        let membership_repo = MembershipRepository::new(conn);
+        let project_repo = ProjectRepository::new(conn);
+        let repo_repo = RepositoryRepository::new(conn);
+
+        let user = user_repo
+            .find_by_username(owner)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("user '{owner}' not found")))?;
+
+        let memberships = membership_repo
+            .list_by_user(user.id)
+            .await
+            .map_err(DomainError::from)?;
+
+        for membership in &memberships {
+            let projects = project_repo
+                .list_by_organisation(membership.organisation_id)
+                .await
+                .map_err(DomainError::from)?;
+
+            for project in &projects {
+                if let Some(repo) = repo_repo
+                    .find_by_project_and_slug(project.id, slug)
+                    .await
+                    .map_err(DomainError::from)?
+                {
+                    let caller_membership = membership_repo
+                        .find_by_org_and_user(
+                            membership.organisation_id,
+                            caller_id,
+                        )
+                        .await
+                        .map_err(DomainError::from)?
+                        .ok_or_else(|| {
+                            DomainError::PermissionDenied(
+                                "not a member of this organisation".to_string(),
+                            )
+                        })?;
+
+                    if !caller_membership.role.allows(Permission::ViewRepository) {
+                        return Err(DomainError::PermissionDenied(
+                            "insufficient permissions".to_string(),
+                        ));
+                    }
+                    return Ok(repo);
+                }
+            }
+        }
+
+        Err(DomainError::NotFound(format!(
+            "repository '{slug}' not found for user '{owner}'"
+        )))
     }
 }

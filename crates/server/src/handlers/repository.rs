@@ -38,10 +38,11 @@ pub struct RepositoryResponse {
     pub provisioning_state: String,
     pub lore_remote_name: String,
     pub created_at: String,
+    pub owner: String,
 }
 
-impl From<sourcelab_domain::Repository> for RepositoryResponse {
-    fn from(r: sourcelab_domain::Repository) -> Self {
+impl RepositoryResponse {
+    pub fn from_repo(r: sourcelab_domain::Repository, owner: &str) -> Self {
         Self {
             id: r.id.as_uuid().to_string(),
             project_id: r.project_id.as_uuid().to_string(),
@@ -50,6 +51,7 @@ impl From<sourcelab_domain::Repository> for RepositoryResponse {
             provisioning_state: r.provisioning_state.as_str().to_string(),
             lore_remote_name: r.lore_remote_name,
             created_at: r.created_at.to_rfc3339(),
+            owner: owner.to_string(),
         }
     }
 }
@@ -83,8 +85,11 @@ pub async fn list_repositories(
     let service = RepositoryService::new(&state.database);
     let repos = service.list_by_project(project_id, caller_id).await?;
 
-    let responses: Vec<RepositoryResponse> =
-        repos.into_iter().map(RepositoryResponse::from).collect();
+    let mut responses = Vec::with_capacity(repos.len());
+    for repo in repos {
+        let owner = service.resolve_owner_for_repo(repo.id).await?;
+        responses.push(RepositoryResponse::from_repo(repo, &owner));
+    }
     Ok(HttpResponse::Ok().json(responses))
 }
 
@@ -147,7 +152,8 @@ pub async fn create_repository(
             }
         })?;
 
-    Ok(HttpResponse::Created().json(RepositoryResponse::from(repo)))
+    let owner_username = service.resolve_username(caller_id).await?;
+    Ok(HttpResponse::Created().json(RepositoryResponse::from_repo(repo, &owner_username)))
 }
 
 /// Get a repository by ID.
@@ -180,7 +186,8 @@ pub async fn get_repository(
     let service = RepositoryService::new(&state.database);
     let repo = service.get(repo_id, caller_id).await?;
 
-    Ok(HttpResponse::Ok().json(RepositoryResponse::from(repo)))
+    let owner = service.resolve_owner_for_repo(repo.id).await?;
+    Ok(HttpResponse::Ok().json(RepositoryResponse::from_repo(repo, &owner)))
 }
 
 /// Update a repository's metadata and visibility.
@@ -218,7 +225,8 @@ pub async fn update_repository(
         .update(repo_id, &body.slug, body.visibility, caller_id)
         .await?;
 
-    Ok(HttpResponse::Ok().json(RepositoryResponse::from(repo)))
+    let owner = service.resolve_owner_for_repo(repo.id).await?;
+    Ok(HttpResponse::Ok().json(RepositoryResponse::from_repo(repo, &owner)))
 }
 
 /// Delete a repository.
@@ -254,6 +262,40 @@ pub async fn delete_repository(
     Ok(HttpResponse::NoContent().finish())
 }
 
+/// Get a repository by owner username and slug.
+///
+/// Requires ViewRepository permission.
+/// Requires a valid session cookie.
+#[utoipa::path(
+    get,
+    path = "/api/v1/repos/by-path/{owner}/{slug}",
+    tag = "repositories",
+    params(
+        ("owner" = String, Path, description = "Owner username"),
+        ("slug" = String, Path, description = "Repository slug")
+    ),
+    responses(
+        (status = 200, description = "Repository found", body = RepositoryResponse),
+        (status = 401, description = "Not authenticated"),
+        (status = 403, description = "Not authorized"),
+        (status = 404, description = "Not found")
+    )
+)]
+#[get("/api/v1/repos/by-path/{owner}/{slug}")]
+pub async fn get_repository_by_path(
+    state: web::Data<AppState>,
+    path: web::Path<(String, String)>,
+    req: actix_web::HttpRequest,
+) -> Result<HttpResponse, AppError> {
+    let caller_id = state.authorize_request(&req).await?;
+    let (owner, slug) = path.into_inner();
+    let service = RepositoryService::new(&state.database);
+    let repo = service
+        .get_by_owner_and_slug(&owner, &slug, caller_id)
+        .await?;
+    Ok(HttpResponse::Ok().json(RepositoryResponse::from_repo(repo, &owner)))
+}
+
 /// List repositories the authenticated user has access to.
 ///
 /// Requires a valid session cookie.
@@ -276,8 +318,11 @@ pub async fn list_user_repositories(
     let service = RepositoryService::new(&state.database);
     let repos = service.list_for_user(caller_id).await?;
 
-    let responses: Vec<RepositoryResponse> =
-        repos.into_iter().map(RepositoryResponse::from).collect();
+    let mut responses = Vec::with_capacity(repos.len());
+    for repo in repos {
+        let owner = service.resolve_owner_for_repo(repo.id).await?;
+        responses.push(RepositoryResponse::from_repo(repo, &owner));
+    }
     Ok(HttpResponse::Ok().json(responses))
 }
 /// Parse project ID from path parameter.

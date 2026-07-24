@@ -47,6 +47,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(handlers::repository::get_repository);
     cfg.service(handlers::repository::update_repository);
     cfg.service(handlers::repository::delete_repository);
+    cfg.service(handlers::repository::get_repository_by_path);
     cfg.service(handlers::repository::list_user_repositories);
 
     // Issue routes
