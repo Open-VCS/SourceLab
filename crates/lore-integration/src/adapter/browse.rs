@@ -31,6 +31,8 @@ impl LoreCliAdapter {
             .map_err(|_| LoreIntegrationError::RepositoryBusy)?;
 
         let repo_path = self.registry.resolve(&repository).await?;
+        let storage_key = repository.repository_id.as_str();
+        self.ensure_fresh(&repo_path, storage_key).await?;
         let mut args = dump_args(&selector);
 
         // For non-root paths, pass --path to filter the dump
@@ -137,6 +139,8 @@ impl LoreCliAdapter {
             .map_err(|_| LoreIntegrationError::RepositoryBusy)?;
 
         let repo_path = self.registry.resolve(&repository).await?;
+        let storage_key = repository.repository_id.as_str();
+        self.ensure_fresh(&repo_path, storage_key).await?;
 
         // Cursor-based pagination is not empirically supported by lore CLI;
         // if a cursor is provided, we reject rather than silently ignore it.
@@ -197,6 +201,8 @@ impl LoreCliAdapter {
             .map_err(|_| LoreIntegrationError::RepositoryBusy)?;
 
         let repo_path = self.registry.resolve(&repository).await?;
+        let storage_key = repository.repository_id.as_str();
+        self.ensure_fresh(&repo_path, storage_key).await?;
         let args = dump_args(&selector);
 
         let output = self

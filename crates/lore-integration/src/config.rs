@@ -13,6 +13,8 @@ const DEFAULT_VERIFY_TIMEOUT: Duration = Duration::from_secs(120);
 const DEFAULT_MAX_CONCURRENT_OPS: usize = 4;
 /// Default maximum stdout/stderr capture size (16 MiB).
 const DEFAULT_MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
+/// Default freshness window for automatic syncs (30s).
+const DEFAULT_SYNC_FRESHNESS: Duration = Duration::from_secs(30);
 
 /// Configuration for the Lore CLI adapter.
 #[derive(Debug, Clone)]
@@ -38,6 +40,10 @@ pub struct LoreCliConfig {
     pub server_host: String,
     /// Managed loreserver gRPC+QUIC port (default 41337).
     pub server_port: u16,
+    /// Minimum time between automatic `lore sync` calls for the same
+    /// repository. When `None`, sync is disabled entirely (e.g. in tests
+    /// without a managed server).
+    pub sync_freshness: Option<Duration>,
 }
 
 impl LoreCliConfig {
@@ -58,6 +64,7 @@ impl LoreCliConfig {
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
             server_host: "127.0.0.1".to_string(),
             server_port: 41337,
+            sync_freshness: Some(DEFAULT_SYNC_FRESHNESS),
         }
     }
 
