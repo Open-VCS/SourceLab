@@ -127,9 +127,9 @@ async fn todo3_managed_lore_fixture() {
     );
 
     // When: write fixture files
-    std::fs::write(workspace.join("README.md"), "# Test\n\nREADME.\n").expect("write README");
+    std::fs::write(workspace.join("README.md"), "# Dogfooding MVP\n\nTest repository for the managed Lore journey.\n").expect("write README");
     std::fs::create_dir_all(workspace.join("docs")).expect("create docs");
-    std::fs::write(workspace.join("docs/hello.txt"), "Hello!\n").expect("write hello");
+    std::fs::write(workspace.join("docs/hello.txt"), "hello from Lore\n").expect("write hello");
     std::fs::write(
         workspace.join("image.bin"),
         (0u8..=255u8).cycle().take(256).collect::<Vec<_>>(),

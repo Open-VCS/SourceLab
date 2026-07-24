@@ -11,6 +11,7 @@
 //! logs, events, paths (redacted), PIDs/ports, and cleanup receipt.
 
 mod adversarial;
+mod browse;
 mod fixture;
 
 use std::path::{Path, PathBuf};
@@ -22,7 +23,7 @@ use std::process::Command;
 
 fn evidence_dir() -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest.join("../../.omo/evidence/task-3-sourcelab-dogfooding-mvp-fixture")
+    manifest.join("../../.omo/evidence/task-3-sourcelab-dogfooding-mvp")
 }
 
 pub(crate) fn write_evidence(name: &str, content: &str) {
