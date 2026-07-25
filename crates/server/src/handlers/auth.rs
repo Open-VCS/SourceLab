@@ -100,7 +100,7 @@ pub async fn register(
     body: web::Json<AuthRegisterRequest>,
     req: HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    validate_request_origin(&req, &state.config.public_url)?;
+    validate_request_origin(&req, &state.config.allowed_origins)?;
 
     let service = build_auth_service(&state.database);
 
@@ -157,7 +157,7 @@ pub async fn login(
     body: web::Json<AuthLoginRequest>,
     req: HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    validate_request_origin(&req, &state.config.public_url)?;
+    validate_request_origin(&req, &state.config.allowed_origins)?;
 
     let service = build_auth_service(&state.database);
 
@@ -294,7 +294,7 @@ pub async fn logout(
     state: web::Data<AppState>,
     req: HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    validate_request_origin(&req, &state.config.public_url)?;
+    validate_request_origin(&req, &state.config.allowed_origins)?;
 
     let config = cookie_config(&state.config.public_url);
     let session_token = extract_session_token(&req, &config.session_cookie_name)
@@ -358,6 +358,7 @@ mod tests {
 
         let config = ServerConfig {
             public_url: public_url.to_string(),
+            allowed_origins: vec![public_url.to_string()],
             ..Default::default()
         };
 

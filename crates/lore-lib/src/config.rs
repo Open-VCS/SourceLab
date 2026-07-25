@@ -4,10 +4,11 @@ use std::time::Duration;
 /// Configuration for the in-process Lore adapter.
 #[derive(Debug, Clone)]
 pub struct LoreLibConfig {
-    /// Root directory for all Lore data (stores + workspaces + temp).
     pub data_root: PathBuf,
     /// Root directory for shared Lore stores (immutable + mutable).
     pub store_root: PathBuf,
+    /// Port for the Lore protocol server (default 41337).
+    pub lore_port: u16,
     /// Maximum file content size that can be read (default 100 MiB).
     pub max_file_size: u64,
     /// Timeout for read operations.
@@ -19,6 +20,7 @@ impl Default for LoreLibConfig {
         Self {
             data_root: PathBuf::from("./.data/lore"),
             store_root: PathBuf::from("./.data/lore/stores"),
+            lore_port: 41337,
             max_file_size: 100 * 1024 * 1024,
             operation_timeout: Duration::from_secs(60),
         }
