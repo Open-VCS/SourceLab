@@ -12,4 +12,5 @@ pub mod membership;
 pub mod organisation;
 pub mod project;
 pub mod pull_request;
+pub mod collaborator;
 pub mod repository;

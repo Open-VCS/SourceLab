@@ -4,7 +4,8 @@ use sourcelab_database::{
     Database, MembershipRepository, ProjectRepository, RepositoryRepository, UserRepository,
 };
 use sourcelab_domain::{
-    DomainError, Permission, ProjectId, Repository, RepositoryId, RepositoryProvisioningState,
+    CollaboratorRole, DomainError, Permission, ProjectId, Repository,
+    RepositoryCollaborator, RepositoryId, RepositoryProvisioningState,
     RepositoryVisibility, UserId,
 };
 
@@ -107,8 +108,8 @@ impl<'a> RepositoryService<'a> {
     }
     /// Get a repository by ID.
     ///
-    /// Public repos can be viewed by anyone. Private repos require org membership
-    /// with `ViewRepository` permission.
+    /// Public repos can be viewed by anyone. Private repos require owner,
+    /// collaborator, or organisation access.
     pub async fn get(
         &self,
         repo_id: RepositoryId,
@@ -116,8 +117,6 @@ impl<'a> RepositoryService<'a> {
     ) -> Result<Repository, DomainError> {
         let conn = self.db.connection();
         let repo_repo = RepositoryRepository::new(conn);
-        let project_repo = ProjectRepository::new(conn);
-        let membership_repo = MembershipRepository::new(conn);
 
         let repo = repo_repo
             .find_by_id(repo_id)
@@ -130,29 +129,11 @@ impl<'a> RepositoryService<'a> {
             return Ok(repo);
         }
 
-        // Private repos require org membership with ViewRepository.
-        let caller_id = caller_id.ok_or_else(|| DomainError::AuthenticationRequired)?;
-        let project = project_repo
-            .find_by_id(repo.project_id)
-            .await
-            .map_err(DomainError::from)?
-            .ok_or_else(|| DomainError::NotFound(format!("project {:?}", repo.project_id)))?;
-
-        let caller_membership = membership_repo
-            .find_by_org_and_user(project.organisation_id, caller_id)
-            .await
-            .map_err(DomainError::from)?
-            .ok_or_else(|| {
-                DomainError::PermissionDenied("not a member of this organisation".to_string())
-            })?;
-
-        if !caller_membership.role.allows(Permission::ViewRepository) {
-            return Err(DomainError::PermissionDenied(
-                "insufficient permissions".to_string(),
-            ));
+        if self.can_view(&repo, caller_id).await? {
+            return Ok(repo);
         }
 
-        Ok(repo)
+        Err(DomainError::NotFound(format!("repository {repo_id:?}")))
     }
 
     /// List repositories for a project.
@@ -209,8 +190,6 @@ impl<'a> RepositoryService<'a> {
     ) -> Result<Repository, DomainError> {
         let conn = self.db.connection();
         let repo_repo = RepositoryRepository::new(conn);
-        let project_repo = ProjectRepository::new(conn);
-        let membership_repo = MembershipRepository::new(conn);
 
         if slug.is_empty() || slug.len() > 255 {
             return Err(DomainError::InvalidOperation(
@@ -224,24 +203,7 @@ impl<'a> RepositoryService<'a> {
             .map_err(DomainError::from)?
             .ok_or_else(|| DomainError::NotFound(format!("repository {repo_id:?}")))?;
 
-        let project = project_repo
-            .find_by_id(repo.project_id)
-            .await
-            .map_err(DomainError::from)?
-            .ok_or_else(|| DomainError::NotFound(format!("project {:?}", repo.project_id)))?;
-
-        let caller_membership = membership_repo
-            .find_by_org_and_user(project.organisation_id, caller_id)
-            .await
-            .map_err(DomainError::from)?
-            .ok_or_else(|| {
-                DomainError::PermissionDenied("not a member of this organisation".to_string())
-            })?;
-
-        if !caller_membership
-            .role
-            .allows(Permission::AdministerRepository)
-        {
+        if !self.can_admin(&repo, caller_id).await? {
             return Err(DomainError::PermissionDenied(
                 "insufficient permissions to update repository".to_string(),
             ));
@@ -261,8 +223,6 @@ impl<'a> RepositoryService<'a> {
     ) -> Result<(), DomainError> {
         let conn = self.db.connection();
         let repo_repo = RepositoryRepository::new(conn);
-        let project_repo = ProjectRepository::new(conn);
-        let membership_repo = MembershipRepository::new(conn);
 
         let repo = repo_repo
             .find_by_id(repo_id)
@@ -270,24 +230,7 @@ impl<'a> RepositoryService<'a> {
             .map_err(DomainError::from)?
             .ok_or_else(|| DomainError::NotFound(format!("repository {repo_id:?}")))?;
 
-        let project = project_repo
-            .find_by_id(repo.project_id)
-            .await
-            .map_err(DomainError::from)?
-            .ok_or_else(|| DomainError::NotFound(format!("project {:?}", repo.project_id)))?;
-
-        let caller_membership = membership_repo
-            .find_by_org_and_user(project.organisation_id, caller_id)
-            .await
-            .map_err(DomainError::from)?
-            .ok_or_else(|| {
-                DomainError::PermissionDenied("not a member of this organisation".to_string())
-            })?;
-
-        if !caller_membership
-            .role
-            .allows(Permission::AdministerRepository)
-        {
+        if !self.can_admin(&repo, caller_id).await? {
             return Err(DomainError::PermissionDenied(
                 "insufficient permissions to delete repository".to_string(),
             ));
@@ -361,8 +304,8 @@ impl<'a> RepositoryService<'a> {
     }
     /// Get a repository by owner username and slug.
     ///
-    /// Public repos can be viewed by anyone. Private repos require org membership
-    /// with `ViewRepository` permission.
+    /// Public repos can be viewed by anyone. Private repos require owner,
+    /// collaborator, or organisation access.
     pub async fn get_by_owner_and_slug(
         &self,
         owner: &str,
@@ -403,16 +346,8 @@ impl<'a> RepositoryService<'a> {
                         return Ok(repo);
                     }
 
-                    // Private repos require org membership with ViewRepository.
-                    if let Some(caller_id) = caller_id {
-                        if let Ok(Some(caller_membership)) = membership_repo
-                            .find_by_org_and_user(membership.organisation_id, caller_id)
-                            .await
-                        {
-                            if caller_membership.role.allows(Permission::ViewRepository) {
-                                return Ok(repo);
-                            }
-                        }
+                    if self.can_view(&repo, caller_id).await? {
+                        return Ok(repo);
                     }
 
                     // Private repo without access: skip, continue looking.
@@ -423,5 +358,162 @@ impl<'a> RepositoryService<'a> {
         Err(DomainError::NotFound(format!(
             "repository '{slug}' not found for user '{owner}'"
         )))
+    }
+
+    /// Return whether a caller can push to a repository.
+    pub async fn can_push(&self, repo: &Repository, caller_id: UserId) -> Result<bool, DomainError> {
+        self.has_repository_permission(repo, caller_id, Permission::PushRepository)
+            .await
+    }
+
+    /// Return whether a caller can administer a repository.
+    pub async fn can_admin(&self, repo: &Repository, caller_id: UserId) -> Result<bool, DomainError> {
+        self.has_repository_permission(repo, caller_id, Permission::AdministerRepository)
+            .await
+    }
+
+    async fn can_view(
+        &self,
+        repo: &Repository,
+        caller_id: Option<UserId>,
+    ) -> Result<bool, DomainError> {
+        match caller_id {
+            Some(caller_id) => {
+                self.has_repository_permission(repo, caller_id, Permission::ViewRepository)
+                    .await
+            }
+            None => Ok(false),
+        }
+    }
+
+    async fn has_repository_permission(
+        &self,
+        repo: &Repository,
+        caller_id: UserId,
+        permission: Permission,
+    ) -> Result<bool, DomainError> {
+        if repo.owner_id == caller_id {
+            return Ok(true);
+        }
+
+        let minimum_role = match permission {
+            Permission::ViewRepository => sourcelab_domain::CollaboratorRole::Read,
+            Permission::PushRepository => sourcelab_domain::CollaboratorRole::Write,
+            Permission::AdministerRepository => sourcelab_domain::CollaboratorRole::Admin,
+            Permission::CreateIssue
+            | Permission::CommentOnIssue
+            | Permission::ManageProject
+            | Permission::ManageMemberships
+            | Permission::ManageOrganisation => return Ok(false),
+        };
+
+        let conn = self.db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+        if repo_repo
+            .has_collaborator_with_permission(repo.id, caller_id, minimum_role)
+            .await
+            .map_err(DomainError::from)?
+        {
+            return Ok(true);
+        }
+
+        let project = ProjectRepository::new(conn)
+            .find_by_id(repo.project_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("project {:?}", repo.project_id)))?;
+
+        let membership = MembershipRepository::new(conn)
+            .find_by_org_and_user(project.organisation_id, caller_id)
+            .await
+            .map_err(DomainError::from)?;
+
+        Ok(membership.is_some_and(|membership| membership.role.allows(permission)))
+    }
+
+    /// List collaborators for a repository. Caller must have ViewRepository permission.
+    pub async fn list_collaborators(
+        &self,
+        repo_id: RepositoryId,
+        caller_id: UserId,
+    ) -> Result<Vec<RepositoryCollaborator>, DomainError> {
+        let conn = self.db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+
+        let repo = repo_repo
+            .find_by_id(repo_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("repository {repo_id:?}")))?;
+
+        // Caller needs at least view access.
+        if !self.can_view(&repo, Some(caller_id)).await? {
+            return Err(DomainError::PermissionDenied(
+                "insufficient permissions to list collaborators".to_string(),
+            ));
+        }
+
+        repo_repo
+            .list_collaborators(repo_id)
+            .await
+            .map_err(DomainError::from)
+    }
+
+    /// Add a collaborator to a repository. Caller must have AdministerRepository permission.
+    pub async fn add_collaborator(
+        &self,
+        repo_id: RepositoryId,
+        user_id: UserId,
+        role: CollaboratorRole,
+        caller_id: UserId,
+    ) -> Result<RepositoryCollaborator, DomainError> {
+        let conn = self.db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+
+        let repo = repo_repo
+            .find_by_id(repo_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("repository {repo_id:?}")))?;
+
+        if !self.can_admin(&repo, caller_id).await? {
+            return Err(DomainError::PermissionDenied(
+                "insufficient permissions to manage collaborators".to_string(),
+            ));
+        }
+
+        repo_repo
+            .add_collaborator(repo_id, user_id, role)
+            .await
+            .map_err(DomainError::from)
+    }
+
+    /// Remove a collaborator from a repository. Caller must have AdministerRepository
+    /// permission.
+    pub async fn remove_collaborator(
+        &self,
+        repo_id: RepositoryId,
+        user_id: UserId,
+        caller_id: UserId,
+    ) -> Result<(), DomainError> {
+        let conn = self.db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+
+        let repo = repo_repo
+            .find_by_id(repo_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| DomainError::NotFound(format!("repository {repo_id:?}")))?;
+
+        if !self.can_admin(&repo, caller_id).await? {
+            return Err(DomainError::PermissionDenied(
+                "insufficient permissions to manage collaborators".to_string(),
+            ));
+        }
+
+        repo_repo
+            .remove_collaborator(repo_id, user_id)
+            .await
+            .map_err(DomainError::from)
     }
 }

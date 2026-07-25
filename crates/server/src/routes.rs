@@ -75,4 +75,9 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(handlers::lore::get_history);
     cfg.service(handlers::lore::get_readme);
     cfg.service(handlers::lore::commit_files);
+
+    // Collaborator routes
+    cfg.service(handlers::collaborator::list_collaborators);
+    cfg.service(handlers::collaborator::add_collaborator);
+    cfg.service(handlers::collaborator::remove_collaborator);
 }

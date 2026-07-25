@@ -745,4 +745,215 @@ mod tests {
         assert_eq!(body["body"], "Nice issue!");
         assert_eq!(body["issue_id"], issue_id);
     }
+
+    // =============================================================
+    // Collaborator endpoints
+    // =============================================================
+
+    /// Owner can add a collaborator, list them, and remove them.
+    #[actix_web::test]
+    async fn test_collaborator_add_list_remove() {
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "collab-owner");
+        let member = register_test_user!(&app, "collab-member");
+
+        // Create org, project, seed repo
+        let org_body = serde_json::json!({"slug": "co", "name": "Co"});
+        let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, org_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let org: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = org["id"].as_str().unwrap();
+
+        let proj_body = serde_json::json!({"slug": "proj", "name": "Proj"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, proj_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let proj: serde_json::Value = test::read_body_json(resp).await;
+        let project_id = proj["id"].as_str().unwrap();
+
+        let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+        let owner_uuid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
+        let repo = seed_repository(
+            &db,
+            ProjectId::from_uuid(project_id_uuid),
+            UserId::from_uuid(owner_uuid),
+            "collab-owner",
+            "test-repo",
+        )
+        .await;
+        let repo_id = repo.id.as_str();
+
+        // GET before adding — should be empty
+        let uri = format!("/api/v1/repos/{}/collaborators", repo_id);
+        let req = auth_get(&uri, &owner.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert!(body.as_array().unwrap().is_empty(), "should start empty");
+
+        // POST — add member as a Read collaborator
+        let add_body = serde_json::json!({"user_id": &member.user_id, "role": "read"});
+        let req = auth_post(&uri, &owner.session, &owner.csrf, add_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201, "owner should be able to add collaborator");
+        let created: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(created["user_id"], member.user_id);
+        assert_eq!(created["role"], "read");
+        assert!(created["id"].as_str().unwrap().len() > 0);
+
+        // GET — should now have one collaborator
+        let req = auth_get(&uri, &owner.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body.as_array().unwrap().len(), 1);
+        assert_eq!(body[0]["user_id"], member.user_id);
+        assert_eq!(body[0]["role"], "read");
+
+        // DELETE — remove the collaborator
+        let del_uri = format!("/api/v1/repos/{}/collaborators/{}", repo_id, member.user_id);
+        let req = test::TestRequest::delete()
+            .uri(&del_uri)
+            .cookie(Cookie::new("sourcelab_session", &owner.session))
+            .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+            .insert_header(("Origin", "http://localhost:8080"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 204, "owner should be able to remove collaborator");
+
+        // GET — should be empty again
+        let req = auth_get(&uri, &owner.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert!(body.as_array().unwrap().is_empty(), "should be empty after removal");
+    }
+
+    /// Adding a duplicate collaborator returns 409.
+    #[actix_web::test]
+    async fn test_collaborator_duplicate_fails() {
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "dup-owner");
+        let member = register_test_user!(&app, "dup-member");
+
+        // Create org, project, seed repo
+        let org_body = serde_json::json!({"slug": "dup", "name": "Dup"});
+        let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, org_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let org: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = org["id"].as_str().unwrap();
+
+        let proj_body = serde_json::json!({"slug": "proj", "name": "Proj"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, proj_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let proj: serde_json::Value = test::read_body_json(resp).await;
+        let project_id = proj["id"].as_str().unwrap();
+
+        let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+        let owner_uuid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
+        let repo = seed_repository(
+            &db,
+            ProjectId::from_uuid(project_id_uuid),
+            UserId::from_uuid(owner_uuid),
+            "dup-owner",
+            "dup-repo",
+        )
+        .await;
+        let repo_id = repo.id.as_str();
+
+        // First add should succeed
+        let add_body = serde_json::json!({"user_id": &member.user_id, "role": "write"});
+        let uri = format!("/api/v1/repos/{}/collaborators", repo_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, add_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+
+        // Second add with same user_id should fail with 422 InvalidOperation
+        let add_body = serde_json::json!({"user_id": &member.user_id, "role": "admin"});
+        let req = auth_post(&uri, &owner.session, &owner.csrf, add_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 422, "duplicate collaborator should be rejected with InvalidOperation");
+    }
+
+    /// Non-admin (Read collaborator) cannot add other collaborators.
+    #[actix_web::test]
+    async fn test_non_admin_cannot_add_collaborator() {
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "na-owner");
+        let read_user = register_test_user!(&app, "na-reader");
+        let target = register_test_user!(&app, "na-target");
+
+        // Create org, project, seed repo
+        let org_body = serde_json::json!({"slug": "na", "name": "Na"});
+        let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, org_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let org: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = org["id"].as_str().unwrap();
+
+        let proj_body = serde_json::json!({"slug": "proj", "name": "Proj"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, proj_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let proj: serde_json::Value = test::read_body_json(resp).await;
+        let project_id = proj["id"].as_str().unwrap();
+
+        let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+        let owner_uuid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
+        let repo = seed_repository(
+            &db,
+            ProjectId::from_uuid(project_id_uuid),
+            UserId::from_uuid(owner_uuid),
+            "na-owner",
+            "na-repo",
+        )
+        .await;
+        let repo_id = repo.id.as_str();
+
+        // Add read_user as a Read collaborator (via owner)
+        let add_body = serde_json::json!({"user_id": &read_user.user_id, "role": "read"});
+        let uri = format!("/api/v1/repos/{}/collaborators", repo_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, add_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+
+        // read_user should NOT be able to add another collaborator
+        let add_body = serde_json::json!({"user_id": &target.user_id, "role": "read"});
+        let req = auth_post(&uri, &read_user.session, &read_user.csrf, add_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 403, "Read collaborator should not be able to add others");
+    }
+
+    /// Unauthenticated requests to collaborator endpoints are rejected.
+    #[actix_web::test]
+    async fn test_collaborator_unauthenticated_rejected() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+
+        // GET without session
+        let req = test::TestRequest::get()
+            .uri("/api/v1/repos/00000000-0000-0000-0000-000000000001/collaborators")
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 401);
+
+        // POST without session
+        let body = serde_json::json!({"user_id": "00000000-0000-0000-0000-000000000002", "role": "read"});
+        let req = test::TestRequest::post()
+            .uri("/api/v1/repos/00000000-0000-0000-0000-000000000001/collaborators")
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 401);
+
+        // DELETE without session
+        let req = test::TestRequest::delete()
+            .uri("/api/v1/repos/00000000-0000-0000-0000-000000000001/collaborators/00000000-0000-0000-0000-000000000002")
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 401);
+    }
 }
