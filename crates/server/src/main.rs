@@ -198,6 +198,21 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
 
+    // Start Lore protocol server (QUIC + gRPC for CLI access)
+    let lore_host = if let Some(ref adapter) = lore_adapter {
+        let addr = format!("127.0.0.1:{}", lore_config.lore_port)
+            .parse::<std::net::SocketAddr>()?;
+        let host = sourcelab_lore_lib::LoreProtocolHost::start(
+            adapter.immutable_store(),
+            adapter.mutable_store(),
+            addr,
+        ).await?;
+        info!("Lore protocol server listening on {addr}");
+        Some(host)
+    } else {
+        None
+    };
+
     let state = sourcelab_server::AppState::new(
         database,
         server_config.clone(),
@@ -250,6 +265,10 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     .bind(&server_config.bind_address)?
     .run()
     .await?;
+
+    if let Some(mut host) = lore_host {
+        host.shutdown().await;
+    }
 
 
     Ok(())
