@@ -8,8 +8,8 @@
  *   SOURCELAB_DEPLOY_PATH   — path on the server (e.g. /opt/sourcelab)
  *
  * Optional .env variables:
- *   SOURCELAB_DEPLOY_PROFILE — "release" (default) or "debug"
- *
+ *   SOURCELAB_DEPLOY_PROFILE   — "release" (default) or "debug"
+ *   SOURCELAB_DEPLOY_RUSTFLAGS — extra flags passed to RUSTFLAGS (e.g. "-C target-cpu=neoverse-n1")
  * Builds the backend inside a Docker rust container (consistent
  * toolchain, avoids host Rust version issues), builds the frontend
  * locally, then packages everything into a minimal Docker image.
@@ -107,7 +107,8 @@ async function deploy() {
 
   const profileFlag = IS_RELEASE ? '--release' : '';
   const binaryDir = IS_RELEASE ? 'release' : 'debug';
-  const rustFlags = '--cfg uuid_unstable --cfg tokio_unstable';
+  const extraRustFlags = process.env.SOURCELAB_DEPLOY_RUSTFLAGS || '';
+  const rustFlags = ['--cfg uuid_unstable', '--cfg tokio_unstable', extraRustFlags].filter(Boolean).join(' ');
 
   log('Building backend (' + PROFILE + ') in Docker container...');
   const buildCmd = [
