@@ -80,18 +80,14 @@ async function deploy() {
   log('Syncing source files to server...');
   await run('rsync', [
     '-avz', '--delete',
-    '--include', 'Cargo.toml',
-    '--include', 'Cargo.lock',
-    '--include', 'Dockerfile',
-    '--include', 'docker-compose.yml',
-    '--include', '.env.prod',
-    '--include', 'crates/',
-    '--include', 'crates/**',
-    '--include', 'ThirdParty/',
-    '--include', 'ThirdParty/**',
-    '--exclude', '*',
     '-e', 'ssh -o StrictHostKeyChecking=accept-new',
-    './',
+    'Cargo.toml',
+    'Cargo.lock',
+    'Dockerfile',
+    'docker-compose.yml',
+    '.env.prod',
+    'crates',
+    'ThirdParty',
     host + ':' + remotePath + '/'
   ]);
 
@@ -106,7 +102,7 @@ async function deploy() {
   // ---- Build backend on the ARM64 server ------------------------
 
   log('Building backend on server (ARM64 native)...');
-  await ssh('cd ' + remotePath + ' && . "$HOME/.cargo/env" && RUSTFLAGS="--cfg uuid_unstable --cfg tokio_unstable" cargo build --release -p sourcelab-server');
+  await ssh('cd ' + remotePath + ' && . "$HOME/.cargo/env" && RUSTFLAGS="--cfg uuid_unstable --cfg tokio_unstable" cargo build --release -p sourcelab-server && cp target/release/sourcelab .');
 
   // ---- Package and start ----------------------------------------
 
