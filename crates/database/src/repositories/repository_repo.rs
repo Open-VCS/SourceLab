@@ -8,13 +8,16 @@ use sea_orm::{
 };
 use sea_query::{Alias, Expr, ExprTrait, Query};
 use sourcelab_domain::{
-    LoreRepositoryId, ProjectId, Repository, RepositoryId, RepositoryProvisioningState,
-    RepositoryStorageId, RepositoryVisibility, UserId,
+    CollaboratorRole, LoreRepositoryId, ProjectId, Repository, RepositoryCollaborator,
+    RepositoryCollaboratorId, RepositoryId, RepositoryProvisioningState, RepositoryStorageId,
+    RepositoryVisibility, UserId,
 };
 
 use crate::entities::repository;
 use crate::error::{DbError, Result};
 use crate::mapping::repository as repo_map;
+use crate::entities::repository_collaborator;
+use crate::mapping::repository_collaborator as repo_collab_map;
 
 /// Repository for Repository CRUD operations.
 pub struct RepositoryRepository<'a> {
@@ -32,12 +35,15 @@ impl<'a> RepositoryRepository<'a> {
         &self,
         project_id: ProjectId,
         storage_id: RepositoryStorageId,
+        owner_id: UserId,
         owner: &str,
         slug: &str,
         visibility: RepositoryVisibility,
-) -> Result<Repository> {
+    ) -> Result<Repository> {
         let id = RepositoryId::new();
-        let active = repo_map::new_active_model(id, project_id, storage_id, owner, slug, visibility);
+        let active = repo_map::new_active_model(
+            id, project_id, storage_id, owner_id, owner, slug, visibility,
+        );
         let model = active.insert(self.db).await.map_err(DbError::from)?;
         repo_map::model_to_domain(&model).map_err(DbError::Internal)
     }
@@ -299,5 +305,137 @@ impl<'a> RepositoryRepository<'a> {
             .ok_or_else(|| DbError::NotFound(format!("repository {id:?}")))?;
 
         repo_map::model_to_domain(&model).map_err(DbError::Internal)
+    }
+
+    /// Add a collaborator to a repository.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err(DbError::Conflict)` if the user is already a collaborator.
+    pub async fn add_collaborator(
+        &self,
+        repository_id: RepositoryId,
+        user_id: UserId,
+        role: CollaboratorRole,
+    ) -> Result<RepositoryCollaborator> {
+        // Check for duplicate before inserting.
+        let existing = self.find_collaborator(repository_id, user_id).await?;
+        if existing.is_some() {
+            return Err(DbError::Conflict(
+                "user is already a collaborator on this repository".to_string(),
+            ));
+        }
+
+        let id = RepositoryCollaboratorId::new();
+        let active = repo_collab_map::new_active_model(id, repository_id, user_id, role);
+        let model = active.insert(self.db).await.map_err(DbError::from)?;
+        repo_collab_map::model_to_domain(&model).map_err(DbError::Internal)
+    }
+
+    /// Remove a collaborator from a repository.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err(DbError::NotFound)` if the collaborator does not exist.
+    pub async fn remove_collaborator(
+        &self,
+        repository_id: RepositoryId,
+        user_id: UserId,
+    ) -> Result<()> {
+        let collab = self
+            .find_collaborator(repository_id, user_id)
+            .await?
+            .ok_or_else(|| {
+                DbError::NotFound(format!(
+                    "collaborator for repository {repository_id:?} and user {user_id:?}",
+                ))
+            })?;
+
+        repository_collaborator::Entity::delete_by_id(
+            collab.id.as_uuid().to_string(),
+        )
+        .exec(self.db)
+        .await
+        .map_err(DbError::from)?;
+        Ok(())
+    }
+
+    /// List all collaborators for a repository, ordered by creation date.
+    pub async fn list_collaborators(
+        &self,
+        repository_id: RepositoryId,
+    ) -> Result<Vec<RepositoryCollaborator>> {
+        let models = repository_collaborator::Entity::find()
+            .filter(repository_collaborator::Column::RepositoryId.eq(
+                repository_id.as_uuid().to_string(),
+            ))
+            .order_by_asc(repository_collaborator::Column::CreatedAt)
+            .all(self.db)
+            .await
+            .map_err(DbError::from)?;
+        models
+            .iter()
+            .map(|m| repo_collab_map::model_to_domain(m).map_err(DbError::Internal))
+            .collect()
+    }
+
+    /// Check whether a user has at least the given collaborator role on a
+    /// repository.
+    ///
+    /// The repository owner always passes this check regardless of explicit
+    /// collaborators.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err(DbError::NotFound)` if the repository does not exist.
+    pub async fn has_collaborator_with_permission(
+        &self,
+        repository_id: RepositoryId,
+        user_id: UserId,
+        minimum_role: CollaboratorRole,
+    ) -> Result<bool> {
+        // Owner always has full access.
+        let repo = self
+            .find_by_id(repository_id)
+            .await?
+            .ok_or_else(|| DbError::NotFound(format!("repository {repository_id:?}")))?;
+
+        if repo.owner_id == user_id {
+            return Ok(true);
+        }
+
+        let collab = self.find_collaborator(repository_id, user_id).await?;
+        Ok(match collab {
+            Some(c) => repo_collab_map::role_satisfies(c.role, minimum_role),
+            None => false,
+        })
+    }
+
+    // ------------------------------------------------------------------
+    // Internal helpers
+    // ------------------------------------------------------------------
+
+    /// Find a collaborator by repository and user.
+    async fn find_collaborator(
+        &self,
+        repository_id: RepositoryId,
+        user_id: UserId,
+    ) -> Result<Option<RepositoryCollaborator>> {
+        let model = repository_collaborator::Entity::find()
+            .filter(repository_collaborator::Column::RepositoryId.eq(
+                repository_id.as_uuid().to_string(),
+            ))
+            .filter(repository_collaborator::Column::UserId.eq(
+                user_id.as_uuid().to_string(),
+            ))
+            .one(self.db)
+            .await
+            .map_err(DbError::from)?;
+        match model {
+            Some(m) => Ok(Some(
+                repo_collab_map::model_to_domain(&m).map_err(DbError::Internal)?,
+            )),
+            None => Ok(None),
+        }
     }
 }

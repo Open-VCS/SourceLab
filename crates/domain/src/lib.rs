@@ -15,13 +15,13 @@ pub mod pull_requests;
 pub mod services;
 
 pub use access::{
-    Membership, MembershipRole, Organisation, Permission, Project, Repository,
-    RepositoryProvisioningState, RepositoryVisibility,
+    CollaboratorRole, Membership, MembershipRole, Organisation, Permission, Project, Repository,
+    RepositoryCollaborator, RepositoryProvisioningState, RepositoryVisibility,
 };
 pub use error::{DomainError, Result};
 pub use id::{
-    CommentId, IssueId, MembershipId, OrganisationId, ProjectId, PullRequestId, RepositoryId,
-    RepositoryStorageId, SessionId, UserId,
+    CommentId, IssueId, MembershipId, OrganisationId, ProjectId, PullRequestId,
+    RepositoryCollaboratorId, RepositoryId, RepositoryStorageId, SessionId, UserId,
 };
 pub use identity::{Session, User};
 pub use issues::{Issue, IssueComment, IssueState};
