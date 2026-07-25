@@ -41,4 +41,16 @@ impl AppState {
         )
         .await
     }
+
+    /// Optionally authenticate — returns `Some(user_id)` if a valid session
+    /// exists, `None` otherwise (never returns an error).
+    pub async fn optional_session(&self, req: &HttpRequest) -> Option<UserId> {
+        crate::authentication::authenticated_session(
+            &self.database,
+            req,
+            &self.config.public_url,
+        )
+        .await
+        .ok()
+    }
 }
