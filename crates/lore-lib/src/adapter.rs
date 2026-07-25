@@ -298,10 +298,21 @@ impl LoreRepositoryService for LoreLibAdapter {
                 error!("create_local failed: {}", e);
                 LoreIntegrationError::Internal
             })?;
-            // Also create branch + register instance on the ADAPTER's shared stores.
-            // create_local stores these in local per-repo stores, but the QUIC storage
-            // handler only reads from the shared stores — without this the clone sees
-            // "branch not found".
+
+            // Create a shared-stores context for ALL repository state that the
+            // QUIC storage handler (and gRPC handler) needs to see.
+            let shared_ctx = Arc::new(
+                RepositoryContext::new_server_context(
+                    self.inner.shared_immutable.clone(),
+                    self.inner.shared_mutable.clone(),
+                    repo_id,
+                )
+                .with_write_token(token.share()),
+            );
+
+            // Register instance + create branch in the ADAPTER's shared stores.
+            // create_local stores these in local per-repo stores, but the QUIC
+            // handler only has access to the shared stores.
             let instance_id = lore_revision::instance::InstanceId::generate();
             lore_revision::instance::register_instance(
                 &shared_ctx,
@@ -310,7 +321,7 @@ impl LoreRepositoryService for LoreLibAdapter {
             )
             .await
             .map_err(|e| {
-                error!("register_instance failed: {}", e);
+                error!("register_instance failed: {e}");
                 LoreIntegrationError::Internal
             })?;
 
