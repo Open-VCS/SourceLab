@@ -102,7 +102,7 @@ async function deploy() {
   // ---- Build backend on the ARM64 server ------------------------
 
   log('Building backend on server (ARM64 native)...');
-  await ssh('cd ' + remotePath + ' && . "$HOME/.cargo/env" && RUSTFLAGS="--cfg uuid_unstable --cfg tokio_unstable" cargo build --release -p sourcelab-server && cp target/release/sourcelab .');
+  await ssh('cd ' + remotePath + ' && . "$HOME/.cargo/env" && RUSTFLAGS="-C target-cpu=generic --cfg uuid_unstable --cfg tokio_unstable" cargo build --release -p sourcelab-server && cp target/release/sourcelab .');
 
   // ---- Package and start ----------------------------------------
 
