@@ -7,19 +7,20 @@
  *   SOURCELAB_DEPLOY_HOST   — SSH target (e.g. user@hostname)
  *   SOURCELAB_DEPLOY_PATH   — path on the server (e.g. /opt/sourcelab)
  *
- * Builds the backend natively on the ARM64 server (cargo is installed),
- * builds the frontend locally, then packages everything into a minimal
- * Docker image via docker compose.
+ * Optional .env variables:
+ *   SOURCELAB_DEPLOY_PROFILE — "release" (default) or "debug"
  *
- * Steps:
- *   1. Build frontend locally
- *   2. Rsync source + frontend build to server
- *   3. SSH: cargo build --release (native ARM64)
- *   4. SSH: copy .env.prod -> .env
- *   5. SSH: docker compose up -d --build
+ * Builds the backend inside a Docker rust container (consistent
+ * toolchain, avoids host Rust version issues), builds the frontend
+ * locally, then packages everything into a minimal Docker image.
  */
 
 import { spawn } from 'node:child_process';
+
+const PROFILE = process.env.SOURCELAB_DEPLOY_PROFILE || 'release';
+const IS_RELEASE = PROFILE === 'release';
+
+const CARGO_CACHE_VOL = 'sourcelab-cargo-cache';
 
 function log(msg) {
   process.stdout.write('[deploy] ' + msg + '\n');
@@ -99,10 +100,27 @@ async function deploy() {
     host + ':' + remotePath + '/web/'
   ]);
 
-  // ---- Build backend on the ARM64 server ------------------------
+  // ---- Build backend in Docker container ------------------------
 
-  log('Building backend on server (ARM64 native)...');
-  await ssh('cd ' + remotePath + ' && . "$HOME/.cargo/env" && RUSTFLAGS="-C target-cpu=generic --cfg uuid_unstable --cfg tokio_unstable" cargo build --release -p sourcelab-server && cp target/release/sourcelab .');
+  log('Setting up cargo cache volume...');
+  await ssh('docker volume create ' + CARGO_CACHE_VOL + ' 2>/dev/null; true');
+
+  const profileFlag = IS_RELEASE ? '--release' : '';
+  const binaryDir = IS_RELEASE ? 'release' : 'debug';
+  const rustFlags = '--cfg uuid_unstable --cfg tokio_unstable';
+
+  log('Building backend (' + PROFILE + ') in Docker container...');
+  const buildCmd = [
+    'docker run --rm',
+    '-v ' + CARGO_CACHE_VOL + ':/usr/local/cargo/registry',
+    '-v ' + remotePath + ':/app',
+    '-w /app',
+    '-e RUSTFLAGS="' + rustFlags + '"',
+    'rust:slim-bookworm',
+    'sh -c "apt-get update -qq && apt-get install -y -qq pkg-config libssl-dev ca-certificates g++ curl && rm -rf /var/lib/apt/lists/* && cargo build ' + profileFlag + ' -p sourcelab-server && cp target/' + binaryDir + '/sourcelab /app/sourcelab"',
+  ].join(' ');
+
+  await ssh(buildCmd);
 
   // ---- Package and start ----------------------------------------
 
