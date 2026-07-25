@@ -298,18 +298,42 @@ impl LoreRepositoryService for LoreLibAdapter {
                 error!("create_local failed: {}", e);
                 LoreIntegrationError::Internal
             })?;
+            // Also create branch + register instance on the ADAPTER's shared stores.
+            // create_local stores these in local per-repo stores, but the QUIC storage
+            // handler only reads from the shared stores — without this the clone sees
+            // "branch not found".
+            let instance_id = lore_revision::instance::InstanceId::generate();
+            lore_revision::instance::register_instance(
+                &shared_ctx,
+                instance_id,
+                &meta_dir.display().to_string(),
+            )
+            .await
+            .map_err(|e| {
+                error!("register_instance failed: {}", e);
+                LoreIntegrationError::Internal
+            })?;
 
-            // Register repository metadata and name→ID mapping in the ADAPTER's
-            // shared stores — these are the SAME stores the gRPC server's
-            // RepositoryGet handler reads from.
-            let shared_ctx = Arc::new(
-                RepositoryContext::new_server_context(
-                    self.inner.shared_immutable.clone(),
-                    self.inner.shared_mutable.clone(),
-                    repo_id,
-                )
-                .with_write_token(token.share()),
-            );
+            lore_revision::branch::create(
+                shared_ctx.clone(),
+                &token,
+                branch_id,
+                "main",
+                lore_revision::branch::default_category(),
+                "",
+                lore_revision::util::time::timestamp(),
+                vec![],
+                false,
+                false,
+            )
+            .await
+            .map_err(|e| e.is_branch_already_exists().then_some(()).ok_or(()))
+            .ok();  // BranchAlreadyExists is fine
+
+            lore_revision::instance::store_current_anchor_branch(&shared_ctx, branch_id)
+                .await
+                .map_err(|_| LoreIntegrationError::Internal)?;
+
             eprintln!("STORING metadata for remote={} repo_id={}", location.remote_name, repo_id);
             let metadata = lore_revision::repository::RepositoryMetadata {
                 name: location.remote_name.clone(),
@@ -355,7 +379,7 @@ impl LoreRepositoryService for LoreLibAdapter {
             let read_id = lore_revision::repository::id_from_name(shared_ctx.clone(), &location.remote_name).await;
             match &read_id {
                 Ok(id) => eprintln!("  VERIFY OK: name -> {}", id),
-                Err(e) => eprintln!("  VERIFY FAILED: {}", e),
+                Err(e) => eprintln!("  VERIFY FAILED: {e}"),
             }
 
             Ok::<_, LoreIntegrationError>(ctx)
