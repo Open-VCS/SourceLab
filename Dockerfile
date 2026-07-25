@@ -6,17 +6,16 @@ RUN npm --prefix apps/web ci
 COPY apps/web/ apps/web/
 RUN npm --prefix apps/web run build
 
-# Stage 2 — Build backend with dependency caching
+# Stage 2 — Build backend (multi-step for Docker layer caching)
 FROM rust:slim-bookworm AS backend
 WORKDIR /app
 
-# System dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config libssl-dev ca-certificates && \
     rm -rf /var/lib/apt/lists/*
 
-# Cache dependencies: copy manifests first, create dummy sources,
-# then build. This layer only invalidates when Cargo.toml/lock change.
+# Copy manifests and create dummy sources — this layer only
+# invalidates when Cargo.toml or Cargo.lock change.
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir -p \
     crates/domain/src crates/database/src crates/migration/src \
@@ -36,9 +35,11 @@ RUN mkdir -p \
          [ -f "$f" ] || echo "// $f" > "$f"; \
        done \
     && echo 'fn main() {}' > crates/server/src/main.rs
-RUN cargo build --release -p sourcelab-server 2>/dev/null || true
+RUN cargo build --release -p sourcelab-server 2>/dev/null; true
 
-# Copy real source and rebuild (only changed crates recompile)
+# Copy real source — this layer invalidates when code changes.
+# The previous layer's target/ is visible, so cargo only recompiles
+# crates whose source actually changed.
 COPY crates/ crates/
 COPY ThirdParty/ ThirdParty/
 RUN cargo build --release -p sourcelab-server

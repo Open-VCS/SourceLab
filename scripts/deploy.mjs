@@ -7,13 +7,16 @@
  *   SOURCELAB_DEPLOY_HOST   — SSH target (e.g. user@hostname)
  *   SOURCELAB_DEPLOY_PATH   — path on the server (e.g. /opt/sourcelab)
  *
- * Rsyncs only the source files the Docker build needs to the server,
- * then builds and runs natively on ARM64.
+ * Builds the backend natively on the ARM64 server (cargo is installed),
+ * builds the frontend locally, then packages everything into a minimal
+ * Docker image via docker compose.
  *
  * Steps:
- *   1. Rsync source (Cargo.toml, crates/, apps/web/, Dockerfile, etc.)
- *   2. SSH: copy .env.prod -> .env
- *   3. SSH: docker compose up -d --build
+ *   1. Build frontend locally
+ *   2. Rsync source + frontend build to server
+ *   3. SSH: cargo build --release (native ARM64)
+ *   4. SSH: copy .env.prod -> .env
+ *   5. SSH: docker compose up -d --build
  */
 
 import { spawn } from 'node:child_process';
@@ -56,15 +59,24 @@ async function deploy() {
     process.exit(1);
   }
 
-  // Ensure remote directory exists
-  log('Creating remote directory if needed...');
-  await run('ssh', [
-    '-o', 'StrictHostKeyChecking=accept-new',
-    host,
-    'mkdir -p ' + remotePath,
-  ]);
+  function ssh(command) {
+    return run('ssh', [
+      '-o', 'StrictHostKeyChecking=accept-new',
+      host,
+      command,
+    ]);
+  }
 
-  // Rsync only what the Docker build needs
+  // ---- Build frontend locally -----------------------------------
+
+  log('Building frontend...');
+  await run('npm', ['--prefix', 'apps/web', 'run', 'build']);
+
+  // ---- Rsync source + frontend build to server ------------------
+
+  log('Creating remote directory if needed...');
+  await ssh('mkdir -p ' + remotePath);
+
   log('Syncing source files to server...');
   await run('rsync', [
     '-avz', '--delete',
@@ -77,33 +89,32 @@ async function deploy() {
     '--include', 'crates/**',
     '--include', 'ThirdParty/',
     '--include', 'ThirdParty/**',
-    '--include', 'apps/',
-    '--include', 'apps/web/',
-    '--exclude', 'apps/web/build/',
-    '--exclude', 'apps/web/node_modules/',
-    '--exclude', 'apps/web/.svelte-kit/',
-    '--include', 'apps/web/**',
     '--exclude', '*',
     '-e', 'ssh -o StrictHostKeyChecking=accept-new',
     './',
     host + ':' + remotePath + '/'
   ]);
 
-  // Apply production env on the server
-  log('Applying production configuration...');
-  await run('ssh', [
-    '-o', 'StrictHostKeyChecking=accept-new',
-    host,
-    'cd ' + remotePath + ' && cp .env.prod .env',
+  log('Syncing frontend build...');
+  await run('rsync', [
+    '-avz', '--delete',
+    '-e', 'ssh -o StrictHostKeyChecking=accept-new',
+    'apps/web/build/',
+    host + ':' + remotePath + '/web/'
   ]);
 
-  // Build and start (ARM64 native on the server)
+  // ---- Build backend on the ARM64 server ------------------------
+
+  log('Building backend on server (ARM64 native)...');
+  await ssh('cd ' + remotePath + ' && . "$HOME/.cargo/env" && cargo build --release -p sourcelab-server');
+
+  // ---- Package and start ----------------------------------------
+
+  log('Applying production configuration...');
+  await ssh('cd ' + remotePath + ' && cp .env.prod .env');
+
   log('Building Docker image and starting container...');
-  await run('ssh', [
-    '-o', 'StrictHostKeyChecking=accept-new',
-    host,
-    'cd ' + remotePath + ' && docker compose up -d --build',
-  ]);
+  await ssh('cd ' + remotePath + ' && docker compose up -d --build');
 
   log('Deploy complete!');
 }
