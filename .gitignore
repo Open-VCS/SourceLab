@@ -6,6 +6,7 @@
 /target
 /.data
 .env
+.env.prod
 /Lore_repo
 /apps/web/test-results
 /test-results
