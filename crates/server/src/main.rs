@@ -70,6 +70,9 @@ mod openapi;
         sourcelab_server::handlers::lore::get_history,
         sourcelab_server::handlers::lore::get_readme,
         sourcelab_server::handlers::lore::commit_files,
+        sourcelab_server::handlers::collaborator::list_collaborators,
+        sourcelab_server::handlers::collaborator::add_collaborator,
+        sourcelab_server::handlers::collaborator::remove_collaborator,
     ),
     components(schemas(
         sourcelab_server::handlers::auth::AuthRegisterRequest,
@@ -118,6 +121,9 @@ mod openapi;
         sourcelab_server::handlers::lore::ReadmeResponse,
         sourcelab_server::handlers::lore::CommitRequest,
         sourcelab_server::handlers::lore::CommitResponse,
+        sourcelab_server::handlers::collaborator::AddCollaboratorRequest,
+        sourcelab_server::handlers::collaborator::CollaboratorResponse,
+        sourcelab_domain::access::CollaboratorRole,
     )),
     tags(
         (name = "auth", description = "Authentication endpoints"),
