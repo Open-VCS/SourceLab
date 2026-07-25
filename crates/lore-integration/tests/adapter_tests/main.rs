@@ -30,6 +30,7 @@ pub(crate) fn random_location(_name: &str) -> RepositoryLocation {
         repository_id: repo_id,
         storage_id,
         remote_name: format!("testuser/{}", _name),
+        lore_repository_id: None,
     }
 }
 

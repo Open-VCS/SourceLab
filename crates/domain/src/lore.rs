@@ -43,6 +43,7 @@ pub struct RepositoryLocation {
     pub repository_id: RepositoryId,
     pub storage_id: RepositoryStorageId,
     pub remote_name: String,
+    pub lore_repository_id: Option<LoreRepositoryId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

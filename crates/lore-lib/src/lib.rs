@@ -5,6 +5,7 @@
 mod adapter;
 mod config;
 mod log;
+mod store;
 
 pub use adapter::LoreLibAdapter;
 pub use config::LoreLibConfig;

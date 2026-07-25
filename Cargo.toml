@@ -77,6 +77,8 @@ url = "2"
 # Async traits
 async-trait = "0.1"
 
+# Binary data handling
+bytes = "1"
 # gRPC (for Lore adapter communication with loreserver)
 tonic = "0.14"
 tonic-prost = "0.14"
@@ -97,6 +99,7 @@ lore-storage = { path = "ThirdParty/lore-rust-library/lore-storage" }
 lore-revision = { path = "ThirdParty/lore-rust-library/lore-revision" }
 lore-proto = { path = "ThirdParty/lore-rust-library/lore-proto" }
 lore = { path = "ThirdParty/lore-rust-library/lore" }
+lore-transport = { path = "ThirdParty/lore-rust-library/lore-transport" }
 
 # Patch quinn-proto with Lore's vendored version (needed by lore-transport)
 [patch.crates-io]
