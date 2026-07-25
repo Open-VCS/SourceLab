@@ -26,8 +26,8 @@ pub fn model_to_domain(
         .map_err(|e| format!("invalid repository collaborator id UUID: {e}"))?;
     let repo_id = uuid::Uuid::parse_str(&model.repository_id)
         .map_err(|e| format!("invalid repository id UUID: {e}"))?;
-    let user_id = uuid::Uuid::parse_str(&model.user_id)
-        .map_err(|e| format!("invalid user id UUID: {e}"))?;
+    let user_id =
+        uuid::Uuid::parse_str(&model.user_id).map_err(|e| format!("invalid user id UUID: {e}"))?;
     let role = string_to_role(&model.role)?;
     Ok(RepositoryCollaborator {
         id: RepositoryCollaboratorId::from_uuid(id),
@@ -127,7 +127,10 @@ mod tests {
     #[test]
     fn role_satisfies_hierarchy() {
         // Admin satisfies all.
-        assert!(role_satisfies(CollaboratorRole::Admin, CollaboratorRole::Read));
+        assert!(role_satisfies(
+            CollaboratorRole::Admin,
+            CollaboratorRole::Read
+        ));
         assert!(role_satisfies(
             CollaboratorRole::Admin,
             CollaboratorRole::Write
@@ -137,7 +140,10 @@ mod tests {
             CollaboratorRole::Admin
         ));
         // Write satisfies Read and Write but not Admin.
-        assert!(role_satisfies(CollaboratorRole::Write, CollaboratorRole::Read));
+        assert!(role_satisfies(
+            CollaboratorRole::Write,
+            CollaboratorRole::Read
+        ));
         assert!(role_satisfies(
             CollaboratorRole::Write,
             CollaboratorRole::Write
@@ -147,7 +153,10 @@ mod tests {
             CollaboratorRole::Admin
         ));
         // Read satisfies only Read.
-        assert!(role_satisfies(CollaboratorRole::Read, CollaboratorRole::Read));
+        assert!(role_satisfies(
+            CollaboratorRole::Read,
+            CollaboratorRole::Read
+        ));
         assert!(!role_satisfies(
             CollaboratorRole::Read,
             CollaboratorRole::Write

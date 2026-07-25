@@ -26,6 +26,7 @@ mod openapi;
     paths(
         sourcelab_server::handlers::auth::register,
         sourcelab_server::handlers::auth::login,
+        sourcelab_server::handlers::auth::lore_token,
         sourcelab_server::handlers::auth::current_user,
         sourcelab_server::handlers::auth::logout,
         sourcelab_server::handlers::health::health,
@@ -79,6 +80,7 @@ mod openapi;
         sourcelab_server::handlers::auth::AuthLoginRequest,
         sourcelab_server::handlers::auth::AuthResponse,
         sourcelab_server::handlers::auth::AuthUserResponse,
+        sourcelab_server::handlers::auth::LoreTokenResponse,
         sourcelab_domain::health::HealthResponse,
         sourcelab_domain::health::HealthStatus,
         sourcelab_domain::health::ReadinessResponse,
@@ -213,18 +215,15 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
             adapter.immutable_store(),
             adapter.mutable_store(),
             addr,
-        ).await?;
+        )
+        .await?;
         info!("Lore protocol server listening on {addr}");
         Some(host)
     } else {
         None
     };
 
-    let state = sourcelab_server::AppState::new(
-        database,
-        server_config.clone(),
-        lore_adapter,
-    );
+    let state = sourcelab_server::AppState::new(database, server_config.clone(), lore_adapter);
 
     info!(address = %server_config.bind_address, "starting sourcelab server");
 
@@ -276,7 +275,6 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(mut host) = lore_host {
         host.shutdown().await;
     }
-
 
     Ok(())
 }

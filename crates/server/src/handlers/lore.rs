@@ -519,9 +519,7 @@ fn parse_repo_id(path: &str) -> Result<RepositoryId, AppError> {
     Ok(RepositoryId::from_uuid(uuid))
 }
 
-fn require_adapter(
-    state: &AppState,
-) -> Result<&sourcelab_lore_lib::LoreLibAdapter, AppError> {
+fn require_adapter(state: &AppState) -> Result<&sourcelab_lore_lib::LoreLibAdapter, AppError> {
     state.lore_adapter.as_deref().ok_or_else(|| {
         AppError(DomainError::DependencyUnavailable(
             "lore integration is not available".to_string(),
@@ -536,7 +534,10 @@ async fn get_repository_with_permission(
     caller_id: sourcelab_domain::UserId,
 ) -> Result<sourcelab_domain::Repository, AppError> {
     let service = crate::services::RepositoryService::new(&state.database);
-    service.get(repo_id, Some(caller_id)).await.map_err(AppError::from)
+    service
+        .get(repo_id, Some(caller_id))
+        .await
+        .map_err(AppError::from)
 }
 
 /// Parse a revision selector from an optional string.

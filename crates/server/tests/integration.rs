@@ -760,7 +760,13 @@ mod tests {
 
         // Create org, project, seed repo
         let org_body = serde_json::json!({"slug": "co", "name": "Co"});
-        let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, org_body).to_request();
+        let req = auth_post(
+            "/api/v1/organisations",
+            &owner.session,
+            &owner.csrf,
+            org_body,
+        )
+        .to_request();
         let resp = test::call_service(&app, req).await;
         let org: serde_json::Value = test::read_body_json(resp).await;
         let org_id = org["id"].as_str().unwrap();
@@ -796,7 +802,11 @@ mod tests {
         let add_body = serde_json::json!({"user_id": &member.user_id, "role": "read"});
         let req = auth_post(&uri, &owner.session, &owner.csrf, add_body).to_request();
         let resp = test::call_service(&app, req).await;
-        assert_eq!(resp.status(), 201, "owner should be able to add collaborator");
+        assert_eq!(
+            resp.status(),
+            201,
+            "owner should be able to add collaborator"
+        );
         let created: serde_json::Value = test::read_body_json(resp).await;
         assert_eq!(created["user_id"], member.user_id);
         assert_eq!(created["role"], "read");
@@ -820,14 +830,21 @@ mod tests {
             .insert_header(("Origin", "http://localhost:8080"))
             .to_request();
         let resp = test::call_service(&app, req).await;
-        assert_eq!(resp.status(), 204, "owner should be able to remove collaborator");
+        assert_eq!(
+            resp.status(),
+            204,
+            "owner should be able to remove collaborator"
+        );
 
         // GET — should be empty again
         let req = auth_get(&uri, &owner.session).to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
         let body: serde_json::Value = test::read_body_json(resp).await;
-        assert!(body.as_array().unwrap().is_empty(), "should be empty after removal");
+        assert!(
+            body.as_array().unwrap().is_empty(),
+            "should be empty after removal"
+        );
     }
 
     /// Adding a duplicate collaborator returns 409.
@@ -840,7 +857,13 @@ mod tests {
 
         // Create org, project, seed repo
         let org_body = serde_json::json!({"slug": "dup", "name": "Dup"});
-        let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, org_body).to_request();
+        let req = auth_post(
+            "/api/v1/organisations",
+            &owner.session,
+            &owner.csrf,
+            org_body,
+        )
+        .to_request();
         let resp = test::call_service(&app, req).await;
         let org: serde_json::Value = test::read_body_json(resp).await;
         let org_id = org["id"].as_str().unwrap();
@@ -875,7 +898,11 @@ mod tests {
         let add_body = serde_json::json!({"user_id": &member.user_id, "role": "admin"});
         let req = auth_post(&uri, &owner.session, &owner.csrf, add_body).to_request();
         let resp = test::call_service(&app, req).await;
-        assert_eq!(resp.status(), 422, "duplicate collaborator should be rejected with InvalidOperation");
+        assert_eq!(
+            resp.status(),
+            422,
+            "duplicate collaborator should be rejected with InvalidOperation"
+        );
     }
 
     /// Non-admin (Read collaborator) cannot add other collaborators.
@@ -889,7 +916,13 @@ mod tests {
 
         // Create org, project, seed repo
         let org_body = serde_json::json!({"slug": "na", "name": "Na"});
-        let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, org_body).to_request();
+        let req = auth_post(
+            "/api/v1/organisations",
+            &owner.session,
+            &owner.csrf,
+            org_body,
+        )
+        .to_request();
         let resp = test::call_service(&app, req).await;
         let org: serde_json::Value = test::read_body_json(resp).await;
         let org_id = org["id"].as_str().unwrap();
@@ -924,7 +957,11 @@ mod tests {
         let add_body = serde_json::json!({"user_id": &target.user_id, "role": "read"});
         let req = auth_post(&uri, &read_user.session, &read_user.csrf, add_body).to_request();
         let resp = test::call_service(&app, req).await;
-        assert_eq!(resp.status(), 403, "Read collaborator should not be able to add others");
+        assert_eq!(
+            resp.status(),
+            403,
+            "Read collaborator should not be able to add others"
+        );
     }
 
     /// Unauthenticated requests to collaborator endpoints are rejected.
@@ -941,7 +978,8 @@ mod tests {
         assert_eq!(resp.status(), 401);
 
         // POST without session
-        let body = serde_json::json!({"user_id": "00000000-0000-0000-0000-000000000002", "role": "read"});
+        let body =
+            serde_json::json!({"user_id": "00000000-0000-0000-0000-000000000002", "role": "read"});
         let req = test::TestRequest::post()
             .uri("/api/v1/repos/00000000-0000-0000-0000-000000000001/collaborators")
             .set_json(&body)

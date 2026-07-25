@@ -74,6 +74,47 @@ pub struct AuthResponse {
     pub user: AuthUserResponse,
 }
 
+/// Short-lived token for authenticating to the Lore protocol.
+#[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
+pub struct LoreTokenResponse {
+    /// Signed JWT. Do not persist or log this value.
+    pub token: String,
+}
+
+// =============================================================
+// POST /api/v1/auth/lore-token
+// =============================================================
+
+/// Mint a one-hour JWT for the currently authenticated user to use with Lore.
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/lore-token",
+    tag = "auth",
+    responses(
+        (status = 200, description = "Lore token minted", body = LoreTokenResponse),
+        (status = 401, description = "Not authenticated")
+    )
+)]
+#[post("/api/v1/auth/lore-token")]
+pub async fn lore_token(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+) -> Result<HttpResponse, AppError> {
+    let user_id = state.authenticated_session(&req).await?;
+    let user = sourcelab_database::UserRepository::new(state.database.connection())
+        .find_by_id(user_id)
+        .await
+        .map_err(sourcelab_domain::DomainError::from)?
+        .ok_or(sourcelab_domain::DomainError::AuthenticationRequired)?;
+    let token = crate::lore_jwt::mint(
+        &state.config.lore_jwt_secret,
+        &user.id.as_str(),
+        &user.username,
+        chrono::Utc::now().timestamp(),
+    );
+    Ok(HttpResponse::Ok().json(LoreTokenResponse { token }))
+}
+
 // =============================================================
 // POST /api/v1/auth/register
 // =============================================================
@@ -362,16 +403,13 @@ mod tests {
             ..Default::default()
         };
 
-        let state = AppState::new(
-            database,
-            config,
-            None,
-        );
+        let state = AppState::new(database, config, None);
 
         App::new()
             .app_data(web::Data::new(state))
             .service(register)
             .service(login)
+            .service(lore_token)
             .service(current_user)
             .service(logout)
     }
@@ -730,6 +768,107 @@ mod tests {
             body["error"].is_string(),
             "error should be a string, not nested object"
         );
+    }
+
+    #[actix_web::test]
+    async fn test_lore_token_requires_session_cookie() {
+        let app = create_test_app("http://localhost:8080").await;
+        let app = test::init_service(app).await;
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/lore-token")
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 401);
+    }
+
+    #[actix_web::test]
+    async fn test_lore_token_has_required_claims() {
+        let app = create_test_app("http://localhost:8080").await;
+        let app = test::init_service(app).await;
+        let body = serde_json::json!({
+            "username": "lore-user",
+            "email": "lore-user@example.com",
+            "password": "securepassword123"
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        let cookies: Vec<String> = resp
+            .headers()
+            .get_all("set-cookie")
+            .filter_map(|value| value.to_str().ok().map(str::to_owned))
+            .collect();
+        let session = cookies
+            .iter()
+            .find(|cookie| cookie.contains("sourcelab_session"))
+            .expect("session cookie")
+            .split(';')
+            .next()
+            .expect("cookie pair")
+            .split_once('=')
+            .expect("cookie name and value")
+            .1
+            .to_owned();
+        let registered: serde_json::Value = test::read_body_json(resp).await;
+
+        let before = chrono::Utc::now().timestamp();
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/lore-token")
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let response: LoreTokenResponse = test::read_body_json(resp).await;
+        let mut parts = response.token.split('.');
+        assert!(parts.next().is_some(), "JWT header");
+        let payload = decode_base64url(parts.next().expect("JWT payload"));
+        assert!(parts.next().is_some(), "JWT signature");
+        assert!(parts.next().is_none(), "JWT has three parts");
+        assert_eq!(payload.get(..2), Some(b"{\"".as_slice()), "JWT payload is JSON");
+        let claims: serde_json::Value = serde_json::from_slice(&payload).expect("JWT JSON claims");
+        assert_eq!(claims["sub"], registered["user"]["id"]);
+        assert_eq!(claims["aud"], "lore");
+        assert_eq!(claims["iss"], "sourcelab");
+        assert_eq!(claims["username"], "lore-user");
+        assert_eq!(claims["preferred_username"], "lore-user");
+        assert!(
+            claims["exp"]
+                .as_i64()
+                .is_some_and(|exp| exp >= before + 3600)
+        );
+        assert!(
+            claims["exp"]
+                .as_i64()
+                .is_some_and(|exp| exp <= before + 3601)
+        );
+    }
+
+    fn decode_base64url(value: &str) -> Vec<u8> {
+        fn digit(byte: u8) -> u8 {
+            match byte {
+                b'A'..=b'Z' => byte - b'A',
+                b'a'..=b'z' => byte - b'a' + 26,
+                b'0'..=b'9' => byte - b'0' + 52,
+                b'-' => 62,
+                b'_' => 63,
+                _ => panic!("invalid base64url byte"),
+            }
+        }
+        let mut output = Vec::with_capacity(value.len() * 3 / 4);
+        let mut buffer = 0_u32;
+        let mut bits = 0_u8;
+        for byte in value.bytes() {
+            buffer = (buffer << 6) | u32::from(digit(byte));
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                output.push((buffer >> bits) as u8);
+            }
+        }
+        output
     }
 
     #[actix_web::test]

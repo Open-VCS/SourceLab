@@ -233,12 +233,10 @@ impl LoreCliAdapter {
 
         // Actually sync.
         let was_never_synced = state.last_synced.lock().unwrap().is_none();
-        match self.runner.run_online(
-            repo_path,
-            &["sync"],
-            self.runner.config().operation_timeout,
-        )
-        .await
+        match self
+            .runner
+            .run_online(repo_path, &["sync"], self.runner.config().operation_timeout)
+            .await
         {
             Ok(output) => {
                 let parsed = ParsedEvents::from_stdout(&output.stdout);

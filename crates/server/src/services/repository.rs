@@ -4,9 +4,8 @@ use sourcelab_database::{
     Database, MembershipRepository, ProjectRepository, RepositoryRepository, UserRepository,
 };
 use sourcelab_domain::{
-    CollaboratorRole, DomainError, Permission, ProjectId, Repository,
-    RepositoryCollaborator, RepositoryId, RepositoryProvisioningState,
-    RepositoryVisibility, UserId,
+    CollaboratorRole, DomainError, Permission, ProjectId, Repository, RepositoryCollaborator,
+    RepositoryId, RepositoryProvisioningState, RepositoryVisibility, UserId,
 };
 
 /// Service for repository metadata operations with permission checks.
@@ -361,13 +360,21 @@ impl<'a> RepositoryService<'a> {
     }
 
     /// Return whether a caller can push to a repository.
-    pub async fn can_push(&self, repo: &Repository, caller_id: UserId) -> Result<bool, DomainError> {
+    pub async fn can_push(
+        &self,
+        repo: &Repository,
+        caller_id: UserId,
+    ) -> Result<bool, DomainError> {
         self.has_repository_permission(repo, caller_id, Permission::PushRepository)
             .await
     }
 
     /// Return whether a caller can administer a repository.
-    pub async fn can_admin(&self, repo: &Repository, caller_id: UserId) -> Result<bool, DomainError> {
+    pub async fn can_admin(
+        &self,
+        repo: &Repository,
+        caller_id: UserId,
+    ) -> Result<bool, DomainError> {
         self.has_repository_permission(repo, caller_id, Permission::AdministerRepository)
             .await
     }

@@ -16,8 +16,7 @@ use lore_base::runtime::LORE_CONTEXT;
 use lore_revision::interface::{ExecutionContext, LoreGlobalArgs};
 use lore_revision::relay::EventDispatcher;
 use lore_revision::repository::{
-    RepositoryAccess, RepositoryConfig, RepositoryWriteToken, create_local,
-    load_and_connect,
+    RepositoryAccess, RepositoryConfig, RepositoryWriteToken, create_local, load_and_connect,
 };
 
 // ---------------------------------------------------------------------------
@@ -148,23 +147,22 @@ async fn lore_repo_opens_in_process() {
         file: None,
     };
 
-    let created_id: lore_revision::lore::RepositoryId =
-        with_ctx(&repo_path, async {
-            let token = RepositoryWriteToken::acquire(&repo_path).await;
-            let repo = create_local(
-                &repo_path,
-                &token,
-                repo_id,
-                branch_id,
-                "main".into(),
-                config,
-                false,
-            )
-            .await
-            .expect("create_local");
-            repo.id
-        })
-        .await;
+    let created_id: lore_revision::lore::RepositoryId = with_ctx(&repo_path, async {
+        let token = RepositoryWriteToken::acquire(&repo_path).await;
+        let repo = create_local(
+            &repo_path,
+            &token,
+            repo_id,
+            branch_id,
+            "main".into(),
+            config,
+            false,
+        )
+        .await
+        .expect("create_local");
+        repo.id
+    })
+    .await;
 
     let open_result: Result<
         Arc<lore_revision::repository::RepositoryContext>,

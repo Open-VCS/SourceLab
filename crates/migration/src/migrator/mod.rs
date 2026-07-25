@@ -17,9 +17,9 @@ mod m20260721_000012_add_session_last_rotated_at;
 mod m20260721_000013_create_pull_requests;
 mod m20260722_000001_add_lore_identity_to_repositories;
 mod m20260725_000001_add_owner_id_to_repositories;
-mod m20260725_000002_create_repository_collaborators;
 #[cfg(test)]
 mod m20260725_000001_add_owner_id_to_repositories_dialect_tests;
+mod m20260725_000002_create_repository_collaborators;
 
 pub struct Migrator;
 

@@ -139,13 +139,13 @@ impl LoreConfig {
             insecure_development: env_bool(lookup, "SOURCELAB_LORE_INSECURE_DEVELOPMENT"),
             quic_internal_enabled: env_bool(lookup, "SOURCELAB_LORE_QUIC_INTERNAL_ENABLED"),
             quic_enabled: lookup
-.var("SOURCELAB_LORE_QUIC_ENABLED")
-.map(|v| v != "false" && v != "0")
-.unwrap_or(true),
+                .var("SOURCELAB_LORE_QUIC_ENABLED")
+                .map(|v| v != "false" && v != "0")
+                .unwrap_or(true),
             grpc_enabled: lookup
-.var("SOURCELAB_LORE_GRPC_ENABLED")
-.map(|v| v != "false" && v != "0")
-.unwrap_or(true),
+                .var("SOURCELAB_LORE_GRPC_ENABLED")
+                .map(|v| v != "false" && v != "0")
+                .unwrap_or(true),
         }
     }
 

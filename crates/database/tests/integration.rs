@@ -5,8 +5,7 @@ mod tests {
     use sea_orm::ConnectionTrait;
     use sourcelab_database::{Database, DatabaseConfig};
     use sourcelab_domain::{
-        CollaboratorRole, MembershipRole, RepositoryProvisioningState,
-        RepositoryVisibility, UserId,
+        CollaboratorRole, MembershipRole, RepositoryProvisioningState, RepositoryVisibility, UserId,
     };
 
     /// Creates an in-memory SQLite database for testing.
@@ -263,10 +262,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(
-            repo.provisioning_state,
-            RepositoryProvisioningState::Active
-        );
+        assert_eq!(repo.provisioning_state, RepositoryProvisioningState::Active);
 
         let repo = repo_repo
             .transition_provisioning_state(
@@ -298,10 +294,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(
-            repo.provisioning_state,
-            RepositoryProvisioningState::Failed
-        );
+        assert_eq!(repo.provisioning_state, RepositoryProvisioningState::Failed);
 
         let repo = repo_repo
             .transition_provisioning_state(
@@ -355,10 +348,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(repo.lore_repository_id, Some(lore_id));
-        assert_eq!(
-            repo.provisioning_state,
-            RepositoryProvisioningState::Active
-        );
+        assert_eq!(repo.provisioning_state, RepositoryProvisioningState::Active);
 
         let found = repo_repo.find_by_id(repo.id).await.unwrap().unwrap();
         assert_eq!(
@@ -554,10 +544,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(
-            repo.provisioning_state,
-            RepositoryProvisioningState::Active
-        );
+        assert_eq!(repo.provisioning_state, RepositoryProvisioningState::Active);
 
         let result = repo_repo
             .transition_provisioning_state(
@@ -847,7 +834,10 @@ mod tests {
         let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
         let org = org_repo.create("test-org", "Test Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
-        let project = project_repo.create(org.id, "test-proj", "Test").await.unwrap();
+        let project = project_repo
+            .create(org.id, "test-proj", "Test")
+            .await
+            .unwrap();
 
         let repo_id = "00000000-0000-4000-8000-000000000099";
         db.connection()
@@ -892,7 +882,10 @@ mod tests {
         let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
         let org = org_repo.create("test-org", "Test Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
-        let project = project_repo.create(org.id, "test-proj", "Test").await.unwrap();
+        let project = project_repo
+            .create(org.id, "test-proj", "Test")
+            .await
+            .unwrap();
 
         sourcelab_migration::rollback_last(db.connection())
             .await
@@ -918,7 +911,11 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(sourcelab_migration::run_migrations(db.connection()).await.is_err());
+        assert!(
+            sourcelab_migration::run_migrations(db.connection())
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]
@@ -932,7 +929,10 @@ mod tests {
         let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
         let org = org_repo.create("test-org", "Test Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
-        let project = project_repo.create(org.id, "test-proj", "Test").await.unwrap();
+        let project = project_repo
+            .create(org.id, "test-proj", "Test")
+            .await
+            .unwrap();
 
         sourcelab_migration::rollback_last(db.connection())
             .await
@@ -956,7 +956,11 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(sourcelab_migration::run_migrations(db.connection()).await.is_err());
+        assert!(
+            sourcelab_migration::run_migrations(db.connection())
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]
@@ -977,7 +981,10 @@ mod tests {
         let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
         let org = org_repo.create("issue-org", "Issue Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
-        let project = project_repo.create(org.id, "issue-project", "Issue Project").await.unwrap();
+        let project = project_repo
+            .create(org.id, "issue-project", "Issue Project")
+            .await
+            .unwrap();
 
         sourcelab_migration::rollback_last(db.connection())
             .await
@@ -1158,18 +1165,24 @@ mod tests {
         assert_eq!(list.len(), 2);
 
         // Permission check for Write user.
-        assert!(repo_repo
-            .has_collaborator_with_permission(repo_id, collab_user, CollaboratorRole::Read)
-            .await
-            .unwrap());
-        assert!(repo_repo
-            .has_collaborator_with_permission(repo_id, collab_user, CollaboratorRole::Write)
-            .await
-            .unwrap());
-        assert!(!repo_repo
-            .has_collaborator_with_permission(repo_id, collab_user, CollaboratorRole::Admin)
-            .await
-            .unwrap());
+        assert!(
+            repo_repo
+                .has_collaborator_with_permission(repo_id, collab_user, CollaboratorRole::Read)
+                .await
+                .unwrap()
+        );
+        assert!(
+            repo_repo
+                .has_collaborator_with_permission(repo_id, collab_user, CollaboratorRole::Write)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repo_repo
+                .has_collaborator_with_permission(repo_id, collab_user, CollaboratorRole::Admin)
+                .await
+                .unwrap()
+        );
 
         // Remove the Write collaborator.
         repo_repo
@@ -1182,10 +1195,12 @@ mod tests {
         assert_eq!(list[0].user_id, user2);
 
         // Removed collaborator should have no access.
-        assert!(!repo_repo
-            .has_collaborator_with_permission(repo_id, collab_user, CollaboratorRole::Read)
-            .await
-            .unwrap());
+        assert!(
+            !repo_repo
+                .has_collaborator_with_permission(repo_id, collab_user, CollaboratorRole::Read)
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]
@@ -1248,46 +1263,64 @@ mod tests {
             .unwrap();
 
         // Read role: only satisfies Read.
-        assert!(repo_repo
-            .has_collaborator_with_permission(repo_id, reader, CollaboratorRole::Read)
-            .await
-            .unwrap());
-        assert!(!repo_repo
-            .has_collaborator_with_permission(repo_id, reader, CollaboratorRole::Write)
-            .await
-            .unwrap());
-        assert!(!repo_repo
-            .has_collaborator_with_permission(repo_id, reader, CollaboratorRole::Admin)
-            .await
-            .unwrap());
+        assert!(
+            repo_repo
+                .has_collaborator_with_permission(repo_id, reader, CollaboratorRole::Read)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repo_repo
+                .has_collaborator_with_permission(repo_id, reader, CollaboratorRole::Write)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repo_repo
+                .has_collaborator_with_permission(repo_id, reader, CollaboratorRole::Admin)
+                .await
+                .unwrap()
+        );
 
         // Write role: satisfies Read and Write.
-        assert!(repo_repo
-            .has_collaborator_with_permission(repo_id, writer, CollaboratorRole::Read)
-            .await
-            .unwrap());
-        assert!(repo_repo
-            .has_collaborator_with_permission(repo_id, writer, CollaboratorRole::Write)
-            .await
-            .unwrap());
-        assert!(!repo_repo
-            .has_collaborator_with_permission(repo_id, writer, CollaboratorRole::Admin)
-            .await
-            .unwrap());
+        assert!(
+            repo_repo
+                .has_collaborator_with_permission(repo_id, writer, CollaboratorRole::Read)
+                .await
+                .unwrap()
+        );
+        assert!(
+            repo_repo
+                .has_collaborator_with_permission(repo_id, writer, CollaboratorRole::Write)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !repo_repo
+                .has_collaborator_with_permission(repo_id, writer, CollaboratorRole::Admin)
+                .await
+                .unwrap()
+        );
 
         // Admin role: satisfies all.
-        assert!(repo_repo
-            .has_collaborator_with_permission(repo_id, admin, CollaboratorRole::Read)
-            .await
-            .unwrap());
-        assert!(repo_repo
-            .has_collaborator_with_permission(repo_id, admin, CollaboratorRole::Write)
-            .await
-            .unwrap());
-        assert!(repo_repo
-            .has_collaborator_with_permission(repo_id, admin, CollaboratorRole::Admin)
-            .await
-            .unwrap());
+        assert!(
+            repo_repo
+                .has_collaborator_with_permission(repo_id, admin, CollaboratorRole::Read)
+                .await
+                .unwrap()
+        );
+        assert!(
+            repo_repo
+                .has_collaborator_with_permission(repo_id, admin, CollaboratorRole::Write)
+                .await
+                .unwrap()
+        );
+        assert!(
+            repo_repo
+                .has_collaborator_with_permission(repo_id, admin, CollaboratorRole::Admin)
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]
@@ -1302,18 +1335,24 @@ mod tests {
         let repo_repo = sourcelab_database::RepositoryRepository::new(db.connection());
 
         // Owner has all permissions regardless of collaborator entries.
-        assert!(repo_repo
-            .has_collaborator_with_permission(repo_id, owner_id, CollaboratorRole::Read)
-            .await
-            .unwrap());
-        assert!(repo_repo
-            .has_collaborator_with_permission(repo_id, owner_id, CollaboratorRole::Write)
-            .await
-            .unwrap());
-        assert!(repo_repo
-            .has_collaborator_with_permission(repo_id, owner_id, CollaboratorRole::Admin)
-            .await
-            .unwrap());
+        assert!(
+            repo_repo
+                .has_collaborator_with_permission(repo_id, owner_id, CollaboratorRole::Read)
+                .await
+                .unwrap()
+        );
+        assert!(
+            repo_repo
+                .has_collaborator_with_permission(repo_id, owner_id, CollaboratorRole::Write)
+                .await
+                .unwrap()
+        );
+        assert!(
+            repo_repo
+                .has_collaborator_with_permission(repo_id, owner_id, CollaboratorRole::Admin)
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]
@@ -1354,10 +1393,7 @@ mod tests {
         let result = repo_repo
             .has_collaborator_with_permission(fake_repo_id, fake_user_id, CollaboratorRole::Read)
             .await;
-        assert!(
-            result.is_err(),
-            "should error on non-existent repository"
-        );
+        assert!(result.is_err(), "should error on non-existent repository");
     }
 
     #[tokio::test]
@@ -1381,13 +1417,31 @@ mod tests {
             .add_collaborator(repo_id, user_b, CollaboratorRole::Write)
             .await
             .unwrap();
-        assert_eq!(repo_repo.list_collaborators(repo_id).await.unwrap().len(), 2);
+        assert_eq!(
+            repo_repo.list_collaborators(repo_id).await.unwrap().len(),
+            2
+        );
 
-        repo_repo.remove_collaborator(repo_id, user_a).await.unwrap();
-        assert_eq!(repo_repo.list_collaborators(repo_id).await.unwrap().len(), 1);
+        repo_repo
+            .remove_collaborator(repo_id, user_a)
+            .await
+            .unwrap();
+        assert_eq!(
+            repo_repo.list_collaborators(repo_id).await.unwrap().len(),
+            1
+        );
 
-        repo_repo.remove_collaborator(repo_id, user_b).await.unwrap();
-        assert!(repo_repo.list_collaborators(repo_id).await.unwrap().is_empty());
+        repo_repo
+            .remove_collaborator(repo_id, user_b)
+            .await
+            .unwrap();
+        assert!(
+            repo_repo
+                .list_collaborators(repo_id)
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[tokio::test]

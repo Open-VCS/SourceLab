@@ -58,7 +58,10 @@ async fn metadata_dir_retained_on_success() {
     let meta_dir = data_root.join("repos").join(storage_id.to_string());
 
     let result = adapter.create_repository(location).await;
-    assert!(result.is_ok(), "create_repository should succeed: {result:?}");
+    assert!(
+        result.is_ok(),
+        "create_repository should succeed: {result:?}"
+    );
 
     // The meta_dir (and .lore/ inside it) must survive.
     eprintln!(
@@ -67,7 +70,10 @@ async fn metadata_dir_retained_on_success() {
         meta_dir.is_dir(),
         meta_dir.join(".lore").is_dir(),
     );
-    assert!(meta_dir.is_dir(), "meta_dir should be preserved at {meta_dir:?}");
+    assert!(
+        meta_dir.is_dir(),
+        "meta_dir should be preserved at {meta_dir:?}"
+    );
     assert!(
         meta_dir.join(".lore").is_dir(),
         ".lore/ should exist inside meta_dir at {:?}",
@@ -100,7 +106,10 @@ async fn metadata_dir_removed_on_create_failure() {
         .expect("pre-create .lore/ for failure seam");
 
     let result = adapter.create_repository(location).await;
-    assert!(result.is_err(), "create_repository should fail on pre-existing .lore/");
+    assert!(
+        result.is_err(),
+        "create_repository should fail on pre-existing .lore/"
+    );
 
     // Verify the error type (create_local failure maps to Internal).
     match &result {

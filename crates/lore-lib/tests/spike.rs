@@ -110,12 +110,10 @@ async fn local_repository_can_be_created_offline() {
     let callback = make_callback(sink.clone());
 
     let globals = LoreGlobalArgs {
-        repository_path: LoreString::from_str(
-            repo_dir.to_str().expect("valid UTF-8 path"),
-        ),
-        offline: 1,              // ← no server connection
-        force: 1,                // allow overwrite if pre-existing
-        no_gc: 1,                // disable GC for test speed
+        repository_path: LoreString::from_str(repo_dir.to_str().expect("valid UTF-8 path")),
+        offline: 1, // ← no server connection
+        force: 1,   // allow overwrite if pre-existing
+        no_gc: 1,   // disable GC for test speed
         ..LoreGlobalArgs::default()
     };
 
@@ -177,9 +175,7 @@ async fn local_repository_can_be_dumped() {
         let callback = make_callback(sink.clone());
 
         let globals = LoreGlobalArgs {
-            repository_path: LoreString::from_str(
-                repo_dir.to_str().expect("valid path"),
-            ),
+            repository_path: LoreString::from_str(repo_dir.to_str().expect("valid path")),
             offline: 1,
             force: 1,
             no_gc: 1,
@@ -203,9 +199,7 @@ async fn local_repository_can_be_dumped() {
         let callback = make_callback(sink.clone());
 
         let globals = LoreGlobalArgs {
-            repository_path: LoreString::from_str(
-                repo_dir.to_str().expect("valid path"),
-            ),
+            repository_path: LoreString::from_str(repo_dir.to_str().expect("valid path")),
             offline: 1,
             no_gc: 1,
             ..LoreGlobalArgs::default()
@@ -249,9 +243,7 @@ async fn shared_store_can_be_created_offline() {
 
     let args = lore::shared_store::LoreSharedStoreCreateArgs {
         remote_url: LoreString::from_str("lore://local/shared-cache"),
-        path: LoreString::from_str(
-            store_path.to_str().expect("valid path"),
-        ),
+        path: LoreString::from_str(store_path.to_str().expect("valid path")),
         make_default: 0,
     };
 

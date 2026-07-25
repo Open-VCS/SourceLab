@@ -3,8 +3,7 @@ use sourcelab_database::{
     RepositoryRepository, UserRepository,
 };
 use sourcelab_domain::{
-    CollaboratorRole, MembershipRole, Repository, RepositoryStorageId, RepositoryVisibility,
-    UserId,
+    CollaboratorRole, MembershipRole, Repository, RepositoryStorageId, RepositoryVisibility, UserId,
 };
 
 pub struct Fixture {
