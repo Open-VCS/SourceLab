@@ -536,10 +536,7 @@ async fn get_repository_with_permission(
     caller_id: sourcelab_domain::UserId,
 ) -> Result<sourcelab_domain::Repository, AppError> {
     let service = crate::services::RepositoryService::new(&state.database);
-    service
-        .get(repo_id, caller_id)
-        .await
-        .map_err(AppError::from)
+    service.get(repo_id, Some(caller_id)).await.map_err(AppError::from)
 }
 
 /// Parse a revision selector from an optional string.

@@ -96,11 +96,14 @@ impl<'a> RepositoryService<'a> {
             .await
             .map_err(DomainError::from)
     }
-    /// Get a repository by ID. Caller must be a member of the parent organisation.
+    /// Get a repository by ID.
+    ///
+    /// Public repos can be viewed by anyone. Private repos require org membership
+    /// with `ViewRepository` permission.
     pub async fn get(
         &self,
         repo_id: RepositoryId,
-        caller_id: UserId,
+        caller_id: Option<UserId>,
     ) -> Result<Repository, DomainError> {
         let conn = self.db.connection();
         let repo_repo = RepositoryRepository::new(conn);
@@ -113,6 +116,15 @@ impl<'a> RepositoryService<'a> {
             .map_err(DomainError::from)?
             .ok_or_else(|| DomainError::NotFound(format!("repository {repo_id:?}")))?;
 
+        // Public repos are visible to anyone.
+        if repo.visibility.is_public() {
+            return Ok(repo);
+        }
+
+        // Private repos require org membership with ViewRepository.
+        let caller_id = caller_id.ok_or_else(|| {
+            DomainError::AuthenticationRequired
+        })?;
         let project = project_repo
             .find_by_id(repo.project_id)
             .await
@@ -136,42 +148,50 @@ impl<'a> RepositoryService<'a> {
         Ok(repo)
     }
 
-    /// List repositories for a project. Caller must be a member of the parent organisation.
+    /// List repositories for a project.
+    ///
+    /// Authenticated members see all repos. Unauthenticated callers see only
+    /// public repos.
     pub async fn list_by_project(
         &self,
         project_id: ProjectId,
-        caller_id: UserId,
+        caller_id: Option<UserId>,
     ) -> Result<Vec<Repository>, DomainError> {
         let conn = self.db.connection();
         let repo_repo = RepositoryRepository::new(conn);
-        let project_repo = ProjectRepository::new(conn);
-        let membership_repo = MembershipRepository::new(conn);
 
-        let project = project_repo
-            .find_by_id(project_id)
-            .await
-            .map_err(DomainError::from)?
-            .ok_or_else(|| DomainError::NotFound(format!("project {project_id:?}")))?;
-
-        let caller_membership = membership_repo
-            .find_by_org_and_user(project.organisation_id, caller_id)
-            .await
-            .map_err(DomainError::from)?
-            .ok_or_else(|| {
-                DomainError::PermissionDenied("not a member of this organisation".to_string())
-            })?;
-
-        if !caller_membership.role.allows(Permission::ViewRepository) {
-            return Err(DomainError::PermissionDenied(
-                "insufficient permissions".to_string(),
-            ));
-        }
-
-        repo_repo
+        let mut repos = repo_repo
             .list_by_project(project_id)
             .await
-            .map_err(DomainError::from)
+            .map_err(DomainError::from)?;
+
+        if let Some(caller_id) = caller_id {
+            // Authenticated: check if caller is an org member with ViewRepository.
+            let project_repo = ProjectRepository::new(conn);
+            let membership_repo = MembershipRepository::new(conn);
+
+            let project = project_repo
+                .find_by_id(project_id)
+                .await
+                .map_err(DomainError::from)?
+                .ok_or_else(|| DomainError::NotFound(format!("project {project_id:?}")))?;
+
+            if let Ok(Some(membership)) = membership_repo
+                .find_by_org_and_user(project.organisation_id, caller_id)
+                .await
+            {
+                if membership.role.allows(Permission::ViewRepository) {
+                    // Member with permission: return all repos.
+                    return Ok(repos);
+                }
+            }
+        }
+
+        // Non-member or no permission: only return public repos.
+        repos.retain(|r| r.visibility.is_public());
+        Ok(repos)
     }
+
 
     /// Update a repository's metadata. Caller must have AdministerRepository permission.
     pub async fn update(
@@ -332,16 +352,15 @@ impl<'a> RepositoryService<'a> {
             .ok_or_else(|| DomainError::NotFound(format!("user {user_id:?}")))?;
         Ok(user.username)
     }
-
     /// Get a repository by owner username and slug.
     ///
-    /// Looks up the user's organisations, iterates their projects, and finds
-    /// the first project with a matching repository slug.
+    /// Public repos can be viewed by anyone. Private repos require org membership
+    /// with `ViewRepository` permission.
     pub async fn get_by_owner_and_slug(
         &self,
         owner: &str,
         slug: &str,
-        caller_id: UserId,
+        caller_id: Option<UserId>,
     ) -> Result<Repository, DomainError> {
         let conn = self.db.connection();
         let user_repo = UserRepository::new(conn);
@@ -372,25 +391,27 @@ impl<'a> RepositoryService<'a> {
                     .await
                     .map_err(DomainError::from)?
                 {
-                    let caller_membership = membership_repo
-                        .find_by_org_and_user(
-                            membership.organisation_id,
-                            caller_id,
-                        )
-                        .await
-                        .map_err(DomainError::from)?
-                        .ok_or_else(|| {
-                            DomainError::PermissionDenied(
-                                "not a member of this organisation".to_string(),
-                            )
-                        })?;
-
-                    if !caller_membership.role.allows(Permission::ViewRepository) {
-                        return Err(DomainError::PermissionDenied(
-                            "insufficient permissions".to_string(),
-                        ));
+                    // Public repos are visible to anyone.
+                    if repo.visibility.is_public() {
+                        return Ok(repo);
                     }
-                    return Ok(repo);
+
+                    // Private repos require org membership with ViewRepository.
+                    if let Some(caller_id) = caller_id {
+                        if let Ok(Some(caller_membership)) = membership_repo
+                            .find_by_org_and_user(
+                                membership.organisation_id,
+                                caller_id,
+                            )
+                            .await
+                        {
+                            if caller_membership.role.allows(Permission::ViewRepository) {
+                                return Ok(repo);
+                            }
+                        }
+                    }
+
+                    // Private repo without access: skip, continue looking.
                 }
             }
         }

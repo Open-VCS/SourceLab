@@ -85,7 +85,7 @@ pub async fn list_repositories(
     path: web::Path<String>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = state.authorize_request(&req).await?;
+    let caller_id = state.optional_session(&req).await;
     let project_id = parse_project_id(&path)?;
 
     let service = RepositoryService::new(&state.database);
@@ -190,11 +190,11 @@ pub async fn get_repository(
     path: web::Path<String>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = state.authorize_request(&req).await?;
-    let repo_id = parse_repo_id(&path)?;
+        let caller_id = state.optional_session(&req).await;
+        let repo_id = parse_repo_id(&path)?;
 
-    let service = RepositoryService::new(&state.database);
-    let repo = service.get(repo_id, caller_id).await?;
+        let service = RepositoryService::new(&state.database);
+        let repo = service.get(repo_id, caller_id).await?;
 
     let http_host = req.connection_info().host().split(':').next().unwrap_or("localhost").to_string();
     let lore_remote_url = state.lore_adapter.as_ref().map(|a| a.remote_url(&repo.lore_remote_name, &http_host));
@@ -301,12 +301,10 @@ pub async fn get_repository_by_path(
     path: web::Path<(String, String)>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
-    let caller_id = state.authorize_request(&req).await?;
+    let caller_id = state.optional_session(&req).await;
     let (owner, slug) = path.into_inner();
     let service = RepositoryService::new(&state.database);
-    let repo = service
-        .get_by_owner_and_slug(&owner, &slug, caller_id)
-        .await?;
+    let repo = service.get_by_owner_and_slug(&owner, &slug, caller_id).await?;
     let http_host = req.connection_info().host().split(':').next().unwrap_or("localhost").to_string();
     let lore_remote_url = state.lore_adapter.as_ref().map(|a| a.remote_url(&repo.lore_remote_name, &http_host));
     Ok(HttpResponse::Ok().json(RepositoryResponse::from_repo(repo, &owner, lore_remote_url)))
