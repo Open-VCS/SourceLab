@@ -231,7 +231,8 @@ impl LoreLibAdapter {
     // -----------------------------------------------------------------------
     // Internal helpers
     // -----------------------------------------------------------------------
-
+    // Internal helpers
+    /// Build a pathless RepositoryContext from the shared stores.
     fn context_for(&self, partition: Partition) -> Arc<RepositoryContext> {
         Arc::new(RepositoryContext::new_server_context(
             self.inner.shared_immutable.clone(),
@@ -248,9 +249,60 @@ impl LoreLibAdapter {
 impl LoreRepositoryService for LoreLibAdapter {
     async fn create_repository(
         &self,
-        _location: RepositoryLocation,
+        location: RepositoryLocation,
     ) -> Result<RepositoryInfo, LoreIntegrationError> {
-        Err(LoreIntegrationError::UnsupportedOperation)
+        let meta_dir = self.inner.config.data_root.join("repos").join(location.storage_id.to_string());
+        tokio::fs::create_dir_all(&meta_dir).await
+            .map_err(|_| LoreIntegrationError::StorageFailure)?;
+
+        let repo_id = Partition::default();
+        let branch_id = lore_base::types::BranchId::default();
+        let config = lore_revision::repository::RepositoryConfig {
+            shared_store_to_use: Some(lore_revision::repository::SharedStoreToUseConfig {
+                use_shared_store: Some(true),
+                shared_store_path: Some(self.inner.config.data_root.to_string_lossy().to_string()),
+            }),
+            store: None,
+            remote_url: Some("lore://local/sourcelab".to_string()),
+            identity: None,
+            file: None,
+        };
+
+        let (execution, _) = read_execution();
+
+        let result = LORE_CONTEXT.scope(execution, async {
+            let token = lore_revision::repository::RepositoryWriteToken::acquire(&meta_dir).await;
+
+            lore_revision::repository::create_local(
+                &meta_dir,
+                &token,
+                repo_id,
+                branch_id,
+                "main".into(),
+                config,
+                false,
+            )
+            .await
+            .map_err(|e| {
+                error!("create_local failed: {}", e);
+                LoreIntegrationError::Internal
+            })
+        }).await;
+
+        let _ = tokio::fs::remove_dir_all(&meta_dir).await;
+
+        match result {
+            Ok(ctx) => {
+                let lore_id = sourcelab_domain::lore::LoreRepositoryId::new(ctx.id.to_string());
+                drop(ctx);
+                info!("repository created");
+                Ok(RepositoryInfo {
+                    handle: RepositoryHandle { repository_id: lore_id },
+                    integration_version: env!("CARGO_PKG_VERSION").to_string(),
+                })
+            }
+            Err(e) => Err(e),
+        }
     }
 
     async fn open_repository(
