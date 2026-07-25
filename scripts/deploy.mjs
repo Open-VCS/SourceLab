@@ -109,14 +109,21 @@ async function deploy() {
   const binaryDir = IS_RELEASE ? 'release' : 'debug';
   const extraRustFlags = process.env.SOURCELAB_DEPLOY_RUSTFLAGS || '';
   const rustFlags = ['--cfg uuid_unstable', '--cfg tokio_unstable', extraRustFlags].filter(Boolean).join(' ');
-
+  const cflags = process.env.SOURCELAB_DEPLOY_CFLAGS || '';
   log('Building backend (' + PROFILE + ') in Docker container...');
+
+  // Build env vars, omitting empty ones
+  const envVars = [
+    '-e RUSTFLAGS="' + rustFlags + '"',
+    cflags ? '-e CFLAGS="' + cflags + '"' : '',
+  ].filter(Boolean).join(' ');
+
   const buildCmd = [
     'docker run --rm',
     '-v ' + CARGO_CACHE_VOL + ':/usr/local/cargo/registry',
     '-v ' + remotePath + ':/app',
     '-w /app',
-    '-e RUSTFLAGS="' + rustFlags + '"',
+    envVars,
     'rust:slim-bookworm',
     'sh -c "apt-get update -qq && apt-get install -y -qq pkg-config libssl-dev ca-certificates g++ curl && rm -rf /var/lib/apt/lists/* && cargo build ' + profileFlag + ' -p sourcelab-server && cp target/' + binaryDir + '/sourcelab /app/sourcelab"',
   ].join(' ');
