@@ -26,6 +26,10 @@ smoke:
 build:
     node scripts/build.mjs
 
+# Deploy to server via SSH and Docker Compose (ARM64)
+deploy:
+    node scripts/deploy.mjs
+
 # Run all tests
 test:
     node scripts/test.mjs

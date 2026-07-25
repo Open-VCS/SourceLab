@@ -1,0 +1,23 @@
+services:
+  sourcelab:
+    build: .
+    image: sourcelab:latest
+    restart: unless-stopped
+    ports:
+      - "${SOURCELAB_PORT:-8080}:8080"
+    environment:
+      SOURCELAB_API_BIND: 0.0.0.0:8080
+      SOURCELAB_PUBLIC_URL: ${SOURCELAB_PUBLIC_URL}
+      SOURCELAB_DATABASE_URL: ${SOURCELAB_DATABASE_URL}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - sourcelab_data:/opt/sourcelab/.data
+    healthcheck:
+      test: ["CMD", "sourcelab", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  sourcelab_data:
