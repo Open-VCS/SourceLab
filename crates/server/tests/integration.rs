@@ -11,7 +11,7 @@ mod tests {
 
     use actix_web::{App, cookie::Cookie, test, web};
     use sourcelab_database::{Database, DatabaseConfig, RepositoryRepository};
-    use sourcelab_domain::{ProjectId, RepositoryStorageId, RepositoryVisibility};
+    use sourcelab_domain::{ProjectId, RepositoryStorageId, RepositoryVisibility, UserId};
     use sourcelab_server::{AppState, ServerConfig, routes};
 
     /// Authenticated credentials for a registered user.
@@ -57,6 +57,7 @@ mod tests {
     async fn seed_repository(
         db: &Arc<Database>,
         project_id: ProjectId,
+        owner_id: UserId,
         owner: &str,
         slug: &str,
     ) -> sourcelab_domain::Repository {
@@ -64,7 +65,14 @@ mod tests {
         let repo_repo = RepositoryRepository::new(conn);
         let storage_id = RepositoryStorageId::new();
         repo_repo
-            .create(project_id, storage_id, owner, slug, RepositoryVisibility::Private)
+            .create(
+                project_id,
+                storage_id,
+                owner_id,
+                owner,
+                slug,
+                RepositoryVisibility::Private,
+            )
             .await
             .expect("failed to seed repository")
     }
@@ -631,7 +639,14 @@ mod tests {
         let created: serde_json::Value = test::read_body_json(resp).await;
         let project_id = created["id"].as_str().unwrap();
         let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
-        let repo = seed_repository(&db, ProjectId::from_uuid(project_id_uuid), "owner", "repo").await;
+        let repo = seed_repository(
+            &db,
+            ProjectId::from_uuid(project_id_uuid),
+            UserId::from_uuid(uuid::Uuid::parse_str(&owner.user_id).unwrap()),
+            "owner",
+            "repo",
+        )
+        .await;
         let repo_id = repo.id.as_str();
         let body = serde_json::json!({"title": "Bug report", "body": "Something is broken"});
         let uri = format!("/api/v1/repos/{}/issues", repo_id);
@@ -667,7 +682,14 @@ mod tests {
         let created: serde_json::Value = test::read_body_json(resp).await;
         let project_id = created["id"].as_str().unwrap();
         let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
-        let repo = seed_repository(&db, ProjectId::from_uuid(project_id_uuid), "owner", "repo").await;
+        let repo = seed_repository(
+            &db,
+            ProjectId::from_uuid(project_id_uuid),
+            UserId::from_uuid(uuid::Uuid::parse_str(&owner.user_id).unwrap()),
+            "owner",
+            "repo",
+        )
+        .await;
         let repo_id = repo.id.as_str();
         let body = serde_json::json!({"title": "Issue", "body": "body"});
         let uri = format!("/api/v1/repos/{}/issues", repo_id);
@@ -699,7 +721,14 @@ mod tests {
         let created: serde_json::Value = test::read_body_json(resp).await;
         let project_id = created["id"].as_str().unwrap();
         let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
-        let repo = seed_repository(&db, ProjectId::from_uuid(project_id_uuid), "owner", "repo").await;
+        let repo = seed_repository(
+            &db,
+            ProjectId::from_uuid(project_id_uuid),
+            UserId::from_uuid(uuid::Uuid::parse_str(&owner.user_id).unwrap()),
+            "owner",
+            "repo",
+        )
+        .await;
         let repo_id = repo.id.as_str();
         let body = serde_json::json!({"title": "Issue", "body": "body"});
         let uri = format!("/api/v1/repos/{}/issues", repo_id);

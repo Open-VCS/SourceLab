@@ -1,6 +1,8 @@
 //! Repository metadata service with permission checks.
 
-use sourcelab_database::{Database, MembershipRepository, ProjectRepository, RepositoryRepository, UserRepository};
+use sourcelab_database::{
+    Database, MembershipRepository, ProjectRepository, RepositoryRepository, UserRepository,
+};
 use sourcelab_domain::{
     DomainError, Permission, ProjectId, Repository, RepositoryId, RepositoryProvisioningState,
     RepositoryVisibility, UserId,
@@ -92,7 +94,14 @@ impl<'a> RepositoryService<'a> {
         // No existing row — insert a new one.
         let storage_id = sourcelab_domain::RepositoryStorageId::new();
         repo_repo
-            .create(project_id, storage_id, &owner_username, slug, visibility)
+            .create(
+                project_id,
+                storage_id,
+                caller_id,
+                &owner_username,
+                slug,
+                visibility,
+            )
             .await
             .map_err(DomainError::from)
     }
@@ -122,9 +131,7 @@ impl<'a> RepositoryService<'a> {
         }
 
         // Private repos require org membership with ViewRepository.
-        let caller_id = caller_id.ok_or_else(|| {
-            DomainError::AuthenticationRequired
-        })?;
+        let caller_id = caller_id.ok_or_else(|| DomainError::AuthenticationRequired)?;
         let project = project_repo
             .find_by_id(repo.project_id)
             .await
@@ -191,7 +198,6 @@ impl<'a> RepositoryService<'a> {
         repos.retain(|r| r.visibility.is_public());
         Ok(repos)
     }
-
 
     /// Update a repository's metadata. Caller must have AdministerRepository permission.
     pub async fn update(
@@ -302,7 +308,10 @@ impl<'a> RepositoryService<'a> {
     }
 
     /// Resolve the owner username for a repository by walking its project's organisation.
-    pub async fn resolve_owner_for_repo(&self, repo_id: RepositoryId) -> Result<String, DomainError> {
+    pub async fn resolve_owner_for_repo(
+        &self,
+        repo_id: RepositoryId,
+    ) -> Result<String, DomainError> {
         let conn = self.db.connection();
         let repo_repo = RepositoryRepository::new(conn);
         let membership_repo = MembershipRepository::new(conn);
@@ -328,9 +337,7 @@ impl<'a> RepositoryService<'a> {
         let owner_membership = memberships
             .into_iter()
             .find(|m| m.role == sourcelab_domain::MembershipRole::Owner)
-            .ok_or_else(|| {
-                DomainError::NotFound("no owner found for organisation".to_string())
-            })?;
+            .ok_or_else(|| DomainError::NotFound("no owner found for organisation".to_string()))?;
 
         let owner_user = user_repo
             .find_by_id(owner_membership.user_id)
@@ -399,10 +406,7 @@ impl<'a> RepositoryService<'a> {
                     // Private repos require org membership with ViewRepository.
                     if let Some(caller_id) = caller_id {
                         if let Ok(Some(caller_membership)) = membership_repo
-                            .find_by_org_and_user(
-                                membership.organisation_id,
-                                caller_id,
-                            )
+                            .find_by_org_and_user(membership.organisation_id, caller_id)
                             .await
                         {
                             if caller_membership.role.allows(Permission::ViewRepository) {

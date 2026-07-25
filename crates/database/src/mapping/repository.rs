@@ -3,7 +3,7 @@
 use chrono::Utc;
 use sourcelab_domain::{
     LoreRepositoryId, ProjectId, Repository, RepositoryId, RepositoryProvisioningState,
-    RepositoryStorageId, RepositoryVisibility,
+    RepositoryStorageId, RepositoryVisibility, UserId,
 };
 
 use crate::entities::repository;
@@ -14,6 +14,7 @@ pub fn domain_to_model(domain: &Repository) -> repository::Model {
         id: domain.id.as_uuid().to_string(),
         project_id: domain.project_id.as_uuid().to_string(),
         storage_id: domain.storage_id.as_uuid().to_string(),
+        owner_id: domain.owner_id.as_uuid().to_string(),
         slug: domain.slug.clone(),
         visibility: visibility_to_string(domain.visibility),
         lore_repository_id: domain
@@ -34,6 +35,8 @@ pub fn model_to_domain(model: &repository::Model) -> Result<Repository, String> 
         .map_err(|e| format!("invalid project id UUID: {e}"))?;
     let storage_id = uuid::Uuid::parse_str(&model.storage_id)
         .map_err(|e| format!("invalid storage id UUID: {e}"))?;
+    let owner_id = uuid::Uuid::parse_str(&model.owner_id)
+        .map_err(|e| format!("invalid owner id UUID: {e}"))?;
     let visibility = string_to_visibility(&model.visibility)?;
     let lore_repository_id_value = model
         .lore_repository_id
@@ -46,6 +49,7 @@ pub fn model_to_domain(model: &repository::Model) -> Result<Repository, String> 
         id: RepositoryId::from_uuid(id),
         project_id: ProjectId::from_uuid(project_id),
         storage_id: RepositoryStorageId::from_uuid(storage_id),
+        owner_id: UserId::from_uuid(owner_id),
         slug: model.slug.clone(),
         visibility,
         lore_repository_id: lore_repository_id_value,
@@ -60,6 +64,7 @@ pub fn new_active_model(
     id: RepositoryId,
     project_id: ProjectId,
     storage_id: RepositoryStorageId,
+    owner_id: UserId,
     owner: &str,
     slug: &str,
     visibility: RepositoryVisibility,
@@ -69,6 +74,7 @@ pub fn new_active_model(
         id: sea_orm::ActiveValue::Set(id.as_uuid().to_string()),
         project_id: sea_orm::ActiveValue::Set(project_id.as_uuid().to_string()),
         storage_id: sea_orm::ActiveValue::Set(storage_id.as_uuid().to_string()),
+        owner_id: sea_orm::ActiveValue::Set(owner_id.as_uuid().to_string()),
         slug: sea_orm::ActiveValue::Set(slug.to_string()),
         visibility: sea_orm::ActiveValue::Set(visibility_to_string(visibility)),
         lore_repository_id: sea_orm::ActiveValue::Set(None),
@@ -111,6 +117,7 @@ mod tests {
         let repo = Repository {
             id: RepositoryId::new(),
             project_id: ProjectId::new(),
+            owner_id: UserId::new(),
             storage_id,
             slug: slug.to_string(),
             visibility: RepositoryVisibility::Public,
@@ -132,6 +139,7 @@ mod tests {
         let repo = Repository {
             id: RepositoryId::new(),
             project_id: ProjectId::new(),
+            owner_id: UserId::new(),
             storage_id,
             slug: slug.to_string(),
             visibility: RepositoryVisibility::Private,

@@ -4,7 +4,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::lore::LoreRepositoryId;
-use crate::{MembershipId, OrganisationId, ProjectId, RepositoryId, RepositoryStorageId, UserId};
+use crate::{
+    MembershipId, OrganisationId, ProjectId, RepositoryCollaboratorId, RepositoryId,
+    RepositoryStorageId, UserId,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Organisation {
@@ -91,6 +94,23 @@ pub struct Membership {
     pub organisation_id: OrganisationId,
     pub user_id: UserId,
     pub role: MembershipRole,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CollaboratorRole {
+    Read,
+    Write,
+    Admin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryCollaborator {
+    pub id: RepositoryCollaboratorId,
+    pub repository_id: RepositoryId,
+    pub user_id: UserId,
+    pub role: CollaboratorRole,
     pub created_at: DateTime<Utc>,
 }
 
@@ -201,6 +221,7 @@ pub struct Repository {
     pub id: RepositoryId,
     pub project_id: ProjectId,
     pub storage_id: RepositoryStorageId,
+    pub owner_id: UserId,
     pub slug: String,
     pub visibility: RepositoryVisibility,
     pub lore_repository_id: Option<LoreRepositoryId>,

@@ -11,6 +11,7 @@ pub struct Model {
     pub id: String,
     pub project_id: String,
     pub storage_id: String,
+    pub owner_id: String,
     pub slug: String,
     pub visibility: String,
     pub lore_repository_id: Option<String>,
@@ -29,6 +30,8 @@ pub enum Relation {
     Project,
     #[sea_orm(has_many = "super::issue::Entity")]
     Issues,
+    #[sea_orm(has_many = "super::repository_collaborator::Entity")]
+    Collaborators,
 }
 
 impl Related<super::project::Entity> for Entity {
@@ -40,6 +43,12 @@ impl Related<super::project::Entity> for Entity {
 impl Related<super::issue::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::Issues.def()
+    }
+}
+
+impl Related<super::repository_collaborator::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::Collaborators.def()
     }
 }
 

@@ -1,5 +1,7 @@
+use chrono::Utc;
 use sourcelab_domain::{
-    IssueState, LoreIntegrationError, MembershipRole, Permission, RepositoryPath,
+    CollaboratorRole, IssueState, LoreIntegrationError, MembershipRole, Permission,
+    RepositoryCollaborator, RepositoryCollaboratorId, RepositoryId, RepositoryPath,
     RepositoryProvisioningState, RepositoryVisibility, UserId,
 };
 
@@ -303,4 +305,60 @@ fn repository_remote_name_derived_from_owner_and_slug() {
     // Derived again: same result.
     let name2 = sourcelab_domain::Repository::format_remote_name(owner, slug);
     assert_eq!(name, name2);
+}
+
+#[test]
+fn collaborator_role_when_all_variants_are_listed_are_distinct() {
+    // Given: all collaborator roles.
+    let roles = [
+        CollaboratorRole::Read,
+        CollaboratorRole::Write,
+        CollaboratorRole::Admin,
+    ];
+
+    // Then: there are exactly 3 distinct roles (no duplicates).
+    assert_eq!(roles.len(), 3);
+    assert_ne!(roles[0], roles[1]);
+    assert_ne!(roles[0], roles[2]);
+    assert_ne!(roles[1], roles[2]);
+}
+
+#[test]
+fn repository_collaborator_id_when_created_is_distinct_from_repository_id() {
+    // Given: a collaborator ID and a repository ID.
+    let collaborator_id = RepositoryCollaboratorId::new();
+    let repository_id = RepositoryId::new();
+
+    // When: their UUIDs are compared.
+    let c_uuid = *collaborator_id.as_uuid();
+    let r_uuid = *repository_id.as_uuid();
+
+    // Then: they are different UUIDs (branded type safety).
+    assert_ne!(c_uuid, r_uuid);
+    // And: the collaborator ID round-trips through its string representation.
+    assert_eq!(collaborator_id.as_str(), collaborator_id.to_string());
+}
+
+#[test]
+fn repository_collaborator_when_constructed_has_correct_types() {
+    // Given: valid collaborator construction parameters.
+    let id = RepositoryCollaboratorId::new();
+    let repository_id = RepositoryId::new();
+    let user_id = UserId::new();
+    let role = CollaboratorRole::Admin;
+
+    // When: a RepositoryCollaborator is constructed.
+    let collaborator = RepositoryCollaborator {
+        id,
+        repository_id,
+        user_id,
+        role,
+        created_at: Utc::now(),
+    };
+
+    // Then: all fields retain their values.
+    assert_eq!(collaborator.id, id);
+    assert_eq!(collaborator.repository_id, repository_id);
+    assert_eq!(collaborator.user_id, user_id);
+    assert_eq!(collaborator.role, CollaboratorRole::Admin);
 }
