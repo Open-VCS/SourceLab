@@ -14,9 +14,9 @@ use sourcelab_domain::{
 };
 
 use crate::entities::repository;
+use crate::entities::repository_collaborator;
 use crate::error::{DbError, Result};
 use crate::mapping::repository as repo_map;
-use crate::entities::repository_collaborator;
 use crate::mapping::repository_collaborator as repo_collab_map;
 
 /// Repository for Repository CRUD operations.
@@ -351,12 +351,10 @@ impl<'a> RepositoryRepository<'a> {
                 ))
             })?;
 
-        repository_collaborator::Entity::delete_by_id(
-            collab.id.as_uuid().to_string(),
-        )
-        .exec(self.db)
-        .await
-        .map_err(DbError::from)?;
+        repository_collaborator::Entity::delete_by_id(collab.id.as_uuid().to_string())
+            .exec(self.db)
+            .await
+            .map_err(DbError::from)?;
         Ok(())
     }
 
@@ -366,9 +364,10 @@ impl<'a> RepositoryRepository<'a> {
         repository_id: RepositoryId,
     ) -> Result<Vec<RepositoryCollaborator>> {
         let models = repository_collaborator::Entity::find()
-            .filter(repository_collaborator::Column::RepositoryId.eq(
-                repository_id.as_uuid().to_string(),
-            ))
+            .filter(
+                repository_collaborator::Column::RepositoryId
+                    .eq(repository_id.as_uuid().to_string()),
+            )
             .order_by_asc(repository_collaborator::Column::CreatedAt)
             .all(self.db)
             .await
@@ -422,12 +421,11 @@ impl<'a> RepositoryRepository<'a> {
         user_id: UserId,
     ) -> Result<Option<RepositoryCollaborator>> {
         let model = repository_collaborator::Entity::find()
-            .filter(repository_collaborator::Column::RepositoryId.eq(
-                repository_id.as_uuid().to_string(),
-            ))
-            .filter(repository_collaborator::Column::UserId.eq(
-                user_id.as_uuid().to_string(),
-            ))
+            .filter(
+                repository_collaborator::Column::RepositoryId
+                    .eq(repository_id.as_uuid().to_string()),
+            )
+            .filter(repository_collaborator::Column::UserId.eq(user_id.as_uuid().to_string()))
             .one(self.db)
             .await
             .map_err(DbError::from)?;

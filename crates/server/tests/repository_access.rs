@@ -16,16 +16,25 @@ async fn repository_visibility_when_caller_has_owner_collaborator_or_org_access(
         Err(DomainError::NotFound(_))
     ));
     for user_id in [fixture.owner, fixture.reader, fixture.guest] {
-        assert!(service.get(fixture.private_repo.id, Some(user_id)).await.is_ok());
+        assert!(
+            service
+                .get(fixture.private_repo.id, Some(user_id))
+                .await
+                .is_ok()
+        );
     }
     assert!(matches!(
-        service.get(fixture.private_repo.id, Some(fixture.outsider)).await,
+        service
+            .get(fixture.private_repo.id, Some(fixture.outsider))
+            .await,
         Err(DomainError::NotFound(_))
     ));
-    assert!(service
-        .get_by_owner_and_slug("owner", "private", Some(fixture.reader))
-        .await
-        .is_ok());
+    assert!(
+        service
+            .get_by_owner_and_slug("owner", "private", Some(fixture.reader))
+            .await
+            .is_ok()
+    );
     assert!(matches!(
         service
             .get_by_owner_and_slug("owner", "private", Some(fixture.outsider))
@@ -59,16 +68,36 @@ async fn repository_mutation_and_push_when_caller_has_required_access() {
     let service = RepositoryService::new(&fixture.db);
 
     for user_id in [fixture.owner, fixture.writer, fixture.developer] {
-        assert!(service.can_push(&fixture.private_repo, user_id).await.unwrap());
+        assert!(
+            service
+                .can_push(&fixture.private_repo, user_id)
+                .await
+                .unwrap()
+        );
     }
     for user_id in [fixture.reader, fixture.guest, fixture.outsider] {
-        assert!(!service.can_push(&fixture.private_repo, user_id).await.unwrap());
+        assert!(
+            !service
+                .can_push(&fixture.private_repo, user_id)
+                .await
+                .unwrap()
+        );
     }
     for user_id in [fixture.owner, fixture.administrator, fixture.maintainer] {
-        assert!(service.can_admin(&fixture.private_repo, user_id).await.unwrap());
+        assert!(
+            service
+                .can_admin(&fixture.private_repo, user_id)
+                .await
+                .unwrap()
+        );
     }
     for user_id in [fixture.writer, fixture.developer, fixture.outsider] {
-        assert!(!service.can_admin(&fixture.private_repo, user_id).await.unwrap());
+        assert!(
+            !service
+                .can_admin(&fixture.private_repo, user_id)
+                .await
+                .unwrap()
+        );
     }
 
     let owner_updated = service

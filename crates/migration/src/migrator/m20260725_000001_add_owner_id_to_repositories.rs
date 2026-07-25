@@ -18,11 +18,7 @@ impl MigrationTrait for Migration {
             .alter_table(
                 Table::alter()
                     .table(Repositories::Table)
-                    .add_column(
-                        ColumnDef::new(Repositories::OwnerId)
-                            .string_len(36)
-                            .null(),
-                    )
+                    .add_column(ColumnDef::new(Repositories::OwnerId).string_len(36).null())
                     .to_owned(),
             )
             .await?;
@@ -94,18 +90,20 @@ impl MigrationTrait for Migration {
 
         match manager.get_database_backend() {
             DatabaseBackend::Sqlite => rebuild_sqlite_repositories(manager).await,
-            DatabaseBackend::Postgres | DatabaseBackend::MySql => manager
-                .alter_table(
-                    Table::alter()
-                        .table(Repositories::Table)
-                        .modify_column(
-                            ColumnDef::new(Repositories::OwnerId)
-                                .string_len(36)
-                                .not_null(),
-                        )
-                        .to_owned(),
-                )
-                .await,
+            DatabaseBackend::Postgres | DatabaseBackend::MySql => {
+                manager
+                    .alter_table(
+                        Table::alter()
+                            .table(Repositories::Table)
+                            .modify_column(
+                                ColumnDef::new(Repositories::OwnerId)
+                                    .string_len(36)
+                                    .not_null(),
+                            )
+                            .to_owned(),
+                    )
+                    .await
+            }
             _ => Err(DbErr::Migration("unsupported database backend".to_owned())),
         }
     }
@@ -179,25 +177,60 @@ async fn rebuild_sqlite_repositories(manager: &SchemaManager<'_>) -> Result<(), 
     }
     .await;
 
-    let foreign_keys = conn
-        .execute_unprepared("PRAGMA foreign_keys = ON")
-        .await;
+    let foreign_keys = conn.execute_unprepared("PRAGMA foreign_keys = ON").await;
     result.and(foreign_keys.map(|_| ()))
 }
 
 fn repository_table(table: Repositories) -> TableCreateStatement {
     Table::create()
         .table(table)
-        .col(ColumnDef::new(Repositories::Id).string_len(36).not_null().primary_key())
-        .col(ColumnDef::new(Repositories::ProjectId).string_len(36).not_null())
-        .col(ColumnDef::new(Repositories::StorageId).string_len(36).not_null())
-        .col(ColumnDef::new(Repositories::OwnerId).string_len(36).not_null())
-        .col(ColumnDef::new(Repositories::Slug).string_len(255).not_null())
-        .col(ColumnDef::new(Repositories::Visibility).string_len(32).not_null())
+        .col(
+            ColumnDef::new(Repositories::Id)
+                .string_len(36)
+                .not_null()
+                .primary_key(),
+        )
+        .col(
+            ColumnDef::new(Repositories::ProjectId)
+                .string_len(36)
+                .not_null(),
+        )
+        .col(
+            ColumnDef::new(Repositories::StorageId)
+                .string_len(36)
+                .not_null(),
+        )
+        .col(
+            ColumnDef::new(Repositories::OwnerId)
+                .string_len(36)
+                .not_null(),
+        )
+        .col(
+            ColumnDef::new(Repositories::Slug)
+                .string_len(255)
+                .not_null(),
+        )
+        .col(
+            ColumnDef::new(Repositories::Visibility)
+                .string_len(32)
+                .not_null(),
+        )
         .col(ColumnDef::new(Repositories::LoreRepositoryId).text().null())
-        .col(ColumnDef::new(Repositories::LoreRemoteName).text().not_null())
-        .col(ColumnDef::new(Repositories::ProvisioningState).text().not_null())
-        .col(ColumnDef::new(Repositories::CreatedAt).timestamp().not_null())
+        .col(
+            ColumnDef::new(Repositories::LoreRemoteName)
+                .text()
+                .not_null(),
+        )
+        .col(
+            ColumnDef::new(Repositories::ProvisioningState)
+                .text()
+                .not_null(),
+        )
+        .col(
+            ColumnDef::new(Repositories::CreatedAt)
+                .timestamp()
+                .not_null(),
+        )
         .foreign_key(
             ForeignKey::create()
                 .name("fk_repositories_project_id")

@@ -16,6 +16,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     // Auth routes
     cfg.service(handlers::auth::register);
     cfg.service(handlers::auth::login);
+    cfg.service(handlers::auth::lore_token);
     cfg.service(handlers::auth::current_user);
     cfg.service(handlers::auth::logout);
 

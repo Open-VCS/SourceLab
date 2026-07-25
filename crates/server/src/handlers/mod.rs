@@ -4,6 +4,7 @@
 //! No business logic lives here.
 
 pub mod auth;
+pub mod collaborator;
 pub mod comment;
 pub mod health;
 pub mod issue;
@@ -12,5 +13,4 @@ pub mod membership;
 pub mod organisation;
 pub mod project;
 pub mod pull_request;
-pub mod collaborator;
 pub mod repository;

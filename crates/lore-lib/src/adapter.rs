@@ -26,14 +26,13 @@ use lore_revision::state::State;
 use lore_revision::util::path::RelativePath;
 use lore_storage::local::immutable_store;
 use lore_storage::local::mutable_store;
-use lore_storage::{hash, ImmutableStore, MutableStore};
+use lore_storage::{ImmutableStore, MutableStore, hash};
 use tracing::{error, info};
 
 use sourcelab_domain::lore::{
-    ChangeSet, FileContent, HistoryPage, HistoryQuery, LoreIntegrationError,
-    LoreRepositoryService, LoreRevisionId, RepositoryHandle, RepositoryInfo, RepositoryLocation,
-    RepositoryPath, Revision as LoreRevision, RevisionSelector, TreeEntry, TreeEntryKind,
-    TreeListing,
+    ChangeSet, FileContent, HistoryPage, HistoryQuery, LoreIntegrationError, LoreRepositoryService,
+    LoreRevisionId, RepositoryHandle, RepositoryInfo, RepositoryLocation, RepositoryPath,
+    Revision as LoreRevision, RevisionSelector, TreeEntry, TreeEntryKind, TreeListing,
 };
 
 use crate::config::LoreLibConfig;
@@ -209,7 +208,10 @@ impl LoreLibAdapter {
     }
 
     pub fn remote_url(&self, remote_name: &str, http_host: &str) -> String {
-        format!("lore://{}:{}/{remote_name}", http_host, self.inner.config.lore_port)
+        format!(
+            "lore://{}:{}/{remote_name}",
+            http_host, self.inner.config.lore_port
+        )
     }
 
     pub fn workspace_path(&self, _storage_id: &str) -> PathBuf {
@@ -224,11 +226,19 @@ impl LoreLibAdapter {
         self.inner.shared_mutable.clone()
     }
 
-    pub async fn stage_files(&self, _workspace: &Path, _paths: &[&str]) -> Result<(), LoreIntegrationError> {
+    pub async fn stage_files(
+        &self,
+        _workspace: &Path,
+        _paths: &[&str],
+    ) -> Result<(), LoreIntegrationError> {
         Err(LoreIntegrationError::UnsupportedOperation)
     }
 
-    pub async fn commit(&self, _workspace: &Path, _message: &str) -> Result<String, LoreIntegrationError> {
+    pub async fn commit(
+        &self,
+        _workspace: &Path,
+        _message: &str,
+    ) -> Result<String, LoreIntegrationError> {
         Err(LoreIntegrationError::UnsupportedOperation)
     }
 
@@ -252,13 +262,18 @@ impl LoreLibAdapter {
 
 // ---------------------------------------------------------------------------
 impl LoreRepositoryService for LoreLibAdapter {
-
     async fn create_repository(
         &self,
         location: RepositoryLocation,
     ) -> Result<RepositoryInfo, LoreIntegrationError> {
-        let meta_dir = self.inner.config.data_root.join("repos").join(location.storage_id.to_string());
-        tokio::fs::create_dir_all(&meta_dir).await
+        let meta_dir = self
+            .inner
+            .config
+            .data_root
+            .join("repos")
+            .join(location.storage_id.to_string());
+        tokio::fs::create_dir_all(&meta_dir)
+            .await
             .map_err(|_| LoreIntegrationError::StorageFailure)?;
 
         // Use the storage UUID as the Lore partition / repository ID.
@@ -281,120 +296,134 @@ impl LoreRepositoryService for LoreLibAdapter {
 
         let (execution, _) = read_execution();
 
-        let result = LORE_CONTEXT.scope(execution, async {
-            let token = lore_revision::repository::RepositoryWriteToken::acquire(&meta_dir).await;
+        let result = LORE_CONTEXT
+            .scope(execution, async {
+                let token =
+                    lore_revision::repository::RepositoryWriteToken::acquire(&meta_dir).await;
 
-            let ctx = lore_revision::repository::create_local(
-                &meta_dir,
-                &token,
-                repo_id,
-                branch_id,
-                "main".into(),
-                config,
-                false,
-            )
-            .await
-            .map_err(|e| {
-                error!("create_local failed: {}", e);
-                LoreIntegrationError::Internal
-            })?;
+                let ctx = lore_revision::repository::create_local(
+                    &meta_dir,
+                    &token,
+                    repo_id,
+                    branch_id,
+                    "main".into(),
+                    config,
+                    false,
+                )
+                .await
+                .map_err(|e| {
+                    error!("create_local failed: {}", e);
+                    LoreIntegrationError::Internal
+                })?;
 
-            // Create a shared-stores context for ALL repository state that the
-            // QUIC storage handler (and gRPC handler) needs to see.
-            let shared_ctx = Arc::new(
-                RepositoryContext::new_server_context(
-                    self.inner.shared_immutable.clone(),
-                    self.inner.shared_mutable.clone(),
+                // Create a shared-stores context for ALL repository state that the
+                // QUIC storage handler (and gRPC handler) needs to see.
+                let shared_ctx = Arc::new(
+                    RepositoryContext::new_server_context(
+                        self.inner.shared_immutable.clone(),
+                        self.inner.shared_mutable.clone(),
+                        repo_id,
+                    )
+                    .with_write_token(token.share()),
+                );
+
+                // Register instance + create branch in the ADAPTER's shared stores.
+                // create_local stores these in local per-repo stores, but the QUIC
+                // handler only has access to the shared stores.
+                let instance_id = lore_revision::instance::InstanceId::generate();
+                lore_revision::instance::register_instance(
+                    &shared_ctx,
+                    instance_id,
+                    &meta_dir.display().to_string(),
+                )
+                .await
+                .map_err(|e| {
+                    error!("register_instance failed: {e}");
+                    LoreIntegrationError::Internal
+                })?;
+
+                lore_revision::branch::create(
+                    shared_ctx.clone(),
+                    &token,
+                    branch_id,
+                    "main",
+                    lore_revision::branch::default_category(),
+                    "",
+                    lore_revision::util::time::timestamp(),
+                    vec![],
+                    false,
+                    false,
+                )
+                .await
+                .map_err(|e| e.is_branch_already_exists().then_some(()).ok_or(()))
+                .ok(); // BranchAlreadyExists is fine
+
+                lore_revision::instance::store_current_anchor_branch(&shared_ctx, branch_id)
+                    .await
+                    .map_err(|_| LoreIntegrationError::Internal)?;
+
+                eprintln!(
+                    "STORING metadata for remote={} repo_id={}",
+                    location.remote_name, repo_id
+                );
+                let metadata = lore_revision::repository::RepositoryMetadata {
+                    name: location.remote_name.clone(),
+                    description: String::new(),
+                    default_branch: branch_id,
+                    default_branch_name: "main".to_string(),
+                    creator: String::new(),
+                    created: lore_revision::util::time::timestamp(),
+                };
+
+                eprintln!("  calling metadata_store...");
+                let metadata_hash =
+                    lore_revision::repository::metadata_store(shared_ctx.clone(), metadata)
+                        .await
+                        .map_err(|e| {
+                            error!("metadata_store failed: {}", e);
+                            LoreIntegrationError::Internal
+                        })?;
+                eprintln!("  metadata_store OK, hash={}", metadata_hash);
+
+                eprintln!("  calling metadata_store_hash...");
+                lore_revision::repository::metadata_store_hash(shared_ctx.clone(), metadata_hash)
+                    .await
+                    .map_err(|e| {
+                        error!("metadata_store_hash failed: {}", e);
+                        LoreIntegrationError::Internal
+                    })?;
+                eprintln!("  metadata_store_hash OK");
+
+                eprintln!(
+                    "  calling store_name_to_id(name={}, id={})...",
+                    location.remote_name, repo_id
+                );
+                lore_revision::repository::store_name_to_id(
+                    shared_ctx.clone(),
+                    &location.remote_name,
                     repo_id,
                 )
-                .with_write_token(token.share()),
-            );
-
-            // Register instance + create branch in the ADAPTER's shared stores.
-            // create_local stores these in local per-repo stores, but the QUIC
-            // handler only has access to the shared stores.
-            let instance_id = lore_revision::instance::InstanceId::generate();
-            lore_revision::instance::register_instance(
-                &shared_ctx,
-                instance_id,
-                &meta_dir.display().to_string(),
-            )
-            .await
-            .map_err(|e| {
-                error!("register_instance failed: {e}");
-                LoreIntegrationError::Internal
-            })?;
-
-            lore_revision::branch::create(
-                shared_ctx.clone(),
-                &token,
-                branch_id,
-                "main",
-                lore_revision::branch::default_category(),
-                "",
-                lore_revision::util::time::timestamp(),
-                vec![],
-                false,
-                false,
-            )
-            .await
-            .map_err(|e| e.is_branch_already_exists().then_some(()).ok_or(()))
-            .ok();  // BranchAlreadyExists is fine
-
-            lore_revision::instance::store_current_anchor_branch(&shared_ctx, branch_id)
-                .await
-                .map_err(|_| LoreIntegrationError::Internal)?;
-
-            eprintln!("STORING metadata for remote={} repo_id={}", location.remote_name, repo_id);
-            let metadata = lore_revision::repository::RepositoryMetadata {
-                name: location.remote_name.clone(),
-                description: String::new(),
-                default_branch: branch_id,
-                default_branch_name: "main".to_string(),
-                creator: String::new(),
-                created: lore_revision::util::time::timestamp(),
-            };
-
-            eprintln!("  calling metadata_store...");
-            let metadata_hash = lore_revision::repository::metadata_store(shared_ctx.clone(), metadata)
                 .await
                 .map_err(|e| {
-                    error!("metadata_store failed: {}", e);
+                    error!("store_name_to_id failed: {}", e);
                     LoreIntegrationError::Internal
                 })?;
-            eprintln!("  metadata_store OK, hash={}", metadata_hash);
+                eprintln!("  store_name_to_id OK");
 
-            eprintln!("  calling metadata_store_hash...");
-            lore_revision::repository::metadata_store_hash(shared_ctx.clone(), metadata_hash)
-                .await
-                .map_err(|e| {
-                    error!("metadata_store_hash failed: {}", e);
-                    LoreIntegrationError::Internal
-                })?;
-            eprintln!("  metadata_store_hash OK");
+                eprintln!("  VERIFY: reading back name->id mapping...");
+                let read_id = lore_revision::repository::id_from_name(
+                    shared_ctx.clone(),
+                    &location.remote_name,
+                )
+                .await;
+                match &read_id {
+                    Ok(id) => eprintln!("  VERIFY OK: name -> {}", id),
+                    Err(e) => eprintln!("  VERIFY FAILED: {e}"),
+                }
 
-            eprintln!("  calling store_name_to_id(name={}, id={})...", location.remote_name, repo_id);
-            lore_revision::repository::store_name_to_id(
-                shared_ctx.clone(),
-                &location.remote_name,
-                repo_id,
-            )
-            .await
-            .map_err(|e| {
-                error!("store_name_to_id failed: {}", e);
-                LoreIntegrationError::Internal
-            })?;
-            eprintln!("  store_name_to_id OK");
-
-            eprintln!("  VERIFY: reading back name->id mapping...");
-            let read_id = lore_revision::repository::id_from_name(shared_ctx.clone(), &location.remote_name).await;
-            match &read_id {
-                Ok(id) => eprintln!("  VERIFY OK: name -> {}", id),
-                Err(e) => eprintln!("  VERIFY FAILED: {e}"),
-            }
-
-            Ok::<_, LoreIntegrationError>(ctx)
-        }).await;
+                Ok::<_, LoreIntegrationError>(ctx)
+            })
+            .await;
 
         match result {
             Ok(ctx) => {
@@ -402,7 +431,9 @@ impl LoreRepositoryService for LoreLibAdapter {
                 drop(ctx);
                 info!("repository created");
                 Ok(RepositoryInfo {
-                    handle: RepositoryHandle { repository_id: lore_id },
+                    handle: RepositoryHandle {
+                        repository_id: lore_id,
+                    },
                     integration_version: env!("CARGO_PKG_VERSION").to_string(),
                 })
             }
@@ -420,19 +451,27 @@ impl LoreRepositoryService for LoreLibAdapter {
             .lore_repository_id
             .ok_or(LoreIntegrationError::InvalidRepositoryState)?;
 
-        lore_id.as_str()
+        lore_id
+            .as_str()
             .parse::<Partition>()
             .map_err(|_| LoreIntegrationError::InvalidRepositoryState)?;
 
-        let ws_path = self.inner.config.data_root.join("workspaces")
+        let ws_path = self
+            .inner
+            .config
+            .data_root
+            .join("workspaces")
             .join(&location.storage_id.to_string());
-        self.inner.workspaces.lock().await.insert(
-            lore_id.as_str().to_string(),
-            ws_path,
-        );
+        self.inner
+            .workspaces
+            .lock()
+            .await
+            .insert(lore_id.as_str().to_string(), ws_path);
 
         info!("repository opened via lore_repository_id");
-        Ok(RepositoryHandle { repository_id: lore_id })
+        Ok(RepositoryHandle {
+            repository_id: lore_id,
+        })
     }
 
     async fn validate_repository(
@@ -448,10 +487,15 @@ impl LoreRepositoryService for LoreLibAdapter {
         query: HistoryQuery,
     ) -> Result<HistoryPage, LoreIntegrationError> {
         if query.limit == 0 {
-            return Ok(HistoryPage { revisions: Vec::new(), next_cursor: None });
+            return Ok(HistoryPage {
+                revisions: Vec::new(),
+                next_cursor: None,
+            });
         }
 
-        let partition: Partition = repository.repository_id.as_str()
+        let partition: Partition = repository
+            .repository_id
+            .as_str()
             .parse()
             .map_err(|_| LoreIntegrationError::InvalidRepositoryState)?;
         let ctx = self.context_for(partition);
@@ -487,7 +531,9 @@ impl LoreRepositoryService for LoreLibAdapter {
             })
             .await?;
 
-        let guard = captured.lock().map_err(|_| LoreIntegrationError::Internal)?;
+        let guard = captured
+            .lock()
+            .map_err(|_| LoreIntegrationError::Internal)?;
         let mut revisions: Vec<LoreRevision> = Vec::new();
 
         for event in guard.iter() {
@@ -499,7 +545,9 @@ impl LoreRepositoryService for LoreLibAdapter {
                     });
                 }
                 LoreEvent::Metadata(data) if data.key.as_str() == MESSAGE => {
-                    if let (Some(rev), LoreMetadata::String(msg)) = (revisions.last_mut(), &data.value) {
+                    if let (Some(rev), LoreMetadata::String(msg)) =
+                        (revisions.last_mut(), &data.value)
+                    {
                         rev.summary = msg.as_str().to_owned();
                     }
                 }
@@ -513,7 +561,10 @@ impl LoreRepositoryService for LoreLibAdapter {
             None
         };
 
-        Ok(HistoryPage { revisions, next_cursor })
+        Ok(HistoryPage {
+            revisions,
+            next_cursor,
+        })
     }
 
     async fn revision(
@@ -530,7 +581,9 @@ impl LoreRepositoryService for LoreLibAdapter {
         selector: RevisionSelector,
         path: RepositoryPath,
     ) -> Result<TreeListing, LoreIntegrationError> {
-        let partition: Partition = repository.repository_id.as_str()
+        let partition: Partition = repository
+            .repository_id
+            .as_str()
             .parse()
             .map_err(|_| LoreIntegrationError::InvalidRepositoryState)?;
         let ctx = self.context_for(partition);
@@ -540,7 +593,9 @@ impl LoreRepositoryService for LoreLibAdapter {
         LORE_CONTEXT
             .scope(execution, async move {
                 let Some(hash) = resolve_selector(ctx.clone(), selector).await? else {
-                    return Ok(TreeListing { entries: Vec::new() });
+                    return Ok(TreeListing {
+                        entries: Vec::new(),
+                    });
                 };
 
                 let rel_path = if requested_path.is_empty() {
@@ -568,7 +623,10 @@ impl LoreRepositoryService for LoreLibAdapter {
                         } else {
                             TreeEntryKind::Directory
                         };
-                        Ok(TreeEntry { path: entry_path, kind })
+                        Ok(TreeEntry {
+                            path: entry_path,
+                            kind,
+                        })
                     })
                     .collect::<Result<Vec<_>, LoreIntegrationError>>()?;
 
@@ -583,7 +641,9 @@ impl LoreRepositoryService for LoreLibAdapter {
         selector: RevisionSelector,
         path: RepositoryPath,
     ) -> Result<FileContent, LoreIntegrationError> {
-        let partition: Partition = repository.repository_id.as_str()
+        let partition: Partition = repository
+            .repository_id
+            .as_str()
             .parse()
             .map_err(|_| LoreIntegrationError::InvalidRepositoryState)?;
         let ctx = self.context_for(partition);

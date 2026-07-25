@@ -1,10 +1,10 @@
 //! Database connection management.
 
-use std::path::Path;
-use std::fs;
-use sea_orm::{ConnectOptions, ConnectionTrait, DatabaseConnection};
-use tracing::info;
 use crate::{config::DatabaseConfig, error::Result};
+use sea_orm::{ConnectOptions, ConnectionTrait, DatabaseConnection};
+use std::fs;
+use std::path::Path;
+use tracing::info;
 
 /// Database connection wrapper.
 #[derive(Debug)]
@@ -90,7 +90,6 @@ impl Database {
         Ok(())
     }
 }
-
 
 /// Ensures the parent directory for a SQLite database file exists.
 ///

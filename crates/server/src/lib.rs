@@ -8,6 +8,7 @@ pub mod config;
 pub mod error;
 pub mod handlers;
 pub mod lore;
+pub mod lore_jwt;
 pub mod routes;
 pub mod services;
 pub mod state;
