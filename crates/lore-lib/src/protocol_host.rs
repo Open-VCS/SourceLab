@@ -10,6 +10,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lore_base::runtime::LORE_CONTEXT;
 use lore_revision::environment::EnvironmentConfig;
 use lore_server::auth::jwt::JwtVerifier;
 use lore_server::grpc::server::FeatureSettings;
@@ -17,7 +18,6 @@ use lore_server::grpc::GrpcServerBuilder;
 use lore_server::hooks::HookDispatcher;
 use lore_server::notification::local::NotificationSender;
 use lore_server::protocol::attribute_map::AttributeMap;
-use lore_server::quic;
 use lore_server::quic::quinn::service_store::ServiceStore;
 use lore_server::quic::quinn::service_store::StreamDataHandlerBuilder;
 use lore_server::quic::replication_store_service::server::ReplicationStoreService;
@@ -25,7 +25,8 @@ use lore_server::quic::storage_service::StorageService;
 use lore_server::quic::storage_service_v4::StorageServiceV4;
 use lore_server::quic::stream_handler::StreamHandler;
 use lore_server::quic::StreamHandlerFactory;
-use lore_server::quic::{QuinnConfigBuilder, QuinnServer};
+use lore_server::quic::quinn::{QuinnConfigBuilder, QuinnServer};
+use lore_server::util::setup_execution;
 use lore_storage::{ImmutableStore, MutableStore};
 use tokio::sync::watch;
 use tracing::{error, info};
@@ -57,75 +58,100 @@ impl LoreProtocolHost {
         addr: SocketAddr,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         lore_storage::assume_server_policies();
+        lore_transport::grpc::set_user_agent(
+            "sourcelab-lore/0.1.0".to_string(),
+        );
 
-        // --- gRPC server via GrpcServerBuilder ---
-        let environment = EnvironmentConfig::default();
-        let feature = FeatureSettings::default();
-        let (shutdown_tx, shutdown_rx) = watch::channel(());
+        let execution = setup_execution(
+            "sourcelab-lore",
+            String::default(),
+            String::default(),
+        );
+
+        // Acquire the stores before entering LORE_CONTEXT scope.
+        // These live across the LORE_CONTEXT scope by Arc reference.
+        LORE_CONTEXT
+            .scope(execution, async move {
+                // --- gRPC server via GrpcServerBuilder ---
+                let environment = EnvironmentConfig::default();
+                let feature = FeatureSettings::default();
+                let (shutdown_tx, mut shutdown_rx) = watch::channel(());
 
         let grpc_server = GrpcServerBuilder::new()
-            .with_environment(environment)
-            .with_feature(feature)
-            .with_immutable_store(immutable.clone(), immutable.clone())
-            .with_mutable_store(mutable.clone())
-            .with_lock_store(None)
-            .with_notification(
-                Arc::new(NotificationSender::default()),
-                None,
-            )
-            .with_hook_dispatcher(Arc::new(HookDispatcher::empty()))
-            .with_tls_config(None, None, None)?
-            .with_admin_endpoints(HashMap::new(), Vec::new())
-            .with_http2_config(
-                None,
-                None,
-                Duration::from_secs(50),
-                None,
-                Default::default(),
-                None,
-            )
-            .with_jwt_verifier(None)?
-            .serve(addr, async move {
-                shutdown_rx.changed().await.ok();
-            });
+                        .with_environment(environment)
+                        .with_feature(feature)
+                        .with_immutable_store(immutable.clone(), immutable.clone())
+                        .with_mutable_store(mutable.clone())
+                        .with_lock_store(None)
+                        .with_notification(
+                            Arc::new(NotificationSender::default()),
+                            None,
+                        )
+                        .with_hook_dispatcher(Arc::new(HookDispatcher::empty()))
+                        .with_tls_config(None, None, None)?
+                        .with_admin_endpoints(HashMap::new(), Vec::new())
+                        .with_http2_config(
+                            None,
+                            None,
+                            Duration::from_secs(50),
+                            None,
+                            Default::default(),
+                            None,
+                        )
+                        .with_jwt_verifier(None)?
+                        .serve(addr, async move {
+                            shutdown_rx.changed().await.ok();
+                        });
 
-        let grpc_handle = tokio::spawn(async move {
-            if let Err(e) = grpc_server.await {
-                error!("gRPC server error: {e}");
-            }
-        });
+                // Spawn gRPC onto the Lore runtime so lore_spawn!
+                // (used internally by the server) propagates LORE_CONTEXT.
+                let grpc_handle = lore_base::runtime::runtime().spawn(
+                    LORE_CONTEXT.scope(
+                        setup_execution(
+                            "sourcelab-grpc",
+                            String::default(),
+                            String::default(),
+                        ),
+                        async move {
+                            if let Err(e) = grpc_server.await {
+                                error!("gRPC server error: {e}");
+                            }
+                        },
+                    ),
+                );
 
-        // --- QUIC server ---
-        // Generate an ephemeral self-signed certificate for the QUIC endpoint
-        // and write the PEM data to the system temp directory.
-        let cert = lore_transport::tls::generate_self_signed(
-            vec!["sourcelab.local".to_string()],
-        )?;
-        let cert_dir = std::env::temp_dir().join("sourcelab-lore");
-        std::fs::create_dir_all(&cert_dir)?;
-        let cert_file = cert_dir.join("quic-cert.pem");
-        let key_file = cert_dir.join("quic-key.pem");
-        std::fs::write(&cert_file, &cert.cert_pem)?;
-        std::fs::write(&key_file, &cert.key_pem)?;
+                // --- QUIC server ---
+                // Generate an ephemeral self-signed certificate.
+                let cert = lore_transport::tls::generate_self_signed(
+                    vec!["sourcelab.local".to_string()],
+                )?;
+                let cert_dir = std::env::temp_dir().join("sourcelab-lore");
+                std::fs::create_dir_all(&cert_dir)?;
+                let cert_file = cert_dir.join("quic-cert.pem");
+                let key_file = cert_dir.join("quic-key.pem");
+                std::fs::write(&cert_file, &cert.cert_pem)?;
+                std::fs::write(&key_file, &cert.key_pem)?;
 
         let factory = SourceLabQuicHandler::new(immutable.clone(), mutable.clone());
-        let quinn_config = QuinnConfigBuilder::default()
-            .server_metrics_name("sourcelab-lore")
-            .address(addr)
-            .cert_file(cert_file)
-            .pkey_file(key_file)
-            .stream_handler_factory(Box::new(factory))
-            .build()?;
+                let quinn_config = QuinnConfigBuilder::default()
+                    .server_metrics_name("sourcelab-lore")
+                    .address(addr)
+                    .cert_file(cert_file)
+                    .pkey_file(key_file)
+                    .stream_handler_factory(Box::new(factory))
+                    .build()?;
 
-        let quinn_server = QuinnServer::start(quinn_config)?;
+                let quinn_server = QuinnServer::start(quinn_config)?;
 
-        info!("Lore protocol server started on {addr}");
+                info!("Lore protocol server started on {addr}");
 
-        Ok(Self {
-            grpc_handle: Some(grpc_handle),
-            quinn_server: Some(quinn_server),
-            shutdown_tx: Some(shutdown_tx),
-        })
+                Ok::<_, Box<dyn std::error::Error>>(Self {
+                    grpc_handle: Some(grpc_handle),
+                    quinn_server: Some(quinn_server),
+                    shutdown_tx: Some(shutdown_tx),
+                })
+            })
+            .await
     }
 
     /// Gracefully shut down both servers.

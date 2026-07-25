@@ -216,6 +216,14 @@ impl LoreLibAdapter {
         self.inner.config.data_root.clone()
     }
 
+    pub fn immutable_store(&self) -> Arc<dyn ImmutableStore> {
+        self.inner.shared_immutable.clone()
+    }
+
+    pub fn mutable_store(&self) -> Arc<dyn MutableStore> {
+        self.inner.shared_mutable.clone()
+    }
+
     pub async fn stage_files(&self, _workspace: &Path, _paths: &[&str]) -> Result<(), LoreIntegrationError> {
         Err(LoreIntegrationError::UnsupportedOperation)
     }

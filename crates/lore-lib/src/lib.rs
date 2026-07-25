@@ -6,7 +6,9 @@ mod adapter;
 mod config;
 mod log;
 mod store;
+mod protocol_host;
 
 pub use adapter::LoreLibAdapter;
 pub use config::LoreLibConfig;
 pub use log::route_lore_logs;
+pub use protocol_host::LoreProtocolHost;
