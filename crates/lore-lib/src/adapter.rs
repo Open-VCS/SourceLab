@@ -26,7 +26,7 @@ use lore_revision::state::State;
 use lore_revision::util::path::RelativePath;
 use lore_storage::local::immutable_store;
 use lore_storage::local::mutable_store;
-use lore_storage::{ImmutableStore, MutableStore};
+use lore_storage::{hash, ImmutableStore, MutableStore};
 use tracing::{error, info};
 
 use sourcelab_domain::lore::{
@@ -251,10 +251,8 @@ impl LoreLibAdapter {
 }
 
 // ---------------------------------------------------------------------------
-// LoreRepositoryService implementation
-// ---------------------------------------------------------------------------
-
 impl LoreRepositoryService for LoreLibAdapter {
+
     async fn create_repository(
         &self,
         location: RepositoryLocation,
@@ -263,13 +261,18 @@ impl LoreRepositoryService for LoreLibAdapter {
         tokio::fs::create_dir_all(&meta_dir).await
             .map_err(|_| LoreIntegrationError::StorageFailure)?;
 
-        let repo_id = Partition::default();
-        let branch_id = lore_base::types::BranchId::default();
+        // Use the storage UUID as the Lore partition / repository ID.
+        let repo_id: Partition = (*location.storage_id.as_uuid()).into();
+        // Derive the default branch ID deterministically from the branch name,
+        // matching the standard Lore create flow.
+        let branch_id = hash::hash_slice(b"main").to_context();
+
+        // Don't use shared store in create_local — its shared-store path resolution
+        // derives a subdirectory from the remote_url, placing stores at a DIFFERENT
+        // location than the adapter's own shared stores at data_root/{immutable,mutable}.
+        // We register metadata directly on the adapter's stores below.
         let config = lore_revision::repository::RepositoryConfig {
-            shared_store_to_use: Some(lore_revision::repository::SharedStoreToUseConfig {
-                use_shared_store: Some(true),
-                shared_store_path: Some(self.inner.config.data_root.to_string_lossy().to_string()),
-            }),
+            shared_store_to_use: None,
             store: None,
             remote_url: Some("lore://local/sourcelab".to_string()),
             identity: None,
@@ -281,7 +284,7 @@ impl LoreRepositoryService for LoreLibAdapter {
         let result = LORE_CONTEXT.scope(execution, async {
             let token = lore_revision::repository::RepositoryWriteToken::acquire(&meta_dir).await;
 
-            lore_revision::repository::create_local(
+            let ctx = lore_revision::repository::create_local(
                 &meta_dir,
                 &token,
                 repo_id,
@@ -294,9 +297,69 @@ impl LoreRepositoryService for LoreLibAdapter {
             .map_err(|e| {
                 error!("create_local failed: {}", e);
                 LoreIntegrationError::Internal
-            })
-        }).await;
+            })?;
 
+            // Register repository metadata and name→ID mapping in the ADAPTER's
+            // shared stores — these are the SAME stores the gRPC server's
+            // RepositoryGet handler reads from.
+            let shared_ctx = Arc::new(
+                RepositoryContext::new_server_context(
+                    self.inner.shared_immutable.clone(),
+                    self.inner.shared_mutable.clone(),
+                    repo_id,
+                )
+                .with_write_token(token.share()),
+            );
+            eprintln!("STORING metadata for remote={} repo_id={}", location.remote_name, repo_id);
+            let metadata = lore_revision::repository::RepositoryMetadata {
+                name: location.remote_name.clone(),
+                description: String::new(),
+                default_branch: branch_id,
+                default_branch_name: "main".to_string(),
+                creator: String::new(),
+                created: lore_revision::util::time::timestamp(),
+            };
+
+            eprintln!("  calling metadata_store...");
+            let metadata_hash = lore_revision::repository::metadata_store(shared_ctx.clone(), metadata)
+                .await
+                .map_err(|e| {
+                    error!("metadata_store failed: {}", e);
+                    LoreIntegrationError::Internal
+                })?;
+            eprintln!("  metadata_store OK, hash={}", metadata_hash);
+
+            eprintln!("  calling metadata_store_hash...");
+            lore_revision::repository::metadata_store_hash(shared_ctx.clone(), metadata_hash)
+                .await
+                .map_err(|e| {
+                    error!("metadata_store_hash failed: {}", e);
+                    LoreIntegrationError::Internal
+                })?;
+            eprintln!("  metadata_store_hash OK");
+
+            eprintln!("  calling store_name_to_id(name={}, id={})...", location.remote_name, repo_id);
+            lore_revision::repository::store_name_to_id(
+                shared_ctx.clone(),
+                &location.remote_name,
+                repo_id,
+            )
+            .await
+            .map_err(|e| {
+                error!("store_name_to_id failed: {}", e);
+                LoreIntegrationError::Internal
+            })?;
+            eprintln!("  store_name_to_id OK");
+
+            eprintln!("  VERIFY: reading back name->id mapping...");
+            let read_id = lore_revision::repository::id_from_name(shared_ctx.clone(), &location.remote_name).await;
+            match &read_id {
+                Ok(id) => eprintln!("  VERIFY OK: name -> {}", id),
+                Err(e) => eprintln!("  VERIFY FAILED: {}", e),
+            }
+
+            Ok::<_, LoreIntegrationError>(ctx)
+        }).await;
 
         match result {
             Ok(ctx) => {
