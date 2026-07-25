@@ -1,0 +1,20 @@
+# Skip build artifacts
+target/
+**/target/
+
+# Skip version control
+.git/
+
+# Skip Node
+node_modules/
+**/node_modules/
+apps/web/build/
+
+# Skip local data
+.data/
+.env
+.env.local
+
+# Skip OS junk
+.DS_Store
+Thumbs.db
