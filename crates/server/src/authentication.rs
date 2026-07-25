@@ -36,15 +36,18 @@ pub(crate) fn extract_session_token(req: &HttpRequest, cookie_name: &str) -> Opt
     req.cookie(cookie_name).map(|c| c.value().to_string())
 }
 
-/// Validate the Origin header against the configured public URL for unsafe methods.
+/// Validate the Origin header against the allowed origins for unsafe methods.
 ///
 /// Returns `Ok(())` if the method is safe (GET/HEAD/OPTIONS) or if the Origin
-/// matches the public URL exactly.
-pub(crate) fn validate_request_origin(req: &HttpRequest, public_url: &str) -> Result<(), AppError> {
+/// matches one of the allowed origins exactly.
+pub(crate) fn validate_request_origin(
+    req: &HttpRequest,
+    allowed_origins: &[String],
+) -> Result<(), AppError> {
     if !sourcelab_auth::csrf::requires_csrf_protection(req.method()) {
         return Ok(());
     }
-    sourcelab_auth::csrf::validate_origin(req, &[public_url.to_string()])
+    sourcelab_auth::csrf::validate_origin(req, allowed_origins)
         .map_err(|e| sourcelab_domain::DomainError::PermissionDenied(e.to_string()).into())
 }
 
@@ -271,6 +274,7 @@ pub(crate) async fn authenticated_session(
 pub(crate) async fn authorize_request(
     database: &sourcelab_database::Database,
     req: &HttpRequest,
+    allowed_origins: &[String],
     public_url: &str,
 ) -> Result<UserId, AppError> {
     let config = cookie_config(public_url);
@@ -297,7 +301,7 @@ pub(crate) async fn authorize_request(
         sourcelab_auth::csrf::validate_csrf_token(req, &session_model.csrf_token)
             .map_err(sourcelab_domain::DomainError::from)?;
 
-        validate_request_origin(req, public_url)?;
+        validate_request_origin(req, allowed_origins)?;
     }
 
     Ok(user_id)

@@ -33,6 +33,12 @@ impl AppState {
     }
 
     pub async fn authorize_request(&self, req: &HttpRequest) -> Result<UserId, AppError> {
-        crate::authentication::authorize_request(&self.database, req, &self.config.public_url).await
+        crate::authentication::authorize_request(
+            &self.database,
+            req,
+            &self.config.allowed_origins,
+            &self.config.public_url,
+        )
+        .await
     }
 }

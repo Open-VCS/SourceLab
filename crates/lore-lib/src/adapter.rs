@@ -208,8 +208,8 @@ impl LoreLibAdapter {
         })
     }
 
-    pub fn remote_url(&self, remote_name: &str) -> String {
-        format!("lore://127.0.0.1:41337/{remote_name}")
+    pub fn remote_url(&self, remote_name: &str, http_host: &str) -> String {
+        format!("lore://{}:{}/{remote_name}", http_host, self.inner.config.lore_port)
     }
 
     pub fn workspace_path(&self, _storage_id: &str) -> PathBuf {

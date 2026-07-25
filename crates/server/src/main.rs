@@ -186,6 +186,7 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
 
         let config = sourcelab_lore_lib::LoreLibConfig {
             data_root: std::path::PathBuf::from(&data_root),
+            lore_port: lore_config.lore_port,
             ..Default::default()
         };
 
@@ -200,7 +201,7 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
 
     // Start Lore protocol server (QUIC + gRPC for CLI access)
     let lore_host = if let Some(ref adapter) = lore_adapter {
-        let addr = format!("127.0.0.1:{}", lore_config.lore_port)
+        let addr = format!("{}:{}", lore_config.bind_host, lore_config.lore_port)
             .parse::<std::net::SocketAddr>()?;
         let host = sourcelab_lore_lib::LoreProtocolHost::start(
             adapter.immutable_store(),
