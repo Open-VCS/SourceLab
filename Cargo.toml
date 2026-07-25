@@ -59,6 +59,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 # Configuration
 dotenvy = "0.15"
 
+# CLI argument parsing (needed by lore-server)
+clap = { version = "4.5", features = ["derive", "env"] }
+
 # Error handling
 thiserror = "2"
 
@@ -66,7 +69,7 @@ thiserror = "2"
 chrono = { version = "0.4", features = ["serde"] }
 
 # UUIDs
-uuid = { version = "1", features = ["v4", "serde"] }
+uuid = { version = "1", features = ["v4", "v7", "serde", "zerocopy"] }
 
 # HTTP client (for healthcheck)
 reqwest = { version = "0.12", features = ["rustls-tls"], default-features = false }
@@ -85,6 +88,10 @@ tonic-prost = "0.14"
 prost = "0.14"
 prost-types = "0.14"
 
+# HTTP/gRPC middleware
+tower = { version = "0.5", default-features = false }
+tower-http = { version = "0.6.11", default-features = false, features = ["trace", "timeout"] }
+
 # Domain (workspace)
 sourcelab-domain = { path = "crates/domain" }
 sourcelab-database = { path = "crates/database" }
@@ -100,6 +107,8 @@ lore-revision = { path = "ThirdParty/lore-rust-library/lore-revision" }
 lore-proto = { path = "ThirdParty/lore-rust-library/lore-proto" }
 lore = { path = "ThirdParty/lore-rust-library/lore" }
 lore-transport = { path = "ThirdParty/lore-rust-library/lore-transport" }
+lore-server = { path = "ThirdParty/lore-rust-library/lore-server" }
+lore-notification = { path = "ThirdParty/lore-rust-library/lore-notification" }
 
 # Patch quinn-proto with Lore's vendored version (needed by lore-transport)
 [patch.crates-io]

@@ -289,7 +289,6 @@ impl LoreRepositoryService for LoreLibAdapter {
             })
         }).await;
 
-        let _ = tokio::fs::remove_dir_all(&meta_dir).await;
 
         match result {
             Ok(ctx) => {
@@ -301,10 +300,12 @@ impl LoreRepositoryService for LoreLibAdapter {
                     integration_version: env!("CARGO_PKG_VERSION").to_string(),
                 })
             }
-            Err(e) => Err(e),
+            Err(e) => {
+                let _ = tokio::fs::remove_dir_all(&meta_dir).await;
+                Err(e)
+            }
         }
     }
-
     async fn open_repository(
         &self,
         location: RepositoryLocation,
