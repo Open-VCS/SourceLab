@@ -127,6 +127,7 @@ impl LoreProvisioningService {
             repository_id: RepositoryId::from_uuid(*storage_id.as_uuid()),
             storage_id,
             remote_name: repo.lore_remote_name.clone(),
+            lore_repository_id: None,
         };
 
         let info = adapter.create_repository(location).await.map_err(|e| {

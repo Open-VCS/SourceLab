@@ -4739,10 +4739,12 @@ dependencies = [
 name = "sourcelab-lore-lib"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "lore",
  "lore-base",
  "lore-revision",
  "lore-storage",
+ "lore-transport",
  "serde_json",
  "sourcelab-domain",
  "tempfile",

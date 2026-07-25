@@ -183,16 +183,14 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
         // Get data root from env or default
         let data_root = std::env::var("SOURCELAB_LORE_DATA_ROOT")
             .unwrap_or_else(|_| "./.data/lore".to_string());
-        let workspace_root = std::path::PathBuf::from(&data_root).join("workspaces");
-
-        // Create workspace root if needed
-        tokio::fs::create_dir_all(&workspace_root).await?;
 
         let config = sourcelab_lore_lib::LoreLibConfig {
-            workspace_root,
+            data_root: std::path::PathBuf::from(&data_root),
             ..Default::default()
         };
+
         let adapter = sourcelab_lore_lib::LoreLibAdapter::new(config)
+            .await
             .map_err(|e| format!("Lore adapter init failed: {e}"))?;
         info!("Lore in-process adapter initialized");
         Some(std::sync::Arc::new(adapter))

@@ -145,6 +145,7 @@ pub async fn get_tree(
         repository_id: repo_id,
         storage_id,
         remote_name: repo.lore_remote_name.clone(),
+        lore_repository_id: repo.lore_repository_id.clone(),
     };
 
     // Open the repository handle
@@ -227,6 +228,7 @@ pub async fn get_file(
         repository_id: repo_id,
         storage_id,
         remote_name: repo.lore_remote_name.clone(),
+        lore_repository_id: repo.lore_repository_id.clone(),
     };
 
     let handle = adapter
@@ -298,6 +300,7 @@ pub async fn get_history(
         repository_id: repo_id,
         storage_id,
         remote_name: repo.lore_remote_name.clone(),
+        lore_repository_id: repo.lore_repository_id.clone(),
     };
 
     let handle = adapter
@@ -370,6 +373,7 @@ pub async fn get_readme(
         repository_id: repo_id,
         storage_id,
         remote_name: repo.lore_remote_name.clone(),
+        lore_repository_id: repo.lore_repository_id.clone(),
     };
 
     let handle = adapter
