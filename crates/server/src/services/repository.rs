@@ -1,9 +1,9 @@
 //! Repository metadata service with permission checks.
 
+use serde::Serialize;
 use sourcelab_database::{
     Database, MembershipRepository, ProjectRepository, RepositoryRepository, UserRepository,
 };
-use serde::Serialize;
 use sourcelab_domain::{
     CollaboratorRole, DomainError, Permission, ProjectId, Repository, RepositoryCollaborator,
     RepositoryId, RepositoryProvisioningState, RepositoryVisibility, UserId,

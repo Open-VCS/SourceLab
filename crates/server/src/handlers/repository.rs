@@ -5,10 +5,16 @@
 
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{DomainError, Permission, ProjectId, RepositoryId, RepositoryVisibility, UserId};
+use sourcelab_domain::{
+    DomainError, Permission, ProjectId, RepositoryId, RepositoryVisibility, UserId,
+};
 use utoipa::ToSchema;
 
-use crate::{error::AppError, services::{PermissionCheckResult, RepositoryService}, state::AppState};
+use crate::{
+    error::AppError,
+    services::{PermissionCheckResult, RepositoryService},
+    state::AppState,
+};
 
 /// Request body for creating a repository.
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
@@ -546,11 +552,11 @@ pub async fn check_repo_permission_by_lore_id(
         .and_then(|v| v.to_str().ok())
         .and_then(|s| uuid::Uuid::parse_str(s).ok())
         .map(UserId::from_uuid)
-.ok_or_else(|| {
-        AppError(sourcelab_domain::DomainError::InvalidOperation(
-            "missing X-User-Id header".to_string(),
-        ))
-    })?;
+        .ok_or_else(|| {
+            AppError(sourcelab_domain::DomainError::InvalidOperation(
+                "missing X-User-Id header".to_string(),
+            ))
+        })?;
 
     let permission = parse_permission(&query.permission).unwrap_or(Permission::PushRepository);
 

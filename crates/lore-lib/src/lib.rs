@@ -11,3 +11,4 @@ pub use adapter::LoreLibAdapter;
 pub use config::LoreLibConfig;
 pub use log::route_lore_logs;
 pub use protocol_host::LoreProtocolHost;
+pub use protocol_host::SourceLabAuthService;

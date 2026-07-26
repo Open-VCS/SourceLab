@@ -192,10 +192,7 @@ impl<'a> RepositoryRepository<'a> {
     }
 
     /// Find a repository by its Lore repository ID.
-    pub async fn find_by_lore_repository_id(
-        &self,
-        lore_id: &str,
-    ) -> Result<Option<Repository>> {
+    pub async fn find_by_lore_repository_id(&self, lore_id: &str) -> Result<Option<Repository>> {
         let model = repository::Entity::find()
             .filter(repository::Column::LoreRepositoryId.eq(lore_id))
             .one(self.db)

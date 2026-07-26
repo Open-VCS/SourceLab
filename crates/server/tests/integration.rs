@@ -11,7 +11,9 @@ mod tests {
 
     use actix_web::{App, cookie::Cookie, test, web};
     use sourcelab_database::{Database, DatabaseConfig, RepositoryRepository};
-    use sourcelab_domain::{LoreRepositoryId, ProjectId, RepositoryStorageId, RepositoryVisibility, UserId};
+    use sourcelab_domain::{
+        LoreRepositoryId, ProjectId, RepositoryStorageId, RepositoryVisibility, UserId,
+    };
     use sourcelab_server::{AppState, ServerConfig, routes};
 
     /// Authenticated credentials for a registered user.
@@ -625,8 +627,8 @@ mod tests {
     fn internal_req(uri: &str) -> test::TestRequest {
         test::TestRequest::get()
             .uri(uri)
-.insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
-.insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
+            .insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+            .insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
     }
 
     /// Missing internal API key returns 403.
@@ -636,7 +638,7 @@ mod tests {
         let app = test_app!(state).await;
 
         let req = test::TestRequest::get()
-.uri("/api/v1/internal/repos/by-remote-name/test-owner%2Ftest-repo/check-permission")
+            .uri("/api/v1/internal/repos/by-remote-name/test-owner%2Ftest-repo/check-permission")
             .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 403, "missing key should be rejected");
@@ -650,7 +652,7 @@ mod tests {
         let req = test::TestRequest::get()
             .uri("/api/v1/internal/repos/by-remote-name/t%2Fr/check-permission")
             .insert_header(("X-Internal-Api-Key", "wrong-key"))
-.insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
+            .insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
             .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 403);
@@ -662,8 +664,8 @@ mod tests {
         let (state, _db) = setup().await;
         let app = test_app!(state).await;
         let req = test::TestRequest::get()
-.uri("/api/v1/internal/repos/by-remote-name/t%2Fr/check-permission")
-.insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+            .uri("/api/v1/internal/repos/by-remote-name/t%2Fr/check-permission")
+            .insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
             .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 422);
@@ -677,7 +679,12 @@ mod tests {
         let owner = register_test_user!(&app, "perm-owner");
         let stranger = register_test_user!(&app, "perm-stranger");
         let org_body = serde_json::json!({"slug": "perm", "name": "Perm"});
-        let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, org_body)
+        let req = auth_post(
+            "/api/v1/organisations",
+            &owner.session,
+            &owner.csrf,
+            org_body,
+        )
         .to_request();
         let resp = test::call_service(&app, req).await;
         let org: serde_json::Value = test::read_body_json(resp).await;
@@ -690,14 +697,20 @@ mod tests {
         let project_id = proj["id"].as_str().unwrap();
         let pid = uuid::Uuid::parse_str(project_id).unwrap();
         let ouid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
-        let _repo = seed_repository(&db, ProjectId::from_uuid(pid), UserId::from_uuid(ouid), "perm-owner", "perm-repo")
+        let _repo = seed_repository(
+            &db,
+            ProjectId::from_uuid(pid),
+            UserId::from_uuid(ouid),
+            "perm-owner",
+            "perm-repo",
+        )
         .await;
         // Owner can push
         let uri = "/api/v1/internal/repos/by-remote-name/perm-owner%2Fperm-repo/check-permission";
         let req = test::TestRequest::get()
-.uri(uri)
-.insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
-.insert_header(("X-User-Id", owner.user_id.clone()))
+            .uri(uri)
+            .insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+            .insert_header(("X-User-Id", owner.user_id.clone()))
             .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
@@ -706,9 +719,9 @@ mod tests {
         assert!(body.get("protected").is_none());
         // Stranger cannot push
         let req = test::TestRequest::get()
-.uri(uri)
-.insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
-.insert_header(("X-User-Id", stranger.user_id.clone()))
+            .uri(uri)
+            .insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+            .insert_header(("X-User-Id", stranger.user_id.clone()))
             .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
@@ -721,9 +734,11 @@ mod tests {
     async fn test_internal_permission_unknown_remote() {
         let (state, _db) = setup().await;
         let app = test_app!(state).await;
-        let req = internal_req("/api/v1/internal/repos/by-remote-name/nonexistent%2Fmissing/check-permission")
-.insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
-            .to_request();
+        let req = internal_req(
+            "/api/v1/internal/repos/by-remote-name/nonexistent%2Fmissing/check-permission",
+        )
+        .insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
+        .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 404);
     }
@@ -738,8 +753,8 @@ mod tests {
         let (state, _db) = setup().await;
         let app = test_app!(state).await;
         let req = test::TestRequest::get()
-.uri("/api/v1/internal/repos/by-lore-id/test-lore-id/check-permission")
-.to_request();
+            .uri("/api/v1/internal/repos/by-lore-id/test-lore-id/check-permission")
+            .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 403, "missing key should be rejected");
     }
@@ -750,10 +765,10 @@ mod tests {
         let (state, _db) = setup().await;
         let app = test_app!(state).await;
         let req = test::TestRequest::get()
-.uri("/api/v1/internal/repos/by-lore-id/test-lore-id/check-permission")
-.insert_header(("X-Internal-Api-Key", "wrong-key"))
-.insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
-.to_request();
+            .uri("/api/v1/internal/repos/by-lore-id/test-lore-id/check-permission")
+            .insert_header(("X-Internal-Api-Key", "wrong-key"))
+            .insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
+            .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 403);
     }
@@ -763,9 +778,10 @@ mod tests {
     async fn test_internal_permission_by_lore_id_unknown_id() {
         let (state, _db) = setup().await;
         let app = test_app!(state).await;
-        let req = internal_req("/api/v1/internal/repos/by-lore-id/nonexistent-lore-id/check-permission")
-.insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
-.to_request();
+        let req =
+            internal_req("/api/v1/internal/repos/by-lore-id/nonexistent-lore-id/check-permission")
+                .insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
+                .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 404);
     }
@@ -778,8 +794,13 @@ mod tests {
         let owner = register_test_user!(&app, "lore-id-owner");
         let stranger = register_test_user!(&app, "lore-id-stranger");
         let org_body = serde_json::json!({"slug": "loreid", "name": "LoreId"});
-        let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, org_body)
-.to_request();
+        let req = auth_post(
+            "/api/v1/organisations",
+            &owner.session,
+            &owner.csrf,
+            org_body,
+        )
+        .to_request();
         let resp = test::call_service(&app, req).await;
         let org: serde_json::Value = test::read_body_json(resp).await;
         let org_id = org["id"].as_str().unwrap();
@@ -791,30 +812,39 @@ mod tests {
         let project_id = proj["id"].as_str().unwrap();
         let pid = uuid::Uuid::parse_str(project_id).unwrap();
         let ouid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
-        let repo = seed_repository(&db, ProjectId::from_uuid(pid), UserId::from_uuid(ouid), "lore-id-owner", "lore-id-repo")
-.await;
+        let repo = seed_repository(
+            &db,
+            ProjectId::from_uuid(pid),
+            UserId::from_uuid(ouid),
+            "lore-id-owner",
+            "lore-id-repo",
+        )
+        .await;
         // Set a lore repository ID so the by-lore-id lookup works
         let lore_id = LoreRepositoryId::new("test-lore-uuid-123".to_string());
         let conn = db.connection();
         let repo_repo = RepositoryRepository::new(conn);
-        repo_repo.set_lore_repository_id(repo.id, lore_id.clone()).await.unwrap();
+        repo_repo
+            .set_lore_repository_id(repo.id, lore_id.clone())
+            .await
+            .unwrap();
         // Owner can push by lore ID
         let uri = "/api/v1/internal/repos/by-lore-id/test-lore-uuid-123/check-permission";
         let req = test::TestRequest::get()
-.uri(uri)
-.insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
-.insert_header(("X-User-Id", owner.user_id.clone()))
-.to_request();
+            .uri(uri)
+            .insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+            .insert_header(("X-User-Id", owner.user_id.clone()))
+            .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
         let body: serde_json::Value = test::read_body_json(resp).await;
         assert_eq!(body["allowed"], true);
         // Non-collaborator denied
         let req = test::TestRequest::get()
-.uri(uri)
-.insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
-.insert_header(("X-User-Id", stranger.user_id.clone()))
-.to_request();
+            .uri(uri)
+            .insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+            .insert_header(("X-User-Id", stranger.user_id.clone()))
+            .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
         let body: serde_json::Value = test::read_body_json(resp).await;
@@ -1248,7 +1278,11 @@ mod tests {
         let uri = format!("/api/v1/repos/{}", repo_id);
         let req = auth_get(&uri, &reader.session).to_request();
         let resp = test::call_service(&app, req).await;
-        assert_eq!(resp.status(), 404, "non-collaborator should not see private repo");
+        assert_eq!(
+            resp.status(),
+            404,
+            "non-collaborator should not see private repo"
+        );
 
         // Owner adds reader as Read collaborator
         let collab_uri = format!("/api/v1/repos/{}/collaborators", repo_id);
@@ -1260,7 +1294,11 @@ mod tests {
         // Reader should now be able to view the private repo
         let req = auth_get(&uri, &reader.session).to_request();
         let resp = test::call_service(&app, req).await;
-        assert_eq!(resp.status(), 200, "Read collaborator should see private repo");
+        assert_eq!(
+            resp.status(),
+            200,
+            "Read collaborator should see private repo"
+        );
         let body: serde_json::Value = test::read_body_json(resp).await;
         assert_eq!(body["slug"], "private-repo");
     }
@@ -1313,8 +1351,20 @@ mod tests {
 
         // Use internal permission check to verify push access
         let remote_name = "push-owner/push-repo";
-        let encoded: String = remote_name.chars().map(|c| if c == '/' { "%2F".to_string() } else { c.to_string() }).collect();
-        let check_uri = format!("/api/v1/internal/repos/by-remote-name/{}/check-permission?permission=push", encoded);
+        let encoded: String = remote_name
+            .chars()
+            .map(|c| {
+                if c == '/' {
+                    "%2F".to_string()
+                } else {
+                    c.to_string()
+                }
+            })
+            .collect();
+        let check_uri = format!(
+            "/api/v1/internal/repos/by-remote-name/{}/check-permission?permission=push",
+            encoded
+        );
         let req = test::TestRequest::get()
             .uri(&check_uri)
             .insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
@@ -1323,7 +1373,10 @@ mod tests {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
         let body: serde_json::Value = test::read_body_json(resp).await;
-        assert_eq!(body["allowed"], true, "Write collaborator should be allowed to push");
+        assert_eq!(
+            body["allowed"], true,
+            "Write collaborator should be allowed to push"
+        );
 
         // Verify stranger cannot push
         let stranger = register_test_user!(&app, "push-stranger");
@@ -1335,7 +1388,10 @@ mod tests {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
         let body: serde_json::Value = test::read_body_json(resp).await;
-        assert_eq!(body["allowed"], false, "stranger should not be allowed to push");
+        assert_eq!(
+            body["allowed"], false,
+            "stranger should not be allowed to push"
+        );
     }
 
     /// Collaborator(Admin) can manage collaborators (add and remove).
@@ -1387,7 +1443,8 @@ mod tests {
 
         // Admin collaborator should now be able to add another collaborator
         let add_body = serde_json::json!({"user_id": &target.user_id, "role": "read"});
-        let req = auth_post(&collab_uri, &admin_user.session, &admin_user.csrf, add_body).to_request();
+        let req =
+            auth_post(&collab_uri, &admin_user.session, &admin_user.csrf, add_body).to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(
             resp.status(),
@@ -1426,7 +1483,11 @@ mod tests {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
         let body: serde_json::Value = test::read_body_json(resp).await;
-        assert_eq!(body.as_array().unwrap().len(), 1, "only admin should remain");
+        assert_eq!(
+            body.as_array().unwrap().len(),
+            1,
+            "only admin should remain"
+        );
         assert_eq!(body[0]["user_id"], admin_user.user_id);
     }
 
@@ -1510,8 +1571,20 @@ mod tests {
 
         // Owner can push (verify via internal permission check)
         let remote_name = "impl-owner/impl-repo";
-        let encoded: String = remote_name.chars().map(|c| if c == '/' { "%2F".to_string() } else { c.to_string() }).collect();
-        let check_uri = format!("/api/v1/internal/repos/by-remote-name/{}/check-permission?permission=push", encoded);
+        let encoded: String = remote_name
+            .chars()
+            .map(|c| {
+                if c == '/' {
+                    "%2F".to_string()
+                } else {
+                    c.to_string()
+                }
+            })
+            .collect();
+        let check_uri = format!(
+            "/api/v1/internal/repos/by-remote-name/{}/check-permission?permission=push",
+            encoded
+        );
         let req = test::TestRequest::get()
             .uri(&check_uri)
             .insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
