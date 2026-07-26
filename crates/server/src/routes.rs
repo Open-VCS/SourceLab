@@ -51,6 +51,10 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(handlers::repository::get_repository_by_path);
     cfg.service(handlers::repository::list_user_repositories);
 
+    // Internal repository routes
+    cfg.service(handlers::repository::check_repo_permission);
+    cfg.service(handlers::repository::check_repo_permission_by_lore_id);
+
     // Issue routes
     cfg.service(handlers::issue::list_issues);
     cfg.service(handlers::issue::create_issue);

@@ -17,4 +17,4 @@ pub use membership::MembershipService;
 pub use organisation::OrganisationService;
 pub use project::ProjectService;
 pub use pull_request::PullRequestService;
-pub use repository::RepositoryService;
+pub use repository::{PermissionCheckResult, RepositoryService};

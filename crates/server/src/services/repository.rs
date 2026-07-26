@@ -3,6 +3,7 @@
 use sourcelab_database::{
     Database, MembershipRepository, ProjectRepository, RepositoryRepository, UserRepository,
 };
+use serde::Serialize;
 use sourcelab_domain::{
     CollaboratorRole, DomainError, Permission, ProjectId, Repository, RepositoryCollaborator,
     RepositoryId, RepositoryProvisioningState, RepositoryVisibility, UserId,
@@ -523,4 +524,65 @@ impl<'a> RepositoryService<'a> {
             .await
             .map_err(DomainError::from)
     }
+
+    /// Look up a repository by its Lore remote name and check whether the caller
+    /// has the requested permission.
+    pub async fn get_by_remote_name(
+        &self,
+        remote_name: &str,
+        caller_id: UserId,
+        permission: Permission,
+    ) -> Result<PermissionCheckResult, DomainError> {
+        let conn = self.db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+
+        let repo = repo_repo
+            .find_by_lore_remote_name(remote_name)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| {
+                DomainError::NotFound(format!(
+                    "repository with remote name '{remote_name}' not found"
+                ))
+            })?;
+
+        let allowed = self
+            .has_repository_permission(&repo, caller_id, permission)
+            .await?;
+
+        Ok(PermissionCheckResult { allowed })
+    }
+
+    /// Look up a repository by its Lore repository ID and check whether the caller
+    /// has the requested permission.
+    pub async fn get_by_lore_repository_id(
+        &self,
+        lore_id: &str,
+        caller_id: UserId,
+        permission: Permission,
+    ) -> Result<PermissionCheckResult, DomainError> {
+        let conn = self.db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+
+        let repo = repo_repo
+            .find_by_lore_repository_id(lore_id)
+            .await
+            .map_err(DomainError::from)?
+            .ok_or_else(|| {
+                DomainError::NotFound(format!("repository with lore ID '{lore_id}' not found"))
+            })?;
+
+        let allowed = self
+            .has_repository_permission(&repo, caller_id, permission)
+            .await?;
+
+        Ok(PermissionCheckResult { allowed })
+    }
+}
+
+/// Result of a permission check.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct PermissionCheckResult {
+    /// Whether the caller has the requested permission.
+    pub allowed: bool,
 }

@@ -191,6 +191,24 @@ impl<'a> RepositoryRepository<'a> {
         }
     }
 
+    /// Find a repository by its Lore repository ID.
+    pub async fn find_by_lore_repository_id(
+        &self,
+        lore_id: &str,
+    ) -> Result<Option<Repository>> {
+        let model = repository::Entity::find()
+            .filter(repository::Column::LoreRepositoryId.eq(lore_id))
+            .one(self.db)
+            .await
+            .map_err(DbError::from)?;
+        match model {
+            Some(m) => Ok(Some(
+                repo_map::model_to_domain(&m).map_err(DbError::Internal)?,
+            )),
+            None => Ok(None),
+        }
+    }
+
     /// Atomically transition a repository's provisioning state.
     ///
     /// A single conditional UPDATE `SET provisioning_state = to`
