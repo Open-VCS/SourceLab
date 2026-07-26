@@ -6,14 +6,17 @@
 
 use serde::Serialize;
 
-const JWT_HEADER: &str = r#"{"alg":"HS256","typ":"JWT"}"#;
+const JWT_HEADER: &str = r#"{"alg":"HS256","typ":"JWT","kid":"sourcelab"}"#;
 
 #[derive(Serialize)]
 struct LoreTokenClaims<'a> {
     sub: &'a str,
     aud: &'static str,
     iss: &'static str,
+    iat: i64,
     exp: i64,
+    env: &'static str,
+    name: &'a str,
     username: &'a str,
     preferred_username: &'a str,
 }
@@ -25,7 +28,10 @@ pub fn mint(secret: &str, user_id: &str, username: &str, now: i64) -> String {
         sub: user_id,
         aud: "lore",
         iss: "sourcelab",
+        iat: now,
         exp: now + 60 * 60,
+        env: "",
+        name: username,
         username,
         preferred_username: username,
     };

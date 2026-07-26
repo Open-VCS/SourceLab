@@ -5,10 +5,10 @@
 
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{DomainError, ProjectId, RepositoryId, RepositoryVisibility};
+use sourcelab_domain::{DomainError, Permission, ProjectId, RepositoryId, RepositoryVisibility, UserId};
 use utoipa::ToSchema;
 
-use crate::{error::AppError, services::RepositoryService, state::AppState};
+use crate::{error::AppError, services::{PermissionCheckResult, RepositoryService}, state::AppState};
 
 /// Request body for creating a repository.
 #[derive(Debug, Deserialize, Serialize, ToSchema)]
@@ -413,4 +413,177 @@ fn parse_repo_id(path: &str) -> Result<RepositoryId, AppError> {
     let uuid = uuid::Uuid::parse_str(path)
         .map_err(|_| DomainError::InvalidOperation("invalid repository ID".to_string()))?;
     Ok(RepositoryId::from_uuid(uuid))
+}
+
+/// Internal: check repository permission by Lore remote name.
+///
+/// Protected by the `X-Internal-Api-Key` header matching the configured
+/// `SOURCELAB_INTERNAL_API_KEY`. When the key is absent or mismatched,
+/// returns 403.
+///
+/// Looks up the repository by its Lore remote name and checks whether the
+/// caller has the requested permission (default: push).
+/// Returns `{ "allowed": true/false }`.
+#[utoipa::path(
+    get,
+    path = "/api/v1/internal/repos/by-remote-name/{name}/check-permission",
+    tag = "repositories",
+    params(
+        ("name" = String, Path, description = "Lore remote name (URL-encoded, e.g. owner/slug)"),
+        ("permission" = inline(PermissionQuery), Query, description = "Permission to check (default: push)")
+    ),
+    responses(
+        (status = 200, description = "Permission check result", body = PermissionCheckResult),
+        (status = 403, description = "Missing or invalid internal API key"),
+        (status = 404, description = "Repository not found")
+    )
+)]
+#[get("/api/v1/internal/repos/by-remote-name/{name}/check-permission")]
+pub async fn check_repo_permission(
+    state: web::Data<AppState>,
+    path: web::Path<String>,
+    query: web::Query<PermissionQuery>,
+    req: actix_web::HttpRequest,
+) -> Result<HttpResponse, AppError> {
+    // Verify internal API key header
+    let expected = state.config.internal_api_key.as_deref();
+    let provided = req
+        .headers()
+        .get("X-Internal-Api-Key")
+        .and_then(|v| v.to_str().ok());
+
+    match (expected, provided) {
+        (Some(expected), Some(provided)) if provided == expected => {
+            // Key matches — proceed.
+        }
+        _ => {
+            return Err(AppError(sourcelab_domain::DomainError::PermissionDenied(
+                "missing or invalid internal API key".to_string(),
+            )));
+        }
+    }
+
+    let remote_name = path.into_inner();
+
+    // Resolve caller_id from the `X-User-Id` header (set by the internal caller).
+    // This is safe because only callers with the internal API key can reach here.
+    let caller_id = req
+        .headers()
+        .get("X-User-Id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| uuid::Uuid::parse_str(s).ok())
+        .map(UserId::from_uuid)
+        .ok_or_else(|| {
+            AppError(sourcelab_domain::DomainError::InvalidOperation(
+                "missing X-User-Id header".to_string(),
+            ))
+        })?;
+
+    let permission = parse_permission(&query.permission).unwrap_or(Permission::PushRepository);
+
+    let service = RepositoryService::new(&state.database);
+    let result = service
+        .get_by_remote_name(&remote_name, caller_id, permission)
+        .await?;
+
+    Ok(HttpResponse::Ok().json(result))
+}
+
+/// Internal: check repository permission by Lore repository ID.
+///
+/// Protected by the `X-Internal-Api-Key` header matching the configured
+/// `SOURCELAB_INTERNAL_API_KEY`. When the key is absent or mismatched,
+/// returns 403.
+///
+/// Looks up the repository by its Lore repository ID and checks whether the
+/// caller has the requested permission (default: push).
+/// Returns `{ "allowed": true/false }`.
+#[utoipa::path(
+    get,
+    path = "/api/v1/internal/repos/by-lore-id/{id}/check-permission",
+    tag = "repositories",
+    params(
+        ("id" = String, Path, description = "Lore repository ID"),
+        ("permission" = inline(PermissionQuery), Query, description = "Permission to check (default: push)")
+    ),
+    responses(
+        (status = 200, description = "Permission check result", body = PermissionCheckResult),
+        (status = 403, description = "Missing or invalid internal API key"),
+        (status = 404, description = "Repository not found")
+    )
+)]
+#[get("/api/v1/internal/repos/by-lore-id/{id}/check-permission")]
+pub async fn check_repo_permission_by_lore_id(
+    state: web::Data<AppState>,
+    path: web::Path<String>,
+    query: web::Query<PermissionQuery>,
+    req: actix_web::HttpRequest,
+) -> Result<HttpResponse, AppError> {
+    // Verify internal API key header
+    let expected = state.config.internal_api_key.as_deref();
+    let provided = req
+        .headers()
+        .get("X-Internal-Api-Key")
+        .and_then(|v| v.to_str().ok());
+
+    match (expected, provided) {
+        (Some(expected), Some(provided)) if provided == expected => {
+            // Key matches — proceed.
+        }
+        _ => {
+            return Err(AppError(sourcelab_domain::DomainError::PermissionDenied(
+                "missing or invalid internal API key".to_string(),
+            )));
+        }
+    }
+
+    let lore_id = path.into_inner();
+
+    // Resolve caller_id from the `X-User-Id` header (set by the internal caller).
+    let caller_id = req
+        .headers()
+        .get("X-User-Id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| uuid::Uuid::parse_str(s).ok())
+        .map(UserId::from_uuid)
+.ok_or_else(|| {
+        AppError(sourcelab_domain::DomainError::InvalidOperation(
+            "missing X-User-Id header".to_string(),
+        ))
+    })?;
+
+    let permission = parse_permission(&query.permission).unwrap_or(Permission::PushRepository);
+
+    let service = RepositoryService::new(&state.database);
+    let result = service
+        .get_by_lore_repository_id(&lore_id, caller_id, permission)
+        .await?;
+
+    Ok(HttpResponse::Ok().json(result))
+}
+
+/// Query parameters for the internal permission endpoint.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PermissionQuery {
+    /// Permission to check (default: "push").
+    #[serde(default = "default_permission")]
+    pub permission: String,
+}
+
+fn default_permission() -> String {
+    "push".to_string()
+}
+
+fn parse_permission(s: &str) -> Option<Permission> {
+    match s {
+        "view" | "view_repository" => Some(Permission::ViewRepository),
+        "push" | "push_repository" => Some(Permission::PushRepository),
+        "admin" | "administer_repository" => Some(Permission::AdministerRepository),
+        "create_issue" => Some(Permission::CreateIssue),
+        "comment_on_issue" => Some(Permission::CommentOnIssue),
+        "manage_project" => Some(Permission::ManageProject),
+        "manage_memberships" => Some(Permission::ManageMemberships),
+        "manage_organisation" => Some(Permission::ManageOrganisation),
+        _ => None,
+    }
 }

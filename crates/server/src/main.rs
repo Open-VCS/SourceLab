@@ -74,6 +74,8 @@ mod openapi;
         sourcelab_server::handlers::collaborator::list_collaborators,
         sourcelab_server::handlers::collaborator::add_collaborator,
         sourcelab_server::handlers::collaborator::remove_collaborator,
+        sourcelab_server::handlers::repository::check_repo_permission,
+        sourcelab_server::handlers::repository::check_repo_permission_by_lore_id,
     ),
     components(schemas(
         sourcelab_server::handlers::auth::AuthRegisterRequest,
@@ -126,6 +128,9 @@ mod openapi;
         sourcelab_server::handlers::collaborator::AddCollaboratorRequest,
         sourcelab_server::handlers::collaborator::CollaboratorResponse,
         sourcelab_domain::access::CollaboratorRole,
+        sourcelab_server::services::PermissionCheckResult,
+        sourcelab_server::handlers::repository::PermissionQuery,
+        sourcelab_domain::access::Permission,
     )),
     tags(
         (name = "auth", description = "Authentication endpoints"),
@@ -215,6 +220,9 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
             adapter.immutable_store(),
             adapter.mutable_store(),
             addr,
+            server_config.lore_jwt_verifier_secret.as_deref(),
+            server_config.internal_api_key.clone(),
+            server_config.public_url.clone(),
         )
         .await?;
         info!("Lore protocol server listening on {addr}");

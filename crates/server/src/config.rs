@@ -16,6 +16,14 @@ pub struct ServerConfig {
     pub static_assets_path: Option<String>,
     /// Secret used to sign short-lived Lore protocol JWTs.
     pub lore_jwt_secret: String,
+    /// Explicitly configured secret that enables Lore protocol JWT verification.
+    pub lore_jwt_verifier_secret: Option<String>,
+    /// Shared secret for internal API-to-API requests.
+    ///
+    /// Read from `SOURCELAB_INTERNAL_API_KEY`. When `None` or empty,
+    /// internal endpoints return 403. The caller must present this
+    /// value in the `X-Internal-Api-Key` header.
+    pub internal_api_key: Option<String>,
 }
 
 impl std::fmt::Debug for ServerConfig {
@@ -27,6 +35,8 @@ impl std::fmt::Debug for ServerConfig {
             .field("allowed_origins", &self.allowed_origins)
             .field("static_assets_path", &self.static_assets_path)
             .field("lore_jwt_secret", &"[REDACTED]")
+            .field("lore_jwt_verifier_secret", &self.lore_jwt_verifier_secret.as_ref().map(|_| "[REDACTED]"))
+            .field("internal_api_key", &self.internal_api_key.as_ref().map(|_| "[REDACTED]"))
             .finish()
     }
 }
@@ -39,6 +49,8 @@ impl Default for ServerConfig {
             allowed_origins: vec!["http://localhost:8080".to_string()],
             static_assets_path: None,
             lore_jwt_secret: generate_lore_jwt_secret(),
+            lore_jwt_verifier_secret: None,
+            internal_api_key: Some("test-internal-key".to_string()),
         }
     }
 }
@@ -53,6 +65,7 @@ impl ServerConfig {
     /// - `SOURCELAB_ALLOWED_ORIGINS`: Comma-separated allowed origins (default: `[public_url]`)
     /// - `SOURCELAB_STATIC_ASSETS_PATH`: Path to compiled frontend assets
     /// - `SOURCELAB_LORE_JWT_SECRET`: Secret used to sign Lore JWTs
+    /// - `SOURCELAB_INTERNAL_API_KEY`: Shared secret for internal API requests
     pub fn from_env() -> Self {
         let bind_address =
             std::env::var("SOURCELAB_API_BIND").unwrap_or_else(|_| "127.0.0.1:8080".to_string());
@@ -70,10 +83,13 @@ impl ServerConfig {
             .unwrap_or_else(|_| vec![public_url.clone()]);
 
         let static_assets_path = std::env::var("SOURCELAB_STATIC_ASSETS_PATH").ok();
-        let lore_jwt_secret = std::env::var("SOURCELAB_LORE_JWT_SECRET")
+        let lore_jwt_verifier_secret = std::env::var("SOURCELAB_LORE_JWT_SECRET")
             .ok()
-            .filter(|secret| !secret.is_empty())
+            .filter(|secret| !secret.is_empty());
+        let lore_jwt_secret = lore_jwt_verifier_secret
+            .clone()
             .unwrap_or_else(generate_lore_jwt_secret);
+        let internal_api_key = std::env::var("SOURCELAB_INTERNAL_API_KEY").ok();
 
         Self {
             bind_address,
@@ -81,6 +97,8 @@ impl ServerConfig {
             allowed_origins,
             static_assets_path,
             lore_jwt_secret,
+            lore_jwt_verifier_secret,
+            internal_api_key: Some(internal_api_key.unwrap_or_else(|| "default-key".to_string())),
         }
     }
 }

@@ -11,7 +11,7 @@ mod tests {
 
     use actix_web::{App, cookie::Cookie, test, web};
     use sourcelab_database::{Database, DatabaseConfig, RepositoryRepository};
-    use sourcelab_domain::{ProjectId, RepositoryStorageId, RepositoryVisibility, UserId};
+    use sourcelab_domain::{LoreRepositoryId, ProjectId, RepositoryStorageId, RepositoryVisibility, UserId};
     use sourcelab_server::{AppState, ServerConfig, routes};
 
     /// Authenticated credentials for a registered user.
@@ -617,6 +617,211 @@ mod tests {
     }
 
     // =============================================================
+    // Internal repository permission endpoint (header auth)
+    // =============================================================
+
+    const INTERNAL_API_KEY: &str = "test-internal-key";
+
+    fn internal_req(uri: &str) -> test::TestRequest {
+        test::TestRequest::get()
+            .uri(uri)
+.insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+.insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
+    }
+
+    /// Missing internal API key returns 403.
+    #[actix_web::test]
+    async fn test_internal_permission_rejects_missing_key() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+
+        let req = test::TestRequest::get()
+.uri("/api/v1/internal/repos/by-remote-name/test-owner%2Ftest-repo/check-permission")
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 403, "missing key should be rejected");
+    }
+
+    /// Wrong internal API key returns 403.
+    #[actix_web::test]
+    async fn test_internal_permission_rejects_wrong_key() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let req = test::TestRequest::get()
+            .uri("/api/v1/internal/repos/by-remote-name/t%2Fr/check-permission")
+            .insert_header(("X-Internal-Api-Key", "wrong-key"))
+.insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 403);
+    }
+
+    /// Missing X-User-Id returns 422.
+    #[actix_web::test]
+    async fn test_internal_permission_rejects_missing_user_id() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let req = test::TestRequest::get()
+.uri("/api/v1/internal/repos/by-remote-name/t%2Fr/check-permission")
+.insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 422);
+    }
+
+    /// Owner can push; stranger cannot.
+    #[actix_web::test]
+    async fn test_internal_permission_owner_can_push() {
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "perm-owner");
+        let stranger = register_test_user!(&app, "perm-stranger");
+        let org_body = serde_json::json!({"slug": "perm", "name": "Perm"});
+        let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, org_body)
+        .to_request();
+        let resp = test::call_service(&app, req).await;
+        let org: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = org["id"].as_str().unwrap();
+        let proj_body = serde_json::json!({"slug": "proj", "name": "Proj"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, proj_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let proj: serde_json::Value = test::read_body_json(resp).await;
+        let project_id = proj["id"].as_str().unwrap();
+        let pid = uuid::Uuid::parse_str(project_id).unwrap();
+        let ouid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
+        let _repo = seed_repository(&db, ProjectId::from_uuid(pid), UserId::from_uuid(ouid), "perm-owner", "perm-repo")
+        .await;
+        // Owner can push
+        let uri = "/api/v1/internal/repos/by-remote-name/perm-owner%2Fperm-repo/check-permission";
+        let req = test::TestRequest::get()
+.uri(uri)
+.insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+.insert_header(("X-User-Id", owner.user_id.clone()))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body["allowed"], true);
+        assert!(body.get("protected").is_none());
+        // Stranger cannot push
+        let req = test::TestRequest::get()
+.uri(uri)
+.insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+.insert_header(("X-User-Id", stranger.user_id.clone()))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body["allowed"], false);
+    }
+
+    /// Non-existent remote name returns 404.
+    #[actix_web::test]
+    async fn test_internal_permission_unknown_remote() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let req = internal_req("/api/v1/internal/repos/by-remote-name/nonexistent%2Fmissing/check-permission")
+.insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 404);
+    }
+
+    // =========================================================
+    // Lore ID permission tests
+    // =========================================================
+
+    /// Missing internal API key returns 403 for lore-id endpoint.
+    #[actix_web::test]
+    async fn test_internal_permission_by_lore_id_rejects_missing_key() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let req = test::TestRequest::get()
+.uri("/api/v1/internal/repos/by-lore-id/test-lore-id/check-permission")
+.to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 403, "missing key should be rejected");
+    }
+
+    /// Wrong internal API key returns 403 for lore-id endpoint.
+    #[actix_web::test]
+    async fn test_internal_permission_by_lore_id_rejects_wrong_key() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let req = test::TestRequest::get()
+.uri("/api/v1/internal/repos/by-lore-id/test-lore-id/check-permission")
+.insert_header(("X-Internal-Api-Key", "wrong-key"))
+.insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
+.to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 403);
+    }
+
+    /// Unknown lore ID returns 404.
+    #[actix_web::test]
+    async fn test_internal_permission_by_lore_id_unknown_id() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let req = internal_req("/api/v1/internal/repos/by-lore-id/nonexistent-lore-id/check-permission")
+.insert_header(("X-User-Id", "00000000-0000-0000-0000-000000000001"))
+.to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 404);
+    }
+
+    /// Owner can push; non-collaborator denied, by lore ID.
+    #[actix_web::test]
+    async fn test_internal_permission_by_lore_id_owner_can_push() {
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "lore-id-owner");
+        let stranger = register_test_user!(&app, "lore-id-stranger");
+        let org_body = serde_json::json!({"slug": "loreid", "name": "LoreId"});
+        let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, org_body)
+.to_request();
+        let resp = test::call_service(&app, req).await;
+        let org: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = org["id"].as_str().unwrap();
+        let proj_body = serde_json::json!({"slug": "proj", "name": "Proj"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, proj_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let proj: serde_json::Value = test::read_body_json(resp).await;
+        let project_id = proj["id"].as_str().unwrap();
+        let pid = uuid::Uuid::parse_str(project_id).unwrap();
+        let ouid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
+        let repo = seed_repository(&db, ProjectId::from_uuid(pid), UserId::from_uuid(ouid), "lore-id-owner", "lore-id-repo")
+.await;
+        // Set a lore repository ID so the by-lore-id lookup works
+        let lore_id = LoreRepositoryId::new("test-lore-uuid-123".to_string());
+        let conn = db.connection();
+        let repo_repo = RepositoryRepository::new(conn);
+        repo_repo.set_lore_repository_id(repo.id, lore_id.clone()).await.unwrap();
+        // Owner can push by lore ID
+        let uri = "/api/v1/internal/repos/by-lore-id/test-lore-uuid-123/check-permission";
+        let req = test::TestRequest::get()
+.uri(uri)
+.insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+.insert_header(("X-User-Id", owner.user_id.clone()))
+.to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body["allowed"], true);
+        // Non-collaborator denied
+        let req = test::TestRequest::get()
+.uri(uri)
+.insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+.insert_header(("X-User-Id", stranger.user_id.clone()))
+.to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body["allowed"], false);
+    }
+
+    // =============================================================
     // Issue endpoints
     // =============================================================
 
@@ -993,5 +1198,328 @@ mod tests {
             .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 401);
+    }
+
+    // =============================================================
+    // Collaborator access control scenarios
+    // =============================================================
+
+    /// Collaborator(Read) can view a private repository.
+    /// Without collaborator status, the user gets 404.
+    #[actix_web::test]
+    async fn test_collaborator_read_can_view_private_repo() {
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "view-owner");
+        let reader = register_test_user!(&app, "view-reader");
+
+        let org_body = serde_json::json!({"slug": "view", "name": "View"});
+        let req = auth_post(
+            "/api/v1/organisations",
+            &owner.session,
+            &owner.csrf,
+            org_body,
+        )
+        .to_request();
+        let resp = test::call_service(&app, req).await;
+        let org: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = org["id"].as_str().unwrap();
+
+        let proj_body = serde_json::json!({"slug": "proj", "name": "Proj"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, proj_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let proj: serde_json::Value = test::read_body_json(resp).await;
+        let project_id = proj["id"].as_str().unwrap();
+
+        let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+        let owner_uuid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
+        let repo = seed_repository(
+            &db,
+            ProjectId::from_uuid(project_id_uuid),
+            UserId::from_uuid(owner_uuid),
+            "view-owner",
+            "private-repo",
+        )
+        .await;
+        let repo_id = repo.id.as_str();
+
+        // Reader without collaborator access should get 404 for private repo
+        let uri = format!("/api/v1/repos/{}", repo_id);
+        let req = auth_get(&uri, &reader.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 404, "non-collaborator should not see private repo");
+
+        // Owner adds reader as Read collaborator
+        let collab_uri = format!("/api/v1/repos/{}/collaborators", repo_id);
+        let add_body = serde_json::json!({"user_id": &reader.user_id, "role": "read"});
+        let req = auth_post(&collab_uri, &owner.session, &owner.csrf, add_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+
+        // Reader should now be able to view the private repo
+        let req = auth_get(&uri, &reader.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200, "Read collaborator should see private repo");
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body["slug"], "private-repo");
+    }
+
+    /// Collaborator(Write) can push to a repository.
+    #[actix_web::test]
+    async fn test_collaborator_write_can_push() {
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "push-owner");
+        let writer = register_test_user!(&app, "push-writer");
+
+        let org_body = serde_json::json!({"slug": "push", "name": "Push"});
+        let req = auth_post(
+            "/api/v1/organisations",
+            &owner.session,
+            &owner.csrf,
+            org_body,
+        )
+        .to_request();
+        let resp = test::call_service(&app, req).await;
+        let org: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = org["id"].as_str().unwrap();
+
+        let proj_body = serde_json::json!({"slug": "proj", "name": "Proj"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, proj_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let proj: serde_json::Value = test::read_body_json(resp).await;
+        let project_id = proj["id"].as_str().unwrap();
+
+        let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+        let owner_uuid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
+        let repo = seed_repository(
+            &db,
+            ProjectId::from_uuid(project_id_uuid),
+            UserId::from_uuid(owner_uuid),
+            "push-owner",
+            "push-repo",
+        )
+        .await;
+        let repo_id = repo.id.as_str();
+
+        // Add writer as Write collaborator
+        let collab_uri = format!("/api/v1/repos/{}/collaborators", repo_id);
+        let add_body = serde_json::json!({"user_id": &writer.user_id, "role": "write"});
+        let req = auth_post(&collab_uri, &owner.session, &owner.csrf, add_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+
+        // Use internal permission check to verify push access
+        let remote_name = "push-owner/push-repo";
+        let encoded: String = remote_name.chars().map(|c| if c == '/' { "%2F".to_string() } else { c.to_string() }).collect();
+        let check_uri = format!("/api/v1/internal/repos/by-remote-name/{}/check-permission?permission=push", encoded);
+        let req = test::TestRequest::get()
+            .uri(&check_uri)
+            .insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+            .insert_header(("X-User-Id", writer.user_id.clone()))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body["allowed"], true, "Write collaborator should be allowed to push");
+
+        // Verify stranger cannot push
+        let stranger = register_test_user!(&app, "push-stranger");
+        let req = test::TestRequest::get()
+            .uri(&check_uri)
+            .insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+            .insert_header(("X-User-Id", stranger.user_id.clone()))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body["allowed"], false, "stranger should not be allowed to push");
+    }
+
+    /// Collaborator(Admin) can manage collaborators (add and remove).
+    #[actix_web::test]
+    async fn test_collaborator_admin_can_manage_collaborators() {
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "admin-mgr-owner");
+        let admin_user = register_test_user!(&app, "admin-mgr-admin");
+        let target = register_test_user!(&app, "admin-mgr-target");
+
+        let org_body = serde_json::json!({"slug": "adm", "name": "Adm"});
+        let req = auth_post(
+            "/api/v1/organisations",
+            &owner.session,
+            &owner.csrf,
+            org_body,
+        )
+        .to_request();
+        let resp = test::call_service(&app, req).await;
+        let org: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = org["id"].as_str().unwrap();
+
+        let proj_body = serde_json::json!({"slug": "proj", "name": "Proj"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, proj_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let proj: serde_json::Value = test::read_body_json(resp).await;
+        let project_id = proj["id"].as_str().unwrap();
+
+        let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+        let owner_uuid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
+        let repo = seed_repository(
+            &db,
+            ProjectId::from_uuid(project_id_uuid),
+            UserId::from_uuid(owner_uuid),
+            "admin-mgr-owner",
+            "admin-repo",
+        )
+        .await;
+        let repo_id = repo.id.as_str();
+
+        // Owner adds admin_user as Admin collaborator
+        let collab_uri = format!("/api/v1/repos/{}/collaborators", repo_id);
+        let add_body = serde_json::json!({"user_id": &admin_user.user_id, "role": "admin"});
+        let req = auth_post(&collab_uri, &owner.session, &owner.csrf, add_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+
+        // Admin collaborator should now be able to add another collaborator
+        let add_body = serde_json::json!({"user_id": &target.user_id, "role": "read"});
+        let req = auth_post(&collab_uri, &admin_user.session, &admin_user.csrf, add_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(
+            resp.status(),
+            201,
+            "Admin collaborator should be able to add other collaborators"
+        );
+        let created: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(created["user_id"], target.user_id);
+        assert_eq!(created["role"], "read");
+
+        // Admin collaborator should be able to list collaborators
+        let req = auth_get(&collab_uri, &admin_user.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        let collabs = body.as_array().unwrap();
+        assert_eq!(collabs.len(), 2, "should have 2 explicit collaborators");
+
+        // Admin collaborator should be able to remove the target
+        let del_uri = format!("/api/v1/repos/{}/collaborators/{}", repo_id, target.user_id);
+        let req = test::TestRequest::delete()
+            .uri(&del_uri)
+            .cookie(Cookie::new("sourcelab_session", &admin_user.session))
+            .insert_header(("X-CSRF-Token", admin_user.csrf.as_str()))
+            .insert_header(("Origin", "http://localhost:8080"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(
+            resp.status(),
+            204,
+            "Admin collaborator should be able to remove collaborators"
+        );
+
+        // Verify removal: only admin_user remains
+        let req = auth_get(&collab_uri, &owner.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body.as_array().unwrap().len(), 1, "only admin should remain");
+        assert_eq!(body[0]["user_id"], admin_user.user_id);
+    }
+
+    /// Owner is always implicitly considered a collaborator with Admin role
+    /// without being explicitly added to the collaborators table.
+    #[actix_web::test]
+    async fn test_owner_is_always_considered_collaborator() {
+        let (state, db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "impl-owner");
+        let other = register_test_user!(&app, "impl-other");
+
+        let org_body = serde_json::json!({"slug": "impl", "name": "Impl"});
+        let req = auth_post(
+            "/api/v1/organisations",
+            &owner.session,
+            &owner.csrf,
+            org_body,
+        )
+        .to_request();
+        let resp = test::call_service(&app, req).await;
+        let org: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = org["id"].as_str().unwrap();
+
+        let proj_body = serde_json::json!({"slug": "proj", "name": "Proj"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = auth_post(&uri, &owner.session, &owner.csrf, proj_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let proj: serde_json::Value = test::read_body_json(resp).await;
+        let project_id = proj["id"].as_str().unwrap();
+
+        let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+        let owner_uuid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
+        let repo = seed_repository(
+            &db,
+            ProjectId::from_uuid(project_id_uuid),
+            UserId::from_uuid(owner_uuid),
+            "impl-owner",
+            "impl-repo",
+        )
+        .await;
+        let repo_id = repo.id.as_str();
+
+        // Owner should not appear in the collaborator list (owner is implicit)
+        let collab_uri = format!("/api/v1/repos/{}/collaborators", repo_id);
+        let req = auth_get(&collab_uri, &owner.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert!(
+            body.as_array().unwrap().is_empty(),
+            "owner should not appear in explicit collaborator list"
+        );
+
+        // Owner can add collaborators (implicit Admin power)
+        let add_body = serde_json::json!({"user_id": &other.user_id, "role": "read"});
+        let req = auth_post(&collab_uri, &owner.session, &owner.csrf, add_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201, "owner can add collaborators implicitly");
+
+        // Owner can view the private repo
+        let uri = format!("/api/v1/repos/{}", repo_id);
+        let req = auth_get(&uri, &owner.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200, "owner can view their own private repo");
+
+        // Owner can remove collaborators
+        let del_uri = format!("/api/v1/repos/{}/collaborators/{}", repo_id, other.user_id);
+        let req = test::TestRequest::delete()
+            .uri(&del_uri)
+            .cookie(Cookie::new("sourcelab_session", &owner.session))
+            .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+            .insert_header(("Origin", "http://localhost:8080"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(
+            resp.status(),
+            204,
+            "owner can remove collaborators implicitly"
+        );
+
+        // Owner can push (verify via internal permission check)
+        let remote_name = "impl-owner/impl-repo";
+        let encoded: String = remote_name.chars().map(|c| if c == '/' { "%2F".to_string() } else { c.to_string() }).collect();
+        let check_uri = format!("/api/v1/internal/repos/by-remote-name/{}/check-permission?permission=push", encoded);
+        let req = test::TestRequest::get()
+            .uri(&check_uri)
+            .insert_header(("X-Internal-Api-Key", INTERNAL_API_KEY))
+            .insert_header(("X-User-Id", owner.user_id.clone()))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body["allowed"], true, "owner can push implicitly");
     }
 }
