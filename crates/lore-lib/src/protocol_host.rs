@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use jsonwebtoken::{Algorithm, DecodingKey};
 use async_trait::async_trait;
+use jsonwebtoken::{Algorithm, DecodingKey};
 use lore_base::runtime::LORE_CONTEXT;
 use lore_base::types::Context as LoreContext;
 use lore_revision::environment::EnvironmentConfig;
@@ -154,10 +154,7 @@ impl SourceLabAuthLayer {
 
 impl<S> Layer<S> for SourceLabAuthLayer
 where
-    S: Service<http::Request<Body>, Response = http::Response<GrpcBody>>
-        + Clone
-        + Send
-        + 'static,
+    S: Service<http::Request<Body>, Response = http::Response<GrpcBody>> + Clone + Send + 'static,
     S::Future: Send + 'static,
     S::Error: Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
 {
@@ -182,10 +179,28 @@ pub struct SourceLabAuthService<S> {
     internal_url: String,
 }
 
+impl<S> SourceLabAuthService<S> {
+    /// Test helper: construct directly without the Tower Layer wrapper.
+    /// Only visible when compiling tests.
+    #[doc(hidden)]
+    pub fn new_for_test(
+        inner: S,
+        jwt_secret: Option<&str>,
+        internal_api_key: String,
+        internal_url: String,
+    ) -> Self {
+        Self {
+            inner,
+            jwt_verifier: jwt_verifier(jwt_secret).map(Arc::new),
+            internal_api_key,
+            internal_url,
+        }
+    }
+}
+
 fn empty_grpc_body() -> GrpcBody {
     Body::empty()
 }
-
 
 fn error_response(status: tonic::Status) -> http::Response<GrpcBody> {
     let (parts, _): (http::response::Parts, ()) = status.into_http().into_parts();
@@ -194,16 +209,14 @@ fn error_response(status: tonic::Status) -> http::Response<GrpcBody> {
 
 impl<S> Service<http::Request<Body>> for SourceLabAuthService<S>
 where
-    S: Service<http::Request<Body>, Response = http::Response<GrpcBody>>
-        + Clone
-        + Send
-        + 'static,
+    S: Service<http::Request<Body>, Response = http::Response<GrpcBody>> + Clone + Send + 'static,
     S::Future: Send + 'static,
     S::Error: Into<Box<dyn std::error::Error + Send + Sync + 'static>>,
 {
     type Response = http::Response<GrpcBody>;
     type Error = std::io::Error;
-    type Future = Pin<Box<dyn std::future::Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+    type Future =
+        Pin<Box<dyn std::future::Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         self.inner
@@ -263,7 +276,9 @@ where
             let auth_token = match verifier.verify_token(&token).await {
                 Ok(t) => t,
                 Err(_) => {
-                    return Ok(error_response(tonic::Status::unauthenticated("invalid JWT")));
+                    return Ok(error_response(tonic::Status::unauthenticated(
+                        "invalid JWT",
+                    )));
                 }
             };
 
@@ -296,32 +311,32 @@ where
 
             match resp {
                 Ok(r) if r.status().is_success() => match r.text().await {
-                    Ok(body) if serde_json::from_str::<serde_json::Value>(&body)
-                        .ok()
-                        .and_then(|value| value.get("allowed").and_then(|allowed| allowed.as_bool()))
-                        == Some(true) => {
+                    Ok(body)
+                        if serde_json::from_str::<serde_json::Value>(&body)
+                            .ok()
+                            .and_then(|value| {
+                                value.get("allowed").and_then(|allowed| allowed.as_bool())
+                            })
+                            == Some(true) =>
+                    {
                         inner
                             .call(out_req)
                             .await
                             .map_err(|e| std::io::Error::other(e.into()))
                     }
-                    Ok(_) => Ok(error_response(
-                        tonic::Status::permission_denied("push permission denied"),
-                    )),
+                    Ok(_) => Ok(error_response(tonic::Status::permission_denied(
+                        "push permission denied",
+                    ))),
                     Err(_) => Ok(error_response(tonic::Status::unavailable(
                         "invalid permission check response",
                     ))),
                 },
-                Ok(r) if r.status() == http::StatusCode::FORBIDDEN => {
-                    Ok(error_response(tonic::Status::permission_denied(
-                        "push permission denied",
-                    )))
-                }
-                _ => {
-                    Ok(error_response(tonic::Status::unavailable(
-                        "permission check failed",
-                    )))
-                }
+                Ok(r) if r.status() == http::StatusCode::FORBIDDEN => Ok(error_response(
+                    tonic::Status::permission_denied("push permission denied"),
+                )),
+                _ => Ok(error_response(tonic::Status::unavailable(
+                    "permission check failed",
+                ))),
             }
         })
     }
@@ -361,11 +376,7 @@ impl LoreProtocolHost {
                 let grpc_immutable = immutable.clone();
                 let grpc_mutable = mutable.clone();
                 let grpc_handle = lore_base::runtime::runtime().spawn(LORE_CONTEXT.scope(
-                    setup_execution(
-                        "sourcelab-grpc",
-                        String::default(),
-                        String::default(),
-                    ),
+                    setup_execution("sourcelab-grpc", String::default(), String::default()),
                     async move {
                         if let Err(e) = GrpcServerBuilder::new()
                             .with_environment(environment)
@@ -403,9 +414,8 @@ impl LoreProtocolHost {
                 ));
 
                 // --- QUIC server ---
-                let cert = lore_transport::tls::generate_self_signed(
-                    vec!["sourcelab.local".to_string()],
-                )?;
+                let cert =
+                    lore_transport::tls::generate_self_signed(vec!["sourcelab.local".to_string()])?;
                 let cert_dir = std::env::temp_dir().join("sourcelab-lore");
                 std::fs::create_dir_all(&cert_dir)?;
                 let cert_file = cert_dir.join("quic-cert.pem");
@@ -540,8 +550,8 @@ mod tests {
     use tower::Service;
 
     use super::{
-        Algorithm, Body, GrpcBody, SOURCELAB_JWT_KEY_ID, SourceLabAuthService,
-        empty_grpc_body, extract_bearer_token, is_write_rpc, jwt_verifier,
+        Algorithm, Body, GrpcBody, SOURCELAB_JWT_KEY_ID, SourceLabAuthService, empty_grpc_body,
+        extract_bearer_token, is_write_rpc, jwt_verifier,
     };
 
     const SECRET: &str = "test-secret";
@@ -582,7 +592,8 @@ mod tests {
     impl Service<http::Request<Body>> for MockService {
         type Response = http::Response<GrpcBody>;
         type Error = Infallible;
-        type Future = Pin<Box<dyn std::future::Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+        type Future =
+            Pin<Box<dyn std::future::Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
         fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
             Poll::Ready(Ok(()))
@@ -612,38 +623,71 @@ mod tests {
     #[tokio::test]
     async fn verifier_rejects_wrong_signature_audience_issuer_and_expiry() {
         let verifier = jwt_verifier(Some(SECRET)).expect("secret enables verification");
-        assert!(verifier.verify_token(&source_lab_token(claims(), "other-secret")).await.is_err());
+        assert!(
+            verifier
+                .verify_token(&source_lab_token(claims(), "other-secret"))
+                .await
+                .is_err()
+        );
         let mut w = claims();
         w["aud"] = json!("other");
-        assert!(verifier.verify_token(&source_lab_token(w, SECRET)).await.is_err());
+        assert!(
+            verifier
+                .verify_token(&source_lab_token(w, SECRET))
+                .await
+                .is_err()
+        );
         let mut w = claims();
         w["iss"] = json!("other");
-        assert!(verifier.verify_token(&source_lab_token(w, SECRET)).await.is_err());
+        assert!(
+            verifier
+                .verify_token(&source_lab_token(w, SECRET))
+                .await
+                .is_err()
+        );
         let mut w = claims();
         w["exp"] = json!(0);
-        assert!(verifier.verify_token(&source_lab_token(w, SECRET)).await.is_err());
+        assert!(
+            verifier
+                .verify_token(&source_lab_token(w, SECRET))
+                .await
+                .is_err()
+        );
     }
 
     #[test]
     fn read_paths_are_not_write_rpcs() {
         assert!(!is_write_rpc("/lore.storage.v1.StorageService/GetObject"));
-        assert!(!is_write_rpc("/lore.revision.v1.RevisionService/GetRevision"));
-        assert!(!is_write_rpc("/lore.repository.v1.RepositoryService/ListRepositories"));
-        assert!(!is_write_rpc("/lore.environment.v1.EnvironmentService/GetEnvironment"));
+        assert!(!is_write_rpc(
+            "/lore.revision.v1.RevisionService/GetRevision"
+        ));
+        assert!(!is_write_rpc(
+            "/lore.repository.v1.RepositoryService/ListRepositories"
+        ));
+        assert!(!is_write_rpc(
+            "/lore.environment.v1.EnvironmentService/GetEnvironment"
+        ));
     }
 
     #[test]
     fn write_paths_are_write_rpcs() {
         assert!(is_write_rpc("/lore.storage.v1.StorageService/PutObject"));
-        assert!(is_write_rpc("/lore.revision.v1.RevisionService/CreateRevision"));
-        assert!(is_write_rpc("/lore.repository.v1.RepositoryService/DeleteRepository"));
+        assert!(is_write_rpc(
+            "/lore.revision.v1.RevisionService/CreateRevision"
+        ));
+        assert!(is_write_rpc(
+            "/lore.repository.v1.RepositoryService/DeleteRepository"
+        ));
         assert!(is_write_rpc("/lore.storage.v1.StorageService/BranchPush"));
         assert!(is_write_rpc("/urc.RevisionService/Obliterate"));
     }
 
     #[test]
     fn extract_bearer_token_missing() {
-        assert_eq!(extract_bearer_token(&tonic::metadata::MetadataMap::new()), None);
+        assert_eq!(
+            extract_bearer_token(&tonic::metadata::MetadataMap::new()),
+            None
+        );
     }
 
     #[test]
@@ -657,13 +701,20 @@ mod tests {
     async fn read_rpc_passes_through_without_auth() {
         let count = Arc::new(AtomicUsize::new(0));
         let mut svc = SourceLabAuthService {
-            inner: MockService { call_count: count.clone() },
+            inner: MockService {
+                call_count: count.clone(),
+            },
             jwt_verifier: None,
             internal_api_key: String::new(),
             internal_url: String::new(),
         };
         let resp = svc
-            .call(Request::builder().uri("/lore.storage.v1.StorageService/GetObject").body(Body::empty()).unwrap())
+            .call(
+                Request::builder()
+                    .uri("/lore.storage.v1.StorageService/GetObject")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert!(resp.status().is_success());
@@ -675,22 +726,35 @@ mod tests {
         let count = Arc::new(AtomicUsize::new(0));
         let verifier = jwt_verifier(Some(SECRET)).map(Arc::new);
         let mut svc = SourceLabAuthService {
-            inner: MockService { call_count: count.clone() },
+            inner: MockService {
+                call_count: count.clone(),
+            },
             jwt_verifier: verifier,
             internal_api_key: "key".to_string(),
             internal_url: "http://localhost:0".to_string(),
         };
         let resp = svc
-            .call(Request::builder().uri("/lore.storage.v1.StorageService/PutObject").body(Body::empty()).unwrap())
+            .call(
+                Request::builder()
+                    .uri("/lore.storage.v1.StorageService/PutObject")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         // gRPC errors use HTTP 200 with a grpc-status header
         assert_eq!(resp.status(), http::StatusCode::OK);
         assert_eq!(
-            resp.headers().get("grpc-status").and_then(|v| v.to_str().ok()),
+            resp.headers()
+                .get("grpc-status")
+                .and_then(|v| v.to_str().ok()),
             Some("16"), // UNAUTHENTICATED
         );
-        assert_eq!(count.load(Ordering::SeqCst), 0, "inner not called for write without token");
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            0,
+            "inner not called for write without token"
+        );
     }
 
     #[tokio::test]
@@ -698,7 +762,9 @@ mod tests {
         let count = Arc::new(AtomicUsize::new(0));
         let verifier = jwt_verifier(Some(SECRET)).map(Arc::new);
         let mut svc = SourceLabAuthService {
-            inner: MockService { call_count: count.clone() },
+            inner: MockService {
+                call_count: count.clone(),
+            },
             jwt_verifier: verifier,
             internal_api_key: "key".to_string(),
             internal_url: "http://localhost:0".to_string(),
@@ -713,7 +779,9 @@ mod tests {
         // gRPC errors use HTTP 200 with a grpc-status header
         assert_eq!(resp.status(), http::StatusCode::OK);
         assert_eq!(
-            resp.headers().get("grpc-status").and_then(|v| v.to_str().ok()),
+            resp.headers()
+                .get("grpc-status")
+                .and_then(|v| v.to_str().ok()),
             Some("16"), // UNAUTHENTICATED
         );
         assert_eq!(count.load(Ordering::SeqCst), 0);
@@ -724,16 +792,27 @@ mod tests {
         let count = Arc::new(AtomicUsize::new(0));
         let verifier = jwt_verifier(Some(SECRET)).map(Arc::new);
         let mut svc = SourceLabAuthService {
-            inner: MockService { call_count: count.clone() },
+            inner: MockService {
+                call_count: count.clone(),
+            },
             jwt_verifier: verifier,
             internal_api_key: "key".to_string(),
             internal_url: "http://localhost:0".to_string(),
         };
         let resp = svc
-            .call(Request::builder().uri("/lore.storage.v1.StorageService/GetObject").body(Body::empty()).unwrap())
+            .call(
+                Request::builder()
+                    .uri("/lore.storage.v1.StorageService/GetObject")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert!(resp.status().is_success());
-        assert_eq!(count.load(Ordering::SeqCst), 1, "read passes even with verifier");
+        assert_eq!(
+            count.load(Ordering::SeqCst),
+            1,
+            "read passes even with verifier"
+        );
     }
 }

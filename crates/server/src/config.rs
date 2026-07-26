@@ -35,8 +35,14 @@ impl std::fmt::Debug for ServerConfig {
             .field("allowed_origins", &self.allowed_origins)
             .field("static_assets_path", &self.static_assets_path)
             .field("lore_jwt_secret", &"[REDACTED]")
-            .field("lore_jwt_verifier_secret", &self.lore_jwt_verifier_secret.as_ref().map(|_| "[REDACTED]"))
-            .field("internal_api_key", &self.internal_api_key.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "lore_jwt_verifier_secret",
+                &self.lore_jwt_verifier_secret.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field(
+                "internal_api_key",
+                &self.internal_api_key.as_ref().map(|_| "[REDACTED]"),
+            )
             .finish()
     }
 }

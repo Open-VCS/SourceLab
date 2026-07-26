@@ -143,15 +143,13 @@ fn ensure_sqlite_parent_dir(url: &str) -> Result<()> {
     };
 
     let path = Path::new(&path_str);
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|e| {
-                crate::error::DbError::Connection(format!(
-                    "failed to create database directory {}: {e}",
-                    parent.display(),
-                ))
-            })?;
-        }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|e| {
+            crate::error::DbError::Connection(format!(
+                "failed to create database directory {}: {e}",
+                parent.display(),
+            ))
+        })?;
     }
 
     Ok(())

@@ -212,10 +212,10 @@ impl LoreCliAdapter {
         // Fast path: check freshness without async lock.
         {
             let last = state.last_synced.lock().unwrap();
-            if let Some(t) = *last {
-                if t.elapsed() < freshness {
-                    return Ok(());
-                }
+            if let Some(t) = *last
+                && t.elapsed() < freshness
+            {
+                return Ok(());
             }
         }
 

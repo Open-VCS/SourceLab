@@ -827,7 +827,11 @@ mod tests {
         let payload = decode_base64url(parts.next().expect("JWT payload"));
         assert!(parts.next().is_some(), "JWT signature");
         assert!(parts.next().is_none(), "JWT has three parts");
-        assert_eq!(payload.get(..2), Some(b"{\"".as_slice()), "JWT payload is JSON");
+        assert_eq!(
+            payload.get(..2),
+            Some(b"{\"".as_slice()),
+            "JWT payload is JSON"
+        );
         let claims: serde_json::Value = serde_json::from_slice(&payload).expect("JWT JSON claims");
         assert_eq!(claims["sub"], registered["user"]["id"]);
         assert_eq!(claims["aud"], "lore");

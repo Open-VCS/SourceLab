@@ -79,12 +79,10 @@ pub fn string_to_role(s: &str) -> Result<CollaboratorRole, String> {
 #[must_use]
 pub fn role_satisfies(actual: CollaboratorRole, required: CollaboratorRole) -> bool {
     use CollaboratorRole::*;
-    match (actual, required) {
-        (Admin, _) => true,
-        (Write, Read | Write) => true,
-        (Read, Read) => true,
-        _ => false,
-    }
+    matches!(
+        (actual, required),
+        (Admin, _) | (Write, Read | Write) | (Read, Read)
+    )
 }
 
 #[cfg(test)]
