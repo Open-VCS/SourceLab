@@ -1,0 +1,177 @@
+import { cleanup, render } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+type Repository = {
+  id: string;
+  slug: string;
+  owner: string;
+  visibility: string;
+  provisioning_state: string;
+  lore_remote_name: string;
+  lore_remote_url: string | null;
+  created_at: string;
+};
+
+const repository = (provisioningState: string): Repository => ({
+  id: '00000000-0000-4000-8000-000000000001',
+  slug: 'demo-repository',
+  owner: 'alice',
+  visibility: 'public',
+  provisioning_state: provisioningState,
+  lore_remote_name: 'demo-repository',
+  lore_remote_url: 'https://lore.example/demo-repository',
+  created_at: '2026-01-01T00:00:00Z',
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.doUnmock('$app/navigation');
+  vi.doUnmock('$app/state');
+  vi.doUnmock('$lib/api/lore');
+  vi.doUnmock('$lib/api/repos');
+  vi.doUnmock('$lib/auth.svelte');
+});
+
+const fetchRepositoryMock = vi.fn();
+const fetchHistoryMock = vi.fn();
+const fetchReadmeMock = vi.fn();
+const fetchTreeMock = vi.fn();
+let mocksInstalled = false;
+
+const loadPage = async (
+  fetchRepositoryByOwnerAndSlug: ReturnType<typeof vi.fn>,
+  fetchHistory: ReturnType<typeof vi.fn>,
+  fetchReadme: ReturnType<typeof vi.fn>,
+  fetchTree: ReturnType<typeof vi.fn>,
+) => {
+  fetchRepositoryMock.mockImplementation(fetchRepositoryByOwnerAndSlug);
+  fetchHistoryMock.mockImplementation(fetchHistory);
+  fetchReadmeMock.mockImplementation(fetchReadme);
+  fetchTreeMock.mockImplementation(fetchTree);
+  if (mocksInstalled) {
+    const { default: RepositoryPage } = await import(
+      '../src/routes/[username]/[reponame]/+page.svelte'
+    );
+    return render(RepositoryPage);
+  }
+
+  vi.doMock('$app/navigation', () => ({ goto: vi.fn() }));
+  vi.doMock('$app/state', () => ({
+    page: { params: { username: 'alice', reponame: 'demo-repository' } },
+  }));
+  vi.doMock('$lib/auth.svelte', () => ({
+    authState: { status: 'authenticated', isAuthenticated: true },
+    initialiseAuth: vi.fn(),
+  }));
+  vi.doMock('$lib/api/repos', () => ({
+    fetchRepositoryByOwnerAndSlug: fetchRepositoryMock,
+  }));
+  vi.doMock('$lib/api/lore', () => ({
+    fetchFile: vi.fn(),
+    fetchTree: fetchTreeMock,
+    fetchHistory: fetchHistoryMock,
+    fetchReadme: fetchReadmeMock,
+  }));
+  mocksInstalled = true;
+
+  const { default: RepositoryPage } = await import(
+    '../src/routes/[username]/[reponame]/+page.svelte'
+  );
+  return render(RepositoryPage);
+};
+
+describe('repository page', () => {
+  it('shows a loading indicator while repository data is fetched', async () => {
+    let resolveRepository: (value: Repository) => void = () => undefined;
+    const repositoryRequest = new Promise<Repository>((resolve) => {
+      resolveRepository = resolve;
+    });
+
+    const view = await loadPage(
+      vi.fn(() => repositoryRequest),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+    );
+
+    expect(view.getByRole('status').textContent).toContain(
+      'Loading repository…',
+    );
+    resolveRepository(repository('active'));
+  });
+
+  it('shows the API error when repository loading fails', async () => {
+    const view = await loadPage(
+      vi.fn().mockRejectedValue(new Error('Repository unavailable')),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+    );
+
+    expect((await view.findByRole('alert')).textContent).toContain(
+      'Repository unavailable',
+    );
+    expect(
+      view.getByRole('heading', { name: 'Repository not found' }),
+    ).toBeTruthy();
+  });
+
+  it('renders repository content for an active repository', async () => {
+    const view = await loadPage(
+      vi.fn().mockResolvedValue(repository('active')),
+      vi.fn().mockResolvedValue({
+        entries: [{ revision: 'abcdef1234567890', summary: 'Initial commit' }],
+        has_more: false,
+      }),
+      vi
+        .fn()
+        .mockResolvedValue({ content: '# Demo repository', path: 'README.md' }),
+      vi.fn().mockResolvedValue({
+        entries: [{ path: 'README.md', kind: 'file' }],
+        revision: 'abcdef1234567890',
+      }),
+    );
+
+    expect(await view.findByRole('heading', { name: 'README' })).toBeTruthy();
+    expect(view.getByText('# Demo repository')).toBeTruthy();
+    expect(await view.findByText('README.md')).toBeTruthy();
+    expect(view.getByRole('heading', { name: 'Recent History' })).toBeTruthy();
+  });
+
+  it('shows a provisioning message for a pending repository', async () => {
+    const view = await loadPage(
+      vi.fn().mockResolvedValue(repository('pending')),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+    );
+
+    expect(
+      await view.findByRole('heading', { name: 'Repository pending' }),
+    ).toBeTruthy();
+    expect(
+      view.getByText('Repository is waiting for setup to finish.'),
+    ).toBeTruthy();
+    expect(view.getByText('Provisioning pending')).toBeTruthy();
+  });
+
+  it('shows a provisioning failure message for a failed repository', async () => {
+    const view = await loadPage(
+      vi.fn().mockResolvedValue(repository('failed')),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+    );
+
+    expect(
+      await view.findByRole('heading', { name: 'Repository unavailable' }),
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        'Lore content is unavailable because repository provisioning failed.',
+      ),
+    ).toBeTruthy();
+    expect(view.getByText('Provisioning failed')).toBeTruthy();
+  });
+});
