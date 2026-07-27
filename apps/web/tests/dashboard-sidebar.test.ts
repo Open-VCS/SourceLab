@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/svelte';
+import { cleanup, render, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import DashboardSidebar from '../src/lib/dashboard/DashboardSidebar.svelte';
@@ -16,6 +16,7 @@ const repository = {
 };
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
   vi.doUnmock('$app/navigation');
   vi.doUnmock('$lib/api/repos');
@@ -43,6 +44,52 @@ describe('DashboardSidebar', () => {
         .getByRole('link', { name: /source-lab private/i })
         .getAttribute('href'),
     ).toBe('/alice/source-lab');
+  });
+
+  it('renders every repository entry in the populated state', async () => {
+    const secondRepository = {
+      ...repository,
+      id: '33333333-3333-4333-8333-333333333333',
+      slug: 'lore-notes',
+      visibility: 'public',
+    };
+    const view = render(DashboardSidebar, {
+      repositories: [repository, secondRepository],
+      username: 'alice',
+    });
+
+    await waitFor(() =>
+      expect(
+        view.getByRole('link', { name: /lore-notes public/i }),
+      ).toBeTruthy(),
+    );
+
+    expect(
+      view
+        .getByRole('link', { name: /lore-notes public/i })
+        .getAttribute('href'),
+    ).toBe('/alice/lore-notes');
+  });
+
+  it('uses each repository owner when building populated links', async () => {
+    // Given a repository owned by someone other than the signed-in user.
+    const otherRepository = {
+      ...repository,
+      owner: 'bob',
+      slug: 'shared-lore',
+    };
+    const view = render(DashboardSidebar, {
+      repositories: [otherRepository],
+      username: 'alice',
+    });
+
+    // When the populated repository state is rendered.
+    const link = await view.findByRole('link', {
+      name: /shared-lore private/i,
+    });
+
+    // Then the repository link preserves its owner and slug.
+    expect(link.getAttribute('href')).toBe('/bob/shared-lore');
   });
 
   it('renders a loading indicator while repositories are being fetched', async () => {

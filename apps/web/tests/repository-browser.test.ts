@@ -142,4 +142,44 @@ describe('RepositoryBrowser', () => {
     await waitFor(() => expect(window.location.search).toBe('?file=README.md'));
     expect(window.history.state).toEqual({});
   });
+
+  it('restores a file view from the URL location', async () => {
+    window.history.replaceState({}, '', '/?path=docs&file=README.md');
+    fetchFile.mockResolvedValue(file('# Restored', 'README.md'));
+    const RepositoryBrowser = await importRepositoryBrowser();
+
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1 });
+
+    expect(fetchFile).toHaveBeenCalledWith('repo-1', 'README.md');
+    expect(await screen.findByText('# Restored')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'docs' })).toBeTruthy();
+  });
+
+  it('renders file errors and supports non-Error rejection values', async () => {
+    fetchTree.mockResolvedValue(tree([{ path: 'README.md', kind: 'file' }]));
+    fetchFile.mockRejectedValue('offline');
+    const RepositoryBrowser = await importRepositoryBrowser();
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1 });
+    await fireEvent.click(
+      await screen.findByRole('button', { name: /README\.md/i }),
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Failed to load file',
+    );
+  });
+
+  it('renders binary file content as unavailable', async () => {
+    fetchTree.mockResolvedValue(tree([{ path: 'image.bin', kind: 'file' }]));
+    fetchFile.mockResolvedValue({ ...file('', 'image.bin'), is_binary: true });
+    const RepositoryBrowser = await importRepositoryBrowser();
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1 });
+    await fireEvent.click(
+      await screen.findByRole('button', { name: /image\.bin/i }),
+    );
+    expect(
+      await screen.findByText(
+        'Binary file cannot be displayed in the browser.',
+      ),
+    ).toBeTruthy();
+  });
 });

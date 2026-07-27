@@ -168,6 +168,11 @@ describe('searchRepositories', () => {
 
     expect(frozen.length).toBe(before);
   });
+
+  it('returns all repositories when query is empty', () => {
+    const results = searchRepositories(showcaseRepositories, '');
+    expect(results.length).toBe(showcaseRepositories.length);
+  });
 });
 
 // ---------------------------------------------------------------------------

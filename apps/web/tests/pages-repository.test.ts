@@ -37,6 +37,8 @@ const fetchRepositoryMock = vi.fn();
 const fetchHistoryMock = vi.fn();
 const fetchReadmeMock = vi.fn();
 const fetchTreeMock = vi.fn();
+const goto = vi.fn();
+let currentAuthState = { status: 'authenticated', isAuthenticated: true };
 let mocksInstalled = false;
 
 const loadPage = async (
@@ -45,6 +47,7 @@ const loadPage = async (
   fetchReadme: ReturnType<typeof vi.fn>,
   fetchTree: ReturnType<typeof vi.fn>,
 ) => {
+  currentAuthState = { status: 'authenticated', isAuthenticated: true };
   fetchRepositoryMock.mockImplementation(fetchRepositoryByOwnerAndSlug);
   fetchHistoryMock.mockImplementation(fetchHistory);
   fetchReadmeMock.mockImplementation(fetchReadme);
@@ -56,12 +59,19 @@ const loadPage = async (
     return render(RepositoryPage);
   }
 
-  vi.doMock('$app/navigation', () => ({ goto: vi.fn() }));
+  vi.doMock('$app/navigation', () => ({ goto }));
   vi.doMock('$app/state', () => ({
     page: { params: { username: 'alice', reponame: 'demo-repository' } },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
-    authState: { status: 'authenticated', isAuthenticated: true },
+    authState: {
+      get status() {
+        return currentAuthState.status;
+      },
+      get isAuthenticated() {
+        return currentAuthState.isAuthenticated;
+      },
+    },
     initialiseAuth: vi.fn(),
   }));
   vi.doMock('$lib/api/repos', () => ({
@@ -82,6 +92,25 @@ const loadPage = async (
 };
 
 describe('repository page', () => {
+  it('redirects anonymous visitors to sign-in', async () => {
+    await loadPage(
+      vi.fn().mockResolvedValue(repository('pending')),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+    );
+    currentAuthState = { status: 'anonymous', isAuthenticated: false };
+    cleanup();
+    const { default: RepositoryPage } = await import(
+      '../src/routes/[username]/[reponame]/+page.svelte'
+    );
+    render(RepositoryPage);
+
+    await vi.waitFor(() =>
+      expect(goto).toHaveBeenCalledWith('/sign-in', { replaceState: true }),
+    );
+  });
+
   it('shows a loading indicator while repository data is fetched', async () => {
     let resolveRepository: (value: Repository) => void = () => undefined;
     const repositoryRequest = new Promise<Repository>((resolve) => {
@@ -173,5 +202,41 @@ describe('repository page', () => {
       ),
     ).toBeTruthy();
     expect(view.getByText('Provisioning failed')).toBeTruthy();
+  });
+
+  it('warns when history fails but README succeeds', async () => {
+    const view = await loadPage(
+      vi.fn().mockResolvedValue(repository('active')),
+      vi.fn().mockRejectedValue(new Error('history unavailable')),
+      vi.fn().mockResolvedValue({ content: '# Readme', path: 'README.md' }),
+      vi.fn().mockResolvedValue({ entries: [], revision: 'revision-1' }),
+    );
+
+    expect((await view.findByRole('alert')).textContent).toContain(
+      'Repository history could not be loaded.',
+    );
+    expect(view.getByText('# Readme')).toBeTruthy();
+  });
+
+  it('suppresses expected README absence but warns for other README errors', async () => {
+    const expectedAbsence = await loadPage(
+      vi.fn().mockResolvedValue(repository('active')),
+      vi.fn().mockResolvedValue({ entries: [], revision: 'revision-1' }),
+      vi.fn().mockRejectedValue(new Error('README 404 not found')),
+      vi.fn().mockResolvedValue({ entries: [], revision: 'revision-1' }),
+    );
+    await expectedAbsence.findByRole('heading', { name: 'demo-repository' });
+    expect(expectedAbsence.queryByRole('alert')).toBeNull();
+
+    cleanup();
+    const unexpected = await loadPage(
+      vi.fn().mockResolvedValue(repository('active')),
+      vi.fn().mockResolvedValue({ entries: [], revision: 'revision-1' }),
+      vi.fn().mockRejectedValue(new Error('README server unavailable')),
+      vi.fn().mockResolvedValue({ entries: [], revision: 'revision-1' }),
+    );
+    expect((await unexpected.findByRole('alert')).textContent).toContain(
+      'README could not be loaded.',
+    );
   });
 });
