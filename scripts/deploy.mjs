@@ -82,6 +82,7 @@ async function deploy() {
   await run('rsync', [
     '-avz', '--delete',
     '-e', 'ssh -o StrictHostKeyChecking=accept-new',
+    "--exclude=ThirdParty/lore-rust-library/target/",
     'Cargo.toml',
     'Cargo.lock',
     'Dockerfile',
