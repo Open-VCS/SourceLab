@@ -5846,10 +5846,12 @@ dependencies = [
 name = "sourcelab-lore-integration"
 version = "0.1.0"
 dependencies = [
+ "sea-orm",
  "serde",
  "serde_json",
  "sourcelab-database",
  "sourcelab-domain",
+ "sourcelab-migration",
  "tempfile",
  "thiserror 2.0.19",
  "tokio",

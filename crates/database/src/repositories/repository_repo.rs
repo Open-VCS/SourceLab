@@ -452,3 +452,304 @@ impl<'a> RepositoryRepository<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Database, DatabaseConfig};
+
+    async fn create_test_db() -> Database {
+        let config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(),
+            max_connections: 1,
+            min_connections: 1,
+            ..Default::default()
+        };
+        let db = Database::new(config).await.unwrap();
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection()).await.unwrap();
+        db
+    }
+
+    async fn seed_org_project(db: &Database) -> (sourcelab_domain::OrganisationId, ProjectId, UserId) {
+        let user_repo = crate::UserRepository::new(db.connection());
+        let user = user_repo.create("repo_owner", "owner@test.com", "hash").await.unwrap();
+        let org_repo = crate::OrganisationRepository::new(db.connection());
+        let org = org_repo.create("repo-org", "Repo Org").await.unwrap();
+        let proj_repo = crate::ProjectRepository::new(db.connection());
+        let proj = proj_repo.create(org.id, "repo-proj", "Repo Proj").await.unwrap();
+        (org.id, proj.id, user.id)
+    }
+
+    fn make_storage_id() -> RepositoryStorageId {
+        RepositoryStorageId::new()
+    }
+
+    #[tokio::test]
+    async fn test_create_repository() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let storage_id = make_storage_id();
+        let r = repo.create(proj_id, storage_id, user_id, "owner", "my-repo", RepositoryVisibility::Private).await.unwrap();
+        assert_eq!(r.slug, "my-repo");
+        assert_eq!(r.owner_id, user_id);
+        assert_eq!(r.visibility, RepositoryVisibility::Private);
+        assert_eq!(r.provisioning_state, RepositoryProvisioningState::Provisioning);
+        assert!(r.lore_repository_id.is_none());
+        assert!(r.lore_remote_name.contains("/"));
+    }
+
+    #[tokio::test]
+    async fn test_find_by_id() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let storage_id = make_storage_id();
+        let r = repo.create(proj_id, storage_id, user_id, "o", "find-by-id", RepositoryVisibility::Public).await.unwrap();
+        let found = repo.find_by_id(r.id).await.unwrap().unwrap();
+        assert_eq!(found.id, r.id);
+        assert_eq!(found.slug, "find-by-id");
+    }
+
+    #[tokio::test]
+    async fn test_find_by_id_not_found() {
+        let db = create_test_db().await;
+        let repo = RepositoryRepository::new(db.connection());
+        let result = repo.find_by_id(RepositoryId::new()).await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_find_by_storage_id() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let storage_id = make_storage_id();
+        repo.create(proj_id, storage_id, user_id, "o", "by-sid", RepositoryVisibility::Private).await.unwrap();
+        let found = repo.find_by_storage_id(storage_id).await.unwrap().unwrap();
+        assert_eq!(found.slug, "by-sid");
+    }
+
+    #[tokio::test]
+    async fn test_find_by_project_and_slug() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let storage_id = make_storage_id();
+        repo.create(proj_id, storage_id, user_id, "o", "slug-test", RepositoryVisibility::Private).await.unwrap();
+        let found = repo.find_by_project_and_slug(proj_id, "slug-test").await.unwrap().unwrap();
+        assert_eq!(found.slug, "slug-test");
+    }
+
+    #[tokio::test]
+    async fn test_list_by_project() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        repo.create(proj_id, make_storage_id(), user_id, "o", "r1", RepositoryVisibility::Private).await.unwrap();
+        repo.create(proj_id, make_storage_id(), user_id, "o", "r2", RepositoryVisibility::Private).await.unwrap();
+        let list = repo.list_by_project(proj_id).await.unwrap();
+        assert_eq!(list.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_update_repository() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "o", "old", RepositoryVisibility::Private).await.unwrap();
+        let updated = repo.update(r.id, "new-slug", RepositoryVisibility::Public).await.unwrap();
+        assert_eq!(updated.slug, "new-slug");
+        assert_eq!(updated.visibility, RepositoryVisibility::Public);
+    }
+
+    #[tokio::test]
+    async fn test_delete_repository() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "o", "del", RepositoryVisibility::Private).await.unwrap();
+        repo.delete(r.id).await.unwrap();
+        let found = repo.find_by_id(r.id).await.unwrap();
+        assert!(found.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_delete_repository_not_found() {
+        let db = create_test_db().await;
+        let repo = RepositoryRepository::new(db.connection());
+        let result = repo.delete(RepositoryId::new()).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_count_by_project() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        assert_eq!(repo.count_by_project(proj_id).await.unwrap(), 0);
+        repo.create(proj_id, make_storage_id(), user_id, "o", "c1", RepositoryVisibility::Private).await.unwrap();
+        assert_eq!(repo.count_by_project(proj_id).await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_find_by_lore_remote_name() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "owner", "lore-test", RepositoryVisibility::Private).await.unwrap();
+        let found = repo.find_by_lore_remote_name(&r.lore_remote_name).await.unwrap().unwrap();
+        assert_eq!(found.id, r.id);
+    }
+
+    #[tokio::test]
+    async fn test_find_by_lore_remote_name_not_found() {
+        let db = create_test_db().await;
+        let repo = RepositoryRepository::new(db.connection());
+        let result = repo.find_by_lore_remote_name("nonexistent/nonexistent").await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_find_by_lore_repository_id() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "o", "lore-id-test", RepositoryVisibility::Private).await.unwrap();
+        let lore_id = LoreRepositoryId::new("test-lore-id".to_string());
+        repo.set_lore_repository_id(r.id, lore_id.clone()).await.unwrap();
+        let found = repo.find_by_lore_repository_id("test-lore-id").await.unwrap().unwrap();
+        assert_eq!(found.id, r.id);
+    }
+
+    #[tokio::test]
+    async fn test_transition_provisioning_state() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "o", "trans", RepositoryVisibility::Private).await.unwrap();
+        let r = repo.transition_provisioning_state(r.id, RepositoryProvisioningState::Provisioning, RepositoryProvisioningState::Active).await.unwrap();
+        assert_eq!(r.provisioning_state, RepositoryProvisioningState::Active);
+    }
+
+    #[tokio::test]
+    async fn test_transition_provisioning_state_conflict() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "o", "trans-conflict", RepositoryVisibility::Private).await.unwrap();
+        // Wrong from-state should fail
+        let result = repo.transition_provisioning_state(r.id, RepositoryProvisioningState::Active, RepositoryProvisioningState::Failed).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_set_lore_repository_id() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "o", "set-lore", RepositoryVisibility::Private).await.unwrap();
+        let lore_id = LoreRepositoryId::new("my-lore-id".to_string());
+        let r = repo.set_lore_repository_id(r.id, lore_id.clone()).await.unwrap();
+        assert_eq!(r.lore_repository_id, Some(lore_id));
+        assert_eq!(r.provisioning_state, RepositoryProvisioningState::Active);
+    }
+
+    #[tokio::test]
+    async fn test_set_lore_repository_id_wrong_state() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "o", "wrong-state", RepositoryVisibility::Private).await.unwrap();
+        // Transition to active first
+        let r = repo.transition_provisioning_state(r.id, RepositoryProvisioningState::Provisioning, RepositoryProvisioningState::Active).await.unwrap();
+        // Now setting lore id from active should fail
+        let lore_id = LoreRepositoryId::new("oops".to_string());
+        let result = repo.set_lore_repository_id(r.id, lore_id).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_add_and_list_collaborators() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "o", "collab", RepositoryVisibility::Private).await.unwrap();
+        let collab_user_repo = crate::UserRepository::new(db.connection());
+        let collab_user = collab_user_repo.create("collab", "collab@test.com", "hash").await.unwrap();
+        let c = repo.add_collaborator(r.id, collab_user.id, CollaboratorRole::Write).await.unwrap();
+        assert_eq!(c.repository_id, r.id);
+        assert_eq!(c.role, CollaboratorRole::Write);
+        let list = repo.list_collaborators(r.id).await.unwrap();
+        assert_eq!(list.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_add_collaborator_duplicate() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "o", "dup-collab", RepositoryVisibility::Private).await.unwrap();
+        let collab_user = crate::UserRepository::new(db.connection()).create("dup", "dup@test.com", "hash").await.unwrap();
+        repo.add_collaborator(r.id, collab_user.id, CollaboratorRole::Read).await.unwrap();
+        let result = repo.add_collaborator(r.id, collab_user.id, CollaboratorRole::Admin).await;
+        assert!(result.is_err());
+        assert!(matches!(result.unwrap_err(), DbError::Conflict(_)));
+    }
+
+    #[tokio::test]
+    async fn test_remove_collaborator() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "o", "rm-collab", RepositoryVisibility::Private).await.unwrap();
+        let collab_user = crate::UserRepository::new(db.connection()).create("rm", "rm@test.com", "hash").await.unwrap();
+        repo.add_collaborator(r.id, collab_user.id, CollaboratorRole::Read).await.unwrap();
+        repo.remove_collaborator(r.id, collab_user.id).await.unwrap();
+        let list = repo.list_collaborators(r.id).await.unwrap();
+        assert_eq!(list.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_remove_collaborator_not_found() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "o", "missing-collab", RepositoryVisibility::Private).await.unwrap();
+        let result = repo.remove_collaborator(r.id, UserId::new()).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_has_collaborator_with_permission() {
+        let db = create_test_db().await;
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let repo = RepositoryRepository::new(db.connection());
+        let r = repo.create(proj_id, make_storage_id(), user_id, "o", "perm", RepositoryVisibility::Private).await.unwrap();
+        // Owner always has permission
+        let result = repo.has_collaborator_with_permission(r.id, user_id, CollaboratorRole::Admin).await.unwrap();
+        assert!(result);
+    }
+
+    #[tokio::test]
+    async fn test_has_collaborator_with_permission_no_repo() {
+        let db = create_test_db().await;
+        let repo = RepositoryRepository::new(db.connection());
+        let result = repo.has_collaborator_with_permission(RepositoryId::new(), UserId::new(), CollaboratorRole::Read).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_list_by_user() {
+        let db = create_test_db().await;
+        let (org_id, proj_id, user_id) = seed_org_project(&db).await;
+        // Add user as member of org
+        let membership_repo = crate::MembershipRepository::new(db.connection());
+        membership_repo.create(org_id, user_id, sourcelab_domain::MembershipRole::Developer).await.unwrap();
+        let repo = RepositoryRepository::new(db.connection());
+        repo.create(proj_id, make_storage_id(), user_id, "o", "user-repo", RepositoryVisibility::Private).await.unwrap();
+        let list = repo.list_by_user(user_id).await.unwrap();
+        assert_eq!(list.len(), 1);
+    }
+}

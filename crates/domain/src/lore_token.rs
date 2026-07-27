@@ -130,3 +130,174 @@ impl LoreToken {
         self.revoked_at.is_none() && self.expires_at > now
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lore_scope_read_as_str() {
+        assert_eq!(LoreScope::Read.as_str(), "lore:read");
+    }
+
+    #[test]
+    fn lore_scope_write_as_str() {
+        assert_eq!(LoreScope::Write.as_str(), "lore:write");
+    }
+
+    #[test]
+    fn lore_scope_set_from_requested_read() {
+        let set = LoreScopeSet::from_requested([LoreScope::Read]).unwrap();
+        assert_eq!(set.as_str(), "lore:read");
+    }
+
+    #[test]
+    fn lore_scope_set_from_requested_write() {
+        let set = LoreScopeSet::from_requested([LoreScope::Write]).unwrap();
+        assert_eq!(set.as_str(), "lore:read lore:write");
+    }
+
+    #[test]
+    fn lore_scope_set_from_requested_both() {
+        let set = LoreScopeSet::from_requested([LoreScope::Read, LoreScope::Write]).unwrap();
+        assert!(set.contains(LoreScope::Write));
+        assert_eq!(set.as_str(), "lore:read lore:write");
+    }
+
+    #[test]
+    fn lore_scope_set_from_requested_empty_rejected() {
+        let scopes: [LoreScope; 0] = [];
+        assert!(LoreScopeSet::from_requested(scopes).is_err());
+    }
+
+    #[test]
+    fn lore_scope_set_parse_read() {
+        let set = LoreScopeSet::parse("lore:read").unwrap();
+        assert_eq!(set.as_str(), "lore:read");
+    }
+
+    #[test]
+    fn lore_scope_set_parse_both() {
+        let set = LoreScopeSet::parse("lore:read lore:write").unwrap();
+        assert!(set.contains(LoreScope::Write));
+    }
+
+    #[test]
+    fn lore_scope_set_parse_invalid() {
+        assert!(LoreScopeSet::parse("invalid").is_err());
+        assert!(LoreScopeSet::parse("").is_err());
+        assert!(LoreScopeSet::parse("lore:write lore:read").is_err());
+    }
+
+    #[test]
+    fn lore_scope_set_contains_read() {
+        let set = LoreScopeSet::from_requested([LoreScope::Read]).unwrap();
+        assert!(set.contains(LoreScope::Read));
+        assert!(!set.contains(LoreScope::Write));
+    }
+
+    #[test]
+    fn lore_scope_set_contains_write() {
+        let set = LoreScopeSet::from_requested([LoreScope::Write]).unwrap();
+        assert!(set.contains(LoreScope::Read));
+        assert!(set.contains(LoreScope::Write));
+    }
+
+    #[test]
+    fn lore_scope_set_contains_str() {
+        let set = LoreScopeSet::from_requested([LoreScope::Read]).unwrap();
+        assert!(set.contains_str("lore:read"));
+        assert!(!set.contains_str("lore:write"));
+        assert!(!set.contains_str("unknown"));
+    }
+
+    #[test]
+    fn lore_scope_set_contains_str_write() {
+        let set = LoreScopeSet::from_requested([LoreScope::Write]).unwrap();
+        assert!(set.contains_str("lore:read"));
+        assert!(set.contains_str("lore:write"));
+    }
+
+    #[test]
+    fn lore_scope_set_values_read_only() {
+        let set = LoreScopeSet::from_requested([LoreScope::Read]).unwrap();
+        let vals = set.values();
+        assert_eq!(vals, vec![LoreScope::Read]);
+    }
+
+    #[test]
+    fn lore_scope_set_values_write_includes_read() {
+        let set = LoreScopeSet::from_requested([LoreScope::Write]).unwrap();
+        let vals = set.values();
+        assert_eq!(vals, vec![LoreScope::Read, LoreScope::Write]);
+    }
+
+    #[test]
+    fn lore_token_is_active_when_not_expired_and_not_revoked() {
+        let now = Utc::now();
+        let token = LoreToken {
+            id: crate::LoreTokenId::new(),
+            user_id: crate::UserId::new(),
+            name: "dev-token".to_string(),
+            jti: "jti-123".to_string(),
+            scopes: LoreScopeSet::from_requested([LoreScope::Read]).unwrap(),
+            created_at: now,
+            expires_at: now + chrono::Duration::hours(1),
+            revoked_at: None,
+            last_used_at: None,
+        };
+        assert!(token.is_active_at(now));
+    }
+
+    #[test]
+    fn lore_token_is_inactive_when_expired() {
+        let now = Utc::now();
+        let token = LoreToken {
+            id: crate::LoreTokenId::new(),
+            user_id: crate::UserId::new(),
+            name: "expired-token".to_string(),
+            jti: "jti-expired".to_string(),
+            scopes: LoreScopeSet::from_requested([LoreScope::Read]).unwrap(),
+            created_at: now - chrono::Duration::hours(2),
+            expires_at: now - chrono::Duration::hours(1),
+            revoked_at: None,
+            last_used_at: None,
+        };
+        assert!(!token.is_active_at(now));
+    }
+
+    #[test]
+    fn lore_token_is_inactive_when_revoked() {
+        let now = Utc::now();
+        let token = LoreToken {
+            id: crate::LoreTokenId::new(),
+            user_id: crate::UserId::new(),
+            name: "revoked-token".to_string(),
+            jti: "jti-revoked".to_string(),
+            scopes: LoreScopeSet::from_requested([LoreScope::Read]).unwrap(),
+            created_at: now,
+            expires_at: now + chrono::Duration::hours(1),
+            revoked_at: Some(now),
+            last_used_at: None,
+        };
+        assert!(!token.is_active_at(now));
+    }
+
+    #[test]
+    fn lore_token_with_last_used() {
+        let now = Utc::now();
+        let token = LoreToken {
+            id: crate::LoreTokenId::new(),
+            user_id: crate::UserId::new(),
+            name: "used-token".to_string(),
+            jti: "jti-used".to_string(),
+            scopes: LoreScopeSet::from_requested([LoreScope::Write]).unwrap(),
+            created_at: now - chrono::Duration::days(7),
+            expires_at: now + chrono::Duration::days(30),
+            revoked_at: None,
+            last_used_at: Some(now - chrono::Duration::days(1)),
+        };
+        assert!(token.is_active_at(now));
+        assert_eq!(token.name, "used-token");
+    }
+}

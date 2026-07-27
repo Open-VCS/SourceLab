@@ -80,3 +80,152 @@ impl LoreVersionInfo {
         (self.major, self.minor, self.patch) >= (min.major, min.minor, min.patch)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_full_version() {
+        let v = LoreVersionInfo::parse("lore 0.8.5+312").unwrap();
+        assert_eq!(v.full_version, "lore 0.8.5+312");
+        assert_eq!(v.major, 0);
+        assert_eq!(v.minor, 8);
+        assert_eq!(v.patch, 5);
+        assert_eq!(v.build, Some(312));
+    }
+
+    #[test]
+    fn parse_minimal_version() {
+        let v = LoreVersionInfo::parse("0.8.5").unwrap();
+        assert_eq!(v.major, 0);
+        assert_eq!(v.minor, 8);
+        assert_eq!(v.patch, 5);
+        assert_eq!(v.build, None);
+    }
+
+    #[test]
+    fn parse_with_build_number() {
+        let v = LoreVersionInfo::parse("1.2.3+456").unwrap();
+        assert_eq!(v.major, 1);
+        assert_eq!(v.minor, 2);
+        assert_eq!(v.patch, 3);
+        assert_eq!(v.build, Some(456));
+    }
+
+    #[test]
+    fn parse_no_prefix() {
+        let v = LoreVersionInfo::parse("1.2.3").unwrap();
+        assert!(!v.full_version.starts_with("lore "));
+        assert_eq!(v.major, 1);
+        assert_eq!(v.minor, 2);
+        assert_eq!(v.patch, 3);
+        assert_eq!(v.build, None);
+    }
+
+    #[test]
+    fn parse_0_0_0() {
+        let v = LoreVersionInfo::parse("0.0.0").unwrap();
+        assert_eq!(v.major, 0);
+        assert_eq!(v.minor, 0);
+        assert_eq!(v.patch, 0);
+    }
+
+    #[test]
+    fn parse_major_minor_only() {
+        let v = LoreVersionInfo::parse("1.2").unwrap();
+        assert_eq!(v.major, 1);
+        assert_eq!(v.minor, 2);
+        assert_eq!(v.patch, 0);
+    }
+
+    #[test]
+    fn parse_invalid_empty_string() {
+        assert!(LoreVersionInfo::parse("").is_err());
+    }
+
+    #[test]
+    fn parse_invalid_garbage() {
+        assert!(LoreVersionInfo::parse("not-a-version").is_err());
+    }
+
+    #[test]
+    fn parse_invalid_no_dot() {
+        assert!(LoreVersionInfo::parse("123").is_err());
+    }
+
+    #[test]
+    fn parse_very_long_invalid_string() {
+        // Very long but structurally invalid version
+        let long = "lore ".to_string() + &"a.".repeat(100) + "b";
+        assert!(LoreVersionInfo::parse(&long).is_err());
+    }
+
+    #[test]
+    fn is_compatible_equal() {
+        let v = LoreVersionInfo::parse("0.8.5").unwrap();
+        assert!(v.is_compatible("0.8.5"));
+    }
+
+    #[test]
+    fn is_compatible_newer() {
+        let v = LoreVersionInfo::parse("0.9.0").unwrap();
+        assert!(v.is_compatible("0.8.5"));
+    }
+
+    #[test]
+    fn is_compatible_older() {
+        let v = LoreVersionInfo::parse("0.8.4").unwrap();
+        assert!(!v.is_compatible("0.8.5"));
+    }
+
+    #[test]
+    fn is_compatible_invalid_minimum() {
+        let v = LoreVersionInfo::parse("0.8.5").unwrap();
+        assert!(!v.is_compatible("not-a-version"));
+    }
+
+    #[test]
+    fn parse_version_with_leading_newline() {
+        let v = LoreVersionInfo::parse("\nlore 0.8.5+312\n").unwrap();
+        assert_eq!(v.major, 0);
+        assert_eq!(v.build, Some(312));
+    }
+
+    #[test]
+    fn parse_version_with_trailing_spaces() {
+        let v = LoreVersionInfo::parse("  lore 0.8.5+312  ").unwrap();
+        assert_eq!(v.major, 0);
+    }
+
+    #[test]
+    fn parse_invalid_build_number() {
+        assert!(LoreVersionInfo::parse("0.8.5+abc").is_err());
+    }
+
+    #[test]
+    fn parse_invalid_major() {
+        assert!(LoreVersionInfo::parse("abc.8.5").is_err());
+    }
+
+    #[test]
+    fn parse_version_with_extra_parts() {
+        let v = LoreVersionInfo::parse("0.8.5.extra").unwrap();
+        assert_eq!(v.major, 0);
+        assert_eq!(v.minor, 8);
+        assert_eq!(v.patch, 5);
+    }
+
+    #[test]
+    fn is_compatible_major_version_difference() {
+        let v = LoreVersionInfo::parse("1.0.0").unwrap();
+        assert!(v.is_compatible("0.8.5"));
+        assert!(!v.is_compatible("2.0.0"));
+    }
+
+    #[test]
+    fn is_compatible_empty_string() {
+        let v = LoreVersionInfo::parse("0.8.5").unwrap();
+        assert!(!v.is_compatible(""));
+    }
+}

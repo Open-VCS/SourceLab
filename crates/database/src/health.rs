@@ -95,3 +95,56 @@ impl Database {
         Ok((0, last))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{Database, DatabaseConfig};
+
+    async fn create_test_db() -> Database {
+        let config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(),
+            max_connections: 1,
+            min_connections: 1,
+            ..Default::default()
+        };
+        let db = Database::new(config).await.unwrap();
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection()).await.unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn test_health_check_connected() {
+        let db = create_test_db().await;
+        let health = db.health_check().await.unwrap();
+        assert!(health.connected);
+        assert_eq!(health.backend, "sqlite");
+        assert_eq!(health.pool_size, Some(1));
+    }
+
+    #[tokio::test]
+    async fn test_health_check_reports_migrations() {
+        let db = create_test_db().await;
+        let health = db.health_check().await.unwrap();
+        assert!(health.connected);
+        assert!(!health.migration_state.is_empty());
+        assert_eq!(health.backend, "sqlite");
+    }
+
+    #[tokio::test]
+    async fn test_health_check_no_migrations() {
+        // Without running migrations, health should still report connected
+        let config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(),
+            max_connections: 1,
+            min_connections: 1,
+            ..Default::default()
+        };
+        let db = Database::new(config).await.unwrap();
+        db.apply_sqlite_pragmas().await.unwrap();
+        let health = db.health_check().await.unwrap();
+        assert!(health.connected);
+        // Without seaql_migrations table, the count stays 0
+        assert_eq!(health.applied_migrations, 0);
+    }
+}

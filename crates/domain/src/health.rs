@@ -98,3 +98,113 @@ impl std::fmt::Display for LoreStatus {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn health_status_display_healthy() {
+        assert_eq!(HealthStatus::Healthy.to_string(), "healthy");
+    }
+
+    #[test]
+    fn health_status_display_degraded() {
+        assert_eq!(HealthStatus::Degraded.to_string(), "degraded");
+    }
+
+    #[test]
+    fn health_status_display_unhealthy() {
+        assert_eq!(HealthStatus::Unhealthy.to_string(), "unhealthy");
+    }
+
+    #[test]
+    fn component_status_display() {
+        assert_eq!(format!("{:?}", ComponentStatus::Ready), "Ready");
+        assert_eq!(format!("{:?}", ComponentStatus::NotReady), "NotReady");
+    }
+
+    #[test]
+    fn lore_status_display() {
+        assert_eq!(LoreStatus::Available.to_string(), "available");
+        assert_eq!(LoreStatus::Blocked.to_string(), "blocked");
+        assert_eq!(LoreStatus::NotConfigured.to_string(), "not_configured");
+    }
+
+    #[test]
+    fn health_response_construction() {
+        let resp = HealthResponse {
+            status: HealthStatus::Healthy,
+            version: "1.0.0".to_string(),
+        };
+        assert_eq!(resp.status, HealthStatus::Healthy);
+        assert_eq!(resp.version, "1.0.0");
+    }
+
+    #[test]
+    fn component_health_construction() {
+        let ch = ComponentHealth {
+            name: "database".to_string(),
+            status: ComponentStatus::Ready,
+            message: None,
+        };
+        assert_eq!(ch.name, "database");
+        assert_eq!(ch.status, ComponentStatus::Ready);
+        assert!(ch.message.is_none());
+
+        let ch_with_msg = ComponentHealth {
+            name: "lore".to_string(),
+            status: ComponentStatus::NotReady,
+            message: Some("not configured".to_string()),
+        };
+        assert_eq!(ch_with_msg.message.unwrap(), "not configured");
+    }
+
+    #[test]
+    fn readiness_response_construction() {
+        let resp = ReadinessResponse {
+            status: HealthStatus::Degraded,
+            version: "1.0.0".to_string(),
+            components: vec![
+                ComponentHealth {
+                    name: "db".to_string(),
+                    status: ComponentStatus::Ready,
+                    message: None,
+                },
+            ],
+        };
+        assert_eq!(resp.status, HealthStatus::Degraded);
+        assert_eq!(resp.components.len(), 1);
+    }
+
+    #[test]
+    fn diagnostics_response_construction() {
+        let resp = DiagnosticsResponse {
+            version: "1.0.0".to_string(),
+            database: DatabaseDiagnostics {
+                backend: "sqlite".to_string(),
+                migration_state: "up-to-date".to_string(),
+                pool_size: Some(5),
+            },
+            lore_integration: LoreDiagnostics {
+                status: LoreStatus::Blocked,
+                message: "pending extraction".to_string(),
+            },
+        };
+        assert_eq!(resp.version, "1.0.0");
+        assert_eq!(resp.database.backend, "sqlite");
+        assert_eq!(resp.database.pool_size, Some(5));
+        assert_eq!(resp.lore_integration.status, LoreStatus::Blocked);
+    }
+
+    #[test]
+    fn database_diagnostics_no_pool_size() {
+        let dd = DatabaseDiagnostics {
+            backend: "postgres".to_string(),
+            migration_state: "pending".to_string(),
+            pool_size: None,
+        };
+        assert_eq!(dd.backend, "postgres");
+        assert!(dd.pool_size.is_none());
+    }
+}

@@ -182,3 +182,158 @@ impl<'a> IssueRepository<'a> {
         Ok(all_issues)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Database, DatabaseConfig};
+
+    async fn create_test_db() -> Database {
+        let config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(),
+            max_connections: 1,
+            min_connections: 1,
+            ..Default::default()
+        };
+        let db = Database::new(config).await.unwrap();
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection()).await.unwrap();
+        db
+    }
+
+    async fn seed_repo(db: &Database) -> (RepositoryId, UserId) {
+        let user_repo = crate::UserRepository::new(db.connection());
+        let user = user_repo.create("issue_user", "issue@test.com", "hash").await.unwrap();
+        let org_repo = crate::OrganisationRepository::new(db.connection());
+        let org = org_repo.create("issue-org", "Issue Org").await.unwrap();
+        let proj_repo = crate::ProjectRepository::new(db.connection());
+        let proj = proj_repo.create(org.id, "issue-proj", "Issue Proj").await.unwrap();
+        let repo_repo = crate::RepositoryRepository::new(db.connection());
+        let storage_id = sourcelab_domain::RepositoryStorageId::new();
+        let r = repo_repo.create(proj.id, storage_id, user.id, "owner", "issues-repo", sourcelab_domain::RepositoryVisibility::Private).await.unwrap();
+        (r.id, user.id)
+    }
+
+    #[tokio::test]
+    async fn test_create_issue() {
+        let db = create_test_db().await;
+        let (repo_id, user_id) = seed_repo(&db).await;
+        let repo = IssueRepository::new(db.connection());
+        let issue = repo.create(repo_id, user_id, "Test Title", "Test body").await.unwrap();
+        assert_eq!(issue.title, "Test Title");
+        assert_eq!(issue.body, "Test body");
+        assert_eq!(issue.state, IssueState::Open);
+    }
+
+    #[tokio::test]
+    async fn test_find_by_id() {
+        let db = create_test_db().await;
+        let (repo_id, user_id) = seed_repo(&db).await;
+        let repo = IssueRepository::new(db.connection());
+        let issue = repo.create(repo_id, user_id, "Title", "Body").await.unwrap();
+        let found = repo.find_by_id(issue.id).await.unwrap().unwrap();
+        assert_eq!(found.title, "Title");
+    }
+
+    #[tokio::test]
+    async fn test_find_by_id_not_found() {
+        let db = create_test_db().await;
+        let repo = IssueRepository::new(db.connection());
+        let result = repo.find_by_id(IssueId::new()).await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_list_by_repository() {
+        let db = create_test_db().await;
+        let (repo_id, user_id) = seed_repo(&db).await;
+        let repo = IssueRepository::new(db.connection());
+        repo.create(repo_id, user_id, "A", "Body A").await.unwrap();
+        repo.create(repo_id, user_id, "B", "Body B").await.unwrap();
+        let list = repo.list_by_repository(repo_id).await.unwrap();
+        assert_eq!(list.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_list_by_repository_and_state() {
+        let db = create_test_db().await;
+        let (repo_id, user_id) = seed_repo(&db).await;
+        let repo = IssueRepository::new(db.connection());
+        let open = repo.create(repo_id, user_id, "Open", "Body").await.unwrap();
+        repo.close(open.id).await.unwrap();
+        let open_list = repo.list_by_repository_and_state(repo_id, IssueState::Open).await.unwrap();
+        let closed_list = repo.list_by_repository_and_state(repo_id, IssueState::Closed).await.unwrap();
+        assert_eq!(open_list.len(), 0);
+        assert_eq!(closed_list.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_update_issue() {
+        let db = create_test_db().await;
+        let (repo_id, user_id) = seed_repo(&db).await;
+        let repo = IssueRepository::new(db.connection());
+        let issue = repo.create(repo_id, user_id, "Old", "Old body").await.unwrap();
+        let updated = repo.update(issue.id, "New", "New body", IssueState::Closed).await.unwrap();
+        assert_eq!(updated.title, "New");
+        assert_eq!(updated.state, IssueState::Closed);
+    }
+
+    #[tokio::test]
+    async fn test_close_issue() {
+        let db = create_test_db().await;
+        let (repo_id, user_id) = seed_repo(&db).await;
+        let repo = IssueRepository::new(db.connection());
+        let issue = repo.create(repo_id, user_id, "Close Me", "Body").await.unwrap();
+        let closed = repo.close(issue.id).await.unwrap();
+        assert_eq!(closed.state, IssueState::Closed);
+        assert!(closed.closed_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn test_close_issue_not_found() {
+        let db = create_test_db().await;
+        let repo = IssueRepository::new(db.connection());
+        let result = repo.close(IssueId::new()).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_delete_issue() {
+        let db = create_test_db().await;
+        let (repo_id, user_id) = seed_repo(&db).await;
+        let repo = IssueRepository::new(db.connection());
+        let issue = repo.create(repo_id, user_id, "Del", "Body").await.unwrap();
+        repo.delete(issue.id).await.unwrap();
+        let found = repo.find_by_id(issue.id).await.unwrap();
+        assert!(found.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_delete_issue_not_found() {
+        let db = create_test_db().await;
+        let repo = IssueRepository::new(db.connection());
+        let result = repo.delete(IssueId::new()).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_count_by_repository() {
+        let db = create_test_db().await;
+        let (repo_id, user_id) = seed_repo(&db).await;
+        let repo = IssueRepository::new(db.connection());
+        assert_eq!(repo.count_by_repository(repo_id).await.unwrap(), 0);
+        repo.create(repo_id, user_id, "C1", "B1").await.unwrap();
+        assert_eq!(repo.count_by_repository(repo_id).await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_count_open_by_repository() {
+        let db = create_test_db().await;
+        let (repo_id, user_id) = seed_repo(&db).await;
+        let repo = IssueRepository::new(db.connection());
+        let i = repo.create(repo_id, user_id, "C", "B").await.unwrap();
+        assert_eq!(repo.count_open_by_repository(repo_id).await.unwrap(), 1);
+        repo.close(i.id).await.unwrap();
+        assert_eq!(repo.count_open_by_repository(repo_id).await.unwrap(), 0);
+    }
+}

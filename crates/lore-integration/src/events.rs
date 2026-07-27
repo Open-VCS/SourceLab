@@ -173,3 +173,265 @@ impl ParsedEvents {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_complete_event() -> &'static str {
+        r#"{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}"#
+    }
+
+    fn sample_failed_event() -> &'static str {
+        r#"{"tagName":"complete","data":{"status":1,"error":{"errorCode":1,"message":"repository not found"}}}"#
+    }
+
+    fn sample_repository_create_event() -> &'static str {
+        r#"{"tagName":"repositoryCreate","data":{"id":"repo-123","name":"test-repo","path":"/workspace/test-repo"}}"#
+    }
+
+    fn sample_state_dump_event() -> &'static str {
+        r#"{"tagName":"repositoryStateDump","data":{"revisionNumber":42,"revision":"abc123","treeHash":"def456","treeSize":100}}"#
+    }
+
+    fn sample_history_entry() -> &'static str {
+        r#"{"tagName":"revisionHistoryEntry","data":{"revision":"rev1","revisionNumber":1,"parent":[]}}"#
+    }
+
+    fn sample_commit_revision_event() -> &'static str {
+        r#"{"tagName":"revisionCommitRevision","data":{"repository":"repo","branch":"main","revision":"abc123","revisionNumber":42,"parent":"parent123"}}"#
+    }
+
+    fn sample_log_error() -> &'static str {
+        r#"{"tagName":"log","data":{"level":"error","message":"something went wrong"}}"#
+    }
+
+    fn sample_verify_end_event() -> &'static str {
+        r#"{"tagName":"repositoryVerifyStateEnd","data":{"healedStagedState":"repaired"}}"#
+    }
+
+    fn sample_history_event() -> &'static str {
+        r#"{"tagName":"revisionHistory","data":{"repository":"repo","branch":"main"}}"#
+    }
+
+    #[test]
+    fn parse_empty_stdout() {
+        let parsed = ParsedEvents::from_stdout("");
+        assert!(parsed.events.is_empty());
+        assert!(parsed.command_complete().is_none());
+    }
+
+    #[test]
+    fn parse_whitespace_only() {
+        let parsed = ParsedEvents::from_stdout("  \n  \n  ");
+        assert!(parsed.events.is_empty());
+    }
+
+    #[test]
+    fn parse_single_complete_event() {
+        let input = sample_complete_event();
+        let parsed = ParsedEvents::from_stdout(input);
+        assert_eq!(parsed.events.len(), 1);
+        let complete = parsed.command_complete().unwrap();
+        assert_eq!(complete.status, 0);
+    }
+
+    #[test]
+    fn command_complete_not_found() {
+        let input = sample_repository_create_event();
+        let parsed = ParsedEvents::from_stdout(input);
+        assert!(parsed.command_complete().is_none());
+    }
+
+    #[test]
+    fn last_complete_with_multiple_events() {
+        let input = format!(
+            "{}\n{}\n{}",
+            sample_repository_create_event(),
+            sample_state_dump_event(),
+            sample_complete_event()
+        );
+        let parsed = ParsedEvents::from_stdout(&input);
+        let first = parsed.command_complete().unwrap();
+        let last = parsed.last_complete().unwrap();
+        assert_eq!(first.status, last.status);
+    }
+
+    #[test]
+    fn is_success_true() {
+        let parsed = ParsedEvents::from_stdout(sample_complete_event());
+        assert!(parsed.is_success(0));
+    }
+
+    #[test]
+    fn is_success_false_bad_exit_code() {
+        let parsed = ParsedEvents::from_stdout(sample_complete_event());
+        assert!(!parsed.is_success(1));
+    }
+
+    #[test]
+    fn is_success_false_no_complete() {
+        let parsed = ParsedEvents::from_stdout(sample_repository_create_event());
+        assert!(!parsed.is_success(0));
+    }
+
+    #[test]
+    fn is_success_false_bad_status() {
+        let parsed = ParsedEvents::from_stdout(sample_failed_event());
+        assert!(!parsed.is_success(1));
+    }
+
+    #[test]
+    fn event_as_found() {
+        let parsed = ParsedEvents::from_stdout(sample_repository_create_event());
+        let data: RepositoryCreateData = parsed.event_as("repositoryCreate").unwrap();
+        assert_eq!(data.id, "repo-123");
+    }
+
+    #[test]
+    fn event_as_not_found() {
+        let parsed = ParsedEvents::from_stdout(sample_complete_event());
+        let data: Option<RepositoryCreateData> = parsed.event_as("repositoryCreate");
+        assert!(data.is_none());
+    }
+
+    #[test]
+    fn events_with_tag() {
+        let input = format!("{}\n{}", sample_log_error(), sample_log_error());
+        let parsed = ParsedEvents::from_stdout(&input);
+        let logs = parsed.events_with_tag("log");
+        assert_eq!(logs.len(), 2);
+    }
+
+    #[test]
+    fn error_logs_filters_correctly() {
+        let input = format!("{}\n{}", sample_log_error(), sample_complete_event());
+        let parsed = ParsedEvents::from_stdout(&input);
+        let errors = parsed.error_logs();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0], "something went wrong");
+    }
+
+    #[test]
+    fn error_logs_no_errors() {
+        let parsed = ParsedEvents::from_stdout(sample_complete_event());
+        assert!(parsed.error_logs().is_empty());
+    }
+
+    #[test]
+    fn error_logs_non_error_level_ignored() {
+        let input = r#"{"tagName":"log","data":{"level":"info","message":"info message"}}"#;
+        let parsed = ParsedEvents::from_stdout(input);
+        assert!(parsed.error_logs().is_empty());
+    }
+
+    #[test]
+    fn error_logs_missing_level_ignored() {
+        let input = r#"{"tagName":"log","data":{"message":"no level"}}"#;
+        let parsed = ParsedEvents::from_stdout(input);
+        assert!(parsed.error_logs().is_empty());
+    }
+
+    #[test]
+    fn invalid_ndjson_lines_are_skipped() {
+        let input = format!("{}\nnot valid json\n{}", sample_complete_event(), sample_complete_event());
+        let parsed = ParsedEvents::from_stdout(&input);
+        assert_eq!(parsed.events.len(), 2);
+    }
+
+    #[test]
+    fn deserialize_complete_error() {
+        let input = r#"{"tagName":"complete","data":{"status":1,"error":{"errorCode":404,"message":"Not Found"}}}"#;
+        let parsed = ParsedEvents::from_stdout(input);
+        let complete = parsed.command_complete().unwrap();
+        assert_eq!(complete.status, 1);
+        assert_eq!(complete.error.error_code, 404);
+        assert_eq!(complete.error.message, "Not Found");
+    }
+
+    #[test]
+    fn deserialize_repository_create() {
+        let parsed = ParsedEvents::from_stdout(sample_repository_create_event());
+        let data: RepositoryCreateData = parsed.event_as("repositoryCreate").unwrap();
+        assert_eq!(data.id, "repo-123");
+        assert_eq!(data.name, "test-repo");
+    }
+
+    #[test]
+    fn deserialize_state_dump() {
+        let parsed = ParsedEvents::from_stdout(sample_state_dump_event());
+        let data: RepositoryStateDumpData = parsed.event_as("repositoryStateDump").unwrap();
+        assert_eq!(data.revision_number, 42);
+        assert_eq!(data.revision, "abc123");
+    }
+
+    #[test]
+    fn deserialize_state_dump_node() {
+        let input = r#"{"tagName":"repositoryStateDumpNode","data":{"name":"file.txt","id":1,"parent":0,"sibling":0,"mode":33188,"size":1024,"flags":0,"typeData":"file"}}"#;
+        let parsed = ParsedEvents::from_stdout(input);
+        let data: RepositoryStateDumpNodeData = parsed.event_as("repositoryStateDumpNode").unwrap();
+        assert_eq!(data.name, "file.txt");
+        assert_eq!(data.mode, 33188);
+    }
+
+    #[test]
+    fn deserialize_history_entry() {
+        let parsed = ParsedEvents::from_stdout(sample_history_entry());
+        let data: RevisionHistoryEntryData = parsed.event_as("revisionHistoryEntry").unwrap();
+        assert_eq!(data.revision, "rev1");
+        assert!(data.parent.is_empty());
+    }
+
+    #[test]
+    fn deserialize_commit_revision() {
+        let parsed = ParsedEvents::from_stdout(sample_commit_revision_event());
+        let data: RevisionCommitRevisionData = parsed.event_as("revisionCommitRevision").unwrap();
+        assert_eq!(data.revision, "abc123");
+        assert_eq!(data.revision_number, 42);
+    }
+
+    #[test]
+    fn deserialize_verify_end() {
+        let parsed = ParsedEvents::from_stdout(sample_verify_end_event());
+        let data: RepositoryVerifyStateEndData = parsed.event_as("repositoryVerifyStateEnd").unwrap();
+        assert_eq!(data.healed_staged_state, "repaired");
+    }
+
+    #[test]
+    fn deserialize_revision_history() {
+        let parsed = ParsedEvents::from_stdout(sample_history_event());
+        let data: RevisionHistoryData = parsed.event_as("revisionHistory").unwrap();
+        assert_eq!(data.repository, "repo");
+        assert_eq!(data.branch, "main");
+    }
+
+    #[test]
+    fn parse_multiple_events() {
+        let input = format!("{}\n{}\n{}", sample_complete_event(), sample_repository_create_event(), sample_state_dump_event());
+        let parsed = ParsedEvents::from_stdout(&input);
+        assert_eq!(parsed.events.len(), 3);
+    }
+
+    #[test]
+    fn multiple_complete_events() {
+        let input = format!("{}\n{}", sample_complete_event(), sample_failed_event());
+        let parsed = ParsedEvents::from_stdout(&input);
+        let first = parsed.command_complete().unwrap();
+        assert_eq!(first.status, 0);
+        let last = parsed.last_complete().unwrap();
+        assert_eq!(last.status, 1);
+    }
+
+    #[test]
+    fn events_with_tag_no_match() {
+        let parsed = ParsedEvents::from_stdout(sample_complete_event());
+        let logs = parsed.events_with_tag("nonexistent");
+        assert!(logs.is_empty());
+    }
+
+    #[test]
+    fn empty_events_has_no_error_logs() {
+        let parsed = ParsedEvents::from_stdout("");
+        assert!(parsed.error_logs().is_empty());
+    }
+}

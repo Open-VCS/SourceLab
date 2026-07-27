@@ -226,3 +226,23 @@ impl LoreCliAdapter {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::dump_args;
+    use sourcelab_domain::lore::{LoreRevisionId, RevisionSelector};
+
+    #[test]
+    fn dump_args_for_branch() {
+        let selector = RevisionSelector::Branch("main".to_string());
+        let args = dump_args(&selector);
+        assert_eq!(args, vec!["repository", "dump"]);
+    }
+
+    #[test]
+    fn dump_args_for_revision() {
+        let selector = RevisionSelector::Revision(LoreRevisionId::new("abc123".to_string()));
+        let args = dump_args(&selector);
+        assert_eq!(args, vec!["repository", "dump", "--revision", "abc123"]);
+    }
+}

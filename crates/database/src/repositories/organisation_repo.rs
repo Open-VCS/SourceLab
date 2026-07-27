@@ -109,3 +109,121 @@ impl<'a> OrganisationRepository<'a> {
         Ok(count)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Database, DatabaseConfig};
+
+    async fn create_test_db() -> Database {
+        let config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(),
+            max_connections: 1,
+            min_connections: 1,
+            ..Default::default()
+        };
+        let db = Database::new(config).await.unwrap();
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection()).await.unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn test_create_organisation() {
+        let db = create_test_db().await;
+        let repo = OrganisationRepository::new(db.connection());
+        let org = repo.create("acme", "Acme Corp").await.unwrap();
+        assert_eq!(org.slug, "acme");
+        assert_eq!(org.name, "Acme Corp");
+    }
+
+    #[tokio::test]
+    async fn test_find_by_id() {
+        let db = create_test_db().await;
+        let repo = OrganisationRepository::new(db.connection());
+        let org = repo.create("beta", "Beta Inc").await.unwrap();
+        let found = repo.find_by_id(org.id).await.unwrap().unwrap();
+        assert_eq!(found.slug, "beta");
+    }
+
+    #[tokio::test]
+    async fn test_find_by_id_not_found() {
+        let db = create_test_db().await;
+        let repo = OrganisationRepository::new(db.connection());
+        let result = repo.find_by_id(OrganisationId::new()).await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_find_by_slug() {
+        let db = create_test_db().await;
+        let repo = OrganisationRepository::new(db.connection());
+        repo.create("gamma", "Gamma LLC").await.unwrap();
+        let found = repo.find_by_slug("gamma").await.unwrap().unwrap();
+        assert_eq!(found.name, "Gamma LLC");
+    }
+
+    #[tokio::test]
+    async fn test_find_by_slug_not_found() {
+        let db = create_test_db().await;
+        let repo = OrganisationRepository::new(db.connection());
+        let result = repo.find_by_slug("nonexistent").await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_list_organisations() {
+        let db = create_test_db().await;
+        let repo = OrganisationRepository::new(db.connection());
+        repo.create("a", "A").await.unwrap();
+        repo.create("b", "B").await.unwrap();
+        let list = repo.list().await.unwrap();
+        assert_eq!(list.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_update_organisation() {
+        let db = create_test_db().await;
+        let repo = OrganisationRepository::new(db.connection());
+        let org = repo.create("old", "Old Name").await.unwrap();
+        let updated = repo.update(org.id, "new", "New Name").await.unwrap();
+        assert_eq!(updated.slug, "new");
+        assert_eq!(updated.name, "New Name");
+    }
+
+    #[tokio::test]
+    async fn test_update_organisation_not_found() {
+        let db = create_test_db().await;
+        let repo = OrganisationRepository::new(db.connection());
+        let result = repo.update(OrganisationId::new(), "x", "X").await;
+        assert!(result.is_err());
+        assert!(matches!(result.unwrap_err(), DbError::NotFound(_)));
+    }
+
+    #[tokio::test]
+    async fn test_delete_organisation() {
+        let db = create_test_db().await;
+        let repo = OrganisationRepository::new(db.connection());
+        let org = repo.create("tmp", "Tmp").await.unwrap();
+        repo.delete(org.id).await.unwrap();
+        let found = repo.find_by_id(org.id).await.unwrap();
+        assert!(found.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_delete_organisation_not_found() {
+        let db = create_test_db().await;
+        let repo = OrganisationRepository::new(db.connection());
+        let result = repo.delete(OrganisationId::new()).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_count_organisations() {
+        let db = create_test_db().await;
+        let repo = OrganisationRepository::new(db.connection());
+        assert_eq!(repo.count().await.unwrap(), 0);
+        repo.create("x", "X").await.unwrap();
+        assert_eq!(repo.count().await.unwrap(), 1);
+    }
+}

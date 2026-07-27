@@ -113,4 +113,63 @@ mod tests {
         let url = config.remote_url("testuser/test-repo");
         assert_eq!(url, "lore://127.0.0.1:41035/testuser/test-repo");
     }
+
+    #[test]
+    fn test_default_config_creation() {
+        let config = LoreCliConfig::new(PathBuf::from("/usr/bin/lore"));
+        assert_eq!(config.binary_path, PathBuf::from("/usr/bin/lore"));
+        assert_eq!(config.minimum_version, "0.8.5");
+        assert_eq!(config.max_concurrent_ops, 4);
+        assert_eq!(config.server_host, "127.0.0.1");
+        assert_eq!(config.server_port, 41337);
+        assert_eq!(config.sync_freshness, Some(Duration::from_secs(30)));
+    }
+
+    #[test]
+    fn test_workspace_path() {
+        let mut config = LoreCliConfig::new(PathBuf::from("/usr/bin/lore"));
+        config.workspace_root = PathBuf::from("/data/workspaces");
+        let path = config.workspace_path("abc-123");
+        assert_eq!(path, PathBuf::from("/data/workspaces/abc-123"));
+    }
+
+    #[test]
+    fn test_remote_url_default_port() {
+        let config = LoreCliConfig::new(PathBuf::from("/usr/bin/lore"));
+        let url = config.remote_url("testuser/test-repo");
+        assert_eq!(url, "lore://127.0.0.1:41337/testuser/test-repo");
+    }
+
+    #[test]
+    fn test_remote_url_custom_host() {
+        let mut config = LoreCliConfig::new(PathBuf::from("/usr/bin/lore"));
+        config.server_host = "10.0.0.1".to_string();
+        let url = config.remote_url("testuser/test-repo");
+        assert_eq!(url, "lore://10.0.0.1:41337/testuser/test-repo");
+    }
+
+    #[test]
+    fn test_custom_timeouts() {
+        let mut config = LoreCliConfig::new(PathBuf::from("/usr/bin/lore"));
+        config.operation_timeout = Duration::from_secs(60);
+        config.create_timeout = Duration::from_secs(120);
+        config.verify_timeout = Duration::from_secs(300);
+        assert_eq!(config.operation_timeout.as_secs(), 60);
+        assert_eq!(config.create_timeout.as_secs(), 120);
+        assert_eq!(config.verify_timeout.as_secs(), 300);
+    }
+
+    #[test]
+    fn test_sync_freshness_none() {
+        let mut config = LoreCliConfig::new(PathBuf::from("/usr/bin/lore"));
+        config.sync_freshness = None;
+        assert!(config.sync_freshness.is_none());
+    }
+
+    #[test]
+    fn test_max_output_bytes() {
+        let config = LoreCliConfig::new(PathBuf::from("/usr/bin/lore"));
+        assert_eq!(config.max_output_bytes, 16 * 1024 * 1024);
+    }
+
 }

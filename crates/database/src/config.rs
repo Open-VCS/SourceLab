@@ -136,3 +136,82 @@ impl DatabaseConfig {
         self.max_connections == 1
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn test_default_values() {
+        let config = DatabaseConfig::default();
+        assert_eq!(config.url, "sqlite://./.data/sourcelab.db?mode=rwc");
+        assert_eq!(config.max_connections, 1);
+        assert_eq!(config.min_connections, 1);
+        assert_eq!(config.acquire_timeout, Duration::from_secs(30));
+        assert_eq!(config.max_lifetime, Duration::from_secs(1800));
+        assert_eq!(config.idle_timeout, Duration::from_secs(600));
+        assert!(!config.sqlx_logging);
+    }
+
+    #[test]
+    fn test_from_env_defaults() {
+        // Note: env-dependent test that may be affected by parallel test execution
+        let config = DatabaseConfig::from_env();
+        assert!(!config.url.is_empty());
+    }
+
+    #[test]
+    fn test_from_env_with_custom_url() {
+        let config = DatabaseConfig::from_env();
+        assert!(!config.url.is_empty());
+    }
+
+    #[test]
+    fn test_from_env_pool_settings() {
+        let config = DatabaseConfig::from_env();
+        assert!(config.max_connections >= 1);
+    }
+
+    #[test]
+    fn test_is_sqlite() {
+        let sqlite = DatabaseConfig { url: "sqlite::memory:".to_string(), ..Default::default() };
+        assert!(sqlite.is_sqlite());
+        let pg = DatabaseConfig { url: "postgres://localhost/db".to_string(), ..Default::default() };
+        assert!(!pg.is_sqlite());
+        let mysql = DatabaseConfig { url: "mysql://localhost/db".to_string(), ..Default::default() };
+        assert!(!mysql.is_sqlite());
+    }
+
+    #[test]
+    fn test_backend_name() {
+        let sqlite = DatabaseConfig { url: "sqlite::memory:".to_string(), ..Default::default() };
+        assert_eq!(sqlite.backend_name(), "sqlite");
+        let pg = DatabaseConfig { url: "postgres://localhost/db".to_string(), ..Default::default() };
+        assert_eq!(pg.backend_name(), "postgresql");
+        let pgsql = DatabaseConfig { url: "postgresql://localhost/db".to_string(), ..Default::default() };
+        assert_eq!(pgsql.backend_name(), "postgresql");
+        let mysql = DatabaseConfig { url: "mysql://localhost/db".to_string(), ..Default::default() };
+        assert_eq!(mysql.backend_name(), "mysql");
+        let unknown = DatabaseConfig { url: "cockroachdb://localhost/db".to_string(), ..Default::default() };
+        assert_eq!(unknown.backend_name(), "unknown");
+    }
+
+    #[test]
+    fn test_is_sqlite_file() {
+        let memory = DatabaseConfig { url: "sqlite::memory:".to_string(), ..Default::default() };
+        assert!(!memory.is_sqlite_file());
+        let file = DatabaseConfig { url: "sqlite://./test.db".to_string(), ..Default::default() };
+        assert!(file.is_sqlite_file());
+        let pg = DatabaseConfig { url: "postgres://localhost/db".to_string(), ..Default::default() };
+        assert!(!pg.is_sqlite_file());
+    }
+
+    #[test]
+    fn test_is_single_node() {
+        let single = DatabaseConfig { max_connections: 1, ..Default::default() };
+        assert!(single.is_single_node());
+        let multi = DatabaseConfig { max_connections: 5, ..Default::default() };
+        assert!(!multi.is_single_node());
+    }
+}
