@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const goto = vi.fn(() => Promise.resolve());
@@ -37,6 +37,8 @@ const loadPage = async () => {
 };
 
 afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   vi.doUnmock('$app/navigation');
@@ -57,6 +59,26 @@ describe('preferences page', () => {
     ).toBeTruthy();
     expect(view.getByLabelText('Token name')).toBeTruthy();
     expect(view.getByRole('button', { name: 'Regenerate token' })).toBeTruthy();
+  });
+
+  it('loads tokens only once when the authenticated page rerenders', async () => {
+    // Given an authenticated page whose initial token request is pending.
+    let resolveTokens: (value: (typeof token)[]) => void = () => undefined;
+    listLoreTokens.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveTokens = resolve;
+        }),
+    );
+    const view = await loadPage();
+
+    // When the page rerenders before the first request completes.
+    await view.rerender({});
+    resolveTokens([]);
+
+    // Then the loaded guard prevents a duplicate request.
+    await waitFor(() => expect(listLoreTokens).toHaveBeenCalledOnce());
+    expect(view.getByText('No managed tokens yet.')).toBeTruthy();
   });
 
   it('creates a token and displays the returned token and refreshed list', async () => {
@@ -117,6 +139,87 @@ describe('preferences page', () => {
 
     expect((await view.findByRole('alert')).textContent).toContain(
       'Token service unavailable',
+    );
+  });
+
+  it('shows loading state, supports write scope, and copies a created token', async () => {
+    let resolveTokens: (value: (typeof token)[]) => void = () => undefined;
+    listLoreTokens.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveTokens = resolve;
+        }),
+    );
+    const view = await loadPage();
+    expect(view.getByText('Loading tokens…')).toBeTruthy();
+    resolveTokens([]);
+    await waitFor(() =>
+      expect(view.getByText('No managed tokens yet.')).toBeTruthy(),
+    );
+
+    listLoreTokens.mockResolvedValueOnce([]).mockResolvedValueOnce([token]);
+    createLoreToken.mockResolvedValue({ ...token, token: 'secret-token' });
+    await fireEvent.input(view.getByLabelText('Token name'), {
+      target: { value: '  ' },
+    });
+    await fireEvent.change(view.getByLabelText('Scope'), {
+      target: { value: 'lore:write' },
+    });
+    await fireEvent.submit(
+      view
+        .getByRole('button', { name: 'Regenerate token' })
+        .closest('form') as HTMLFormElement,
+    );
+    await waitFor(() =>
+      expect(createLoreToken).toHaveBeenCalledWith(
+        'Lore CLI token',
+        'lore:read lore:write',
+        90,
+      ),
+    );
+
+    const writeText = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    vi.useFakeTimers();
+    await fireEvent.click(
+      await view.findByRole('button', { name: 'Copy token' }),
+    );
+    await vi.runAllTicks();
+    expect(writeText).toHaveBeenCalledWith('secret-token');
+    expect(view.getByRole('button', { name: 'Copied' })).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(2400);
+    expect(view.getByRole('button', { name: 'Copy token' })).toBeTruthy();
+  });
+
+  it('shows create, revoke, and clipboard errors', async () => {
+    listLoreTokens.mockResolvedValue([token]);
+    createLoreToken.mockRejectedValue(new Error('create failed'));
+    revokeLoreToken.mockRejectedValue(new Error('revoke failed'));
+    const view = await loadPage();
+    const form = view
+      .getByRole('button', { name: 'Regenerate token' })
+      .closest('form');
+    if (!(form instanceof HTMLFormElement))
+      throw new Error('Token form was not rendered');
+    await fireEvent.submit(form);
+    expect((await view.findByRole('alert')).textContent).toContain(
+      'create failed',
+    );
+    await fireEvent.click(view.getByRole('button', { name: 'Revoke' }));
+    await waitFor(() =>
+      expect(view.getByRole('alert').textContent).toContain('revoke failed'),
+    );
+
+    createLoreToken.mockResolvedValue({ ...token, token: 'secret-token' });
+    listLoreTokens.mockResolvedValue([token]);
+    await fireEvent.submit(form);
+    await view.findByRole('button', { name: 'Copy token' });
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+    });
+    await fireEvent.click(view.getByRole('button', { name: 'Copy token' }));
+    await waitFor(() =>
+      expect(view.getByRole('alert').textContent).toContain('Unable to copy'),
     );
   });
 });

@@ -134,6 +134,9 @@ describe('dashboard page', () => {
     const view = render(DashboardPage);
 
     expect(view.getByText('Loading your dashboard…')).toBeTruthy();
+    expect(fetchUserRepos).not.toHaveBeenCalled();
+    expect(fetchUserIssues).not.toHaveBeenCalled();
+    expect(fetchUserPulls).not.toHaveBeenCalled();
   });
 
   it('redirects anonymous users to sign-in', async () => {
@@ -231,5 +234,45 @@ describe('dashboard page', () => {
     expect(
       view.getByText('No pull requests assigned to you yet.'),
     ).toBeTruthy();
+  });
+
+  it('shows independent loading states while activity requests are pending', async () => {
+    const pending = (): Promise<never> => new Promise(() => undefined);
+    const { DashboardPage } = await importDashboard({
+      authState: {
+        status: 'authenticated',
+        isAuthenticated: true,
+        isLoading: false,
+        user: { username: 'alice' },
+      },
+      repos: pending,
+      issues: pending,
+      pulls: pending,
+    });
+
+    const view = render(DashboardPage);
+    expect(await view.findByText('Loading pull requests…')).toBeTruthy();
+    expect(view.getByText('Loading issues…')).toBeTruthy();
+  });
+
+  it('uses fallback messages for non-Error API failures', async () => {
+    const { DashboardPage } = await importDashboard({
+      authState: {
+        status: 'authenticated',
+        isAuthenticated: true,
+        isLoading: false,
+        user: null,
+      },
+      repos: () => Promise.reject('repos offline'),
+      issues: () => Promise.reject('issues offline'),
+      pulls: () => Promise.reject('pulls offline'),
+    });
+
+    const view = render(DashboardPage);
+    await waitFor(() => expect(view.getAllByRole('alert')).toHaveLength(3));
+    expect(view.getByText('Unable to load repositories')).toBeTruthy();
+    expect(view.getByText('Unable to load issues')).toBeTruthy();
+    expect(view.getByText('Unable to load pull requests')).toBeTruthy();
+    expect(view.getByRole('heading', { name: /there!/i })).toBeTruthy();
   });
 });
