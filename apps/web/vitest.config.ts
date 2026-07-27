@@ -7,5 +7,13 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.test.ts'],
+    coverage: {
+      include: ['src/**'],
+      exclude: [
+        'src/lib/repositories/model.ts',
+        'src/routes/**/+page.ts',
+        'src/routes/**/+layout.ts',
+      ],
+    },
   },
 });
