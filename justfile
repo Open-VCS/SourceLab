@@ -55,3 +55,13 @@ fmt-check:
 # Private: biome format check
 _biome-check:
     npm --prefix apps/web run lint
+
+# Run cargo-llvm-cov coverage analysis
+coverage:
+	cargo llvm-cov --package sourcelab-domain --package sourcelab-database --package sourcelab-migration --package sourcelab-server --package sourcelab-auth --package sourcelab-lore-integration --package sourcelab-lore-lib --no-cfg-coverage --ignore-run-fail --ignore-filename-regex 'ThirdParty|entities|/main\.rs$|/migrator/m2026|/database/src/auth\.rs$'
+
+# Generate HTML coverage report from existing data
+coverage-report:
+	cargo llvm-cov report --html --output-dir target/coverage
+	cargo llvm-cov report --lcov --output-path target/coverage/lcov.info
+	@echo "Coverage report: target/coverage/html/index.html"
