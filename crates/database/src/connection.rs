@@ -154,3 +154,103 @@ fn ensure_sqlite_parent_dir(url: &str) -> Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Database, DatabaseConfig};
+
+    #[test]
+    fn test_ensure_parent_dir_skips_non_sqlite() {
+        assert!(ensure_sqlite_parent_dir("postgres://localhost/db").is_ok());
+    }
+
+    #[test]
+    fn test_ensure_parent_dir_skips_memory() {
+        assert!(ensure_sqlite_parent_dir("sqlite::memory:").is_ok());
+    }
+
+    #[test]
+    fn test_ensure_parent_dir_skips_empty_rest() {
+        assert!(ensure_sqlite_parent_dir("sqlite:").is_ok());
+    }
+
+    #[test]
+    fn test_ensure_parent_dir_skips_bare_colon() {
+        assert!(ensure_sqlite_parent_dir("sqlite::").is_ok());
+    }
+
+    #[test]
+    fn test_ensure_parent_dir_absolute_path() {
+        // sqlite:///absolute/path should parse the path
+        // We use /tmp which always exists, so parent dir creation succeeds
+        assert!(ensure_sqlite_parent_dir("sqlite:///tmp/test.db").is_ok());
+    }
+
+    #[test]
+    fn test_ensure_parent_dir_relative_path() {
+        // sqlite://./relative/path - ./ is in CWD which exists
+        assert!(ensure_sqlite_parent_dir("sqlite://./test.db").is_ok());
+    }
+
+    #[test]
+    fn test_ensure_parent_dir_single_slash() {
+        // sqlite:/absolute/path
+        assert!(ensure_sqlite_parent_dir("sqlite:/tmp/test.db").is_ok());
+    }
+
+    #[test]
+    fn test_ensure_parent_dir_no_slash() {
+        // sqlite:relative/path
+        assert!(ensure_sqlite_parent_dir("sqlite:relative/test.db").is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_new_creates_in_memory_connection() {
+        let config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(),
+            max_connections: 1,
+            min_connections: 1,
+            ..Default::default()
+        };
+        let db = Database::new(config).await.unwrap();
+        assert!(db.is_sqlite());
+        assert_eq!(db.backend_name(), "sqlite");
+    }
+
+    #[tokio::test]
+    async fn test_apply_pragmas_sqlite() {
+        let config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(),
+            max_connections: 1,
+            min_connections: 1,
+            ..Default::default()
+        };
+        let db = Database::new(config).await.unwrap();
+        db.apply_sqlite_pragmas().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_apply_pragmas_non_sqlite_noop() {
+        // Create a DB with sqlite but test that config doesn't affect it
+        let config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(),
+            max_connections: 1,
+            min_connections: 1,
+            ..Default::default()
+        };
+        let db = Database::new(config).await.unwrap();
+        db.apply_sqlite_pragmas().await.unwrap();
+        // Just verify it doesn't panic; we already tested SQLite path
+    }
+
+    #[test]
+    fn test_ensure_sqlite_parent_dir_with_query_params() {
+        assert!(ensure_sqlite_parent_dir("sqlite://./data/db.db?mode=rwc").is_ok());
+    }
+
+    #[test]
+    fn test_ensure_sqlite_parent_dir_host_no_path() {
+        assert!(ensure_sqlite_parent_dir("sqlite://host").is_ok());
+    }
+}

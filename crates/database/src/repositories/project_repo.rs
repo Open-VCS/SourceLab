@@ -140,3 +140,150 @@ impl<'a> ProjectRepository<'a> {
         Ok(count)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Database, DatabaseConfig};
+
+    async fn create_test_db() -> Database {
+        let config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(),
+            max_connections: 1,
+            min_connections: 1,
+            ..Default::default()
+        };
+        let db = Database::new(config).await.unwrap();
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection()).await.unwrap();
+        db
+    }
+
+    async fn seed_org(db: &Database) -> OrganisationId {
+        let repo = crate::OrganisationRepository::new(db.connection());
+        repo.create("proj-org", "Proj Org").await.unwrap().id
+    }
+
+    #[tokio::test]
+    async fn test_create_project() {
+        let db = create_test_db().await;
+        let org_id = seed_org(&db).await;
+        let repo = ProjectRepository::new(db.connection());
+        let project = repo.create(org_id, "my-project", "My Project").await.unwrap();
+        assert_eq!(project.slug, "my-project");
+        assert_eq!(project.name, "My Project");
+        assert_eq!(project.organisation_id, org_id);
+    }
+
+    #[tokio::test]
+    async fn test_find_by_id() {
+        let db = create_test_db().await;
+        let org_id = seed_org(&db).await;
+        let repo = ProjectRepository::new(db.connection());
+        let project = repo.create(org_id, "test", "Test").await.unwrap();
+        let found = repo.find_by_id(project.id).await.unwrap().unwrap();
+        assert_eq!(found.slug, "test");
+    }
+
+    #[tokio::test]
+    async fn test_find_by_id_not_found() {
+        let db = create_test_db().await;
+        let repo = ProjectRepository::new(db.connection());
+        let result = repo.find_by_id(ProjectId::new()).await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_find_by_org_and_slug() {
+        let db = create_test_db().await;
+        let org_id = seed_org(&db).await;
+        let repo = ProjectRepository::new(db.connection());
+        repo.create(org_id, "alpha", "Alpha").await.unwrap();
+        let found = repo.find_by_org_and_slug(org_id, "alpha").await.unwrap().unwrap();
+        assert_eq!(found.name, "Alpha");
+    }
+
+    #[tokio::test]
+    async fn test_find_by_org_and_slug_not_found() {
+        let db = create_test_db().await;
+        let org_id = seed_org(&db).await;
+        let repo = ProjectRepository::new(db.connection());
+        let result = repo.find_by_org_and_slug(org_id, "nonexistent").await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_list_by_organisation() {
+        let db = create_test_db().await;
+        let org_id = seed_org(&db).await;
+        let repo = ProjectRepository::new(db.connection());
+        repo.create(org_id, "a", "A").await.unwrap();
+        repo.create(org_id, "b", "B").await.unwrap();
+        let list = repo.list_by_organisation(org_id).await.unwrap();
+        assert_eq!(list.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_list_by_user() {
+        let db = create_test_db().await;
+        let org_id = seed_org(&db).await;
+        let user_repo = crate::UserRepository::new(db.connection());
+        let user = user_repo.create("user", "user@test.com", "hash").await.unwrap();
+        // Need a membership for the user to see the org
+        let membership_repo = crate::MembershipRepository::new(db.connection());
+        membership_repo.create(org_id, user.id, sourcelab_domain::MembershipRole::Developer).await.unwrap();
+        let repo = ProjectRepository::new(db.connection());
+        repo.create(org_id, "visible", "Visible").await.unwrap();
+        let list = repo.list_by_user(user.id).await.unwrap();
+        assert_eq!(list.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_update_project() {
+        let db = create_test_db().await;
+        let org_id = seed_org(&db).await;
+        let repo = ProjectRepository::new(db.connection());
+        let project = repo.create(org_id, "old", "Old").await.unwrap();
+        let updated = repo.update(project.id, "new", "New").await.unwrap();
+        assert_eq!(updated.slug, "new");
+        assert_eq!(updated.name, "New");
+    }
+
+    #[tokio::test]
+    async fn test_update_project_not_found() {
+        let db = create_test_db().await;
+        let repo = ProjectRepository::new(db.connection());
+        let result = repo.update(ProjectId::new(), "x", "X").await;
+        assert!(result.is_err());
+        assert!(matches!(result.unwrap_err(), DbError::NotFound(_)));
+    }
+
+    #[tokio::test]
+    async fn test_delete_project() {
+        let db = create_test_db().await;
+        let org_id = seed_org(&db).await;
+        let repo = ProjectRepository::new(db.connection());
+        let project = repo.create(org_id, "tmp", "Tmp").await.unwrap();
+        repo.delete(project.id).await.unwrap();
+        let found = repo.find_by_id(project.id).await.unwrap();
+        assert!(found.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_delete_project_not_found() {
+        let db = create_test_db().await;
+        let repo = ProjectRepository::new(db.connection());
+        let result = repo.delete(ProjectId::new()).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_count_by_organisation() {
+        let db = create_test_db().await;
+        let org_id = seed_org(&db).await;
+        let repo = ProjectRepository::new(db.connection());
+        assert_eq!(repo.count_by_organisation(org_id).await.unwrap(), 0);
+        repo.create(org_id, "p1", "P1").await.unwrap();
+        assert_eq!(repo.count_by_organisation(org_id).await.unwrap(), 1);
+    }
+}

@@ -42,3 +42,76 @@ pub struct IssueComment {
     pub body: String,
     pub created_at: DateTime<Utc>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CommentId, IssueId, RepositoryId, UserId};
+
+    #[test]
+    fn issue_state_open_is_not_closed() {
+        assert!(!IssueState::Open.is_closed());
+    }
+
+    #[test]
+    fn issue_state_closed_is_closed() {
+        assert!(IssueState::Closed.is_closed());
+    }
+
+    #[test]
+    fn issue_state_roundtrip() {
+        assert!(!IssueState::Open.is_closed());
+        assert!(IssueState::Closed.is_closed());
+    }
+
+    #[test]
+    fn issue_construction() {
+        let id = IssueId::new();
+        let repo_id = RepositoryId::new();
+        let author_id = UserId::new();
+        let now = Utc::now();
+        let issue = Issue {
+            id,
+            repository_id: repo_id,
+            author_id,
+            title: "Bug".to_string(),
+            body: "Something broke".to_string(),
+            state: IssueState::Open,
+            created_at: now,
+            closed_at: None,
+        };
+        assert_eq!(issue.title, "Bug");
+        assert_eq!(issue.state, IssueState::Open);
+        assert!(issue.closed_at.is_none());
+    }
+
+    #[test]
+    fn issue_with_closed_at() {
+        let now = Utc::now();
+        let issue = Issue {
+            id: IssueId::new(),
+            repository_id: RepositoryId::new(),
+            author_id: UserId::new(),
+            title: "Fixed".to_string(),
+            body: "Done".to_string(),
+            state: IssueState::Closed,
+            created_at: now,
+            closed_at: Some(now),
+        };
+        assert_eq!(issue.state, IssueState::Closed);
+        assert!(issue.closed_at.is_some());
+    }
+
+    #[test]
+    fn issue_comment_construction() {
+        let now = Utc::now();
+        let comment = IssueComment {
+            id: CommentId::new(),
+            issue_id: IssueId::new(),
+            author_id: UserId::new(),
+            body: "Nice work".to_string(),
+            created_at: now,
+        };
+        assert_eq!(comment.body, "Nice work");
+    }
+}

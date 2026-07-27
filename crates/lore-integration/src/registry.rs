@@ -75,3 +75,100 @@ impl Default for RepositoryRegistry {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sourcelab_domain::lore::{LoreRepositoryId, RepositoryHandle};
+    use std::path::PathBuf;
+
+    fn make_handle(id: &str) -> RepositoryHandle {
+        RepositoryHandle {
+            repository_id: LoreRepositoryId::new(id.to_string()),
+        }
+    }
+
+    #[tokio::test]
+    async fn new_registry_is_empty() {
+        let reg = RepositoryRegistry::new();
+        assert_eq!(reg.len().await, 0);
+        assert!(reg.is_empty().await);
+    }
+
+    #[tokio::test]
+    async fn register_and_resolve() {
+        let reg = RepositoryRegistry::new();
+        let handle = make_handle("test-id");
+        let path = PathBuf::from("/tmp/test");
+        reg.register(&handle, path.clone()).await;
+        let resolved = reg.resolve(&handle).await.unwrap();
+        assert_eq!(resolved, path);
+    }
+
+    #[tokio::test]
+    async fn resolve_unknown_handle_returns_error() {
+        let reg = RepositoryRegistry::new();
+        let handle = make_handle("unknown");
+        let err = reg.resolve(&handle).await.unwrap_err();
+        assert!(matches!(err, LoreIntegrationError::RepositoryNotFound));
+    }
+
+    #[tokio::test]
+    async fn unregister_removes_handle() {
+        let reg = RepositoryRegistry::new();
+        let handle = make_handle("test-id");
+        reg.register(&handle, PathBuf::from("/tmp/test")).await;
+        reg.unregister(&handle).await;
+        let err = reg.resolve(&handle).await.unwrap_err();
+        assert!(matches!(err, LoreIntegrationError::RepositoryNotFound));
+    }
+
+    #[tokio::test]
+    async fn len_after_register_and_unregister() {
+        let reg = RepositoryRegistry::new();
+        let h1 = make_handle("id1");
+        let h2 = make_handle("id2");
+        assert_eq!(reg.len().await, 0);
+        reg.register(&h1, PathBuf::from("/tmp/1")).await;
+        assert_eq!(reg.len().await, 1);
+        reg.register(&h2, PathBuf::from("/tmp/2")).await;
+        assert_eq!(reg.len().await, 2);
+        reg.unregister(&h1).await;
+        assert_eq!(reg.len().await, 1);
+    }
+
+    #[tokio::test]
+    async fn default_impl_is_empty() {
+        let reg = RepositoryRegistry::default();
+        assert!(reg.is_empty().await);
+    }
+
+    #[tokio::test]
+    async fn concurrent_access() {
+        let reg = RepositoryRegistry::new();
+        let mut handles = Vec::new();
+        for i in 0..10 {
+            let reg = reg.clone();
+            handles.push(tokio::spawn(async move {
+                let handle = make_handle(&format!("id-{i}"));
+                reg.register(&handle, PathBuf::from(format!("/tmp/{i}"))).await;
+                let resolved = reg.resolve(&handle).await.unwrap();
+                assert_eq!(resolved, PathBuf::from(format!("/tmp/{i}")));
+            }));
+        }
+        for h in handles {
+            h.await.unwrap();
+        }
+        assert_eq!(reg.len().await, 10);
+    }
+
+    #[tokio::test]
+    async fn register_overwrites_existing() {
+        let reg = RepositoryRegistry::new();
+        let handle = make_handle("test-id");
+        reg.register(&handle, PathBuf::from("/tmp/old")).await;
+        reg.register(&handle, PathBuf::from("/tmp/new")).await;
+        let resolved = reg.resolve(&handle).await.unwrap();
+        assert_eq!(resolved, PathBuf::from("/tmp/new"));
+    }
+}

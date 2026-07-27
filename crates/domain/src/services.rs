@@ -110,3 +110,134 @@ pub trait CommentService: Send + Sync {
     /// Delete a comment.
     async fn delete_comment(&self, id: CommentId) -> Result<(), DomainError>;
 }
+
+#[cfg(test)]
+mod tests {
+    /// Compile-time check that trait bounds are satisfiable.
+    ///
+    /// These structs implement the service traits with minimal bodies
+    /// to verify all trait methods have valid signatures.
+    use std::sync::Arc;
+    use async_trait::async_trait;
+    use crate::*;
+
+    struct MockRepoService;
+
+    #[async_trait]
+    impl super::RepositoryService for MockRepoService {
+        async fn create_repository(
+            &self,
+            _project_id: ProjectId,
+            _slug: &str,
+            _visibility: RepositoryVisibility,
+        ) -> std::result::Result<Repository, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn get_repository(&self, _id: RepositoryId) -> std::result::Result<Repository, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn list_repositories(
+            &self,
+            _project_id: ProjectId,
+            _params: PaginationParams,
+        ) -> std::result::Result<PaginatedResponse<Repository>, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn update_repository(
+            &self,
+            _id: RepositoryId,
+            _slug: &str,
+            _visibility: RepositoryVisibility,
+        ) -> std::result::Result<Repository, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn delete_repository(&self, _id: RepositoryId) -> std::result::Result<(), DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+    }
+
+    struct MockIssueService;
+
+    #[async_trait]
+    impl super::IssueService for MockIssueService {
+        async fn create_issue(
+            &self,
+            _repository_id: RepositoryId,
+            _author_id: UserId,
+            _title: &str,
+            _body: &str,
+        ) -> std::result::Result<Issue, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn get_issue(&self, _id: IssueId) -> std::result::Result<Issue, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn list_issues(
+            &self,
+            _repository_id: RepositoryId,
+            _params: IssueFilterParams,
+        ) -> std::result::Result<PaginatedResponse<Issue>, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn update_issue(
+            &self,
+            _id: IssueId,
+            _title: &str,
+            _body: &str,
+            _state: IssueState,
+        ) -> std::result::Result<Issue, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn close_issue(&self, _id: IssueId) -> std::result::Result<Issue, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn delete_issue(&self, _id: IssueId) -> std::result::Result<(), DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+    }
+
+    struct MockCommentService;
+
+    #[async_trait]
+    impl super::CommentService for MockCommentService {
+        async fn create_comment(
+            &self,
+            _issue_id: IssueId,
+            _author_id: UserId,
+            _body: &str,
+        ) -> std::result::Result<IssueComment, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn get_comment(&self, _id: CommentId) -> std::result::Result<IssueComment, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn list_comments(
+            &self,
+            _issue_id: IssueId,
+            _params: PaginationParams,
+        ) -> std::result::Result<PaginatedResponse<IssueComment>, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn update_comment(&self, _id: CommentId, _body: &str) -> std::result::Result<IssueComment, DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+        async fn delete_comment(&self, _id: CommentId) -> std::result::Result<(), DomainError> {
+            Err(DomainError::Internal("mock".to_string()))
+        }
+    }
+
+    #[test]
+    fn repository_service_trait_bounds_compile() {
+        let _svc: Arc<dyn super::RepositoryService> = Arc::new(MockRepoService);
+    }
+
+    #[test]
+    fn issue_service_trait_bounds_compile() {
+        let _svc: Arc<dyn super::IssueService> = Arc::new(MockIssueService);
+    }
+
+    #[test]
+    fn comment_service_trait_bounds_compile() {
+        let _svc: Arc<dyn super::CommentService> = Arc::new(MockCommentService);
+    }
+}

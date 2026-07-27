@@ -22,3 +22,38 @@ pub struct Session {
     pub expires_at: DateTime<Utc>,
     pub last_rotated_at: DateTime<Utc>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{SessionId, UserId};
+
+    #[test]
+    fn user_construction() {
+        let id = UserId::new();
+        let user = User {
+            id,
+            username: "alice".to_string(),
+            email: "alice@example.com".to_string(),
+            created_at: Utc::now(),
+        };
+        assert_eq!(user.id, id);
+        assert_eq!(user.username, "alice");
+        assert_eq!(user.email, "alice@example.com");
+    }
+
+    #[test]
+    fn session_construction() {
+        let now = Utc::now();
+        let session = Session {
+            id: SessionId::new(),
+            user_id: UserId::new(),
+            csrf_token: "token123".to_string(),
+            created_at: now,
+            expires_at: now,
+            last_rotated_at: now,
+        };
+        assert_eq!(session.csrf_token, "token123");
+        assert!(session.expires_at > now - chrono::Duration::seconds(1));
+    }
+}

@@ -1143,7 +1143,7 @@ mod tests {
         assert_eq!(parts.len(), 3, "JWT must have 3 parts");
         let payload = decode_base64url(parts[1]);
         let claims: serde_json::Value = serde_json::from_slice(&payload).unwrap();
-        assert_eq!(claims["aud"], "lore");
+        assert_eq!(claims["aud"], serde_json::json!(["lore", "localhost"]));
         assert_eq!(claims["scope"], "lore:read lore:write");
         assert!(claims.get("jti").is_some(), "JWT must have jti");
         assert_eq!(claims["username"], "tokenmaker");

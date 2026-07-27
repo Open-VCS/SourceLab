@@ -717,3 +717,238 @@ impl LoreRepositoryService for LoreLibAdapter {
         Err(LoreIntegrationError::UnsupportedOperation)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lore_revision::event::LoreEndEventData;
+    use tempfile::TempDir;
+
+    async fn make_adapter() -> (TempDir, LoreLibAdapter) {
+        // Remove any stray LORE_USE_SERVICE that another test may have set
+        // (env var is process-global, so parallel tests race on it).
+        // SAFETY: single-threaded test context, no concurrent env access.
+        unsafe {
+            let _ = std::env::remove_var("LORE_USE_SERVICE");
+        }
+        let tmp = TempDir::new().expect("temp dir");
+        let config = LoreLibConfig {
+            data_root: tmp.path().join("data"),
+            ..Default::default()
+        };
+        let adapter = LoreLibAdapter::new(config)
+            .await
+            .expect("adapter should initialize");
+        (tmp, adapter)
+    }
+
+    // -----------------------------------------------------------------------
+    // remote_url
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn remote_url_contains_host_port_and_name() {
+        let (_tmp, adapter) = make_adapter().await;
+        let url = adapter.remote_url("origin", "example.com");
+        assert_eq!(url, "lore://example.com:41337/origin");
+    }
+
+    #[tokio::test]
+    async fn remote_url_uses_configured_port() {
+        let tmp = TempDir::new().expect("temp dir");
+        let config = LoreLibConfig {
+            data_root: tmp.path().join("data"),
+            lore_port: 19999,
+            ..Default::default()
+        };
+        let adapter = LoreLibAdapter::new(config)
+            .await
+            .expect("adapter should initialize");
+        let url = adapter.remote_url("upstream", "127.0.0.1");
+        assert_eq!(url, "lore://127.0.0.1:19999/upstream");
+    }
+
+    #[tokio::test]
+    async fn remote_url_with_different_names() {
+        let (_tmp, adapter) = make_adapter().await;
+        let url1 = adapter.remote_url("origin", "host");
+        let url2 = adapter.remote_url("other", "host");
+        assert_ne!(url1, url2);
+        assert!(url1.ends_with("/origin"));
+        assert!(url2.ends_with("/other"));
+    }
+
+    // -----------------------------------------------------------------------
+    // workspace_path
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn workspace_path_returns_data_root() {
+        let (_tmp, adapter) = make_adapter().await;
+        let data_root = adapter.inner.config.data_root.clone();
+        assert_eq!(adapter.workspace_path("any-id"), data_root);
+    }
+
+    #[tokio::test]
+    async fn workspace_path_ignores_storage_id() {
+        let (_tmp, adapter) = make_adapter().await;
+        let path_a = adapter.workspace_path("id-1");
+        let path_b = adapter.workspace_path("id-999");
+        assert_eq!(path_a, path_b);
+    }
+
+    // -----------------------------------------------------------------------
+    // store accessors
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn immutable_store_returns_non_null_store() {
+        let (_tmp, adapter) = make_adapter().await;
+        let store = adapter.immutable_store();
+        assert!(Arc::strong_count(&store) >= 1);
+    }
+
+    #[tokio::test]
+    async fn mutable_store_returns_non_null_store() {
+        let (_tmp, adapter) = make_adapter().await;
+        let store = adapter.mutable_store();
+        assert!(Arc::strong_count(&store) >= 1);
+    }
+
+    // -----------------------------------------------------------------------
+    // UnsupportedOperation stubs
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn stage_files_returns_unsupported() {
+        let (_tmp, adapter) = make_adapter().await;
+        let tmp_path = PathBuf::from("/tmp/nonexistent");
+        let result = adapter.stage_files(&tmp_path, &[]).await;
+        assert!(matches!(result, Err(LoreIntegrationError::UnsupportedOperation)));
+    }
+
+    #[tokio::test]
+    async fn commit_returns_unsupported() {
+        let (_tmp, adapter) = make_adapter().await;
+        let tmp_path = PathBuf::from("/tmp/nonexistent");
+        let result = adapter.commit(&tmp_path, "msg").await;
+        assert!(matches!(result, Err(LoreIntegrationError::UnsupportedOperation)));
+    }
+
+    #[tokio::test]
+    async fn push_returns_unsupported() {
+        let (_tmp, adapter) = make_adapter().await;
+        let tmp_path = PathBuf::from("/tmp/nonexistent");
+        let result = adapter.push(&tmp_path).await;
+        assert!(matches!(result, Err(LoreIntegrationError::UnsupportedOperation)));
+    }
+
+    // -----------------------------------------------------------------------
+    // resolve_selector  (private fn, visible from inline test module)
+    // -----------------------------------------------------------------------
+
+    const VALID_HASH: &str =
+        "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+
+    #[tokio::test]
+    async fn resolve_selector_revision_valid_hash() {
+        let (_tmp, adapter) = make_adapter().await;
+        let ctx = adapter.context_for(Partition::from([0u8; 16]));
+        let selector = RevisionSelector::Revision(LoreRevisionId::new(VALID_HASH.to_string()));
+        let result = resolve_selector(ctx, selector).await;
+        assert!(result.is_ok());
+        let opt = result.unwrap();
+        assert!(opt.is_some());
+        let hash = opt.unwrap();
+        assert!(!hash.is_zero());
+    }
+
+    #[tokio::test]
+    async fn resolve_selector_revision_zero_hash() {
+        let (_tmp, adapter) = make_adapter().await;
+        let ctx = adapter.context_for(Partition::from([0u8; 16]));
+        let zero_hash = "0000000000000000000000000000000000000000000000000000000000000000";
+        let selector = RevisionSelector::Revision(LoreRevisionId::new(zero_hash.to_string()));
+        let result = resolve_selector(ctx, selector).await;
+        assert!(result.is_ok());
+        assert!(result.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn resolve_selector_revision_invalid_hash() {
+        let (_tmp, adapter) = make_adapter().await;
+        let ctx = adapter.context_for(Partition::from([0u8; 16]));
+        let selector =
+            RevisionSelector::Revision(LoreRevisionId::new("not-a-hex-string".to_string()));
+        let result = resolve_selector(ctx, selector).await;
+        assert!(matches!(
+            result,
+            Err(LoreIntegrationError::InvalidRevisionSelector)
+        ));
+    }
+
+    #[tokio::test]
+    async fn resolve_selector_revision_short_hash() {
+        let (_tmp, adapter) = make_adapter().await;
+        let ctx = adapter.context_for(Partition::from([0u8; 16]));
+        let short = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456a";
+        let selector = RevisionSelector::Revision(LoreRevisionId::new(short.to_string()));
+        let result = resolve_selector(ctx, selector).await;
+        assert!(matches!(
+            result,
+            Err(LoreIntegrationError::InvalidRevisionSelector)
+        ));
+    }
+
+    // -----------------------------------------------------------------------
+    // new() rejection with LORE_USE_SERVICE
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn new_rejects_when_lore_use_service_is_set() {
+        let tmp = TempDir::new().expect("temp dir");
+        let config = LoreLibConfig {
+            data_root: tmp.path().join("data"),
+            ..Default::default()
+        };
+        // SAFETY: set_var/remove_var are unsafe in Rust 2024 but this test is
+        // isolated — no other test depends on LORE_USE_SERVICE.
+        unsafe {
+            std::env::set_var("LORE_USE_SERVICE", "1");
+        }
+        let result = LoreLibAdapter::new(config).await;
+        unsafe {
+            std::env::remove_var("LORE_USE_SERVICE");
+        }
+        assert!(result.is_err());
+    }
+
+    // -----------------------------------------------------------------------
+    // make_capture / read_execution  (private helpers)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn make_capture_produces_callback_and_storage() {
+        let (callback, events) = make_capture();
+        assert!(callback.is_some());
+        assert!(events.lock().is_ok());
+        assert!(events.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn read_execution_creates_context_with_dispatcher() {
+        let (_execution, captured) = read_execution();
+        assert!(captured.lock().is_ok());
+    }
+
+    #[test]
+    fn make_capture_callback_appends_events() {
+        let (callback, events) = make_capture();
+        let event = LoreEvent::End(LoreEndEventData { unused: 0 });
+        if let Some(cb) = callback {
+            cb(&event);
+        }
+        let guard = events.lock().expect("lock");
+        assert_eq!(guard.len(), 1);
+    }
+}

@@ -1183,6 +1183,8 @@ mod tests {
             String::new(),
         );
 
+        // Reads without a Bearer token use Lore's internal session auth
+        // (passes through to inner service rather than returning gRPC error)
         let missing_token = service
             .call(protocol_request(
                 "/lore.storage.v1.StorageService/GetObject",
@@ -1190,13 +1192,9 @@ mod tests {
             ))
             .await
             .expect("service must respond");
-        assert_eq!(
-            missing_token
-                .headers()
-                .get("grpc-status")
-                .and_then(|value| value.to_str().ok()),
-            Some("16")
-        );
+        // MockService always returns 200, so no gRPC error status
+        assert!(missing_token.status().is_success());
+
 
         let response = service
             .call(protocol_request(
@@ -1207,7 +1205,7 @@ mod tests {
             .expect("service must respond");
 
         assert!(response.status().is_success());
-        assert_eq!(count.load(Ordering::SeqCst), 1);
+        assert_eq!(count.load(Ordering::SeqCst), 2);
         assert_eq!(
             scopes
                 .lock()

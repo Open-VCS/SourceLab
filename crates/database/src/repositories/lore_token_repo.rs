@@ -106,3 +106,150 @@ impl<'a> LoreTokenRepository<'a> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Database, DatabaseConfig};
+    use sourcelab_domain::LoreScopeSet;
+
+    async fn create_test_db() -> Database {
+        let config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(),
+            max_connections: 1,
+            min_connections: 1,
+            ..Default::default()
+        };
+        let db = Database::new(config).await.unwrap();
+        db.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(db.connection()).await.unwrap();
+        db
+    }
+
+    async fn seed_user(db: &Database) -> UserId {
+        let user_repo = crate::UserRepository::new(db.connection());
+        let user = user_repo.create("lore_user", "lore@test.com", "hash").await.unwrap();
+        user.id
+    }
+
+    fn make_scopes() -> LoreScopeSet {
+        LoreScopeSet::parse("lore:read lore:write").unwrap()
+    }
+
+    fn future_time() -> DateTime<Utc> {
+        Utc::now() + chrono::Duration::hours(24)
+    }
+
+    fn past_time() -> DateTime<Utc> {
+        Utc::now() - chrono::Duration::hours(24)
+    }
+
+    #[tokio::test]
+    async fn test_create_lore_token() {
+        let db = create_test_db().await;
+        let user_id = seed_user(&db).await;
+        let repo = LoreTokenRepository::new(db.connection());
+        let token = repo.create(user_id, "dev-token", "jti-123", make_scopes(), future_time()).await.unwrap();
+        assert_eq!(token.name, "dev-token");
+        assert_eq!(token.user_id, user_id);
+        assert_eq!(token.jti, "jti-123");
+        assert!(token.revoked_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_list_by_user() {
+        let db = create_test_db().await;
+        let user_id = seed_user(&db).await;
+        let repo = LoreTokenRepository::new(db.connection());
+        repo.create(user_id, "token-a", "jti-a", make_scopes(), future_time()).await.unwrap();
+        repo.create(user_id, "token-b", "jti-b", make_scopes(), future_time()).await.unwrap();
+        let list = repo.list_by_user(user_id).await.unwrap();
+        assert_eq!(list.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_list_by_user_empty() {
+        let db = create_test_db().await;
+        let user_id = seed_user(&db).await;
+        let repo = LoreTokenRepository::new(db.connection());
+        let list = repo.list_by_user(user_id).await.unwrap();
+        assert_eq!(list.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_find_active_by_jti() {
+        let db = create_test_db().await;
+        let user_id = seed_user(&db).await;
+        let repo = LoreTokenRepository::new(db.connection());
+        repo.create(user_id, "active", "jti-active", make_scopes(), future_time()).await.unwrap();
+        let found = repo.find_active_by_jti("jti-active", Utc::now()).await.unwrap().unwrap();
+        assert_eq!(found.name, "active");
+    }
+
+    #[tokio::test]
+    async fn test_find_active_by_jti_not_found() {
+        let db = create_test_db().await;
+        let repo = LoreTokenRepository::new(db.connection());
+        let result = repo.find_active_by_jti("nonexistent", Utc::now()).await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_find_active_by_jti_expired() {
+        let db = create_test_db().await;
+        let user_id = seed_user(&db).await;
+        let repo = LoreTokenRepository::new(db.connection());
+        repo.create(user_id, "expired", "jti-expired", make_scopes(), past_time()).await.unwrap();
+        let result = repo.find_active_by_jti("jti-expired", Utc::now()).await.unwrap();
+        assert!(result.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_revoke_token() {
+        let db = create_test_db().await;
+        let user_id = seed_user(&db).await;
+        let repo = LoreTokenRepository::new(db.connection());
+        let token = repo.create(user_id, "revocable", "jti-revoke", make_scopes(), future_time()).await.unwrap();
+        repo.revoke(token.id, user_id, Utc::now()).await.unwrap();
+        let found = repo.find_active_by_jti("jti-revoke", Utc::now()).await.unwrap();
+        assert!(found.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_revoke_token_not_found() {
+        let db = create_test_db().await;
+        let user_id = seed_user(&db).await;
+        let repo = LoreTokenRepository::new(db.connection());
+        let result = repo.revoke(LoreTokenId::new(), user_id, Utc::now()).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_touch_last_used() {
+        let db = create_test_db().await;
+        let user_id = seed_user(&db).await;
+        let repo = LoreTokenRepository::new(db.connection());
+        repo.create(user_id, "touchable", "jti-touch", make_scopes(), future_time()).await.unwrap();
+        repo.touch_last_used("jti-touch", Utc::now()).await.unwrap();
+        // Just verify it doesn't error
+    }
+
+    #[tokio::test]
+    async fn test_touch_last_used_not_found() {
+        let db = create_test_db().await;
+        let repo = LoreTokenRepository::new(db.connection());
+        let result = repo.touch_last_used("nonexistent", Utc::now()).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_revoke_idempotent() {
+        let db = create_test_db().await;
+        let user_id = seed_user(&db).await;
+        let repo = LoreTokenRepository::new(db.connection());
+        let token = repo.create(user_id, "idempotent", "jti-ido", make_scopes(), future_time()).await.unwrap();
+        repo.revoke(token.id, user_id, Utc::now()).await.unwrap();
+        // Second revoke should succeed (idempotent)
+        repo.revoke(token.id, user_id, Utc::now()).await.unwrap();
+    }
+}

@@ -109,3 +109,39 @@ impl LoreCliAdapter {
         Ok(handle)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sourcelab_domain::lore::{RepositoryLocation, LoreRepositoryId};
+    use sourcelab_domain::{RepositoryId, RepositoryStorageId};
+
+    #[test]
+    fn location_creation_with_all_fields() {
+        let repo_id = RepositoryId::new();
+        let storage_id = RepositoryStorageId::new();
+        let location = RepositoryLocation {
+            repository_id: repo_id,
+            storage_id,
+            remote_name: "owner/repo".to_string(),
+            lore_repository_id: Some(LoreRepositoryId::new("lore-123".to_string())),
+        };
+        assert_eq!(location.remote_name, "owner/repo");
+        assert_eq!(
+            location.lore_repository_id.unwrap().as_str(),
+            "lore-123"
+        );
+    }
+
+    #[test]
+    fn location_creation_without_lore_id() {
+        let repo_id = RepositoryId::new();
+        let storage_id = RepositoryStorageId::new();
+        let location = RepositoryLocation {
+            repository_id: repo_id,
+            storage_id,
+            remote_name: "owner/repo".to_string(),
+            lore_repository_id: None,
+        };
+        assert!(location.lore_repository_id.is_none());
+    }
+}
