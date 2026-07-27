@@ -9,10 +9,12 @@ const projectId = '22222222-2222-4222-8222-222222222222';
 const repositoryPayload = {
   id: repositoryId,
   project_id: projectId,
+  owner: 'testuser',
   slug: 'baseline-repository',
   visibility: 'private',
   provisioning_state: 'active',
   lore_remote_name: 'baseline-repository',
+  lore_remote_url: null,
   created_at: '2026-07-23T12:00:00Z',
 };
 
@@ -105,6 +107,6 @@ describe('repository creation navigation missing behavior', () => {
     await fireEvent.submit(form);
 
     // Then the observable destination is the returned repository URL, not a generic dashboard.
-    await waitFor(() => expect(goto).toHaveBeenCalledWith(`/repos/${repositoryId}`));
+    await waitFor(() => expect(goto).toHaveBeenCalledWith(`/${repositoryPayload.owner}/${repositoryPayload.slug}`));
   });
 });
