@@ -7,6 +7,7 @@
 pub mod app_metadata;
 pub mod issue;
 pub mod issue_comment;
+pub mod lore_token;
 pub mod membership;
 pub mod organisation;
 pub mod project;
@@ -20,6 +21,7 @@ pub mod user;
 pub use app_metadata::Entity as AppMetadata;
 pub use issue::Entity as Issue;
 pub use issue_comment::Entity as IssueComment;
+pub use lore_token::Entity as LoreToken;
 pub use membership::Entity as Membership;
 pub use organisation::Entity as Organisation;
 pub use project::Entity as Project;

@@ -5,6 +5,7 @@
 
 pub mod issue_comment_repo;
 pub mod issue_repo;
+pub mod lore_token_repo;
 pub mod membership_repo;
 pub mod organisation_repo;
 pub mod project_repo;
@@ -15,6 +16,7 @@ pub mod user_repo;
 
 pub use issue_comment_repo::IssueCommentRepository;
 pub use issue_repo::IssueRepository;
+pub use lore_token_repo::LoreTokenRepository;
 pub use membership_repo::MembershipRepository;
 pub use organisation_repo::OrganisationRepository;
 pub use project_repo::ProjectRepository;

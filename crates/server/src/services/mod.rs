@@ -5,6 +5,7 @@
 
 pub mod comment;
 pub mod issue;
+pub mod lore_authorizer;
 pub mod membership;
 pub mod organisation;
 pub mod project;

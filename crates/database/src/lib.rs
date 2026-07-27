@@ -18,7 +18,7 @@ pub use config::DatabaseConfig;
 pub use connection::Database;
 pub use error::{DbError, Result};
 pub use repositories::{
-    IssueCommentRepository, IssueRepository, MembershipRepository, OrganisationRepository,
-    ProjectRepository, PullRequestRepository, RepositoryRepository, SessionRepository,
-    UserRepository,
+    IssueCommentRepository, IssueRepository, LoreTokenRepository, MembershipRepository,
+    OrganisationRepository, ProjectRepository, PullRequestRepository, RepositoryRepository,
+    SessionRepository, UserRepository,
 };

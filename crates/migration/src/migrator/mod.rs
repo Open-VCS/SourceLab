@@ -20,6 +20,7 @@ mod m20260725_000001_add_owner_id_to_repositories;
 #[cfg(test)]
 mod m20260725_000001_add_owner_id_to_repositories_dialect_tests;
 mod m20260725_000002_create_repository_collaborators;
+mod m20260727_000001_create_lore_tokens;
 
 pub struct Migrator;
 
@@ -43,6 +44,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20260722_000001_add_lore_identity_to_repositories::Migration),
             Box::new(m20260725_000001_add_owner_id_to_repositories::Migration),
             Box::new(m20260725_000002_create_repository_collaborators::Migration),
+            Box::new(m20260727_000001_create_lore_tokens::Migration),
         ]
     }
 }

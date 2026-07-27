@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   authErrorSchema,
+  mintLoreToken,
+  parseLoreToken,
   parseUserProfile,
   parseAuthResponse,
   readCsrfToken,
@@ -43,6 +45,34 @@ describe('parseUserProfile', () => {
       email: 'alice@example.com',
     };
     expect(() => parseUserProfile(payload)).toThrow();
+  });
+});
+
+describe('Lore token API contract', () => {
+  it('parses a token response with expiration', () => {
+    expect(parseLoreToken({ token: 'jwt-value', expires_at: '2026-08-01T00:00:00Z' })).toEqual({
+      token: 'jwt-value',
+      expires_at: '2026-08-01T00:00:00Z',
+    });
+  });
+
+  it('rejects malformed token responses', () => {
+    expect(() => parseLoreToken({ token: '', expires_at: 'soon' })).toThrow();
+  });
+
+  it('mints through the authenticated endpoint', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ token: 'jwt-value', expires_at: '2026-08-01T00:00:00Z' }), { status: 200 }),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(mintLoreToken()).resolves.toEqual({ token: 'jwt-value', expires_at: '2026-08-01T00:00:00Z' });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/auth/lore-token',
+      expect.objectContaining({ method: 'POST', credentials: 'same-origin' }),
+    );
   });
 });
 

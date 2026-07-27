@@ -27,9 +27,9 @@
       <h2 id="profile-title">{username}</h2>
       <p>Your personal account</p>
     </div>
-    <button class="icon-button" type="button" aria-label="Account settings">
+    <a class="icon-button" href="/@me/preferences" aria-label="Account settings">
       <Icon name="settings" />
-    </button>
+    </a>
   </section>
 
   <nav class="side-nav" aria-label="Dashboard sections">

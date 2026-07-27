@@ -1,0 +1,125 @@
+//! Server-side [`LoreAuthorizer`] implementation backed by database lookups.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use chrono::Utc;
+use sourcelab_database::{Database, LoreTokenRepository, RepositoryRepository, UserRepository};
+use sourcelab_domain::{RepositoryVisibility, UserId};
+use sourcelab_lore_lib::{Authorize, LoreAuthorizer};
+
+/// In-process Lore protocol authorizer that queries the SourceLab database
+/// for token validity, repository visibility, and permission checks.
+pub struct ServerAuthorizer {
+    db: Arc<Database>,
+    jwt_secret: String,
+}
+
+impl ServerAuthorizer {
+    /// Creates an authorizer with the shared database and Lore signing secret.
+    #[must_use]
+    pub fn new(db: Arc<Database>, jwt_secret: &str) -> Self {
+        Self {
+            db,
+            jwt_secret: jwt_secret.to_string(),
+        }
+    }
+}
+
+#[async_trait]
+impl LoreAuthorizer for ServerAuthorizer {
+    async fn authorize_anonymous_read(&self, lore_repository_id: &str) -> Authorize {
+        let repo_repo = RepositoryRepository::new(self.db.connection());
+        match repo_repo
+            .find_by_lore_repository_id(lore_repository_id)
+            .await
+        {
+            Ok(Some(repo)) if repo.visibility.is_public() => Authorize::Allowed,
+            _ => Authorize::Denied,
+        }
+    }
+
+    async fn verify_token(&self, token: &str, required_scope: &str) -> Result<String, String> {
+        let claims = crate::lore_jwt::verify_managed(&self.jwt_secret, token)?;
+
+        let now = Utc::now();
+        let token_repo = LoreTokenRepository::new(self.db.connection());
+        let persisted = token_repo
+            .find_active_by_jti(&claims.jti, now)
+            .await
+            .map_err(|_| "token lookup failed".to_string())?
+            .ok_or_else(|| "token revoked or expired".to_string())?;
+
+        if !persisted.scopes.contains_str(required_scope) {
+            return Err("insufficient token scope".to_string());
+        }
+
+        Ok(claims.sub)
+    }
+
+    async fn authorize_read(&self, user_id: &str, lore_repository_id: &str) -> Authorize {
+        let user_id = match uuid::Uuid::parse_str(user_id).ok().map(UserId::from_uuid) {
+            Some(id) => id,
+            None => return Authorize::Denied,
+        };
+
+        let repo_repo = RepositoryRepository::new(self.db.connection());
+        let repo = match repo_repo
+            .find_by_lore_repository_id(lore_repository_id)
+            .await
+        {
+            Ok(Some(repo)) => repo,
+            _ => return Authorize::Denied,
+        };
+
+        if repo.visibility.is_public() {
+            return Authorize::Allowed;
+        }
+
+        let conn = self.db.connection();
+        if repo_repo
+            .has_collaborator_with_permission(
+                repo.id,
+                user_id,
+                sourcelab_domain::CollaboratorRole::Read,
+            )
+            .await
+            .unwrap_or(false)
+        {
+            return Authorize::Allowed;
+        }
+
+        Authorize::Denied
+    }
+
+    async fn authorize_write(&self, user_id: &str, lore_repository_id: &str) -> Authorize {
+        let user_id = match uuid::Uuid::parse_str(user_id).ok().map(UserId::from_uuid) {
+            Some(id) => id,
+            None => return Authorize::Denied,
+        };
+
+        let repo_repo = RepositoryRepository::new(self.db.connection());
+        let repo = match repo_repo
+            .find_by_lore_repository_id(lore_repository_id)
+            .await
+        {
+            Ok(Some(repo)) => repo,
+            _ => return Authorize::Denied,
+        };
+
+        let conn = self.db.connection();
+        if repo_repo
+            .has_collaborator_with_permission(
+                repo.id,
+                user_id,
+                sourcelab_domain::CollaboratorRole::Write,
+            )
+            .await
+            .unwrap_or(false)
+        {
+            return Authorize::Allowed;
+        }
+
+        Authorize::Denied
+    }
+}

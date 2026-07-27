@@ -12,7 +12,10 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use crate::auth_rpc;
+use crate::authorizer::{Authorize, SharedAuthorizer};
 use async_trait::async_trait;
+use http_body_util::BodyExt;
 use jsonwebtoken::{Algorithm, DecodingKey};
 use lore_base::runtime::LORE_CONTEXT;
 use lore_base::types::Context as LoreContext;
@@ -128,12 +131,11 @@ fn repo_id_from_metadata(metadata: &MetadataMap) -> Option<String> {
     Some(ctx.to_string())
 }
 
-/// Tower layer that enforces SourceLab JWT auth + push-permission for write RPCs.
-///
-/// Read RPCs pass through without any auth check.
+/// Tower layer that enforces SourceLab repository access for Lore RPCs.
 #[derive(Clone)]
 pub struct SourceLabAuthLayer {
     jwt_verifier: Option<Arc<JwtVerifier>>,
+    authorizer: SharedAuthorizer,
     internal_api_key: String,
     internal_url: String,
 }
@@ -141,11 +143,13 @@ pub struct SourceLabAuthLayer {
 impl SourceLabAuthLayer {
     pub fn new(
         jwt_verifier: Option<Arc<JwtVerifier>>,
+        authorizer: SharedAuthorizer,
         internal_api_key: String,
         internal_url: String,
     ) -> Self {
         Self {
             jwt_verifier,
+            authorizer,
             internal_api_key,
             internal_url,
         }
@@ -164,37 +168,115 @@ where
         SourceLabAuthService {
             inner,
             jwt_verifier: self.jwt_verifier.clone(),
+            authorizer: self.authorizer.clone(),
             internal_api_key: self.internal_api_key.clone(),
             internal_url: self.internal_url.clone(),
         }
     }
 }
 
-/// Tower service that wraps a tonic gRPC handler and enforces auth for write RPCs.
+/// Tower service that wraps a tonic gRPC handler and enforces repository access.
 #[derive(Clone)]
 pub struct SourceLabAuthService<S> {
     inner: S,
     jwt_verifier: Option<Arc<JwtVerifier>>,
+    authorizer: SharedAuthorizer,
     internal_api_key: String,
     internal_url: String,
 }
 
 impl<S> SourceLabAuthService<S> {
-    /// Test helper: construct directly without the Tower Layer wrapper.
-    /// Only visible when compiling tests.
     #[doc(hidden)]
     pub fn new_for_test(
         inner: S,
         jwt_secret: Option<&str>,
+        authorizer: SharedAuthorizer,
         internal_api_key: String,
         internal_url: String,
     ) -> Self {
         Self {
             inner,
             jwt_verifier: jwt_verifier(jwt_secret).map(Arc::new),
+            authorizer,
             internal_api_key,
             internal_url,
         }
+    }
+
+    /// Handle a UCS auth RPC directly without calling the inner Lore service.
+    fn handle_auth_rpc(
+        req: http::Request<Body>,
+        _jwt_verifier: Option<Arc<JwtVerifier>>,
+    ) -> Pin<
+        Box<
+            dyn std::future::Future<Output = Result<http::Response<GrpcBody>, std::io::Error>>
+                + Send,
+        >,
+    > {
+        Box::pin(async move {
+            let (parts, body) = req.into_parts();
+            let raw = http_body_util::BodyExt::collect(body)
+                .await
+                .map(|col| col.to_bytes().to_vec())
+                .unwrap_or_default();
+            // Strip gRPC 5-byte frame header (compression flag + 4-byte length)
+            let body_bytes = if raw.len() > 5 {
+                raw[5..].to_vec()
+            } else {
+                raw
+            };
+            let bearer_token = extract_bearer_token_from_req_parts(&parts);
+            let method = parts.uri.path().rsplit('/').next().unwrap_or("");
+            match method {
+                "ExchangeUserTokenForMultiresourceToken" => {
+                    let token = match bearer_token {
+                        Some(t) => t,
+                        None => {
+                            return Ok(error_response(tonic::Status::unauthenticated(
+                                "missing token",
+                            )));
+                        }
+                    };
+                    let parts: Vec<&str> = token.split('.').collect();
+                    if parts.len() != 3 {
+                        return Ok(error_response(tonic::Status::invalid_argument(
+                            "invalid JWT",
+                        )));
+                    }
+                    let payload = match decode_base64url(parts[1]) {
+                        Ok(p) => p,
+                        Err(_) => {
+                            return Ok(error_response(tonic::Status::invalid_argument(
+                                "invalid JWT payload",
+                            )));
+                        }
+                    };
+                    let claims: serde_json::Value = match serde_json::from_slice(&payload) {
+                        Ok(v) => v,
+                        Err(_) => {
+                            return Ok(error_response(tonic::Status::invalid_argument(
+                                "invalid JWT claims",
+                            )));
+                        }
+                    };
+                    let sub = claims.get("sub").and_then(|v| v.as_str()).unwrap_or("");
+                    let name = claims.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                    let exp = claims.get("exp").and_then(|v| v.as_i64()).unwrap_or(0);
+                    Ok(auth_rpc::exchange_token(
+                        &body_bytes,
+                        &token,
+                        sub,
+                        name,
+                        exp,
+                    ))
+                }
+                "CheckUserPermission" => Ok(auth_rpc::check_permission(&body_bytes)),
+                "LookupUserPermissions" => Ok(auth_rpc::lookup_permissions()),
+                _ => Ok(error_response(tonic::Status::unimplemented(
+                    "unknown auth RPC",
+                ))),
+            }
+        })
     }
 }
 
@@ -205,6 +287,54 @@ fn empty_grpc_body() -> GrpcBody {
 fn error_response(status: tonic::Status) -> http::Response<GrpcBody> {
     let (parts, _): (http::response::Parts, ()) = status.into_http().into_parts();
     http::Response::from_parts(parts, empty_grpc_body())
+}
+
+fn extract_bearer_token_from_req(req: &http::Request<Body>) -> Option<String> {
+    req.headers()
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| {
+            if v.starts_with("Bearer ") {
+                Some(v[7..].to_string())
+            } else {
+                None
+            }
+        })
+}
+
+fn extract_bearer_token_from_req_parts(parts: &http::request::Parts) -> Option<String> {
+    parts
+        .headers
+        .get("authorization")?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+        .map(|v| v.to_string())
+}
+
+fn decode_base64url(value: &str) -> Result<Vec<u8>, ()> {
+    fn digit(byte: u8) -> Result<u8, ()> {
+        match byte {
+            b'A'..=b'Z' => Ok(byte - b'A'),
+            b'a'..=b'z' => Ok(byte - b'a' + 26),
+            b'0'..=b'9' => Ok(byte - b'0' + 52),
+            b'-' => Ok(62),
+            b'_' => Ok(63),
+            _ => Err(()),
+        }
+    }
+    let mut output = Vec::with_capacity(value.len() * 3 / 4);
+    let mut buffer = 0_u32;
+    let mut bits = 0_u8;
+    for byte in value.bytes() {
+        buffer = (buffer << 6) | u32::from(digit(byte)?);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            output.push((buffer >> bits) as u8);
+        }
+    }
+    Ok(output)
 }
 
 impl<S> Service<http::Request<Body>> for SourceLabAuthService<S>
@@ -226,9 +356,27 @@ where
 
     fn call(&mut self, req: http::Request<Body>) -> Self::Future {
         let path = req.uri().path().to_string();
+        let is_write = is_write_rpc(&path);
+        let authorizer = self.authorizer.clone();
 
-        // Read RPC or no JWT verifier configured -> pass through without auth
-        if !is_write_rpc(&path) || self.jwt_verifier.is_none() {
+        if auth_rpc::is_auth_rpc(&path) {
+            return Self::handle_auth_rpc(req, self.jwt_verifier.clone());
+        }
+
+        // Reads without a Bearer token use Lore's internal session auth.
+        if !is_write && authorizer.is_some() {
+            let has_bearer = req.headers().get("authorization").and_then(|v| v.to_str().ok()).is_some();
+            if !has_bearer {
+                let mut inner = self.inner.clone();
+                return Box::pin(async move {
+                    inner.call(req).await.map_err(|e| std::io::Error::other(e.into()))
+                });
+            }
+        }
+
+        // Without the in-process seam, preserve the legacy behavior: anonymous
+        // reads and no auth enforcement when JWT verification is disabled.
+        if authorizer.is_none() && (!is_write || self.jwt_verifier.is_none()) {
             let mut inner = self.inner.clone();
             return Box::pin(async move {
                 inner
@@ -238,7 +386,6 @@ where
             });
         }
 
-        // Write RPC -- extract metadata via tonic::Request::from_http before consuming req
         let uri = req.uri().clone();
         let method = req.method().clone();
         let version = req.version();
@@ -246,25 +393,14 @@ where
         let grpc_req = tonic::Request::from_http(req);
         let (metadata, extensions, body) = grpc_req.into_parts();
 
-        let token = match extract_bearer_token(&metadata) {
-            Some(t) => t,
-            None => {
-                return Box::pin(async move {
-                    Ok(error_response(tonic::Status::unauthenticated(
-                        "missing authorization header",
-                    )))
-                });
-            }
-        };
-
         let repo_id_str = repo_id_from_metadata(&metadata);
-        let verifier = self.jwt_verifier.as_ref().unwrap().clone();
+        let bearer_token = extract_bearer_token(&metadata);
+        let verifier = self.jwt_verifier.clone();
         let internal_api_key = self.internal_api_key.clone();
         let internal_url = self.internal_url.clone();
         let mut inner = self.inner.clone();
 
         Box::pin(async move {
-            // Reconstruct http request from tonic parts for the inner service
             let mut out_req = http::Request::new(body);
             *out_req.version_mut() = version;
             *out_req.method_mut() = method;
@@ -272,17 +408,89 @@ where
             *out_req.headers_mut() = metadata.into_headers();
             *out_req.extensions_mut() = extensions;
 
-            // 1. Verify JWT
-            let auth_token = match verifier.verify_token(&token).await {
-                Ok(t) => t,
-                Err(_) => {
+            if let Some(authz) = authorizer {
+                let lore_repo_id = match repo_id_str {
+                    Some(id) => id,
+                    None if !is_write => {
+                        return inner
+                            .call(out_req)
+                            .await
+                            .map_err(|e| std::io::Error::other(e.into()));
+                    }
+                    None => {
+                        return Ok(error_response(tonic::Status::invalid_argument(
+                            "missing repository ID",
+                        )));
+                    }
+                };
+                if !is_write
+                    && authz.authorize_anonymous_read(&lore_repo_id).await == Authorize::Allowed
+                {
+                    return inner
+                        .call(out_req)
+                        .await
+                        .map_err(|e| std::io::Error::other(e.into()));
+                }
+                let token = match bearer_token {
+                    Some(token) => token,
+                    None => {
+                        return Ok(error_response(tonic::Status::unauthenticated(
+                            "missing authorization header",
+                        )));
+                    }
+                };
+                let required_scope = if is_write { "lore:write" } else { "lore:read" };
+                let user_id = match authz.verify_token(&token, required_scope).await {
+                    Ok(user_id) => user_id,
+                    Err(_) => {
+                        return Ok(error_response(tonic::Status::unauthenticated(
+                            "invalid JWT",
+                        )));
+                    }
+                };
+                let allowed = if is_write {
+                    authz.authorize_write(&user_id, &lore_repo_id).await
+                } else {
+                    authz.authorize_read(&user_id, &lore_repo_id).await
+                };
+                return match allowed {
+                    Authorize::Allowed => inner
+                        .call(out_req)
+                        .await
+                        .map_err(|e| std::io::Error::other(e.into())),
+                    Authorize::Denied => Ok(error_response(tonic::Status::permission_denied(
+                        if is_write {
+                            "push permission denied"
+                        } else {
+                            "read permission denied"
+                        },
+                    ))),
+                };
+            }
+
+            let token = match bearer_token {
+                Some(token) => token,
+                None => {
+                    return Ok(error_response(tonic::Status::unauthenticated(
+                        "missing authorization header",
+                    )));
+                }
+            };
+            let auth_token = match verifier {
+                Some(verifier) => match verifier.verify_token(&token).await {
+                    Ok(token) => token,
+                    Err(_) => {
+                        return Ok(error_response(tonic::Status::unauthenticated(
+                            "invalid JWT",
+                        )));
+                    }
+                },
+                None => {
                     return Ok(error_response(tonic::Status::unauthenticated(
                         "invalid JWT",
                     )));
                 }
             };
-
-            // 2. Get repo ID for permission check
             let lore_repo_id = match repo_id_str {
                 Some(id) => id,
                 None => {
@@ -292,51 +500,49 @@ where
                 }
             };
 
-            // 3. Check push permission via internal HTTP endpoint
-            let url = format!(
-                "{}/api/v1/internal/repos/by-lore-id/{}/check-permission?permission=push",
-                internal_url, lore_repo_id
-            );
-
-            let client = reqwest::ClientBuilder::new()
-                .no_proxy()
-                .build()
-                .unwrap_or_default();
-            let resp = client
-                .get(&url)
-                .header("X-Internal-Api-Key", &internal_api_key)
-                .header("X-User-Id", &auth_token.user_id)
-                .send()
-                .await;
-
-            match resp {
-                Ok(r) if r.status().is_success() => match r.text().await {
-                    Ok(body)
-                        if serde_json::from_str::<serde_json::Value>(&body)
-                            .ok()
-                            .and_then(|value| {
-                                value.get("allowed").and_then(|allowed| allowed.as_bool())
-                            })
-                            == Some(true) =>
-                    {
-                        inner
-                            .call(out_req)
-                            .await
-                            .map_err(|e| std::io::Error::other(e.into()))
+            // Fallback: original internal HTTP check for writes.
+            let allowed = if is_write {
+                let url = format!(
+                    "{}/api/v1/internal/repos/by-lore-id/{}/check-permission?permission=push",
+                    internal_url, lore_repo_id
+                );
+                let client = reqwest::ClientBuilder::new()
+                    .no_proxy()
+                    .build()
+                    .unwrap_or_default();
+                let resp = client
+                    .get(&url)
+                    .header("X-Internal-Api-Key", &internal_api_key)
+                    .header("X-User-Id", &auth_token.user_id)
+                    .send()
+                    .await;
+                match resp {
+                    Ok(r) if r.status().is_success() => {
+                        r.text().await.ok().and_then(|body| {
+                            serde_json::from_str::<serde_json::Value>(&body)
+                                .ok()
+                                .and_then(|v| v.get("allowed").and_then(|a| a.as_bool()))
+                        }) == Some(true)
                     }
-                    Ok(_) => Ok(error_response(tonic::Status::permission_denied(
-                        "push permission denied",
-                    ))),
-                    Err(_) => Ok(error_response(tonic::Status::unavailable(
-                        "invalid permission check response",
-                    ))),
-                },
-                Ok(r) if r.status() == http::StatusCode::FORBIDDEN => Ok(error_response(
-                    tonic::Status::permission_denied("push permission denied"),
-                )),
-                _ => Ok(error_response(tonic::Status::unavailable(
-                    "permission check failed",
-                ))),
+                    Ok(r) if r.status() == http::StatusCode::FORBIDDEN => false,
+                    _ => false,
+                }
+            } else {
+                true
+            };
+
+            if allowed {
+                inner
+                    .call(out_req)
+                    .await
+                    .map_err(|e| std::io::Error::other(e.into()))
+            } else {
+                let code = if is_write {
+                    tonic::Status::permission_denied("push permission denied")
+                } else {
+                    tonic::Status::permission_denied("read permission denied")
+                };
+                Ok(error_response(code))
             }
         })
     }
@@ -353,6 +559,7 @@ impl LoreProtocolHost {
         mutable: Arc<dyn MutableStore>,
         addr: SocketAddr,
         jwt_secret: Option<&str>,
+        authorizer: SharedAuthorizer,
         internal_api_key: Option<String>,
         internal_url: String,
     ) -> Result<Self, Box<dyn std::error::Error>> {
@@ -363,12 +570,22 @@ impl LoreProtocolHost {
 
         LORE_CONTEXT
             .scope(execution, async move {
-                let environment = EnvironmentConfig::default();
                 let feature = FeatureSettings::default();
                 let (shutdown_tx, shutdown_rx) = watch::channel(());
+                let auth_url = "ucs-auth://".to_string() + &addr.to_string();
+                let mut environment = EnvironmentConfig::default();
+                environment.endpoint = Some(lore_transport::Endpoint {
+                    auth_url: Some(auth_url),
+                    repository_url: None,
+                    storage_url: None,
+                    revision_url: None,
+                    lock_url: None,
+                    notification_url: None,
+                });
 
                 let auth_layer = SourceLabAuthLayer::new(
                     jwt_verifier(jwt_secret).map(Arc::new),
+                    authorizer,
                     internal_api_key.clone().unwrap_or_default(),
                     internal_url,
                 );
@@ -539,20 +756,21 @@ mod tests {
     use std::convert::Infallible;
     use std::pin::Pin;
     use std::sync::Arc;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::{Context, Poll};
 
     use http::Request;
     use http::Response;
-    use http_body_util::BodyExt;
     use jsonwebtoken::{EncodingKey, Header, encode};
     use serde_json::{Value, json};
     use tower::Service;
 
     use super::{
-        Algorithm, Body, GrpcBody, SOURCELAB_JWT_KEY_ID, SourceLabAuthService, empty_grpc_body,
-        extract_bearer_token, is_write_rpc, jwt_verifier,
+        Algorithm, Authorize, Body, GrpcBody, SOURCELAB_JWT_KEY_ID, SourceLabAuthService,
+        empty_grpc_body, extract_bearer_token, is_write_rpc, jwt_verifier,
     };
+    use crate::authorizer::LoreAuthorizer;
 
     const SECRET: &str = "test-secret";
 
@@ -587,6 +805,64 @@ mod tests {
     #[derive(Clone)]
     struct MockService {
         call_count: Arc<AtomicUsize>,
+    }
+
+    #[derive(Clone)]
+    struct MockAuthorizer {
+        anonymous_read: Authorize,
+        read: Authorize,
+        write: Authorize,
+        requested_scopes: Arc<Mutex<Vec<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl LoreAuthorizer for MockAuthorizer {
+        async fn authorize_anonymous_read(&self, _lore_repository_id: &str) -> Authorize {
+            self.anonymous_read
+        }
+
+        async fn verify_token(&self, _token: &str, required_scope: &str) -> Result<String, String> {
+            self.requested_scopes
+                .lock()
+                .expect("test scope recording mutex must not be poisoned")
+                .push(required_scope.to_string());
+            Ok("user-1".to_string())
+        }
+
+        async fn authorize_read(&self, _user_id: &str, _lore_repository_id: &str) -> Authorize {
+            self.read
+        }
+
+        async fn authorize_write(&self, _user_id: &str, _lore_repository_id: &str) -> Authorize {
+            self.write
+        }
+    }
+
+    fn protocol_request(path: &str, token: Option<&str>) -> http::Request<Body> {
+        let mut builder = Request::builder()
+            .uri(path)
+            .header("urc-repository-id-bin", "dGVzdC1yZXBv");
+        if let Some(token) = token {
+            builder = builder.header("authorization", format!("Bearer {token}"));
+        }
+        builder
+            .body(Body::empty())
+            .expect("test request must build")
+    }
+
+    fn mock_authorizer(
+        anonymous_read: Authorize,
+        read: Authorize,
+        write: Authorize,
+    ) -> (Arc<MockAuthorizer>, Arc<Mutex<Vec<String>>>) {
+        let requested_scopes = Arc::new(Mutex::new(Vec::new()));
+        let authorizer = Arc::new(MockAuthorizer {
+            anonymous_read,
+            read,
+            write,
+            requested_scopes: requested_scopes.clone(),
+        });
+        (authorizer, requested_scopes)
     }
 
     impl Service<http::Request<Body>> for MockService {
@@ -705,6 +981,7 @@ mod tests {
                 call_count: count.clone(),
             },
             jwt_verifier: None,
+            authorizer: None,
             internal_api_key: String::new(),
             internal_url: String::new(),
         };
@@ -730,6 +1007,7 @@ mod tests {
                 call_count: count.clone(),
             },
             jwt_verifier: verifier,
+            authorizer: None,
             internal_api_key: "key".to_string(),
             internal_url: "http://localhost:0".to_string(),
         };
@@ -766,6 +1044,7 @@ mod tests {
                 call_count: count.clone(),
             },
             jwt_verifier: verifier,
+            authorizer: None,
             internal_api_key: "key".to_string(),
             internal_url: "http://localhost:0".to_string(),
         };
@@ -796,6 +1075,7 @@ mod tests {
                 call_count: count.clone(),
             },
             jwt_verifier: verifier,
+            authorizer: None,
             internal_api_key: "key".to_string(),
             internal_url: "http://localhost:0".to_string(),
         };
@@ -813,6 +1093,122 @@ mod tests {
             count.load(Ordering::SeqCst),
             1,
             "read passes even with verifier"
+        );
+    }
+
+    #[tokio::test]
+    async fn public_read_passes_anonymously_when_authorizer_allows_it() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let (authorizer, scopes) =
+            mock_authorizer(Authorize::Allowed, Authorize::Denied, Authorize::Denied);
+        let mut service = SourceLabAuthService::new_for_test(
+            MockService {
+                call_count: count.clone(),
+            },
+            None,
+            Some(authorizer),
+            String::new(),
+            String::new(),
+        );
+
+        let response = service
+            .call(protocol_request(
+                "/lore.storage.v1.StorageService/GetObject",
+                None,
+            ))
+            .await
+            .expect("service must respond");
+
+        assert!(response.status().is_success());
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        assert!(
+            scopes
+                .lock()
+                .expect("test scope mutex must not be poisoned")
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn private_read_requires_current_read_token_and_permission() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let (authorizer, scopes) =
+            mock_authorizer(Authorize::Denied, Authorize::Allowed, Authorize::Denied);
+        let mut service = SourceLabAuthService::new_for_test(
+            MockService {
+                call_count: count.clone(),
+            },
+            None,
+            Some(authorizer),
+            String::new(),
+            String::new(),
+        );
+
+        let missing_token = service
+            .call(protocol_request(
+                "/lore.storage.v1.StorageService/GetObject",
+                None,
+            ))
+            .await
+            .expect("service must respond");
+        assert_eq!(
+            missing_token
+                .headers()
+                .get("grpc-status")
+                .and_then(|value| value.to_str().ok()),
+            Some("16")
+        );
+
+        let response = service
+            .call(protocol_request(
+                "/lore.storage.v1.StorageService/GetObject",
+                Some("current-token"),
+            ))
+            .await
+            .expect("service must respond");
+
+        assert!(response.status().is_success());
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            scopes
+                .lock()
+                .expect("test scope mutex must not be poisoned")
+                .as_slice(),
+            ["lore:read"]
+        );
+    }
+
+    #[tokio::test]
+    async fn write_requires_current_write_token_and_permission() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let (authorizer, scopes) =
+            mock_authorizer(Authorize::Allowed, Authorize::Allowed, Authorize::Allowed);
+        let mut service = SourceLabAuthService::new_for_test(
+            MockService {
+                call_count: count.clone(),
+            },
+            None,
+            Some(authorizer),
+            String::new(),
+            String::new(),
+        );
+
+        let response = service
+            .call(protocol_request(
+                "/lore.storage.v1.StorageService/PutObject",
+                Some("current-token"),
+            ))
+            .await
+            .expect("service must respond");
+
+        assert!(response.status().is_success());
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            scopes
+                .lock()
+                .expect("test scope mutex must not be poisoned")
+                .as_slice(),
+            ["lore:write"]
         );
     }
 }

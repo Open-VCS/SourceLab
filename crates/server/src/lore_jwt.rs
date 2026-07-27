@@ -6,8 +6,9 @@
 
 use serde::Serialize;
 
-const JWT_HEADER: &str = r#"{"alg":"HS256","typ":"JWT","kid":"sourcelab"}"#;
+const JWT_HEADER: &str = "{\"alg\":\"HS256\",\"typ\":\"JWT\",\"kid\":\"sourcelab\"}";
 
+/// Minimal claims for one-hour Lore session tokens.
 #[derive(Serialize)]
 struct LoreTokenClaims<'a> {
     sub: &'a str,
@@ -19,6 +20,21 @@ struct LoreTokenClaims<'a> {
     name: &'a str,
     username: &'a str,
     preferred_username: &'a str,
+}
+
+#[derive(Serialize)]
+struct ManagedTokenClaims {
+    sub: String,
+    aud: Vec<String>,
+    iss: String,
+    iat: i64,
+    exp: i64,
+    jti: String,
+    scope: String,
+    env: String,
+    name: String,
+    username: String,
+    preferred_username: String,
 }
 
 /// Mints a one-hour HS256 JWT for a SourceLab user.
@@ -35,12 +51,120 @@ pub fn mint(secret: &str, user_id: &str, username: &str, now: i64) -> String {
         username,
         preferred_username: username,
     };
+    encode_jwt(secret, &claims)
+}
+
+pub fn mint_managed(
+    secret: &str,
+    user_id: &str,
+    username: &str,
+    jti: &str,
+    scope: &str,
+    now: i64,
+    exp: i64,
+    hostname: &str,
+) -> String {
+    let mut aud = vec!["lore".to_string()];
+    if !hostname.is_empty() {
+        aud.push(hostname.to_string());
+    }
+    let claims = ManagedTokenClaims {
+        sub: user_id.to_string(),
+        aud,
+        iss: "sourcelab".to_string(),
+        iat: now,
+        exp,
+        jti: jti.to_string(),
+        scope: scope.to_string(),
+        env: String::new(),
+        name: username.to_string(),
+        username: username.to_string(),
+        preferred_username: username.to_string(),
+    };
+    encode_jwt(secret, &claims)
+}
+
+fn encode_jwt(secret: &str, claims: &impl Serialize) -> String {
     let encoded_header = base64url(JWT_HEADER.as_bytes());
-    let claims_json = serde_json::to_vec(&claims).expect("Lore JWT claims are serializable");
+    let claims_json = serde_json::to_vec(claims).expect("JWT claims are serializable");
     let encoded_claims = base64url(&claims_json);
     let signing_input = format!("{encoded_header}.{encoded_claims}");
     let signature = hmac_sha256(secret.as_bytes(), signing_input.as_bytes());
     format!("{signing_input}.{}", base64url(&signature))
+}
+
+/// Parsed claims from a managed JWT.
+pub struct ParsedTokenClaims {
+    /// User ID from the `sub` claim.
+    pub sub: String,
+    /// JWT ID from the `jti` claim.
+    pub jti: String,
+    /// Canonical scopes from the `scope` claim.
+    pub scope: String,
+}
+
+/// Verifies a managed JWT and returns its claims.
+pub fn verify_managed(secret: &str, token: &str) -> Result<ParsedTokenClaims, String> {
+    let parts: Vec<&str> = token.split('.').collect();
+    if parts.len() != 3 {
+        return Err("invalid JWT structure".to_string());
+    }
+    let signing_input = format!("{}.{}", parts[0], parts[1]);
+    let expected_sig = hmac_sha256(secret.as_bytes(), signing_input.as_bytes());
+    if base64url(&expected_sig) != parts[2] {
+        return Err("invalid JWT signature".to_string());
+    }
+    let payload = decode_base64url(parts[1]).map_err(|_| "invalid base64url".to_string())?;
+    let claims: serde_json::Value =
+        serde_json::from_slice(&payload).map_err(|_| "invalid JSON".to_string())?;
+    let sub = claims
+        .get("sub")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "missing sub".to_string())?
+        .to_string();
+    let jti = claims
+        .get("jti")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "missing jti".to_string())?
+        .to_string();
+    let scope = claims
+        .get("scope")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "missing scope".to_string())?
+        .to_string();
+    let exp = claims
+        .get("exp")
+        .and_then(|v| v.as_i64())
+        .ok_or_else(|| "missing exp".to_string())?;
+    if exp < chrono::Utc::now().timestamp() {
+        return Err("token expired".to_string());
+    }
+    Ok(ParsedTokenClaims { sub, jti, scope })
+}
+
+fn decode_base64url(value: &str) -> Result<Vec<u8>, ()> {
+    fn digit(byte: u8) -> Result<u8, ()> {
+        match byte {
+            b'A'..=b'Z' => Ok(byte - b'A'),
+            b'a'..=b'z' => Ok(byte - b'a' + 26),
+            b'0'..=b'9' => Ok(byte - b'0' + 52),
+            b'-' => Ok(62),
+            b'_' => Ok(63),
+            _ => Err(()),
+        }
+    }
+    let mut output = Vec::with_capacity(value.len() * 3 / 4);
+    let mut buffer = 0_u32;
+    let mut bits = 0_u8;
+    for byte in value.bytes() {
+        buffer = (buffer << 6) | u32::from(digit(byte)?);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            output.push((buffer >> bits) as u8);
+        }
+    }
+    Ok(output)
 }
 
 fn base64url(bytes: &[u8]) -> String {

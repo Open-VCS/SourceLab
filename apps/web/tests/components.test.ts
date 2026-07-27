@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { render } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import BrandMark from '../src/lib/components/BrandMark.svelte';
 import Icon from '../src/lib/components/Icon.svelte';
 import { iconNames } from '../src/lib/components/icon';
+import { readFileSync } from 'node:fs';
 
 describe('BrandMark', () => {
   it('exposes a named brand and hides decorative SVG paths', () => {
@@ -61,5 +61,22 @@ describe('Icon', () => {
       expect(container.querySelector('svg path')).toBeTruthy();
       expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     }
+  });
+});
+
+describe('personal preferences navigation', () => {
+  it('links account settings to the personal preferences route', () => {
+    const source = readFileSync('src/lib/dashboard/DashboardSidebar.svelte', 'utf8');
+    expect(source).toContain('href="/@me/preferences"');
+    expect(source).not.toContain('<button class="icon-button" type="button" aria-label="Account settings">');
+  });
+
+  it('defines the authenticated Lore token states and controls', () => {
+    const source = readFileSync('src/routes/@me/preferences/+page.svelte', 'utf8');
+    expect(source).toContain('export const prerender = false;');
+    expect(source).toContain('<h1 id="preferences-title">Preferences</h1>');
+    expect(source).toContain('Copy token');
+    expect(source).toContain('Regenerate');
+    expect(source).toContain('aria-live="polite"');
   });
 });
