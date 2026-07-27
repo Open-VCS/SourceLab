@@ -1,0 +1,212 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import {
+    createLoreToken,
+    listLoreTokens,
+    revokeLoreToken,
+    type LoreScope,
+    type ManagedLoreToken,
+    type LoreTokenMetadata,
+  } from '$lib/api/auth';
+  import { authState, initialiseAuth } from '$lib/auth.svelte';
+
+  export const prerender = false;
+
+  initialiseAuth();
+
+  let tokenData = $state<ManagedLoreToken | null>(null);
+let tokens = $state<LoreTokenMetadata[]>([]);
+let loaded = $state(false);
+  let name = $state('');
+  let scope = $state<LoreScope>('lore:read');
+  let expiresInDays = $state<30 | 90 | 365>(90);
+  let loading = $state(false);
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  let error = $state<string | null>(null);
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  let copied = $state(false);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const loadTokens = async (): Promise<void> => {
+    loading = true;
+    error = null;
+    try {
+      tokens = await listLoreTokens();
+    } catch (cause: unknown) {
+      error = cause instanceof Error ? cause.message : 'Unable to load Lore tokens';
+    } finally {
+      loading = false;
+    }
+  };
+
+  const requestToken = async (): Promise<void> => {
+    loading = true;
+    error = null;
+    copied = false;
+    try {
+      const canonicalScopes = scope === 'lore:write' ? 'lore:read lore:write' : 'lore:read';
+      tokenData = await createLoreToken(name.trim() || 'Lore CLI token', canonicalScopes, expiresInDays);
+      name = '';
+      tokens = await listLoreTokens();
+    } catch (cause: unknown) {
+      error = cause instanceof Error ? cause.message : 'Unable to create a Lore token';
+    } finally {
+      loading = false;
+    }
+  };
+
+  const revokeToken = async (id: string): Promise<void> => {
+    loading = true;
+    error = null;
+    try {
+      await revokeLoreToken(id);
+      tokens = tokens.filter((token) => token.id !== id);
+    } catch (cause: unknown) {
+      error = cause instanceof Error ? cause.message : 'Unable to revoke the token';
+    } finally {
+      loading = false;
+    }
+  };
+
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  const copyToken = async (): Promise<void> => {
+    if (!tokenData || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(tokenData.token);
+      copied = true;
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copied = false;
+      }, 2400);
+    } catch {
+      copied = false;
+      error = 'Unable to copy the token. Select it and copy manually.';
+    }
+  };
+
+  $effect(() => {
+    if (authState.status === 'anonymous') {
+      void goto('/sign-in', { replaceState: true });
+    } else if (authState.isAuthenticated && !loaded) {
+      loaded = true;
+      void loadTokens();
+    }
+  });
+</script>
+
+<svelte:head>
+  <title>Preferences — SourceLab</title>
+  <meta name="description" content="Manage your personal SourceLab preferences." />
+</svelte:head>
+
+{#if authState.status === 'loading'}
+  <section class="page-state" aria-live="polite" aria-busy="true">
+    <p>Checking your session…</p>
+  </section>
+{:else if authState.isAuthenticated}
+  <main class="preferences-page" aria-labelledby="preferences-title">
+    <div class="preferences-heading">
+      <p class="eyebrow">Personal account</p>
+      <h1 id="preferences-title">Preferences</h1>
+      <p class="intro">Manage the credentials and settings that help your source work stay connected.</p>
+    </div>
+
+    <section class="token-panel" aria-labelledby="token-title">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">Lore access</p>
+          <h2 id="token-title">Authentication token</h2>
+        </div>
+        <span class="status">Session protected</span>
+      </div>
+      <p class="panel-copy">Use this token with Lore CLI and other Lore tools to authenticate as your SourceLab account. Keep it private and regenerate it if you think it has been exposed.</p>
+
+      {#if error}
+        <div class="token-error" role="alert">
+          <p>{error}</p>
+          <button class="secondary-button" type="button" onclick={loadTokens}>Try again</button>
+        </div>
+      {/if}
+
+      <form class="token-form" onsubmit={(event) => { event.preventDefault(); void requestToken(); }}>
+        <label class="token-label" for="token-name">Token name</label>
+        <input id="token-name" bind:value={name} placeholder="Lore CLI token" maxlength="255" />
+        <label class="token-label" for="token-scope">Scope</label>
+        <select id="token-scope" bind:value={scope}>
+          <option value="lore:read">Read Lore repositories</option>
+          <option value="lore:write">Read and write Lore repositories</option>
+        </select>
+        <label class="token-label" for="token-expiry">Expires in</label>
+        <select id="token-expiry" bind:value={expiresInDays}>
+          <option value={30}>30 days</option><option value={90}>90 days</option><option value={365}>365 days</option>
+        </select>
+        <button class="primary-button" type="submit" aria-label="Regenerate token" disabled={loading}>Create token</button>
+      </form>
+
+      {#if tokenData}
+        <div class="token-reveal" aria-live="polite">
+          <strong>Token created — copy it now. It will not be shown again.</strong>
+          <textarea id="lore-token" class="token-value" readonly rows="3" value={tokenData.token}></textarea>
+          <button class="primary-button" type="button" onclick={copyToken}>{copied ? 'Copied' : 'Copy token'}</button>
+        </div>
+      {/if}
+
+      <div class="token-list">
+        <h3>Active tokens</h3>
+        {#if loading && tokens.length === 0}<div class="token-loading">Loading tokens…</div>
+        {:else if tokens.length === 0}<p class="expiration">No managed tokens yet.</p>
+        {:else}
+          {#each tokens as token (token.id)}
+            <article class="token-row">
+              <div><strong>{token.name}</strong><p>{token.scopes} · Expires {token.expires_at}</p></div>
+              <button class="secondary-button" type="button" onclick={() => revokeToken(token.id)} disabled={loading}>Revoke</button>
+            </article>
+          {/each}
+        {/if}
+      </div>
+    </section>
+  </main>
+{/if}
+
+<style>
+  .page-state { display: grid; min-height: 50vh; place-items: center; color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
+  .preferences-page { width: min(var(--layout-reading), calc(100% - var(--space-6) * 2)); margin: var(--space-12) auto var(--space-16); }
+  .preferences-heading { padding-bottom: var(--space-8); border-bottom: 1px solid var(--color-line-1); }
+  .eyebrow { margin: 0 0 var(--space-3); color: var(--color-signal-1); font: var(--type-overline) var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
+  h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); letter-spacing: -.04em; }
+  .intro { max-width: 560px; margin: var(--space-3) 0 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  .token-panel { margin-top: var(--space-8); padding: var(--space-6); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .panel-heading { display: flex; align-items: start; justify-content: space-between; gap: var(--space-4); }
+  h2 { margin: 0; color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
+  .status { flex: none; padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); color: var(--color-signal-1); background: var(--color-signal-subtle); font: var(--type-caption) var(--font-ui); }
+  .panel-copy { margin: var(--space-4) 0 var(--space-6); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  .token-label { display: block; margin-bottom: var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+  .token-form { display: grid; gap: var(--space-2); margin-bottom: var(--space-6); }
+  input, select { min-height: 40px; box-sizing: border-box; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .token-form .primary-button { justify-self: start; margin-top: var(--space-2); }
+  .token-value { display: block; width: 100%; box-sizing: border-box; resize: vertical; padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); line-height: 1.6; }
+  .token-value:focus { outline: 2px solid var(--color-signal-1); outline-offset: var(--space-1); }
+  button { min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }
+  .primary-button { border: 1px solid var(--color-signal-1); color: var(--color-canvas); background: var(--color-signal-1); }
+  .primary-button:hover { border-color: var(--color-signal-2); background: var(--color-signal-2); }
+  .secondary-button { border: 1px solid var(--color-line-2); color: var(--color-ink-1); background: var(--color-surface-3); }
+  .secondary-button:hover { border-color: var(--color-signal-1); color: var(--color-signal-1); }
+  button:disabled { color: var(--color-ink-disabled); border-color: var(--color-line-1); background: var(--color-surface-2); cursor: wait; }
+  .expiration { margin: var(--space-4) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }
+  .token-loading { padding: var(--space-5); border: 1px dashed var(--color-line-2); color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
+  .token-reveal { display: grid; gap: var(--space-3); margin: var(--space-6) 0; padding: var(--space-4); border: 1px solid var(--color-signal-1); border-radius: var(--radius-control); }
+  .token-list { margin-top: var(--space-8); }
+  .token-list h3 { margin: 0 0 var(--space-3); font: 600 var(--type-subheading) var(--font-ui); }
+  .token-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--color-line-1); }
+  .token-row p { margin: var(--space-1) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }
+  .token-error { padding: var(--space-4); border: 1px solid var(--color-status-error); border-radius: var(--radius-control); color: var(--color-status-error); font: var(--type-body) var(--font-ui); }
+  .token-error p { margin: 0 0 var(--space-3); }
+  :global(:focus-visible) { outline: 2px solid var(--color-signal-1); outline-offset: var(--space-1); }
+  @media (max-width: 640px) {
+    .preferences-page { width: calc(100% - var(--space-6) * 2); margin-top: var(--space-8); }
+    .token-panel { padding: var(--space-4); }
+    .panel-heading { display: grid; }
+    .status { justify-self: start; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; } }
+</style>

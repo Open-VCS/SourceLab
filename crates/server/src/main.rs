@@ -10,6 +10,7 @@
 
 use actix_web::{App, HttpServer, web};
 use sourcelab_database::{Database, DatabaseConfig};
+use std::sync::Arc;
 use tracing::info;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
@@ -26,7 +27,9 @@ mod openapi;
     paths(
         sourcelab_server::handlers::auth::register,
         sourcelab_server::handlers::auth::login,
-        sourcelab_server::handlers::auth::lore_token,
+        sourcelab_server::handlers::auth::list_lore_tokens,
+        sourcelab_server::handlers::auth::create_lore_token,
+        sourcelab_server::handlers::auth::revoke_lore_token,
         sourcelab_server::handlers::auth::current_user,
         sourcelab_server::handlers::auth::logout,
         sourcelab_server::handlers::health::health,
@@ -82,7 +85,9 @@ mod openapi;
         sourcelab_server::handlers::auth::AuthLoginRequest,
         sourcelab_server::handlers::auth::AuthResponse,
         sourcelab_server::handlers::auth::AuthUserResponse,
-        sourcelab_server::handlers::auth::LoreTokenResponse,
+        sourcelab_server::handlers::auth::LoreTokenItem,
+        sourcelab_server::handlers::auth::CreateLoreTokenRequest,
+        sourcelab_server::handlers::auth::CreateLoreTokenResponse,
         sourcelab_domain::health::HealthResponse,
         sourcelab_domain::health::HealthStatus,
         sourcelab_domain::health::ReadinessResponse,
@@ -180,8 +185,7 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     let server_config = sourcelab_server::ServerConfig::from_env();
     let lore_config = sourcelab_server::LoreConfig::from_env();
 
-    let database = Database::new(db_config).await?;
-
+    let database = Arc::new(Database::new(db_config).await?);
     database.apply_sqlite_pragmas().await?;
 
     info!("applying database migrations");
@@ -216,11 +220,21 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     let lore_host = if let Some(ref adapter) = lore_adapter {
         let addr = format!("{}:{}", lore_config.bind_host, lore_config.lore_port)
             .parse::<std::net::SocketAddr>()?;
+        let authorizer: Arc<dyn sourcelab_lore_lib::LoreAuthorizer> = Arc::new(
+            sourcelab_server::services::lore_authorizer::ServerAuthorizer::new(
+                database.clone(),
+                server_config
+                    .lore_jwt_verifier_secret
+                    .as_deref()
+                    .unwrap_or(""),
+            ),
+        );
         let host = sourcelab_lore_lib::LoreProtocolHost::start(
             adapter.immutable_store(),
             adapter.mutable_store(),
             addr,
             server_config.lore_jwt_verifier_secret.as_deref(),
+            Some(authorizer),
             server_config.internal_api_key.clone(),
             server_config.public_url.clone(),
         )

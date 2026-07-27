@@ -30,6 +30,30 @@ export const authErrorSchema = z.object({
 
 export type AuthError = z.infer<typeof authErrorSchema>;
 
+export const loreScopeSchema = z.enum(['lore:read', 'lore:write']);
+export type LoreScope = z.infer<typeof loreScopeSchema>;
+export const loreTokenMetadataSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1),
+  scopes: z.string().min(1),
+  expires_at: z.string().min(1),
+  created_at: z.string().min(1),
+  last_used_at: z.string().nullable().optional(),
+  revoked_at: z.string().nullable().optional(),
+});
+export const loreTokenSchema = z.object({ token: z.string().min(1), expires_at: z.string().min(1) });
+export const managedLoreTokenSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1),
+  token: z.string().min(1),
+  scopes: z.string().min(1),
+  expires_at: z.string().min(1),
+});
+
+export type LoreTokenMetadata = z.infer<typeof loreTokenMetadataSchema>;
+export type ManagedLoreToken = z.infer<typeof managedLoreTokenSchema>;
+export type LoreToken = z.infer<typeof loreTokenSchema>;
+
 // ---------------------------------------------------------------------------
 // Parse helpers
 // ---------------------------------------------------------------------------
@@ -39,6 +63,12 @@ export const parseUserProfile = (payload: unknown): UserProfile =>
 
 export const parseAuthResponse = (payload: unknown): AuthResponse =>
   authResponseSchema.parse(payload);
+
+export const parseLoreToken = (payload: unknown): LoreToken => loreTokenSchema.parse(payload);
+export const parseLoreTokenMetadata = (payload: unknown): LoreTokenMetadata =>
+  loreTokenMetadataSchema.parse(payload);
+export const parseLoreTokenList = (payload: unknown): LoreTokenMetadata[] =>
+  z.array(loreTokenMetadataSchema).parse(payload);
 
 // ---------------------------------------------------------------------------
 // CSRF cookie reader
@@ -153,4 +183,39 @@ export const fetchCurrentUser = async (): Promise<UserProfile> => {
   const payload = await requestJson('/api/v1/auth/me', { allowNonOk: true });
   // Backend returns { user: { id, username, email, created_at } }
   return parseAuthResponse(payload).user;
+};
+
+export const createLoreToken = async (
+  name: string,
+  scopes: string,
+  expiresInDays: 30 | 90 | 365,
+): Promise<ManagedLoreToken> => {
+  const csrfToken = readCsrfToken();
+  const payload = await requestJson('/api/v1/auth/lore-tokens', {
+    method: 'POST',
+    body: JSON.stringify({ name, scopes, expires_in_days: expiresInDays }),
+    headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+  });
+  return managedLoreTokenSchema.parse(payload);
+};
+
+export const mintLoreToken = async (): Promise<LoreToken> => {
+  const csrfToken = readCsrfToken();
+  const payload = await requestJson('/api/v1/auth/lore-token', {
+    method: 'POST', body: '{}', headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+  });
+  return parseLoreToken(payload);
+};
+
+export const listLoreTokens = async (): Promise<LoreTokenMetadata[]> => {
+  const payload = await requestJson('/api/v1/auth/lore-tokens');
+  return parseLoreTokenList(payload);
+};
+
+export const revokeLoreToken = async (id: string): Promise<void> => {
+  const csrfToken = readCsrfToken();
+  await requestJson(`/api/v1/auth/lore-tokens/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+  });
 };

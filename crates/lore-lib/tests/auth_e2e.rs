@@ -171,6 +171,7 @@ fn make_svc(
     SourceLabAuthService::new_for_test(
         MockInner { count },
         if has_auth { Some(SECRET) } else { None },
+        None, // authorizer
         INT_KEY.into(),
         url,
     )

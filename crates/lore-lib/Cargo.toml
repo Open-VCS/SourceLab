@@ -38,6 +38,8 @@ reqwest = { workspace = true, features = ["blocking"] }
 tonic = { workspace = true }
 http-body-util = "0.1"
 http = "1"
+prost = { workspace = true }
+lore-proto = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"

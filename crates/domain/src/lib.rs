@@ -10,6 +10,7 @@ pub mod id;
 pub mod identity;
 pub mod issues;
 pub mod lore;
+pub mod lore_token;
 pub mod pagination;
 pub mod pull_requests;
 pub mod services;
@@ -20,7 +21,7 @@ pub use access::{
 };
 pub use error::{DomainError, Result};
 pub use id::{
-    CommentId, IssueId, MembershipId, OrganisationId, ProjectId, PullRequestId,
+    CommentId, IssueId, LoreTokenId, MembershipId, OrganisationId, ProjectId, PullRequestId,
     RepositoryCollaboratorId, RepositoryId, RepositoryStorageId, SessionId, UserId,
 };
 pub use identity::{Session, User};
@@ -31,5 +32,6 @@ pub use lore::{
     RepositoryHandle, RepositoryInfo, RepositoryLocation, RepositoryPath, Revision,
     RevisionSelector, TreeEntry, TreeEntryKind, TreeListing,
 };
+pub use lore_token::{LoreScope, LoreScopeSet, LoreToken};
 pub use pagination::{IssueFilterParams, PaginatedResponse, PaginationParams};
 pub use pull_requests::{PullRequest, PullRequestState};

@@ -16,12 +16,12 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(
-        database: Database,
+        database: Arc<Database>,
         config: crate::ServerConfig,
         lore_adapter: Option<Arc<LoreLibAdapter>>,
     ) -> Self {
         Self {
-            database: Arc::new(database),
+            database,
             config,
             lore_adapter,
         }

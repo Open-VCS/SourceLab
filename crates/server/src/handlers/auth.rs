@@ -7,13 +7,17 @@
 //! Sets HttpOnly session cookie and readable CSRF cookie.
 //! Preserves the persisted CSRF token during session lookup.
 
-use actix_web::{HttpRequest, HttpResponse, get, post, web};
+use actix_web::{HttpRequest, HttpResponse, delete, get, post, web};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sourcelab_auth::{
     cookie::{clear_csrf_cookie, clear_session_cookie, create_csrf_cookie, create_session_cookie},
     identity::{LoginRequest, RegisterRequest},
     session::SessionConfig,
 };
+use sourcelab_database::UserRepository;
+use sourcelab_domain::{DomainError, LoreScopeSet};
+use uuid::Uuid;
 
 use crate::{
     authentication::{
@@ -74,47 +78,237 @@ pub struct AuthResponse {
     pub user: AuthUserResponse,
 }
 
-/// Short-lived token for authenticating to the Lore protocol.
-#[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
-pub struct LoreTokenResponse {
+/// Response body for listing a managed Lore token (never contains the raw JWT).
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct LoreTokenItem {
+    /// Token ID (UUID).
+    pub id: String,
+    /// Human-readable name.
+    pub name: String,
+    /// Space-delimited scope claim.
+    pub scopes: String,
+    /// Creation timestamp (RFC3339).
+    pub created_at: String,
+    /// Expiry timestamp (RFC3339).
+    pub expires_at: String,
+    /// Last successful use timestamp, if any.
+    pub last_used_at: Option<String>,
+    /// Revocation timestamp, if any.
+    pub revoked_at: Option<String>,
+}
+
+/// Request body for creating a managed Lore token.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct CreateLoreTokenRequest {
+    /// Human-readable name for the token.
+    pub name: String,
+    /// Space-delimited scopes (e.g. "lore:read" or "lore:read lore:write").
+    pub scopes: String,
+    /// Token lifetime in days: 30, 90, or 365.
+    pub expires_in_days: u32,
+}
+
+/// Response body for a newly created Lore token (raw JWT returned once).
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct CreateLoreTokenResponse {
+    /// Token ID (UUID).
+    pub id: String,
+    /// Human-readable name.
+    pub name: String,
     /// Signed JWT. Do not persist or log this value.
     pub token: String,
+    /// Space-delimited scope claim.
+    pub scopes: String,
+    /// Expiry timestamp (RFC3339).
+    pub expires_at: String,
 }
 
 // =============================================================
-// POST /api/v1/auth/lore-token
+// GET /api/v1/auth/lore-tokens
 // =============================================================
 
-/// Mint a one-hour JWT for the currently authenticated user to use with Lore.
+/// List all managed Lore tokens for the authenticated user.
 #[utoipa::path(
-    post,
-    path = "/api/v1/auth/lore-token",
+    get,
+    path = "/api/v1/auth/lore-tokens",
     tag = "auth",
     responses(
-        (status = 200, description = "Lore token minted", body = LoreTokenResponse),
+        (status = 200, description = "Token list", body = Vec<LoreTokenItem>),
         (status = 401, description = "Not authenticated")
     )
 )]
-#[post("/api/v1/auth/lore-token")]
-pub async fn lore_token(
+#[get("/api/v1/auth/lore-tokens")]
+pub async fn list_lore_tokens(
     state: web::Data<AppState>,
     req: HttpRequest,
 ) -> Result<HttpResponse, AppError> {
     let user_id = state.authenticated_session(&req).await?;
-    let user = sourcelab_database::UserRepository::new(state.database.connection())
+    let repo =
+        sourcelab_database::repositories::LoreTokenRepository::new(state.database.connection());
+    let tokens = repo
+        .list_by_user(user_id)
+        .await
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
+    let items: Vec<LoreTokenItem> = tokens
+        .into_iter()
+        .map(|t| LoreTokenItem {
+            id: t.id.to_string(),
+            name: t.name,
+            scopes: t.scopes.as_str().to_string(),
+            created_at: t.created_at.to_rfc3339(),
+            expires_at: t.expires_at.to_rfc3339(),
+            last_used_at: t.last_used_at.map(|d| d.to_rfc3339()),
+            revoked_at: t.revoked_at.map(|d| d.to_rfc3339()),
+        })
+        .collect();
+    Ok(HttpResponse::Ok().json(items))
+}
+
+// =============================================================
+// POST /api/v1/auth/lore-tokens
+// =============================================================
+
+/// Create a managed Lore token.
+///
+/// The raw JWT is returned only in this response. It is not persisted server-side.
+/// Sets Cache-Control: no-store to discourage caching.
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/lore-tokens",
+    tag = "auth",
+    request_body = CreateLoreTokenRequest,
+    responses(
+        (status = 201, description = "Token created", body = CreateLoreTokenResponse),
+        (status = 401, description = "Not authenticated"),
+        (status = 403, description = "Invalid origin or CSRF"),
+        (status = 422, description = "Validation error")
+    )
+)]
+#[post("/api/v1/auth/lore-tokens")]
+pub async fn create_lore_token(
+    state: web::Data<AppState>,
+    body: web::Json<CreateLoreTokenRequest>,
+    req: HttpRequest,
+) -> Result<HttpResponse, AppError> {
+    state.authorize_request(&req).await?;
+
+    let name = body.name.trim().to_string();
+    if name.is_empty() || name.len() > 255 {
+        return Err(DomainError::InvalidOperation(
+            "token name must be 1-255 characters".to_string(),
+        )
+        .into());
+    }
+
+    let scopes = LoreScopeSet::parse(&body.scopes).map_err(|_| {
+        DomainError::InvalidOperation(
+            "invalid scopes; use lore:read or lore:read lore:write".to_string(),
+        )
+    })?;
+
+    let expires_in_days = match body.expires_in_days {
+        30 | 90 | 365 => body.expires_in_days,
+        _ => {
+            return Err(DomainError::InvalidOperation(
+                "expires_in_days must be 30, 90, or 365".to_string(),
+            )
+            .into());
+        }
+    };
+
+    // Resolve the user_id from the session.
+    let user_id = state.authenticated_session(&req).await?;
+
+    let user = UserRepository::new(state.database.connection())
         .find_by_id(user_id)
         .await
-        .map_err(sourcelab_domain::DomainError::from)?
-        .ok_or(sourcelab_domain::DomainError::AuthenticationRequired)?;
-    let token = crate::lore_jwt::mint(
+        .map_err(DomainError::from)?
+        .ok_or(DomainError::InvalidOperation("user not found".to_string()))?;
+
+    let now = Utc::now();
+    let expires_at = now + chrono::Duration::days(expires_in_days as i64);
+    let jti = Uuid::new_v4().to_string();
+
+    let hostname = state
+        .config
+        .public_url
+        .trim_start_matches("http://")
+        .trim_start_matches("https://")
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("");
+    let token = crate::lore_jwt::mint_managed(
         &state.config.lore_jwt_secret,
         &user.id.as_str(),
         &user.username,
-        chrono::Utc::now().timestamp(),
+        &jti,
+        scopes.as_str(),
+        now.timestamp(),
+        expires_at.timestamp(),
+        hostname,
     );
-    Ok(HttpResponse::Ok().json(LoreTokenResponse { token }))
+
+    let repo =
+        sourcelab_database::repositories::LoreTokenRepository::new(state.database.connection());
+    let lore_token = repo
+        .create(user_id, &name, &jti, scopes, expires_at)
+        .await
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
+
+    Ok(HttpResponse::Created()
+        .insert_header(("Cache-Control", "no-store"))
+        .json(CreateLoreTokenResponse {
+            id: lore_token.id.to_string(),
+            name: lore_token.name,
+            token,
+            scopes: lore_token.scopes.as_str().to_string(),
+            expires_at: lore_token.expires_at.to_rfc3339(),
+        }))
 }
 
+// =============================================================
+// DELETE /api/v1/auth/lore-tokens/{id}
+// =============================================================
+
+/// Revoke a managed Lore token by ID.
+/// Repeated revocation is idempotent (still succeeds).
+#[utoipa::path(
+    delete,
+    path = "/api/v1/auth/lore-tokens/{id}",
+    tag = "auth",
+    params(
+        ("id" = String, Path, description = "Token ID")
+    ),
+    responses(
+        (status = 204, description = "Token revoked"),
+        (status = 401, description = "Not authenticated"),
+        (status = 403, description = "Invalid origin or CSRF"),
+        (status = 404, description = "Token not found")
+    )
+)]
+#[delete("/api/v1/auth/lore-tokens/{id}")]
+pub async fn revoke_lore_token(
+    state: web::Data<AppState>,
+    path: web::Path<String>,
+    req: HttpRequest,
+) -> Result<HttpResponse, AppError> {
+    let user_id = state.authorize_request(&req).await?;
+    let token_id_str = path.into_inner();
+    let token_id = token_id_str
+        .parse::<sourcelab_domain::LoreTokenId>()
+        .map_err(|_| DomainError::InvalidOperation("invalid token ID".to_string()))?;
+
+    let repo =
+        sourcelab_database::repositories::LoreTokenRepository::new(state.database.connection());
+    repo.revoke(token_id, user_id, Utc::now())
+        .await
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
+
+    Ok(HttpResponse::NoContent().finish())
+}
 // =============================================================
 // POST /api/v1/auth/register
 // =============================================================
@@ -373,6 +567,7 @@ mod tests {
     use crate::{AppState, ServerConfig};
     use actix_web::{App, test, web};
     use sourcelab_database::{Database, DatabaseConfig};
+    use std::sync::Arc;
 
     async fn create_test_app(
         public_url: &str,
@@ -403,13 +598,15 @@ mod tests {
             ..Default::default()
         };
 
-        let state = AppState::new(database, config, None);
+        let state = AppState::new(Arc::new(database), config, None);
 
         App::new()
             .app_data(web::Data::new(state))
             .service(register)
             .service(login)
-            .service(lore_token)
+            .service(list_lore_tokens)
+            .service(create_lore_token)
+            .service(revoke_lore_token)
             .service(current_user)
             .service(logout)
     }
@@ -770,25 +967,65 @@ mod tests {
         );
     }
 
+    /// Minimal cookie extraction helper that returns (session, csrf) values given a response.
+    fn extract_cookies(
+        resp: &actix_web::dev::ServiceResponse<impl actix_web::body::MessageBody>,
+    ) -> (String, String) {
+        let all: Vec<String> = resp
+            .headers()
+            .get_all("set-cookie")
+            .filter_map(|v| v.to_str().ok().map(str::to_owned))
+            .collect();
+        let session = all
+            .iter()
+            .find(|c| c.contains("sourcelab_session"))
+            .expect("session cookie")
+            .split(';')
+            .next()
+            .expect("cookie pair")
+            .split_once('=')
+            .expect("cookie name=value")
+            .1
+            .to_owned();
+        let csrf = all
+            .iter()
+            .find(|c| c.contains("sourcelab_csrf"))
+            .expect("csrf cookie")
+            .split(';')
+            .next()
+            .expect("cookie pair")
+            .split_once('=')
+            .expect("cookie name=value")
+            .1
+            .to_owned();
+        (session, csrf)
+    }
+
+    // =========================================================
+    // Lore token list tests
+    // =========================================================
+
     #[actix_web::test]
-    async fn test_lore_token_requires_session_cookie() {
+    async fn test_list_lore_tokens_requires_session() {
         let app = create_test_app("http://localhost:8080").await;
         let app = test::init_service(app).await;
-        let req = test::TestRequest::post()
-            .uri("/api/v1/auth/lore-token")
+        let req = test::TestRequest::get()
+            .uri("/api/v1/auth/lore-tokens")
             .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 401);
     }
 
     #[actix_web::test]
-    async fn test_lore_token_has_required_claims() {
+    async fn test_list_lore_tokens_empty() {
         let app = create_test_app("http://localhost:8080").await;
         let app = test::init_service(app).await;
+
+        // Register user
         let body = serde_json::json!({
-            "username": "lore-user",
-            "email": "lore-user@example.com",
-            "password": "securepassword123"
+            "username": "tokenuser",
+            "email": "tokenuser@example.com",
+            "password": "secret123"
         });
         let req = test::TestRequest::post()
             .uri("/api/v1/auth/register")
@@ -796,58 +1033,303 @@ mod tests {
             .set_json(&body)
             .to_request();
         let resp = test::call_service(&app, req).await;
-        let cookies: Vec<String> = resp
-            .headers()
-            .get_all("set-cookie")
-            .filter_map(|value| value.to_str().ok().map(str::to_owned))
-            .collect();
-        let session = cookies
-            .iter()
-            .find(|cookie| cookie.contains("sourcelab_session"))
-            .expect("session cookie")
-            .split(';')
-            .next()
-            .expect("cookie pair")
-            .split_once('=')
-            .expect("cookie name and value")
-            .1
-            .to_owned();
-        let registered: serde_json::Value = test::read_body_json(resp).await;
+        let (session, _csrf) = extract_cookies(&resp);
 
-        let before = chrono::Utc::now().timestamp();
-        let req = test::TestRequest::post()
-            .uri("/api/v1/auth/lore-token")
+        // List tokens
+        let req = test::TestRequest::get()
+            .uri("/api/v1/auth/lore-tokens")
             .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
             .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 200);
-        let response: LoreTokenResponse = test::read_body_json(resp).await;
-        let mut parts = response.token.split('.');
-        assert!(parts.next().is_some(), "JWT header");
-        let payload = decode_base64url(parts.next().expect("JWT payload"));
-        assert!(parts.next().is_some(), "JWT signature");
-        assert!(parts.next().is_none(), "JWT has three parts");
-        assert_eq!(
-            payload.get(..2),
-            Some(b"{\"".as_slice()),
-            "JWT payload is JSON"
-        );
-        let claims: serde_json::Value = serde_json::from_slice(&payload).expect("JWT JSON claims");
-        assert_eq!(claims["sub"], registered["user"]["id"]);
+        let tokens: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(tokens, serde_json::json!([]), "expected empty token list");
+    }
+
+    // =========================================================
+    // Lore token create tests
+    // =========================================================
+
+    #[actix_web::test]
+    async fn test_create_lore_token_requires_csrf() {
+        let app = create_test_app("http://localhost:8080").await;
+        let app = test::init_service(app).await;
+
+        // Register
+        let body = serde_json::json!({
+            "username": "tokenuser2",
+            "email": "tokenuser2@example.com",
+            "password": "secret123"
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        let (session, _csrf) = extract_cookies(&resp);
+
+        // POST without CSRF token (but with session cookie) should fail
+        let body = serde_json::json!({
+            "name": "my-token",
+            "scopes": "lore:read",
+            "expires_in_days": 30
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/lore-tokens")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 403, "create without CSRF must be rejected");
+    }
+
+    #[actix_web::test]
+    async fn test_create_lore_token_success() {
+        let app = create_test_app("http://localhost:8080").await;
+        let app = test::init_service(app).await;
+
+        // Register
+        let body = serde_json::json!({
+            "username": "tokenmaker",
+            "email": "tokenmaker@example.com",
+            "password": "secret123"
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        let (session, csrf) = extract_cookies(&resp);
+
+        // Create a token
+        let body = serde_json::json!({
+            "name": "my-ci-token",
+            "scopes": "lore:read lore:write",
+            "expires_in_days": 90
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/lore-tokens")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .insert_header(("X-CSRF-Token", csrf.clone()))
+            .cookie(actix_web::cookie::Cookie::new(
+                "sourcelab_session",
+                session.clone(),
+            ))
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+
+        // Check Cache-Control: no-store
+        let cache_control = resp
+            .headers()
+            .get("cache-control")
+            .and_then(|v| v.to_str().ok());
+        assert_eq!(cache_control, Some("no-store"), "must have no-store");
+
+        let created: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(created["name"], "my-ci-token");
+        assert_eq!(created["scopes"], "lore:read lore:write");
+        assert!(created["id"].is_string());
+        assert!(created["token"].is_string(), "raw JWT must be returned");
+        assert!(created["expires_at"].is_string());
+
+        // The JWT should be parseable
+        let token_str = created["token"].as_str().unwrap();
+        let parts: Vec<&str> = token_str.split('.').collect();
+        assert_eq!(parts.len(), 3, "JWT must have 3 parts");
+        let payload = decode_base64url(parts[1]);
+        let claims: serde_json::Value = serde_json::from_slice(&payload).unwrap();
         assert_eq!(claims["aud"], "lore");
-        assert_eq!(claims["iss"], "sourcelab");
-        assert_eq!(claims["username"], "lore-user");
-        assert_eq!(claims["preferred_username"], "lore-user");
+        assert_eq!(claims["scope"], "lore:read lore:write");
+        assert!(claims.get("jti").is_some(), "JWT must have jti");
+        assert_eq!(claims["username"], "tokenmaker");
+        assert_eq!(claims["preferred_username"], "tokenmaker");
+
+        // List should show the new token
+        let req = test::TestRequest::get()
+            .uri("/api/v1/auth/lore-tokens")
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let tokens: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(tokens.as_array().unwrap().len(), 1, "should have 1 token");
+        let item = &tokens[0];
+        assert_eq!(item["name"], "my-ci-token");
+        assert_eq!(item["scopes"], "lore:read lore:write");
+        // Item should NOT contain the raw token
+        assert!(item.get("token").is_none(), "list must not contain raw JWT");
+    }
+
+    #[actix_web::test]
+    async fn test_create_lore_token_invalid_expiry() {
+        let app = create_test_app("http://localhost:8080").await;
+        let app = test::init_service(app).await;
+
+        let body = serde_json::json!({
+            "username": "expiryuser",
+            "email": "expiryuser@example.com",
+            "password": "secret123"
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        let (session, csrf) = extract_cookies(&resp);
+
+        let body = serde_json::json!({
+            "name": "bad-token",
+            "scopes": "lore:read",
+            "expires_in_days": 7
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/lore-tokens")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .insert_header(("X-CSRF-Token", csrf))
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 422);
+    }
+
+    // =========================================================
+    // Lore token revoke tests
+    // =========================================================
+
+    #[actix_web::test]
+    async fn test_revoke_lore_token_success() {
+        let app = create_test_app("http://localhost:8080").await;
+        let app = test::init_service(app).await;
+
+        // Register
+        let body = serde_json::json!({
+            "username": "revoker",
+            "email": "revoker@example.com",
+            "password": "secret123"
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        let (session, csrf) = extract_cookies(&resp);
+
+        // Create a token first
+        let body = serde_json::json!({
+            "name": "revoke-me",
+            "scopes": "lore:read",
+            "expires_in_days": 30
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/lore-tokens")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .insert_header(("X-CSRF-Token", csrf.clone()))
+            .cookie(actix_web::cookie::Cookie::new(
+                "sourcelab_session",
+                session.clone(),
+            ))
+            .set_json(&body)
+            .to_request();
+        let created_resp = test::call_service(&app, req).await;
+        assert_eq!(created_resp.status(), 201);
+        let created: serde_json::Value = test::read_body_json(created_resp).await;
+        let token_id = created["id"].as_str().unwrap().to_string();
+
+        // Revoke the token
+        let req = test::TestRequest::delete()
+            .uri(&format!("/api/v1/auth/lore-tokens/{}", token_id))
+            .insert_header(("Origin", "http://localhost:8080"))
+            .insert_header(("X-CSRF-Token", csrf.clone()))
+            .cookie(actix_web::cookie::Cookie::new(
+                "sourcelab_session",
+                session.clone(),
+            ))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 204, "revoke should succeed");
+
+        // Idempotent revocation should also succeed
+        let req = test::TestRequest::delete()
+            .uri(&format!("/api/v1/auth/lore-tokens/{}", token_id))
+            .insert_header(("Origin", "http://localhost:8080"))
+            .insert_header(("X-CSRF-Token", csrf.clone()))
+            .cookie(actix_web::cookie::Cookie::new(
+                "sourcelab_session",
+                session.clone(),
+            ))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 204, "repeat revoke should be idempotent");
+
+        // List should show revoked status
+        let req = test::TestRequest::get()
+            .uri("/api/v1/auth/lore-tokens")
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        let tokens: serde_json::Value = test::read_body_json(resp).await;
+        let item = &tokens[0];
+        assert_eq!(item["name"], "revoke-me");
         assert!(
-            claims["exp"]
-                .as_i64()
-                .is_some_and(|exp| exp >= before + 3600)
+            item["revoked_at"].is_string(),
+            "revoked token should have revoked_at"
         );
-        assert!(
-            claims["exp"]
-                .as_i64()
-                .is_some_and(|exp| exp <= before + 3601)
-        );
+    }
+
+    #[actix_web::test]
+    async fn test_revoke_lore_token_requires_csrf() {
+        let app = create_test_app("http://localhost:8080").await;
+        let app = test::init_service(app).await;
+
+        let body = serde_json::json!({
+            "username": "revoker2",
+            "email": "revoker2@example.com",
+            "password": "secret123"
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        let (session, csrf) = extract_cookies(&resp);
+
+        // Create a token
+        let body = serde_json::json!({
+            "name": "bye-bye",
+            "scopes": "lore:read",
+            "expires_in_days": 30
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/lore-tokens")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .insert_header(("X-CSRF-Token", csrf.clone()))
+            .cookie(actix_web::cookie::Cookie::new(
+                "sourcelab_session",
+                session.clone(),
+            ))
+            .set_json(&body)
+            .to_request();
+        let created_resp = test::call_service(&app, req).await;
+        let created: serde_json::Value = test::read_body_json(created_resp).await;
+        let token_id = created["id"].as_str().unwrap().to_string();
+
+        // Revoke without CSRF
+        let req = test::TestRequest::delete()
+            .uri(&format!("/api/v1/auth/lore-tokens/{}", token_id))
+            .insert_header(("Origin", "http://localhost:8080"))
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 403, "revoke without CSRF must be rejected");
     }
 
     fn decode_base64url(value: &str) -> Vec<u8> {

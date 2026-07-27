@@ -65,3 +65,4 @@ branded_id!(IssueId);
 branded_id!(CommentId);
 branded_id!(PullRequestId);
 branded_id!(RepositoryCollaboratorId);
+branded_id!(LoreTokenId);
