@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::Utc;
-use sourcelab_database::{Database, LoreTokenRepository, RepositoryRepository, UserRepository};
-use sourcelab_domain::{RepositoryVisibility, UserId};
+use sourcelab_database::{Database, LoreTokenRepository, RepositoryRepository};
+use sourcelab_domain::UserId;
 use sourcelab_lore_lib::{Authorize, LoreAuthorizer};
 
 /// In-process Lore protocol authorizer that queries the SourceLab database
@@ -58,6 +58,7 @@ impl LoreAuthorizer for ServerAuthorizer {
     }
 
     async fn authorize_read(&self, user_id: &str, lore_repository_id: &str) -> Authorize {
+        eprintln!("[DEBUG authz] authorize_read user={} repo_id='{}' (len={})", user_id, lore_repository_id, lore_repository_id.len());
         let user_id = match uuid::Uuid::parse_str(user_id).ok().map(UserId::from_uuid) {
             Some(id) => id,
             None => return Authorize::Denied,
@@ -68,24 +69,30 @@ impl LoreAuthorizer for ServerAuthorizer {
             .find_by_lore_repository_id(lore_repository_id)
             .await
         {
-            Ok(Some(repo)) => repo,
-            _ => return Authorize::Denied,
+            Ok(Some(repo)) => {
+                eprintln!("[DEBUG authz] FOUND: id={:?} owner={:?} visibility={:?}", repo.id, repo.owner_id, repo.visibility);
+                repo
+            }
+            Ok(None) => {
+                eprintln!("[DEBUG authz] NOT FOUND in DB");
+                return Authorize::Denied;
+            }
+            Err(_) => return Authorize::Denied,
         };
 
         if repo.visibility.is_public() {
             return Authorize::Allowed;
         }
 
-        let conn = self.db.connection();
-        if repo_repo
+        let has = repo_repo
             .has_collaborator_with_permission(
                 repo.id,
                 user_id,
                 sourcelab_domain::CollaboratorRole::Read,
             )
             .await
-            .unwrap_or(false)
-        {
+            .unwrap_or(false);
+        if has {
             return Authorize::Allowed;
         }
 
@@ -107,7 +114,6 @@ impl LoreAuthorizer for ServerAuthorizer {
             _ => return Authorize::Denied,
         };
 
-        let conn = self.db.connection();
         if repo_repo
             .has_collaborator_with_permission(
                 repo.id,

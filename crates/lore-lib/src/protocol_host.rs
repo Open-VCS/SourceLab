@@ -15,10 +15,11 @@ use std::time::Duration;
 use crate::auth_rpc;
 use crate::authorizer::{Authorize, SharedAuthorizer};
 use async_trait::async_trait;
-use http_body_util::BodyExt;
+
 use jsonwebtoken::{Algorithm, DecodingKey};
 use lore_base::runtime::LORE_CONTEXT;
 use lore_base::types::Context as LoreContext;
+use lore_proto::auth::{CheckUserPermissionRequest, ResourcePermission};
 use lore_revision::environment::EnvironmentConfig;
 use lore_server::auth::jwk::{JWKService, JWKServiceError};
 use lore_server::auth::jwt::JwtVerifier;
@@ -37,6 +38,7 @@ use lore_server::quic::storage_service_v4::StorageServiceV4;
 use lore_server::quic::stream_handler::StreamHandler;
 use lore_server::util::setup_execution;
 use lore_storage::{ImmutableStore, MutableStore};
+use prost::Message;
 use tokio::sync::watch;
 use tonic::body::Body;
 use tonic::metadata::MetadataMap;
@@ -203,10 +205,10 @@ impl<S> SourceLabAuthService<S> {
         }
     }
 
-    /// Handle a UCS auth RPC directly without calling the inner Lore service.
     fn handle_auth_rpc(
         req: http::Request<Body>,
         _jwt_verifier: Option<Arc<JwtVerifier>>,
+        authorizer: SharedAuthorizer,
     ) -> Pin<
         Box<
             dyn std::future::Future<Output = Result<http::Response<GrpcBody>, std::io::Error>>
@@ -219,7 +221,6 @@ impl<S> SourceLabAuthService<S> {
                 .await
                 .map(|col| col.to_bytes().to_vec())
                 .unwrap_or_default();
-            // Strip gRPC 5-byte frame header (compression flag + 4-byte length)
             let body_bytes = if raw.len() > 5 {
                 raw[5..].to_vec()
             } else {
@@ -227,6 +228,17 @@ impl<S> SourceLabAuthService<S> {
             };
             let bearer_token = extract_bearer_token_from_req_parts(&parts);
             let method = parts.uri.path().rsplit('/').next().unwrap_or("");
+            let user_id = bearer_token.as_ref().and_then(|t| {
+                let parts: Vec<&str> = t.split('.').collect();
+                if parts.len() != 3 {
+                    return None;
+                }
+                decode_base64url(parts[1])
+                    .ok()
+                    .and_then(|p| serde_json::from_slice::<serde_json::Value>(&p).ok())
+                    .and_then(|v| v.get("sub").and_then(|s| s.as_str().map(String::from)))
+            });
+
             match method {
                 "ExchangeUserTokenForMultiresourceToken" => {
                     let token = match bearer_token {
@@ -270,7 +282,35 @@ impl<S> SourceLabAuthService<S> {
                         exp,
                     ))
                 }
-                "CheckUserPermission" => Ok(auth_rpc::check_permission(&body_bytes)),
+                "CheckUserPermission" => {
+                    let uid = user_id.clone();
+                    let authz = authorizer.clone();
+                    let req_data = body_bytes.clone();
+                    let allowed = if let Some(uid) = uid {
+                        if let Some(authz) = authz {
+                            let mut result: Vec<ResourcePermission> = Vec::new();
+                            if let Ok(req) = CheckUserPermissionRequest::decode(::bytes::Bytes::from(req_data)) {
+                                for rid in &req.resource_id {
+                                    eprintln!("[DEBUG ckp] resource_id='{}'", rid);
+                                    let lore_id = rid.strip_prefix("urc-").unwrap_or(rid);
+                                    eprintln!("[DEBUG ckp] stripped lore_id='{}'", lore_id);
+if authz.authorize_read(&uid, lore_id).await == Authorize::Allowed {
+                                        result.push(ResourcePermission {
+                                            resource_id: rid.clone(),
+                                            permission: vec!["read".to_string(), "write".to_string()],
+                                        });
+                                    }
+                                }
+                            }
+                            Ok(auth_rpc::make_check_permission_response(result))
+                        } else {
+                            Ok(auth_rpc::make_check_permission_response(Vec::new()))
+                        }
+                    } else {
+                        Ok(auth_rpc::make_check_permission_response(Vec::new()))
+                    };
+                    return allowed;
+                }
                 "LookupUserPermissions" => Ok(auth_rpc::lookup_permissions()),
                 _ => Ok(error_response(tonic::Status::unimplemented(
                     "unknown auth RPC",
@@ -289,18 +329,7 @@ fn error_response(status: tonic::Status) -> http::Response<GrpcBody> {
     http::Response::from_parts(parts, empty_grpc_body())
 }
 
-fn extract_bearer_token_from_req(req: &http::Request<Body>) -> Option<String> {
-    req.headers()
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| {
-            if v.starts_with("Bearer ") {
-                Some(v[7..].to_string())
-            } else {
-                None
-            }
-        })
-}
+
 
 fn extract_bearer_token_from_req_parts(parts: &http::request::Parts) -> Option<String> {
     parts
@@ -360,16 +389,23 @@ where
         let authorizer = self.authorizer.clone();
 
         if auth_rpc::is_auth_rpc(&path) {
-            return Self::handle_auth_rpc(req, self.jwt_verifier.clone());
+            return Self::handle_auth_rpc(req, self.jwt_verifier.clone(), self.authorizer.clone());
         }
 
         // Reads without a Bearer token use Lore's internal session auth.
         if !is_write && authorizer.is_some() {
-            let has_bearer = req.headers().get("authorization").and_then(|v| v.to_str().ok()).is_some();
+            let has_bearer = req
+                .headers()
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .is_some();
             if !has_bearer {
                 let mut inner = self.inner.clone();
                 return Box::pin(async move {
-                    inner.call(req).await.map_err(|e| std::io::Error::other(e.into()))
+                    inner
+                        .call(req)
+                        .await
+                        .map_err(|e| std::io::Error::other(e.into()))
                 });
             }
         }
@@ -583,8 +619,9 @@ impl LoreProtocolHost {
                     notification_url: None,
                 });
 
+                let jwt_verifier_opt = jwt_verifier(jwt_secret).map(Arc::new);
                 let auth_layer = SourceLabAuthLayer::new(
-                    jwt_verifier(jwt_secret).map(Arc::new),
+                    jwt_verifier_opt.clone(),
                     authorizer,
                     internal_api_key.clone().unwrap_or_default(),
                     internal_url,
@@ -675,23 +712,24 @@ impl LoreProtocolHost {
     }
 }
 
-/// A QUIC stream handler factory for SourceLab's Lore protocol host.
 struct SourceLabQuicHandler {
     service_store: ServiceStore,
 }
 
 impl SourceLabQuicHandler {
     fn new(immutable_store: Arc<dyn ImmutableStore>, mutable_store: Arc<dyn MutableStore>) -> Self {
+        let jwt_verifier: Arc<Option<JwtVerifier>> = Arc::new(None);
         let mut service_store = ServiceStore::default();
 
         {
             let immutable = immutable_store.clone();
             let mutable = mutable_store.clone();
+            let ver = jwt_verifier.clone();
             service_store.add_service(
                 "urc/0.2",
                 Box::new(move |context: Arc<AttributeMap>| {
                     let service = StorageService::new(
-                        Arc::new(None::<JwtVerifier>),
+                        ver.clone(),
                         immutable.clone(),
                         immutable.clone(),
                         mutable.clone(),
@@ -704,11 +742,12 @@ impl SourceLabQuicHandler {
         {
             let immutable = immutable_store.clone();
             let mutable = mutable_store.clone();
+            let ver = jwt_verifier.clone();
             service_store.add_service(
                 "lore-storage/0.4",
                 Box::new(move |context: Arc<AttributeMap>| {
                     let service = StorageServiceV4::new(
-                        Arc::new(None::<JwtVerifier>),
+                        ver.clone(),
                         immutable.clone(),
                         immutable.clone(),
                         mutable.clone(),

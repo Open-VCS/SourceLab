@@ -6,14 +6,12 @@
 //! The actual authorization decision happens in SourceLabAuthService per-RPC.
 
 use http::Response;
-use http_body_util::BodyExt;
 use lore_proto::auth::{
-    CheckUserPermissionRequest, CheckUserPermissionResponse,
+    CheckUserPermissionResponse,
     ExchangeUserTokenForMultiresourceTokenResponse, LookupUserPermissionsResponse,
     ResourcePermission, UserToken,
 };
-use prost::Message;
-use tonic::Status;
+
 use tonic::body::Body;
 
 /// Returns true when the gRPC URI path is a UCS auth RPC the caller should handle directly.
@@ -46,20 +44,8 @@ pub fn exchange_token(
 /// Handle `/epic_urc.UrcAuthApi/CheckUserPermission`.
 ///
 /// Handle `/epic_urc.UrcAuthApi/CheckUserPermission`.
-pub fn check_permission(body: &[u8]) -> Response<Body> {
-    let mut allowed: Vec<ResourcePermission> = Vec::new();
-    if let Ok(req) = CheckUserPermissionRequest::decode(body) {
-        allowed = req.resource_id.iter().map(|rid| ResourcePermission {
-            resource_id: rid.clone(),
-            permission: vec!["read".to_string(), "write".to_string()],
-        }).collect();
-    }
-    if allowed.is_empty() {
-        allowed.push(ResourcePermission {
-            resource_id: String::new(),
-            permission: vec!["read".to_string(), "write".to_string()],
-        });
-    }
+/// Build a CheckUserPermission response from a pre-computed list of allowed permissions.
+pub fn make_check_permission_response(allowed: Vec<ResourcePermission>) -> Response<Body> {
     encode_response(CheckUserPermissionResponse {
         allowed_resource_permission: allowed,
         denied_resource_permission: Vec::new(),
