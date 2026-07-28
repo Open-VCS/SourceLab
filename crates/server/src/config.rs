@@ -247,7 +247,7 @@ mod tests {
         assert!(debug.contains("[REDACTED]"));
         assert!(!debug.contains("secret-key-123"));
     }
-
+    #[test]
     fn test_from_env_with_custom_vars() {
         // Set env vars for testing
         unsafe {
