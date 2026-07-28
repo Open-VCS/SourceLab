@@ -1,5 +1,6 @@
 //! Server configuration.
 
+use std::path::PathBuf;
 /// Configuration for the Actix Web server.
 #[derive(Clone)]
 pub struct ServerConfig {
@@ -24,6 +25,10 @@ pub struct ServerConfig {
     /// internal endpoints return 403. The caller must present this
     /// value in the `X-Internal-Api-Key` header.
     pub internal_api_key: Option<String>,
+    /// Lore protocol server port (gRPC+QUIC).
+    pub lore_port: u16,
+    /// Root directory for persistent Lore data.
+    pub lore_data_root: PathBuf,
 }
 
 impl std::fmt::Debug for ServerConfig {
@@ -57,6 +62,8 @@ impl Default for ServerConfig {
             lore_jwt_secret: generate_lore_jwt_secret(),
             lore_jwt_verifier_secret: None,
             internal_api_key: Some("test-internal-key".to_string()),
+            lore_port: 41337,
+            lore_data_root: PathBuf::from("./.data/lore"),
         }
     }
 }
@@ -71,6 +78,8 @@ impl ServerConfig {
     /// - `SOURCELAB_ALLOWED_ORIGINS`: Comma-separated allowed origins (default: `[public_url]`)
     /// - `SOURCELAB_STATIC_ASSETS_PATH`: Path to compiled frontend assets
     /// - `SOURCELAB_LORE_JWT_SECRET`: Secret used to sign Lore JWTs
+    /// - `SOURCELAB_LORE_PORT`: Lore protocol server port (default: `41337`)
+    /// - `SOURCELAB_LORE_DATA_ROOT`: Persistent Lore data directory (default: `./.data/lore`)
     /// - `SOURCELAB_INTERNAL_API_KEY`: Shared secret for internal API requests
     pub fn from_env() -> Self {
         let bind_address =
@@ -96,7 +105,13 @@ impl ServerConfig {
             .clone()
             .unwrap_or_else(generate_lore_jwt_secret);
         let internal_api_key = std::env::var("SOURCELAB_INTERNAL_API_KEY").ok();
-
+        let lore_port = std::env::var("SOURCELAB_LORE_PORT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(41337);
+        let lore_data_root = std::env::var("SOURCELAB_LORE_DATA_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("./.data/lore"));
         Self {
             bind_address,
             public_url,
@@ -105,6 +120,8 @@ impl ServerConfig {
             lore_jwt_secret,
             lore_jwt_verifier_secret,
             internal_api_key: Some(internal_api_key.unwrap_or_else(|| "default-key".to_string())),
+            lore_port,
+            lore_data_root,
         }
     }
 }

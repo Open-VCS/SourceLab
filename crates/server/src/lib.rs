@@ -15,5 +15,4 @@ pub mod state;
 pub mod storage;
 
 pub use config::ServerConfig;
-pub use lore::LoreConfig;
 pub use state::AppState;

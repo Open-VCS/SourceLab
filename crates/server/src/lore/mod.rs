@@ -1,7 +1,5 @@
-//! Lore integration configuration.
+//! Lore integration environment lookup utilities.
 
-mod config;
 pub mod env;
 
-pub use config::{LoreConfig, LoreConfigError};
 pub use env::{EnvLookup, MapEnvLookup};
