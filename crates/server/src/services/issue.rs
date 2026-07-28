@@ -330,3 +330,103 @@ impl<'a> IssueService<'a> {
             .map_err(DomainError::from)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sourcelab_database::{OrganisationRepository, UserRepository, RepositoryRepository};
+    use sourcelab_domain::{UserId, MembershipRole, RepositoryVisibility};
+
+    async fn setup_db() -> (Database, UserId, RepositoryId) {
+        let cfg = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(cfg).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let repo = UserRepository::new(database.connection());
+        let user = repo.create("issueusr", "issue@test.com", "hash").await.unwrap();
+        let org_repo = OrganisationRepository::new(database.connection());
+        let org = org_repo.create("issue-org", "Issue Org").await.unwrap();
+        let mship = MembershipRepository::new(database.connection());
+        mship.create(org.id, user.id, MembershipRole::Owner).await.unwrap();
+        let proj_repo = ProjectRepository::new(database.connection());
+        let project = proj_repo.create(org.id, "issue-proj", "Issue Project").await.unwrap();
+        let storage_id = sourcelab_domain::RepositoryStorageId::new();
+        let repo_repo = RepositoryRepository::new(database.connection());
+        let repo = repo_repo.create(project.id, storage_id, user.id, "issueusr", "issue-repo", RepositoryVisibility::Private).await.unwrap();
+        (database, user.id, repo.id)
+    }
+
+    #[tokio::test]
+    async fn test_create_issue() {
+        let (db, uid, rid) = setup_db().await;
+        let svc = IssueService::new(&db);
+        let issue = svc.create(rid, uid, "Test Issue", "Test body").await.unwrap();
+        assert_eq!(issue.title, "Test Issue");
+        assert_eq!(issue.state, IssueState::Open);
+    }
+
+    #[tokio::test]
+    async fn test_get_issue() {
+        let (db, uid, rid) = setup_db().await;
+        let svc = IssueService::new(&db);
+        let issue = svc.create(rid, uid, "Get Me", "Body").await.unwrap();
+        let got = svc.get(issue.id, uid).await.unwrap();
+        assert_eq!(got.id, issue.id);
+    }
+
+    #[tokio::test]
+    async fn test_list_by_repository() {
+        let (db, uid, rid) = setup_db().await;
+        let svc = IssueService::new(&db);
+        svc.create(rid, uid, "I1", "B1").await.unwrap();
+        svc.create(rid, uid, "I2", "B2").await.unwrap();
+        let issues = svc.list_by_repository(rid, None, uid).await.unwrap();
+        assert_eq!(issues.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_close_issue() {
+        let (db, uid, rid) = setup_db().await;
+        let svc = IssueService::new(&db);
+        let issue = svc.create(rid, uid, "Close Me", "Body").await.unwrap();
+        let closed = svc.close(issue.id, uid).await.unwrap();
+        assert_eq!(closed.state, IssueState::Closed);
+    }
+
+    #[tokio::test]
+    async fn test_update_issue() {
+        let (db, uid, rid) = setup_db().await;
+        let svc = IssueService::new(&db);
+        let issue = svc.create(rid, uid, "Orig Title", "Orig body").await.unwrap();
+        let upd = svc.update(issue.id, "New Title", "New body", IssueState::Closed, uid).await.unwrap();
+        assert_eq!(upd.title, "New Title");
+        assert_eq!(upd.state, IssueState::Closed);
+    }
+
+    #[tokio::test]
+    async fn test_delete_issue() {
+        let (db, uid, rid) = setup_db().await;
+        let svc = IssueService::new(&db);
+        let issue = svc.create(rid, uid, "Delete Me", "Body").await.unwrap();
+        svc.delete(issue.id, uid).await.unwrap();
+        assert!(svc.get(issue.id, uid).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_list_for_user() {
+        let (db, uid, rid) = setup_db().await;
+        let svc = IssueService::new(&db);
+        svc.create(rid, uid, "My Issue", "Body").await.unwrap();
+        let issues = svc.list_for_user(uid).await.unwrap();
+        assert_eq!(issues.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_invalid_empty_title() {
+        let (db, uid, rid) = setup_db().await;
+        let svc = IssueService::new(&db);
+        assert!(svc.create(rid, uid, "", "Body").await.is_err());
+    }
+}

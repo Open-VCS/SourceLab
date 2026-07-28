@@ -119,3 +119,97 @@ fn generate_lore_jwt_secret() -> String {
         uuid::Uuid::new_v4().simple()
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_default_config() {
+        let config = ServerConfig::default();
+        assert_eq!(config.bind_address, "127.0.0.1:8080");
+        assert_eq!(config.public_url, "http://localhost:8080");
+        assert_eq!(config.allowed_origins, vec!["http://localhost:8080"]);
+        assert!(config.static_assets_path.is_none());
+        assert!(config.lore_jwt_verifier_secret.is_none());
+        assert_eq!(config.internal_api_key, Some("test-internal-key".to_string()));
+    }
+
+    #[test]
+    fn test_debug_redacts_secrets() {
+        let config = ServerConfig::default();
+        let debug = format!("{:?}", config);
+        assert!(debug.contains("[REDACTED]"));
+        assert!(!debug.contains(&config.lore_jwt_secret));
+        assert!(debug.contains("bind_address"));
+        assert!(debug.contains("public_url"));
+    }
+
+    #[test]
+    fn test_generate_secret_is_non_empty() {
+        let secret = generate_lore_jwt_secret();
+        assert!(!secret.is_empty());
+        assert_eq!(secret.len(), 64); // 2 UUIDs without dashes = 64 hex chars
+    }
+
+    #[test]
+    fn test_public_url() {
+        let config = ServerConfig {
+            public_url: "https://example.com".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(config.public_url, "https://example.com");
+    }
+
+    #[test]
+    #[test]
+    fn test_from_env_with_defaults() {
+        let original_bind = std::env::var("SOURCELAB_API_BIND").ok();
+        let original_url = std::env::var("SOURCELAB_PUBLIC_URL").ok();
+        unsafe { std::env::remove_var("SOURCELAB_API_BIND"); }
+        unsafe { std::env::remove_var("SOURCELAB_PUBLIC_URL"); }
+
+        let config = ServerConfig::from_env();
+        assert_eq!(config.bind_address, "127.0.0.1:8080");
+        assert_eq!(config.public_url, "http://localhost:8080");
+
+        if let Some(val) = original_bind {
+            unsafe { std::env::set_var("SOURCELAB_API_BIND", val); }
+        }
+        if let Some(val) = original_url {
+            unsafe { std::env::set_var("SOURCELAB_PUBLIC_URL", val); }
+        }
+    }
+
+    #[test]
+    fn test_public_url_parsing() {
+        let config = ServerConfig {
+            public_url: "http://localhost:5173".to_string(),
+            ..Default::default()
+        };
+        let parsed = url::Url::parse(&config.public_url).unwrap();
+        assert_eq!(parsed.host_str(), Some("localhost"));
+        assert_eq!(parsed.port(), Some(5173));
+    }
+
+    #[test]
+    fn test_debug_verifier_secret_redacted_when_some() {
+        let config = ServerConfig {
+            lore_jwt_verifier_secret: Some("my-secret".to_string()),
+            ..Default::default()
+        };
+        let debug = format!("{:?}", config);
+        assert!(debug.contains("[REDACTED]"));
+        assert!(!debug.contains("my-secret"));
+    }
+
+    #[test]
+    fn test_debug_verifier_secret_when_none() {
+        let config = ServerConfig {
+            lore_jwt_verifier_secret: None,
+            ..Default::default()
+        };
+        let debug = format!("{:?}", config);
+        assert!(debug.contains("None"));
+    }
+}

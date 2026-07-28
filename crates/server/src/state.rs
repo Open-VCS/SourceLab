@@ -50,3 +50,39 @@ impl AppState {
             .ok()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_app_state_new() {
+        let config = crate::ServerConfig::default();
+        let db_config = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(),
+            max_connections: 1,
+            min_connections: 1,
+            ..Default::default()
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let database = rt.block_on(async { sourcelab_database::Database::new(db_config).await.unwrap() });
+        let state = AppState::new(Arc::new(database), config, None);
+        assert!(state.lore_adapter.is_none());
+    }
+
+    #[test]
+    fn test_app_state_clone() {
+        let config = crate::ServerConfig::default();
+        let db_config = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(),
+            max_connections: 1,
+            min_connections: 1,
+            ..Default::default()
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let database = rt.block_on(async { sourcelab_database::Database::new(db_config).await.unwrap() });
+        let state = AppState::new(Arc::new(database), config, None);
+        let cloned = state.clone();
+        assert_eq!(cloned.config.public_url, "http://localhost:8080");
+    }
+}

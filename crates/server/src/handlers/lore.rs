@@ -573,3 +573,183 @@ fn map_lore_err(err: LoreIntegrationError) -> AppError {
         _ => AppError(DomainError::Internal(format!("lore error: {err}"))),
     }
 }
+
+mod tests {
+    use super::*;
+    use actix_web::{App, test, web};
+    use std::sync::Arc;
+    use sourcelab_database::{Database, DatabaseConfig};
+    use crate::{AppState, ServerConfig, routes};
+
+    #[tokio::test]
+    async fn test_parse_revision_selector_branch() {
+        let sel = parse_revision_selector(Some("main"));
+        assert!(matches!(sel, RevisionSelector::Branch(_)));
+    }
+
+    #[tokio::test]
+    async fn test_parse_revision_selector_revision() {
+        let sel = parse_revision_selector(Some("abc12345"));
+        assert!(matches!(sel, RevisionSelector::Revision(_)));
+    }
+
+    #[tokio::test]
+    async fn test_parse_revision_selector_default() {
+        let sel = parse_revision_selector(None);
+        assert!(matches!(sel, RevisionSelector::Branch(b) if b == "main"));
+    }
+
+    #[tokio::test]
+    async fn test_parse_revision_selector_empty() {
+        let sel = parse_revision_selector(Some(""));
+        assert!(matches!(sel, RevisionSelector::Branch(b) if b == "main"));
+    }
+
+    #[tokio::test]
+    async fn test_map_lore_err_repository_not_found() {
+        let err = LoreIntegrationError::RepositoryNotFound;
+        let app_err = map_lore_err(err);
+        assert_eq!(app_err.0.status_code(), 404);
+    }
+
+    #[tokio::test]
+    async fn test_map_lore_err_repository_busy() {
+        let err = LoreIntegrationError::RepositoryBusy;
+        let app_err = map_lore_err(err);
+        assert_eq!(app_err.0.status_code(), 503);
+    }
+
+    #[tokio::test]
+    async fn test_map_lore_err_incompatible_version() {
+        let err = LoreIntegrationError::IncompatibleVersion;
+        let app_err = map_lore_err(err);
+        assert_eq!(app_err.0.status_code(), 503);
+    }
+
+    #[tokio::test]
+    async fn test_map_lore_err_invalid_repository_path() {
+        let err = LoreIntegrationError::InvalidRepositoryPath;
+        let app_err = map_lore_err(err);
+        assert_eq!(app_err.0.status_code(), 422);
+    }
+
+    #[tokio::test]
+    async fn test_map_lore_err_internal() {
+        let err = LoreIntegrationError::IntegrityFailure;
+        let app_err = map_lore_err(err);
+        assert_eq!(app_err.0.status_code(), 500);
+    }
+
+    #[actix_web::test]
+    async fn test_get_tree_without_adapter() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig { public_url: "http://localhost:8080".to_string(), allowed_origins: vec!["http://localhost:8080".to_string()], ..Default::default() };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+        // Without lore adapter, get_tree should return 503 with adapter unavailable
+        let body = serde_json::json!({"username": "loreuser", "email": "loreuser@test.com", "password": "test123"});
+        let req = test::TestRequest::post().uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let cookies: Vec<_> = resp.headers().get_all("set-cookie").filter_map(|v| v.to_str().ok().map(|s| s.to_string())).collect();
+        let session = cookies.iter().find(|c| c.contains("sourcelab_session")).unwrap().split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+
+        let req = test::TestRequest::get().uri("/api/v1/repos/00000000-0000-0000-0000-000000000000/tree")
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 503);
+    }
+
+    #[actix_web::test]
+    async fn test_get_file_without_adapter() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig { public_url: "http://localhost:8080".to_string(), allowed_origins: vec!["http://localhost:8080".to_string()], ..Default::default() };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+        let body = serde_json::json!({"username": "loreuser2", "email": "loreuser2@test.com", "password": "test123"});
+        let req = test::TestRequest::post().uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let cookies: Vec<_> = resp.headers().get_all("set-cookie").filter_map(|v| v.to_str().ok().map(|s| s.to_string())).collect();
+        let session = cookies.iter().find(|c| c.contains("sourcelab_session")).unwrap().split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+
+        let req = test::TestRequest::get().uri("/api/v1/repos/00000000-0000-0000-0000-000000000000/file?path=test.md")
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 503);
+    }
+
+    #[actix_web::test]
+    async fn test_get_history_without_adapter() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig { public_url: "http://localhost:8080".to_string(), allowed_origins: vec!["http://localhost:8080".to_string()], ..Default::default() };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+        let body = serde_json::json!({"username": "loreuser3", "email": "loreuser3@test.com", "password": "test123"});
+        let req = test::TestRequest::post().uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let cookies: Vec<_> = resp.headers().get_all("set-cookie").filter_map(|v| v.to_str().ok().map(|s| s.to_string())).collect();
+        let session = cookies.iter().find(|c| c.contains("sourcelab_session")).unwrap().split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+
+        let req = test::TestRequest::get().uri("/api/v1/repos/00000000-0000-0000-0000-000000000000/history")
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 503);
+    }
+
+    #[actix_web::test]
+    async fn test_get_readme_without_adapter() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig { public_url: "http://localhost:8080".to_string(), allowed_origins: vec!["http://localhost:8080".to_string()], ..Default::default() };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+        let body = serde_json::json!({"username": "loreuser4", "email": "loreuser4@test.com", "password": "test123"});
+        let req = test::TestRequest::post().uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let cookies: Vec<_> = resp.headers().get_all("set-cookie").filter_map(|v| v.to_str().ok().map(|s| s.to_string())).collect();
+        let session = cookies.iter().find(|c| c.contains("sourcelab_session")).unwrap().split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+
+        let req = test::TestRequest::get().uri("/api/v1/repos/00000000-0000-0000-0000-000000000000/readme")
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 503);
+    }
+}

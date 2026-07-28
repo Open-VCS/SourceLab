@@ -339,3 +339,69 @@ pub async fn list_user_issues(
     let responses: Vec<IssueResponse> = issues.into_iter().map(IssueResponse::from).collect();
     Ok(HttpResponse::Ok().json(responses))
 }
+
+mod tests {
+    use super::*;
+    use actix_web::{App, test, web};
+    use std::sync::Arc;
+    use sourcelab_database::{Database, DatabaseConfig};
+    use crate::{AppState, ServerConfig, routes};
+
+    #[tokio::test]
+    async fn test_parse_repo_id_valid() {
+        assert!(parse_repo_id("00000000-0000-0000-0000-000000000001").is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_parse_repo_id_invalid() {
+        assert!(parse_repo_id("bad").is_err());
+    }
+
+    #[tokio::test]
+    async fn test_parse_issue_id_valid() {
+        assert!(parse_issue_id("00000000-0000-0000-0000-000000000002").is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_parse_issue_id_invalid() {
+        assert!(parse_issue_id("bad").is_err());
+    }
+
+    #[actix_web::test]
+    async fn test_list_issues_requires_auth() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig { public_url: "http://localhost:8080".to_string(), allowed_origins: vec!["http://localhost:8080".to_string()], ..Default::default() };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+        let req = test::TestRequest::get()
+            .uri("/api/v1/repos/00000000-0000-0000-0000-000000000000/issues")
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 401);
+    }
+
+    #[actix_web::test]
+    async fn test_list_user_issues_requires_auth() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig { public_url: "http://localhost:8080".to_string(), allowed_origins: vec!["http://localhost:8080".to_string()], ..Default::default() };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+        let req = test::TestRequest::get().uri("/api/v1/user/issues").to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 401);
+    }
+}

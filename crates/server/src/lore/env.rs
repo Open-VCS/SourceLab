@@ -90,3 +90,94 @@ pub(crate) fn env_usize(lookup: &impl EnvLookup, key: &str, default: usize) -> u
         .and_then(|v| v.parse().ok())
         .unwrap_or(default)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_env_bool_true() {
+        let mut lookup = crate::lore::env::MapEnvLookup::new();
+        lookup.insert("TEST_VAR", "true");
+        assert!(crate::lore::env::env_bool(&lookup, "TEST_VAR"));
+    }
+
+    #[test]
+    fn test_env_bool_false() {
+        let mut lookup = crate::lore::env::MapEnvLookup::new();
+        lookup.insert("TEST_VAR", "false");
+        assert!(!crate::lore::env::env_bool(&lookup, "TEST_VAR"));
+    }
+
+    #[test]
+    fn test_env_bool_missing() {
+        let lookup = crate::lore::env::MapEnvLookup::new();
+        assert!(!crate::lore::env::env_bool(&lookup, "MISSING"));
+    }
+
+    #[test]
+    fn test_env_str_default() {
+        let lookup = crate::lore::env::MapEnvLookup::new();
+        assert_eq!(crate::lore::env::env_str(&lookup, "MISSING", "default"), "default");
+    }
+
+    #[test]
+    fn test_env_str_present() {
+        let mut lookup = crate::lore::env::MapEnvLookup::new();
+        lookup.insert("MY_VAR", "value");
+        assert_eq!(crate::lore::env::env_str(&lookup, "MY_VAR", "default"), "value");
+    }
+
+    #[test]
+    fn test_env_u16_default() {
+        let lookup = crate::lore::env::MapEnvLookup::new();
+        assert_eq!(crate::lore::env::env_u16(&lookup, "PORT", 8080), 8080);
+    }
+
+    #[test]
+    fn test_env_u16_present() {
+        let mut lookup = crate::lore::env::MapEnvLookup::new();
+        lookup.insert("PORT", "9090");
+        assert_eq!(crate::lore::env::env_u16(&lookup, "PORT", 8080), 9090);
+    }
+
+    #[test]
+    fn test_env_path_default() {
+        let lookup = crate::lore::env::MapEnvLookup::new();
+        let path = crate::lore::env::env_path(&lookup, "PATH", "./default");
+        assert_eq!(path, std::path::PathBuf::from("./default"));
+    }
+
+    #[test]
+    fn test_env_usize_default() {
+        let lookup = crate::lore::env::MapEnvLookup::new();
+        assert_eq!(crate::lore::env::env_usize(&lookup, "MAX", 100), 100);
+    }
+
+    #[test]
+    fn test_env_usize_present() {
+        let mut lookup = crate::lore::env::MapEnvLookup::new();
+        lookup.insert("MAX", "500");
+        assert_eq!(crate::lore::env::env_usize(&lookup, "MAX", 100), 500);
+    }
+
+    #[test]
+    fn test_map_env_default_is_empty() {
+        let lookup = crate::lore::env::MapEnvLookup::new();
+        assert!(lookup.var("ANYTHING").is_none());
+    }
+
+    #[test]
+    fn test_map_env_insert_and_retrieve() {
+        let mut lookup = crate::lore::env::MapEnvLookup::new();
+        lookup.insert("KEY", "value");
+        assert_eq!(lookup.var("KEY"), Some("value".to_string()));
+    }
+
+    #[test]
+    fn test_std_env_works() {
+        let lookup = crate::lore::env::StdEnvLookup;
+        // PATH should exist on any system
+        assert!(lookup.var("PATH").is_some());
+    }
+}

@@ -271,3 +271,97 @@ impl<'a> ProjectService<'a> {
         Ok(project)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sourcelab_database::{OrganisationRepository, UserRepository};
+    use sourcelab_domain::UserId;
+
+    async fn setup_db() -> (Database, UserId, OrganisationId) {
+        let cfg = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(cfg).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let repo = UserRepository::new(database.connection());
+        let user = repo.create("prouser", "pro@test.com", "hash").await.unwrap();
+        let org_repo = OrganisationRepository::new(database.connection());
+        let org = org_repo.create("proj-org", "Project Org").await.unwrap();
+        let mship = MembershipRepository::new(database.connection());
+        mship.create(org.id, user.id, MembershipRole::Owner).await.unwrap();
+        (database, user.id, org.id)
+    }
+
+    #[tokio::test]
+    async fn test_create_project() {
+        let (db, uid, oid) = setup_db().await;
+        let svc = ProjectService::new(&db);
+        let p = svc.create(oid, "my-proj", "My Project", uid).await.unwrap();
+        assert_eq!(p.slug, "my-proj");
+    }
+
+    #[tokio::test]
+    async fn test_get_project() {
+        let (db, uid, oid) = setup_db().await;
+        let svc = ProjectService::new(&db);
+        let p = svc.create(oid, "gp", "Get Project", uid).await.unwrap();
+        let got = svc.get(p.id, uid).await.unwrap();
+        assert_eq!(got.id, p.id);
+    }
+
+    #[tokio::test]
+    async fn test_list_projects() {
+        let (db, uid, oid) = setup_db().await;
+        let svc = ProjectService::new(&db);
+        svc.create(oid, "a", "A", uid).await.unwrap();
+        svc.create(oid, "b", "B", uid).await.unwrap();
+        assert_eq!(svc.list_by_organisation(oid, uid).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_update_project() {
+        let (db, uid, oid) = setup_db().await;
+        let svc = ProjectService::new(&db);
+        let p = svc.create(oid, "orig", "Original", uid).await.unwrap();
+        let upd = svc.update(p.id, "changed", "Changed", uid).await.unwrap();
+        assert_eq!(upd.slug, "changed");
+    }
+
+    #[tokio::test]
+    async fn test_delete_project() {
+        let (db, uid, oid) = setup_db().await;
+        let svc = ProjectService::new(&db);
+        let p = svc.create(oid, "dp", "Delete Me", uid).await.unwrap();
+        svc.delete(p.id, uid).await.unwrap();
+        assert!(svc.get(p.id, uid).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_list_for_user() {
+        let (db, uid, oid) = setup_db().await;
+        let svc = ProjectService::new(&db);
+        svc.create(oid, "lu", "List User", uid).await.unwrap();
+        let projects = svc.list_for_user(uid).await.unwrap();
+        assert_eq!(projects.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_get_or_create_default() {
+        let (db, uid, _oid) = setup_db().await;
+        let svc = ProjectService::new(&db);
+        let p = svc.get_or_create_default(uid).await.unwrap();
+        assert_eq!(p.slug, "default");
+        // Second call should return same project
+        let p2 = svc.get_or_create_default(uid).await.unwrap();
+        assert_eq!(p.id, p2.id);
+    }
+
+    #[tokio::test]
+    async fn test_invalid_slug_rejected() {
+        let (db, uid, oid) = setup_db().await;
+        let svc = ProjectService::new(&db);
+        assert!(svc.create(oid, "", "Empty", uid).await.is_err());
+    }
+}
