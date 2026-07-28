@@ -162,7 +162,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn test_from_env_with_defaults() {
         let original_bind = std::env::var("SOURCELAB_API_BIND").ok();
         let original_url = std::env::var("SOURCELAB_PUBLIC_URL").ok();

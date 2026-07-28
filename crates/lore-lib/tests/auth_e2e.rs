@@ -55,7 +55,6 @@ impl MockPermSrv {
                         let cc = cc.clone();
                         let allowed = allowed;
                         tokio::spawn(async move {
-                            use tokio::io::AsyncReadExt;
                             let mut buf = [0u8; 4096];
                             let n = match stream.readable().await {
                                 Ok(()) => stream.try_read(&mut buf).unwrap_or(0),

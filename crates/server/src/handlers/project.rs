@@ -313,12 +313,14 @@ fn parse_org_id(path: &str) -> Result<OrganisationId, AppError> {
         .map_err(|_| DomainError::InvalidOperation("invalid organisation ID".to_string()))?;
     Ok(OrganisationId::from_uuid(uuid))
 }
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use actix_web::{App, test, web};
+    use actix_web::{App, test};
     use std::sync::Arc;
     use sourcelab_database::{Database, DatabaseConfig};
-    use crate::{AppState, ServerConfig, routes};
+    use crate::{ServerConfig, routes};
 
     #[tokio::test]
     async fn test_parse_org_id_valid() {
