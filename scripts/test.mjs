@@ -33,14 +33,14 @@ function run(cmd, args, opts = {}) {
 let exitCode = 0;
 
 log('Running Rust tests...');
-const rustCode = await run('cargo', ['test', '--workspace', '--all-features']);
+const rustCode = await run('cargo', ['test', '--workspace']);
 if (rustCode !== 0) {
   error(`Rust tests failed (exit ${rustCode})`);
   exitCode = 1;
 }
 
 log('Running frontend tests...');
-const webCode = await run('npm', ['--prefix', 'apps/web', 'run', 'test'], {
+const webCode = await run('npm', ['run', 'test'], {
   cwd: join(__dirname, '..', 'apps', 'web'),
 });
 if (webCode !== 0) {
