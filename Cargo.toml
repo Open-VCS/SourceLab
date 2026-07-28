@@ -12,6 +12,7 @@ members = [
     "crates/primitives",
     "crates/users",
     "crates/organisations",
+    "crates/repositories",
 ]
 
 [workspace.package]
@@ -105,6 +106,7 @@ sourcelab-auth = { path = "crates/auth" }
 sourcelab-primitives = { path = "crates/primitives" }
 sourcelab-users = { path = "crates/users" }
 sourcelab-organisations = { path = "crates/organisations" }
+sourcelab-repositories = { path = "crates/repositories" }
 
 # Lore fork library crates (from lore-rust-library submodule)
 lore-base = { path = "ThirdParty/lore-rust-library/lore-base" }
@@ -119,3 +121,10 @@ lore-notification = { path = "ThirdParty/lore-rust-library/lore-notification" }
 # Patch quinn-proto with Lore's vendored version (needed by lore-transport)
 [patch.crates-io]
 quinn-proto = { path = "ThirdParty/lore-rust-library/vendor/quinn-proto" }
+
+[profile.release]
+debug = false
+strip = "symbols"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
