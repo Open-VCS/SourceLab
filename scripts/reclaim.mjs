@@ -143,35 +143,44 @@ function pruneIncremental() {
 
   for (const base of bases) {
     for (const profile of profiles) {
-      const dir = resolve(targetDir, base, profile, 'incremental');
-      if (!existsSync(dir)) continue;
+      const profileDir = resolve(targetDir, base, profile);
+      if (!existsSync(profileDir)) continue;
 
       const label = base ? `${base}/${profile}` : profile;
-      const entries = readdirSync(dir, { withFileTypes: true })
-        .filter(d => d.isDirectory() && d.name.includes('-'));
 
-      // Group by prefix (everything before the last `-`)
-      const groups = new Map();
-      for (const e of entries) {
-        const idx = e.name.lastIndexOf('-');
-        if (idx === -1) continue;
-        const prefix = e.name.slice(0, idx);
-        if (!groups.has(prefix)) groups.set(prefix, []);
-        groups.get(prefix).push({
-          name: e.name,
-          path: resolve(dir, e.name),
-          mtimeMs: statSync(resolve(dir, e.name)).mtimeMs,
-        });
-      }
+      // Check every immediate subdirectory under the profile root
+      for (const sub of readdirSync(profileDir, { withFileTypes: true })) {
+        if (!sub.isDirectory()) continue;
+        const dir = resolve(profileDir, sub.name);
 
-      for (const [, items] of groups) {
-        if (items.length < 2) continue;
-        items.sort((a, b) => b.mtimeMs - a.mtimeMs); // newest first
-        const keep = items[0];
-        for (let i = 1; i < items.length; i++) {
-          const action = dryRun ? 'would remove' : 'removing';
-          log(`${action} ${label}/incremental/${items[i].name} (older duplicate of ${keep.name})`);
-          if (!dryRun) rmSync(items[i].path, { recursive: true, force: true });
+        const entries = readdirSync(dir, { withFileTypes: true })
+          .filter(d => d.isDirectory() && d.name.includes('-'));
+        if (entries.length < 2) continue;
+
+        // Group by prefix (everything before the last `-`)
+        const groups = new Map();
+        for (const e of entries) {
+          const idx = e.name.lastIndexOf('-');
+          if (idx === -1) continue;
+          const prefix = e.name.slice(0, idx);
+          if (!groups.has(prefix)) groups.set(prefix, []);
+          groups.get(prefix).push({
+            name: e.name,
+            path: resolve(dir, e.name),
+            mtimeMs: statSync(resolve(dir, e.name)).mtimeMs,
+          });
+        }
+
+        for (const [, items] of groups) {
+          if (items.length < 2) continue;
+          items.sort((a, b) => b.mtimeMs - a.mtimeMs);
+          const keep = items[0];
+          for (let i = 1; i < items.length; i++) {
+            const action = dryRun ? 'would remove' : 'removing';
+            log(`${action} ${label}/${sub.name}/${items[i].name} (older duplicate of ${keep.name})`
+            );
+            if (!dryRun) rmSync(items[i].path, { recursive: true, force: true });
+          }
         }
       }
     }
