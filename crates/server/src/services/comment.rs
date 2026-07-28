@@ -1,8 +1,7 @@
 //! Issue comment service with permission checks.
 
-use sourcelab_database::{
-    Database, IssueCommentRepository, IssueRepository, ProjectRepository, RepositoryRepository,
-    };
+use sourcelab_database::{Database, IssueCommentRepository, IssueRepository};
+use sourcelab_repositories::{ProjectRepository, RepositoryRepository};
 use sourcelab_domain::{CommentId, DomainError, IssueComment, IssueId, UserId};
 use sourcelab_organisations::{MembershipRepository, Permission};
 
@@ -325,10 +324,11 @@ impl<'a> CommentService<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::{IssueRepository, RepositoryRepository};
+    use sourcelab_database::IssueRepository;
+    use sourcelab_repositories::{RepositoryRepository, RepositoryVisibility};
     use sourcelab_users::UserRepository;
     use sourcelab_organisations::{MembershipRole, OrganisationRepository};
-    use sourcelab_domain::{UserId, RepositoryVisibility};
+    use sourcelab_domain::UserId;
 
     async fn setup_db() -> (Database, UserId, IssueId) {
         let cfg = sourcelab_database::DatabaseConfig {

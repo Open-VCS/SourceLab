@@ -2,9 +2,11 @@
 
 use actix_web::{HttpResponse, delete, get, post, put, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{DomainError, OrganisationId, Project, ProjectId};
+use sourcelab_domain::{DomainError, OrganisationId, ProjectId};
+use sourcelab_organisations::{MembershipRepository, Permission};
+use sourcelab_repositories::Project;
 
-use crate::{error::AppError, services::ProjectService, state::AppState};
+use crate::{error::AppError, state::AppState};
 
 /// Request body for creating a project.
 #[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
@@ -71,10 +73,20 @@ pub async fn list_projects(
 ) -> Result<HttpResponse, AppError> {
     let caller_id = state.authorize_request(&req).await?;
     let org_id = parse_org_id(&path)?;
-
-    let service = ProjectService::new(&state.database);
-    let projects = service.list_by_organisation(org_id, caller_id).await?;
-
+    let conn = state.database.connection();
+    let project_repo = sourcelab_repositories::ProjectRepository::new(conn);
+    let membership_repo = MembershipRepository::new(conn);
+    let membership = membership_repo
+        .find_by_org_and_user(org_id, caller_id)
+        .await
+        .map_err(DomainError::from)?
+        .ok_or_else(|| {
+            DomainError::PermissionDenied("not a member of this organisation".to_string())
+        })?;
+    if !membership.role.allows(Permission::ViewRepository) {
+        return Err(DomainError::PermissionDenied("insufficient permissions".to_string()).into());
+    }
+    let projects = project_repo.list_by_organisation(org_id).await.map_err(DomainError::from)?;
     let responses: Vec<ProjectResponse> = projects.into_iter().map(ProjectResponse::from).collect();
     Ok(HttpResponse::Ok().json(responses))
 }
@@ -109,12 +121,37 @@ pub async fn create_project(
 ) -> Result<HttpResponse, AppError> {
     let caller_id = state.authorize_request(&req).await?;
     let org_id = parse_org_id(&path)?;
+    let conn = state.database.connection();
+    let project_repo = sourcelab_repositories::ProjectRepository::new(conn);
+    let membership_repo = MembershipRepository::new(conn);
 
-    let service = ProjectService::new(&state.database);
-    let project = service
-        .create(org_id, &body.slug, &body.name, caller_id)
-        .await?;
+    // Validate inputs
+    if body.slug.is_empty() || body.slug.len() > 255 {
+        return Err(AppError(DomainError::InvalidOperation(
+            "slug must be between 1 and 255 characters".to_string(),
+        )));
+    }
+    if body.name.is_empty() || body.name.len() > 255 {
+        return Err(AppError(DomainError::InvalidOperation(
+            "name must be between 1 and 255 characters".to_string(),
+        )));
+    }
 
+    // Check caller permission
+    let membership = membership_repo
+        .find_by_org_and_user(org_id, caller_id)
+        .await
+        .map_err(DomainError::from)?
+        .ok_or_else(|| {
+            DomainError::PermissionDenied("not a member of this organisation".to_string())
+        })?;
+    if !membership.role.allows(Permission::ManageProject) {
+        return Err(AppError(DomainError::PermissionDenied(
+            "insufficient permissions to create projects".to_string(),
+        )));
+    }
+
+    let project = project_repo.create(org_id, &body.slug, &body.name).await.map_err(DomainError::from)?;
     Ok(HttpResponse::Created().json(ProjectResponse::from(project)))
 }
 
@@ -144,13 +181,30 @@ pub async fn get_project(
 ) -> Result<HttpResponse, AppError> {
     let caller_id = state.authorize_request(&req).await?;
     let (org_id, project_id_str) = path.into_inner();
-
     let project_id = uuid::Uuid::parse_str(&project_id_str)
         .map_err(|_| DomainError::InvalidOperation("invalid project ID".to_string()))?;
     let project_id = ProjectId::from_uuid(project_id);
+    let conn = state.database.connection();
+    let project_repo = sourcelab_repositories::ProjectRepository::new(conn);
+    let membership_repo = MembershipRepository::new(conn);
 
-    let service = ProjectService::new(&state.database);
-    let project = service.get(project_id, caller_id).await?;
+    let project = project_repo
+        .find_by_id(project_id)
+        .await
+        .map_err(DomainError::from)?
+        .ok_or_else(|| DomainError::NotFound(format!("project {project_id:?}")))?;
+
+    // Check caller is a member of the parent organisation
+    let membership = membership_repo
+        .find_by_org_and_user(project.organisation_id, caller_id)
+        .await
+        .map_err(DomainError::from)?
+        .ok_or_else(|| {
+            DomainError::PermissionDenied("not a member of this organisation".to_string())
+        })?;
+    if !membership.role.allows(Permission::ViewRepository) {
+        return Err(AppError(DomainError::PermissionDenied("insufficient permissions".to_string())));
+    }
 
     // Validate org_id matches project's organisation (IDOR protection)
     if project.organisation_id.as_str() != org_id {
@@ -190,23 +244,39 @@ pub async fn update_project(
 ) -> Result<HttpResponse, AppError> {
     let caller_id = state.authorize_request(&req).await?;
     let (org_id, project_id_str) = path.into_inner();
-
     let project_id = uuid::Uuid::parse_str(&project_id_str)
         .map_err(|_| DomainError::InvalidOperation("invalid project ID".to_string()))?;
     let project_id = ProjectId::from_uuid(project_id);
+    let conn = state.database.connection();
+    let project_repo = sourcelab_repositories::ProjectRepository::new(conn);
+    let membership_repo = MembershipRepository::new(conn);
 
-    let service = ProjectService::new(&state.database);
-    let project = service.get(project_id, caller_id).await?;
+    let project = project_repo
+        .find_by_id(project_id)
+        .await
+        .map_err(DomainError::from)?
+        .ok_or_else(|| DomainError::NotFound(format!("project {project_id:?}")))?;
+
+    // Check caller permission
+    let membership = membership_repo
+        .find_by_org_and_user(project.organisation_id, caller_id)
+        .await
+        .map_err(DomainError::from)?
+        .ok_or_else(|| {
+            DomainError::PermissionDenied("not a member of this organisation".to_string())
+        })?;
+    if !membership.role.allows(Permission::ManageProject) {
+        return Err(AppError(DomainError::PermissionDenied(
+            "insufficient permissions to manage projects".to_string(),
+        )));
+    }
 
     // Validate org_id matches project's organisation (IDOR protection)
     if project.organisation_id.as_str() != org_id {
         return Err(DomainError::NotFound(format!("project {project_id:?}")).into());
     }
 
-    let project = service
-        .update(project_id, &body.slug, &body.name, caller_id)
-        .await?;
-
+    let project = project_repo.update(project_id, &body.slug, &body.name).await.map_err(DomainError::from)?;
     Ok(HttpResponse::Ok().json(ProjectResponse::from(project)))
 }
 
@@ -237,21 +307,39 @@ pub async fn delete_project(
 ) -> Result<HttpResponse, AppError> {
     let caller_id = state.authorize_request(&req).await?;
     let (org_id, project_id_str) = path.into_inner();
-
     let project_id = uuid::Uuid::parse_str(&project_id_str)
         .map_err(|_| DomainError::InvalidOperation("invalid project ID".to_string()))?;
     let project_id = ProjectId::from_uuid(project_id);
+    let conn = state.database.connection();
+    let project_repo = sourcelab_repositories::ProjectRepository::new(conn);
+    let membership_repo = MembershipRepository::new(conn);
 
-    let service = ProjectService::new(&state.database);
-    let project = service.get(project_id, caller_id).await?;
+    let project = project_repo
+        .find_by_id(project_id)
+        .await
+        .map_err(DomainError::from)?
+        .ok_or_else(|| DomainError::NotFound(format!("project {project_id:?}")))?;
+
+    // Check caller permission
+    let membership = membership_repo
+        .find_by_org_and_user(project.organisation_id, caller_id)
+        .await
+        .map_err(DomainError::from)?
+        .ok_or_else(|| {
+            DomainError::PermissionDenied("not a member of this organisation".to_string())
+        })?;
+    if !membership.role.allows(Permission::ManageProject) {
+        return Err(AppError(DomainError::PermissionDenied(
+            "insufficient permissions to manage projects".to_string(),
+        )));
+    }
 
     // Validate org_id matches project's organisation (IDOR protection)
     if project.organisation_id.as_str() != org_id {
         return Err(DomainError::NotFound(format!("project {project_id:?}")).into());
     }
 
-    service.delete(project_id, caller_id).await?;
-
+    project_repo.delete(project_id).await.map_err(DomainError::from)?;
     Ok(HttpResponse::NoContent().finish())
 }
 
@@ -273,11 +361,19 @@ pub async fn list_user_projects(
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
     let caller_id = state.authorize_request(&req).await?;
-
-    let service = ProjectService::new(&state.database);
-    let projects = service.list_for_user(caller_id).await?;
-
-    let responses: Vec<ProjectResponse> = projects.into_iter().map(ProjectResponse::from).collect();
+    let conn = state.database.connection();
+    let project_repo = sourcelab_repositories::ProjectRepository::new(conn);
+    let membership_repo = MembershipRepository::new(conn);
+    let memberships = membership_repo.list_by_user(caller_id).await.map_err(DomainError::from)?;
+    let mut all_projects = Vec::new();
+    for mship in &memberships {
+        let projects = project_repo
+            .list_by_organisation(mship.organisation_id)
+            .await
+            .map_err(DomainError::from)?;
+        all_projects.extend(projects);
+    }
+    let responses: Vec<ProjectResponse> = all_projects.into_iter().map(ProjectResponse::from).collect();
     Ok(HttpResponse::Ok().json(responses))
 }
 
@@ -300,9 +396,39 @@ pub async fn get_or_create_default_project(
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
     let caller_id = state.authorize_request(&req).await?;
+    let conn = state.database.connection();
+    let project_repo = sourcelab_repositories::ProjectRepository::new(conn);
+    let membership_repo = MembershipRepository::new(conn);
+    let memberships = membership_repo.list_by_user(caller_id).await.map_err(DomainError::from)?;
 
-    let service = ProjectService::new(&state.database);
-    let project = service.get_or_create_default(caller_id).await?;
+    // Try to find an existing project for the user
+    for mship in &memberships {
+        let projects = project_repo
+            .list_by_organisation(mship.organisation_id)
+            .await
+            .map_err(DomainError::from)?;
+        if let Some(project) = projects.into_iter().next() {
+            return Ok(HttpResponse::Ok().json(ProjectResponse::from(project)));
+        }
+    }
+
+    // No projects found - create a default organisation and project
+    let org_repo = sourcelab_organisations::OrganisationRepository::new(conn);
+    let slug = format!("default-{}", caller_id.as_uuid().as_simple());
+    let org = org_repo
+        .create(&slug, "Default Organisation")
+        .await
+        .map_err(DomainError::from)?;
+
+    membership_repo
+        .create(org.id, caller_id, sourcelab_organisations::MembershipRole::Owner)
+        .await
+        .map_err(DomainError::from)?;
+
+    let project = project_repo
+        .create(org.id, "default", "Default Project")
+        .await
+        .map_err(DomainError::from)?;
 
     Ok(HttpResponse::Ok().json(ProjectResponse::from(project)))
 }

@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::Utc;
-use sourcelab_database::{Database, LoreTokenRepository, RepositoryRepository};
+use sourcelab_database::{Database, LoreTokenRepository};
+use sourcelab_repositories::{CollaboratorRole, RepositoryRepository};
 use sourcelab_domain::UserId;
 use sourcelab_lore_lib::{Authorize, LoreAuthorizer};
 
@@ -88,7 +89,7 @@ impl LoreAuthorizer for ServerAuthorizer {
             .has_collaborator_with_permission(
                 repo.id,
                 user_id,
-                sourcelab_domain::CollaboratorRole::Read,
+                CollaboratorRole::Read,
             )
             .await
             .unwrap_or(false);
@@ -118,7 +119,7 @@ impl LoreAuthorizer for ServerAuthorizer {
             .has_collaborator_with_permission(
                 repo.id,
                 user_id,
-                sourcelab_domain::CollaboratorRole::Write,
+                CollaboratorRole::Write,
             )
             .await
             .unwrap_or(false)

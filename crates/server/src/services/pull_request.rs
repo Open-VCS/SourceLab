@@ -1,6 +1,7 @@
 //! Pull request service with permission checks.
 
-use sourcelab_database::{Database, PullRequestRepository, RepositoryRepository};
+use sourcelab_database::{Database, PullRequestRepository};
+use sourcelab_repositories::RepositoryRepository;
 use sourcelab_domain::{DomainError, PullRequest, UserId};
 use sourcelab_organisations::MembershipRepository;
 
@@ -24,7 +25,7 @@ impl<'a> PullRequestService<'a> {
 
         let mut all_prs = Vec::new();
         for mship in &memberships {
-            let projects = sourcelab_database::ProjectRepository::new(conn)
+            let projects = sourcelab_repositories::ProjectRepository::new(conn)
                 .list_by_organisation(mship.organisation_id)
                 .await
                 .map_err(DomainError::from)?;

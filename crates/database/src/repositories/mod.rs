@@ -6,13 +6,9 @@
 pub mod issue_comment_repo;
 pub mod issue_repo;
 pub mod lore_token_repo;
-pub mod project_repo;
 pub mod pull_request_repo;
-pub mod repository_repo;
 
 pub use issue_comment_repo::IssueCommentRepository;
 pub use issue_repo::IssueRepository;
 pub use lore_token_repo::LoreTokenRepository;
-pub use project_repo::ProjectRepository;
 pub use pull_request_repo::PullRequestRepository;
-pub use repository_repo::RepositoryRepository;

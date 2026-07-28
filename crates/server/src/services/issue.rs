@@ -1,6 +1,7 @@
 //! Issue service with permission checks.
 
-use sourcelab_database::{Database, IssueRepository, ProjectRepository, RepositoryRepository};
+use sourcelab_database::{Database, IssueRepository};
+use sourcelab_repositories::{ProjectRepository, RepositoryRepository};
 use sourcelab_domain::{DomainError, Issue, IssueId, IssueState, RepositoryId, UserId};
 use sourcelab_organisations::{MembershipRepository, Permission};
 
@@ -351,10 +352,10 @@ impl<'a> IssueService<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::{RepositoryRepository};
+    use sourcelab_repositories::{RepositoryRepository, RepositoryVisibility};
     use sourcelab_users::UserRepository;
     use sourcelab_organisations::{MembershipRole, OrganisationRepository};
-    use sourcelab_domain::{UserId, RepositoryVisibility};
+    use sourcelab_domain::UserId;
 
     async fn setup_db() -> (Database, UserId, RepositoryId) {
         let cfg = sourcelab_database::DatabaseConfig {

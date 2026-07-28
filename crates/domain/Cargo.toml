@@ -17,3 +17,5 @@ async-trait.workspace = true
 
 [dev-dependencies]
 sourcelab-organisations.workspace = true
+#JR
+sourcelab-repositories.workspace = true

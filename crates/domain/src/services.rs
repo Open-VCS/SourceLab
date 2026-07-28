@@ -1,49 +1,15 @@
-//! Service traits for repository, issue, and comment management.
+//! Service traits for issue and comment management.
 //!
 //! These traits define the contract between the HTTP layer and the persistence
 //! layer. They must not depend on SeaORM or any persistence-specific crate.
 
 use async_trait::async_trait;
 
-use crate::access::Repository;
-use crate::access::RepositoryVisibility;
 use sourcelab_primitives::DomainError;
 use crate::issues::{Issue, IssueComment, IssueState};
 use sourcelab_primitives::{IssueFilterParams, PaginatedResponse, PaginationParams};
-use crate::{CommentId, IssueId, ProjectId, RepositoryId, UserId};
+use crate::{CommentId, IssueId, RepositoryId, UserId};
 
-/// Service for repository metadata operations.
-#[async_trait]
-pub trait RepositoryService: Send + Sync {
-    /// Create a new repository.
-    async fn create_repository(
-        &self,
-        project_id: ProjectId,
-        slug: &str,
-        visibility: RepositoryVisibility,
-    ) -> Result<Repository, DomainError>;
-
-    /// Get a repository by ID.
-    async fn get_repository(&self, id: RepositoryId) -> Result<Repository, DomainError>;
-
-    /// List repositories for a project with pagination.
-    async fn list_repositories(
-        &self,
-        project_id: ProjectId,
-        params: PaginationParams,
-    ) -> Result<PaginatedResponse<Repository>, DomainError>;
-
-    /// Update a repository's metadata (slug, visibility).
-    async fn update_repository(
-        &self,
-        id: RepositoryId,
-        slug: &str,
-        visibility: RepositoryVisibility,
-    ) -> Result<Repository, DomainError>;
-
-    /// Delete a repository.
-    async fn delete_repository(&self, id: RepositoryId) -> Result<(), DomainError>;
-}
 
 /// Service for issue operations.
 #[async_trait]
@@ -121,40 +87,6 @@ mod tests {
     use async_trait::async_trait;
     use crate::*;
 
-    struct MockRepoService;
-
-    #[async_trait]
-    impl super::RepositoryService for MockRepoService {
-        async fn create_repository(
-            &self,
-            _project_id: ProjectId,
-            _slug: &str,
-            _visibility: RepositoryVisibility,
-        ) -> std::result::Result<Repository, DomainError> {
-            Err(DomainError::Internal("mock".to_string()))
-        }
-        async fn get_repository(&self, _id: RepositoryId) -> std::result::Result<Repository, DomainError> {
-            Err(DomainError::Internal("mock".to_string()))
-        }
-        async fn list_repositories(
-            &self,
-            _project_id: ProjectId,
-            _params: PaginationParams,
-        ) -> std::result::Result<PaginatedResponse<Repository>, DomainError> {
-            Err(DomainError::Internal("mock".to_string()))
-        }
-        async fn update_repository(
-            &self,
-            _id: RepositoryId,
-            _slug: &str,
-            _visibility: RepositoryVisibility,
-        ) -> std::result::Result<Repository, DomainError> {
-            Err(DomainError::Internal("mock".to_string()))
-        }
-        async fn delete_repository(&self, _id: RepositoryId) -> std::result::Result<(), DomainError> {
-            Err(DomainError::Internal("mock".to_string()))
-        }
-    }
 
     struct MockIssueService;
 
@@ -226,10 +158,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn repository_service_trait_bounds_compile() {
-        let _svc: Arc<dyn super::RepositoryService> = Arc::new(MockRepoService);
-    }
 
     #[test]
     fn issue_service_trait_bounds_compile() {

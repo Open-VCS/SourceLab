@@ -1,7 +1,9 @@
 mod repository_access_support;
 
 use repository_access_support::fixture;
-use sourcelab_database::RepositoryRepository;
+use sourcelab_repositories::{CollaboratorRole, RepositoryRepository, RepositoryStorageId, RepositoryVisibility};
+use sourcelab_domain::DomainError;
+use sourcelab_server::services::RepositoryService;
 use sourcelab_domain::{CollaboratorRole, DomainError, RepositoryStorageId, RepositoryVisibility};
 use sourcelab_server::services::RepositoryService;
 

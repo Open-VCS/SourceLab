@@ -5,9 +5,8 @@
 
 use actix_web::{HttpResponse, delete, get, post, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{
-    CollaboratorRole, DomainError, RepositoryCollaborator, RepositoryId, UserId,
-};
+use sourcelab_domain::{DomainError, RepositoryId, UserId};
+use sourcelab_repositories::{CollaboratorRole, RepositoryCollaborator};
 use utoipa::ToSchema;
 
 use crate::{error::AppError, services::RepositoryService, state::AppState};
