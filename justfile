@@ -65,3 +65,7 @@ coverage-report:
 	cargo llvm-cov report --html --output-dir target/coverage
 	cargo llvm-cov report --lcov --output-path target/coverage/lcov.info
 	@echo "Coverage report: target/coverage/html/index.html"
+
+# Remove stale build artifacts from a target directory (not cargo clean)
+reclaim *args="":
+	node scripts/reclaim.mjs {{args}}
