@@ -136,10 +136,29 @@ function rmFile(path, desc) {
   log(`${action} ${desc} ...`);
   if (!dryRun) rmSync(path, { force: true });
 }
+function dirSize(dir) {
+  let total = 0;
+  try {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = resolve(dir, e.name);
+      if (e.isDirectory()) total += dirSize(p);
+      else if (e.isFile()) total += statSync(p).size;
+    }
+  } catch {}
+  return total;
+}
+
+function fmtBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+}
 
 function pruneIncremental() {
   const bases = ['', 'llvm-cov-target'];
   const profiles = ['debug', 'release'];
+  let totalBytes = 0;
 
   for (const base of bases) {
     for (const profile of profiles) {
@@ -176,14 +195,24 @@ function pruneIncremental() {
           items.sort((a, b) => b.mtimeMs - a.mtimeMs);
           const keep = items[0];
           for (let i = 1; i < items.length; i++) {
+            const itemPath = items[i].path;
+            const sz = dryRun ? dirSize(itemPath) : 0;
             const action = dryRun ? 'would remove' : 'removing';
-            log(`${action} ${label}/${sub.name}/${items[i].name} (older duplicate of ${keep.name})`
-            );
-            if (!dryRun) rmSync(items[i].path, { recursive: true, force: true });
+            log(`${action} ${label}/${sub.name}/${items[i].name} (${fmtBytes(sz)}, older duplicate of ${keep.name})`);
+            if (!dryRun) {
+              totalBytes += dirSize(itemPath);
+              rmSync(itemPath, { recursive: true, force: true });
+            } else {
+              totalBytes += sz;
+            }
           }
         }
       }
     }
+  }
+
+  if (totalBytes > 0) {
+    log(`${dryRun ? 'would reclaim' : 'reclaimed'} ${fmtBytes(totalBytes)}`);
   }
 }
 
