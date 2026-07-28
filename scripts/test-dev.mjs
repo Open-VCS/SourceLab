@@ -62,12 +62,12 @@ describe('process exit result interpretation', () => {
     assert.equal(result[1], 'SIGTERM', 'signal is SIGTERM');
   });
 
-  // Regression: prove old destructuring misclassifies exit code 0 (FAILS)
+  // Verify that [, code] destructuring captures the wrong value (signal not code)
   it('old [, code] destructuring misclassifies successful exit', () => {
     const exitTuple = [0, null]; // Successful exit
     const [, buggyCode] = exitTuple; // Bug: captures signal (null), not code (0)
-    // This assertion FAILS because buggyCode is null, not 0
-    assert.equal(buggyCode, 0, 'buggy destructuring should capture exit code');
+    // This destructuring is wrong -- [, code] grabs the second element (signal = null)
+    assert.equal(buggyCode, null, 'buggy destructuring captures signal (second element), not code');
   });
 
   // Correct interpretation: all exit scenarios
