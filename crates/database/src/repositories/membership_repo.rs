@@ -180,10 +180,16 @@ mod tests {
     }
 
     async fn seed_user(db: &Database) -> UserId {
-        let repo = crate::UserRepository::new(db.connection());
-        let username = unique_username().await;
-        let email = unique_email().await;
-        repo.create(&username, &email, "hash").await.unwrap().id
+        let user_id = UserId::new();
+        let now = chrono::Utc::now();
+        crate::entities::user::ActiveModel {
+            id: Set(user_id.as_uuid().to_string()),
+            username: Set(unique_username().await),
+            email: Set(unique_email().await),
+            password_hash: Set("hash".to_string()),
+            created_at: Set(now),
+        }.insert(db.connection()).await.unwrap();
+        user_id
     }
 
     #[tokio::test]

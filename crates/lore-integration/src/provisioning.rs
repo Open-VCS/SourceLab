@@ -203,7 +203,8 @@ pub enum LoreProvisioningError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::{DatabaseConfig, UserRepository, OrganisationRepository, ProjectRepository, RepositoryRepository};
+    use sourcelab_database::{DatabaseConfig, OrganisationRepository, ProjectRepository, RepositoryRepository};
+    use sourcelab_users::UserRepository;
     use sourcelab_domain::lore::{
         FileContent, HistoryPage, HistoryQuery, LoreIntegrationError, LoreRepositoryId,
         RepositoryHandle, RepositoryInfo, Revision, RevisionSelector, RepositoryPath,

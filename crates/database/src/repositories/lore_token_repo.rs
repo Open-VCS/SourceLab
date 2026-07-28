@@ -128,9 +128,16 @@ mod tests {
     }
 
     async fn seed_user(db: &Database) -> UserId {
-        let user_repo = crate::UserRepository::new(db.connection());
-        let user = user_repo.create("lore_user", "lore@test.com", "hash").await.unwrap();
-        user.id
+        let user_id = UserId::new();
+        let now = chrono::Utc::now();
+        crate::entities::user::ActiveModel {
+            id: Set(user_id.as_uuid().to_string()),
+            username: Set("lore_user".to_string()),
+            email: Set("lore@test.com".to_string()),
+            password_hash: Set("hash".to_string()),
+            created_at: Set(now),
+        }.insert(db.connection()).await.unwrap();
+        user_id
     }
 
     fn make_scopes() -> LoreScopeSet {

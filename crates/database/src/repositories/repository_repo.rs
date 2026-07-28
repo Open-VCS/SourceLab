@@ -472,13 +472,20 @@ mod tests {
     }
 
     async fn seed_org_project(db: &Database) -> (sourcelab_domain::OrganisationId, ProjectId, UserId) {
-        let user_repo = crate::UserRepository::new(db.connection());
-        let user = user_repo.create("repo_owner", "owner@test.com", "hash").await.unwrap();
+        let user_id = UserId::new();
+        let now = chrono::Utc::now();
+        crate::entities::user::ActiveModel {
+            id: Set(user_id.as_uuid().to_string()),
+            username: Set("repo_owner".to_string()),
+            email: Set("owner@test.com".to_string()),
+            password_hash: Set("hash".to_string()),
+            created_at: Set(now),
+        }.insert(db.connection()).await.unwrap();
         let org_repo = crate::OrganisationRepository::new(db.connection());
         let org = org_repo.create("repo-org", "Repo Org").await.unwrap();
         let proj_repo = crate::ProjectRepository::new(db.connection());
         let proj = proj_repo.create(org.id, "repo-proj", "Repo Proj").await.unwrap();
-        (org.id, proj.id, user.id)
+        (org.id, proj.id, user_id)
     }
 
     fn make_storage_id() -> RepositoryStorageId {
@@ -676,9 +683,16 @@ mod tests {
         let (_, proj_id, user_id) = seed_org_project(&db).await;
         let repo = RepositoryRepository::new(db.connection());
         let r = repo.create(proj_id, make_storage_id(), user_id, "o", "collab", RepositoryVisibility::Private).await.unwrap();
-        let collab_user_repo = crate::UserRepository::new(db.connection());
-        let collab_user = collab_user_repo.create("collab", "collab@test.com", "hash").await.unwrap();
-        let c = repo.add_collaborator(r.id, collab_user.id, CollaboratorRole::Write).await.unwrap();
+        let collab_user_id = UserId::new();
+        let now = chrono::Utc::now();
+        crate::entities::user::ActiveModel {
+            id: Set(collab_user_id.as_uuid().to_string()),
+            username: Set("collab".to_string()),
+            email: Set("collab@test.com".to_string()),
+            password_hash: Set("hash".to_string()),
+            created_at: Set(now),
+        }.insert(db.connection()).await.unwrap();
+        let c = repo.add_collaborator(r.id, collab_user_id, CollaboratorRole::Write).await.unwrap();
         assert_eq!(c.repository_id, r.id);
         assert_eq!(c.role, CollaboratorRole::Write);
         let list = repo.list_collaborators(r.id).await.unwrap();
@@ -691,9 +705,17 @@ mod tests {
         let (_, proj_id, user_id) = seed_org_project(&db).await;
         let repo = RepositoryRepository::new(db.connection());
         let r = repo.create(proj_id, make_storage_id(), user_id, "o", "dup-collab", RepositoryVisibility::Private).await.unwrap();
-        let collab_user = crate::UserRepository::new(db.connection()).create("dup", "dup@test.com", "hash").await.unwrap();
-        repo.add_collaborator(r.id, collab_user.id, CollaboratorRole::Read).await.unwrap();
-        let result = repo.add_collaborator(r.id, collab_user.id, CollaboratorRole::Admin).await;
+        let collab_user_id = UserId::new();
+        let now = chrono::Utc::now();
+        crate::entities::user::ActiveModel {
+            id: Set(collab_user_id.as_uuid().to_string()),
+            username: Set("dup".to_string()),
+            email: Set("dup@test.com".to_string()),
+            password_hash: Set("hash".to_string()),
+            created_at: Set(now),
+        }.insert(db.connection()).await.unwrap();
+        repo.add_collaborator(r.id, collab_user_id, CollaboratorRole::Read).await.unwrap();
+        let result = repo.add_collaborator(r.id, collab_user_id, CollaboratorRole::Admin).await;
         assert!(result.is_err());
         assert!(matches!(result.unwrap_err(), DbError::Conflict(_)));
     }
@@ -704,9 +726,17 @@ mod tests {
         let (_, proj_id, user_id) = seed_org_project(&db).await;
         let repo = RepositoryRepository::new(db.connection());
         let r = repo.create(proj_id, make_storage_id(), user_id, "o", "rm-collab", RepositoryVisibility::Private).await.unwrap();
-        let collab_user = crate::UserRepository::new(db.connection()).create("rm", "rm@test.com", "hash").await.unwrap();
-        repo.add_collaborator(r.id, collab_user.id, CollaboratorRole::Read).await.unwrap();
-        repo.remove_collaborator(r.id, collab_user.id).await.unwrap();
+        let collab_user_id = UserId::new();
+        let now = chrono::Utc::now();
+        crate::entities::user::ActiveModel {
+            id: Set(collab_user_id.as_uuid().to_string()),
+            username: Set("rm".to_string()),
+            email: Set("rm@test.com".to_string()),
+            password_hash: Set("hash".to_string()),
+            created_at: Set(now),
+        }.insert(db.connection()).await.unwrap();
+        repo.add_collaborator(r.id, collab_user_id, CollaboratorRole::Read).await.unwrap();
+        repo.remove_collaborator(r.id, collab_user_id).await.unwrap();
         let list = repo.list_collaborators(r.id).await.unwrap();
         assert_eq!(list.len(), 0);
     }

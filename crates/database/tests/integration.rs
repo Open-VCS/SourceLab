@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 mod tests {
-    use sea_orm::ConnectionTrait;
+    use sea_orm::{ActiveModelTrait, ConnectionTrait};
     use sourcelab_database::{Database, DatabaseConfig};
     use sourcelab_domain::{
         CollaboratorRole, MembershipRole, RepositoryProvisioningState, RepositoryVisibility, UserId,
@@ -19,13 +19,24 @@ mod tests {
         Database::new(config).await.unwrap()
     }
 
+    /// Helper: create a user for testing.
+    async fn create_test_user(db: &Database, username: &str, email: &str) -> UserId {
+        let id = UserId::new();
+        let now = chrono::Utc::now();
+        use sea_orm::ActiveValue::Set;
+        sourcelab_database::entities::user::ActiveModel {
+            id: Set(id.as_uuid().to_string()),
+            username: Set(username.to_string()),
+            email: Set(email.to_string()),
+            password_hash: Set("hash".to_string()),
+            created_at: Set(now),
+        }.insert(db.connection()).await.unwrap();
+        id
+    }
+
     /// Helper: create a user + org + project + repository, returning key IDs.
     async fn seed_repo(db: &Database) -> (UserId, sourcelab_domain::RepositoryId) {
-        let user_repo = sourcelab_database::UserRepository::new(db.connection());
-        let owner = user_repo
-            .create("repo_owner", "owner@test.com", "hash")
-            .await
-            .unwrap();
+        let owner_id = create_test_user(db, "repo_owner", "owner@test.com").await;
         let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
         let org = org_repo.create("test-org", "Test Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
@@ -36,14 +47,14 @@ mod tests {
             .create(
                 project.id,
                 storage_id,
-                owner.id,
+                owner_id,
                 "owner",
                 "test-repo",
                 RepositoryVisibility::Private,
-            )
+)
             .await
             .unwrap();
-        (owner.id, repo.id)
+        (owner_id, repo.id)
     }
 
     /// Helper: create a user with a unique email for collaborator tests.
@@ -51,16 +62,7 @@ mod tests {
         use std::sync::atomic::{AtomicU64, Ordering};
         static COUNTER: AtomicU64 = AtomicU64::new(1);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let user_repo = sourcelab_database::UserRepository::new(db.connection());
-        let user = user_repo
-            .create(
-                &format!("collab_user_{n}"),
-                &format!("collab{n}@test.com"),
-                "hash",
-            )
-            .await
-            .unwrap();
-        user.id
+        create_test_user(db, &format!("collab_user_{n}"), &format!("collab{n}@test.com")).await
     }
 
     #[tokio::test]
@@ -120,29 +122,7 @@ mod tests {
             .await
             .unwrap();
 
-        let user_repo = sourcelab_database::UserRepository::new(db.connection());
-        let user = user_repo
-            .create("alice", "alice@example.com", "hashed_password")
-            .await
-            .unwrap();
-        assert_eq!(user.username, "alice");
-        assert_eq!(user.email, "alice@example.com");
-
-        let found = user_repo.find_by_id(user.id).await.unwrap().unwrap();
-        assert_eq!(found.username, "alice");
-
-        let found = user_repo.find_by_username("alice").await.unwrap().unwrap();
-        assert_eq!(found.id, user.id);
-
-        let found = user_repo
-            .find_by_email("alice@example.com")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(found.id, user.id);
-
-        let list = user_repo.list().await.unwrap();
-        assert_eq!(list.len(), 1);
+        let user_id = create_test_user(&db, "alice", "alice@example.com").await;
 
         let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
         let org = org_repo.create("acme", "Acme Corp").await.unwrap();
@@ -173,14 +153,14 @@ mod tests {
 
         let membership_repo = sourcelab_database::MembershipRepository::new(db.connection());
         let membership = membership_repo
-            .create(org.id, user.id, MembershipRole::Owner)
+            .create(org.id, user_id, MembershipRole::Owner)
             .await
             .unwrap();
         assert_eq!(membership.role, MembershipRole::Owner);
 
         let issue_repo = sourcelab_database::IssueRepository::new(db.connection());
         let issue = issue_repo
-            .create(repo.id, user.id, "Test Issue", "Some body")
+            .create(repo.id, user_id, "Test Issue", "Some body")
             .await
             .unwrap();
         assert_eq!(issue.title, "Test Issue");
@@ -188,7 +168,7 @@ mod tests {
 
         let comment_repo = sourcelab_database::IssueCommentRepository::new(db.connection());
         let comment = comment_repo
-            .create(issue.id, user.id, "A comment")
+            .create(issue.id, user_id, "A comment")
             .await
             .unwrap();
         assert_eq!(comment.body, "A comment");
@@ -436,11 +416,7 @@ mod tests {
             .await
             .unwrap();
 
-        let user_repo = sourcelab_database::UserRepository::new(db.connection());
-        let user = user_repo
-            .create("legacy_user", "legacy@test.com", "hash")
-            .await
-            .unwrap();
+        let user_id = create_test_user(&db, "legacy_user", "legacy@test.com").await;
         let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
         let org = org_repo.create("legacy-org", "Legacy Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
@@ -454,7 +430,7 @@ mod tests {
                 sea_orm::DatabaseBackend::Sqlite,
                 format!("INSERT INTO repositories (id, project_id, storage_id, owner_id, slug, visibility, lore_repository_id, lore_remote_name, provisioning_state, created_at) VALUES ('00000000-0000-0000-0000-000000000001', '{}', '00000000-0000-0000-0000-000000000098', '{}', 'legacy', 'private', NULL, 'sl-00000000-0000-0000-0000-000000000098', 'failed', '2026-01-01T00:00:00Z')",
                     project.id.as_uuid(),
-                    user.id.as_uuid()
+                    user_id.as_uuid()
                 ),
             ))
             .await
@@ -688,11 +664,7 @@ mod tests {
             .await
             .unwrap();
 
-        let user_repo = sourcelab_database::UserRepository::new(db.connection());
-        let owner = user_repo
-            .create("repo_owner", "owner@test.com", "hash")
-            .await
-            .unwrap();
+        let owner_id = create_test_user(&db, "repo_owner", "owner@test.com").await;
 
         let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
         let org = org_repo.create("acme", "Acme Corp").await.unwrap();
@@ -705,7 +677,7 @@ mod tests {
             .create(
                 project.id,
                 storage_id,
-                owner.id,
+                owner_id,
                 "owner",
                 "my-repo",
                 RepositoryVisibility::Public,
@@ -714,13 +686,13 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            repo.owner_id, owner.id,
+            repo.owner_id, owner_id,
             "owner_id must match the creating user"
         );
 
         let found = repo_repo.find_by_id(repo.id).await.unwrap().unwrap();
         assert_eq!(
-            found.owner_id, owner.id,
+            found.owner_id, owner_id,
             "owner_id must persist through reload"
         );
 
@@ -730,7 +702,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(
-            found.owner_id, owner.id,
+            found.owner_id, owner_id,
             "owner_id must survive remote-name lookup"
         );
     }
@@ -821,11 +793,7 @@ mod tests {
             .await
             .unwrap();
 
-        let user_repo = sourcelab_database::UserRepository::new(db.connection());
-        let owner = user_repo
-            .create("alice", "alice@test.com", "hash")
-            .await
-            .unwrap();
+        let owner_id = create_test_user(&db, "alice", "alice@test.com").await;
 
         sourcelab_migration::rollback_last(db.connection())
             .await
@@ -871,7 +839,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(found.owner_id, owner.id);
+        assert_eq!(found.owner_id, owner_id);
         assert_eq!(found.slug, "legacy");
         assert_eq!(found.lore_remote_name, "alice/legacy");
         assert!(found.lore_repository_id.is_none());
@@ -985,11 +953,7 @@ mod tests {
             .await
             .unwrap();
 
-        let user_repo = sourcelab_database::UserRepository::new(db.connection());
-        let owner = user_repo
-            .create("issue_owner", "issue-owner@test.com", "hash")
-            .await
-            .unwrap();
+        let owner_id = create_test_user(&db, "issue_owner", "issue-owner@test.com").await;
         let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
         let org = org_repo.create("issue-org", "Issue Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
@@ -1052,7 +1016,7 @@ mod tests {
             .values_panic([
                 Expr::value(issue_id),
                 Expr::value(repository_id),
-                Expr::value(owner.id.as_uuid().to_string()),
+                Expr::value(owner_id.as_uuid().to_string()),
                 Expr::value("Legacy issue"),
                 Expr::value("Preserve this child row"),
                 Expr::value("open"),
@@ -1071,7 +1035,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(repository.owner_id, owner.id);
+        assert_eq!(repository.owner_id, owner_id);
 
         let issue = Query::select()
             .column(Alias::new("repository_id"))
@@ -1097,7 +1061,7 @@ mod tests {
             .values_panic([
                 Expr::value("00000000-0000-4000-8000-000000000090"),
                 Expr::value("00000000-0000-4000-8000-000000000089"),
-                Expr::value(owner.id.as_uuid().to_string()),
+                Expr::value(owner_id.as_uuid().to_string()),
                 Expr::value("Orphan issue"),
                 Expr::value("Must fail"),
                 Expr::value("open"),

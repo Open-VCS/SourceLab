@@ -121,18 +121,25 @@ mod tests {
     }
 
     async fn seed_issue(db: &Database) -> (IssueId, UserId) {
-        let user_repo = crate::UserRepository::new(db.connection());
-        let user = user_repo.create("comment_user", "comment@test.com", "hash").await.unwrap();
+        let user_id = UserId::new();
+        let now = chrono::Utc::now();
+        crate::entities::user::ActiveModel {
+            id: Set(user_id.as_uuid().to_string()),
+            username: Set("comment_user".to_string()),
+            email: Set("comment@test.com".to_string()),
+            password_hash: Set("hash".to_string()),
+            created_at: Set(now),
+        }.insert(db.connection()).await.unwrap();
         let org_repo = crate::OrganisationRepository::new(db.connection());
         let org = org_repo.create("comment-org", "Comment Org").await.unwrap();
         let proj_repo = crate::ProjectRepository::new(db.connection());
         let proj = proj_repo.create(org.id, "comment-proj", "Comment Proj").await.unwrap();
         let repo_repo = crate::RepositoryRepository::new(db.connection());
         let storage_id = sourcelab_domain::RepositoryStorageId::new();
-        let r = repo_repo.create(proj.id, storage_id, user.id, "owner", "comment-repo", sourcelab_domain::RepositoryVisibility::Private).await.unwrap();
+        let r = repo_repo.create(proj.id, storage_id, user_id, "owner", "comment-repo", sourcelab_domain::RepositoryVisibility::Private).await.unwrap();
         let issue_repo = crate::IssueRepository::new(db.connection());
-        let issue = issue_repo.create(r.id, user.id, "Parent Issue", "Body").await.unwrap();
-        (issue.id, user.id)
+        let issue = issue_repo.create(r.id, user_id, "Parent Issue", "Body").await.unwrap();
+        (issue.id, user_id)
     }
 
     #[tokio::test]

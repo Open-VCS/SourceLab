@@ -203,16 +203,23 @@ mod tests {
     }
 
     async fn seed_repo(db: &Database) -> (RepositoryId, UserId) {
-        let user_repo = crate::UserRepository::new(db.connection());
-        let user = user_repo.create("issue_user", "issue@test.com", "hash").await.unwrap();
+        let user_id = UserId::new();
+        let now = chrono::Utc::now();
+        crate::entities::user::ActiveModel {
+            id: Set(user_id.as_uuid().to_string()),
+            username: Set("issue_user".to_string()),
+            email: Set("issue@test.com".to_string()),
+            password_hash: Set("hash".to_string()),
+            created_at: Set(now),
+        }.insert(db.connection()).await.unwrap();
         let org_repo = crate::OrganisationRepository::new(db.connection());
         let org = org_repo.create("issue-org", "Issue Org").await.unwrap();
         let proj_repo = crate::ProjectRepository::new(db.connection());
         let proj = proj_repo.create(org.id, "issue-proj", "Issue Proj").await.unwrap();
         let repo_repo = crate::RepositoryRepository::new(db.connection());
         let storage_id = sourcelab_domain::RepositoryStorageId::new();
-        let r = repo_repo.create(proj.id, storage_id, user.id, "owner", "issues-repo", sourcelab_domain::RepositoryVisibility::Private).await.unwrap();
-        (r.id, user.id)
+        let r = repo_repo.create(proj.id, storage_id, user_id, "owner", "issues-repo", sourcelab_domain::RepositoryVisibility::Private).await.unwrap();
+        (r.id, user_id)
     }
 
     #[tokio::test]

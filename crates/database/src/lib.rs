@@ -19,5 +19,4 @@ pub use error::{DbError, Result};
 pub use repositories::{
     IssueCommentRepository, IssueRepository, LoreTokenRepository, MembershipRepository,
     OrganisationRepository, ProjectRepository, PullRequestRepository, RepositoryRepository,
-    SessionRepository, UserRepository,
 };

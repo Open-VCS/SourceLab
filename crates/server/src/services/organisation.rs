@@ -193,7 +193,7 @@ impl<'a> OrganisationService<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::UserRepository;
+    use sourcelab_users::UserRepository;
     use sourcelab_domain::UserId;
 
     async fn setup_db() -> (Database, UserId) {

@@ -275,7 +275,8 @@ impl<'a> ProjectService<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::{OrganisationRepository, UserRepository};
+    use sourcelab_database::OrganisationRepository;
+    use sourcelab_users::UserRepository;
     use sourcelab_domain::UserId;
 
     async fn setup_db() -> (Database, UserId, OrganisationId) {
@@ -395,7 +396,7 @@ mod tests {
     #[tokio::test]
     async fn test_list_by_organisation_non_member() {
         let (db, _uid, oid) = setup_db().await;
-        let repo = sourcelab_database::UserRepository::new(db.connection());
+        let repo = sourcelab_users::UserRepository::new(db.connection());
         let u2 = repo.create("outsider-proj", "out-proj@test.com", "hash").await.unwrap();
         let svc = ProjectService::new(&db);
         let result = svc.list_by_organisation(oid, u2.id).await;

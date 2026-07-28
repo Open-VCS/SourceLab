@@ -325,7 +325,8 @@ impl<'a> CommentService<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::{IssueRepository, OrganisationRepository, UserRepository, RepositoryRepository};
+    use sourcelab_database::{IssueRepository, OrganisationRepository, RepositoryRepository};
+    use sourcelab_users::UserRepository;
     use sourcelab_domain::{UserId, MembershipRole, RepositoryVisibility};
 
     async fn setup_db() -> (Database, UserId, IssueId) {
