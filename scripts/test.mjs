@@ -48,6 +48,15 @@ if (webCode !== 0) {
   exitCode = 1;
 }
 
+log('Running Playwright e2e tests (preview smoke)...');
+const pwCode = await run('npx', ['playwright', 'test', '--project=preview', '--grep', 'landing|production surface'], {
+  cwd: join(__dirname, '..', 'apps', 'web'),
+});
+if (pwCode !== 0) {
+  error(`Playwright tests failed (exit ${pwCode})`);
+  exitCode = 1;
+}
+
 log('Running orchestration tests...');
 const orchCode = await run('node', [
   join(__dirname, 'test-dev.mjs'),
