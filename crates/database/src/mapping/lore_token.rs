@@ -2,7 +2,8 @@
 
 use chrono::{DateTime, Utc};
 use sea_orm::ActiveValue::Set;
-use sourcelab_domain::{LoreScopeSet, LoreToken, LoreTokenId, UserId};
+use sourcelab_domain::{LoreScopeSet, LoreToken};
+use sourcelab_primitives::{LoreTokenId, UserId};
 
 use crate::entities::lore_token;
 

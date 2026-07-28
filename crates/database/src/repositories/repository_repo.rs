@@ -8,10 +8,10 @@ use sea_orm::{
 };
 use sea_query::{Alias, Expr, ExprTrait, Query};
 use sourcelab_domain::{
-    CollaboratorRole, LoreRepositoryId, ProjectId, Repository, RepositoryCollaborator,
-    RepositoryCollaboratorId, RepositoryId, RepositoryProvisioningState, RepositoryStorageId,
-    RepositoryVisibility, UserId,
-};
+    CollaboratorRole, LoreRepositoryId, Repository, RepositoryCollaborator,
+    RepositoryProvisioningState, RepositoryVisibility,
+    };
+use sourcelab_primitives::{ProjectId, RepositoryCollaboratorId, RepositoryId, RepositoryStorageId, UserId};
 
 use crate::entities::repository;
 use crate::entities::repository_collaborator;

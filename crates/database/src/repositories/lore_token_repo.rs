@@ -4,7 +4,8 @@ use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Set,
 };
-use sourcelab_domain::{LoreScopeSet, LoreToken, LoreTokenId, UserId};
+use sourcelab_domain::{LoreScopeSet, LoreToken};
+use sourcelab_primitives::{LoreTokenId, UserId};
 
 use crate::entities::lore_token;
 use crate::error::{DbError, Result};

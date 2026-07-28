@@ -1,7 +1,8 @@
 //! Mapping between domain Project and SeaORM project entity.
 
 use chrono::Utc;
-use sourcelab_domain::{OrganisationId, Project, ProjectId};
+use sourcelab_domain::Project;
+use sourcelab_primitives::{OrganisationId, ProjectId};
 
 use crate::entities::project;
 

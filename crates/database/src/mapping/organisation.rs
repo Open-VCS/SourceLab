@@ -1,7 +1,8 @@
 //! Mapping between domain Organisation and SeaORM organisation entity.
 
 use chrono::Utc;
-use sourcelab_domain::{Organisation, OrganisationId};
+use sourcelab_domain::Organisation;
+use sourcelab_primitives::OrganisationId;
 
 use crate::entities::organisation;
 

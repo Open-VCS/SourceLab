@@ -1,7 +1,8 @@
 //! Mapping between domain PullRequest and SeaORM pull_request entity.
 
 use chrono::Utc;
-use sourcelab_domain::{PullRequest, PullRequestId, PullRequestState, RepositoryId, UserId};
+use sourcelab_domain::{PullRequest, PullRequestState};
+use sourcelab_primitives::{PullRequestId, RepositoryId, UserId};
 
 use crate::entities::pull_request;
 

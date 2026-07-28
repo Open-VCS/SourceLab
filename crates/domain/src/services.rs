@@ -7,9 +7,9 @@ use async_trait::async_trait;
 
 use crate::access::Repository;
 use crate::access::RepositoryVisibility;
-use crate::error::DomainError;
+use sourcelab_primitives::DomainError;
 use crate::issues::{Issue, IssueComment, IssueState};
-use crate::pagination::{IssueFilterParams, PaginatedResponse, PaginationParams};
+use sourcelab_primitives::{IssueFilterParams, PaginatedResponse, PaginationParams};
 use crate::{CommentId, IssueId, ProjectId, RepositoryId, UserId};
 
 /// Service for repository metadata operations.

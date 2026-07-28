@@ -1,7 +1,8 @@
 //! Mapping between domain User and SeaORM user entity.
 
 use chrono::Utc;
-use sourcelab_domain::{User, UserId};
+use sourcelab_domain::User;
+use sourcelab_primitives::UserId;
 
 use crate::entities::user;
 

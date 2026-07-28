@@ -3,7 +3,8 @@
 //! All operations are transactional. SeaORM is kept internal.
 
 use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder};
-use sourcelab_domain::{PullRequest, RepositoryId, UserId};
+use sourcelab_domain::PullRequest;
+use sourcelab_primitives::{RepositoryId, UserId};
 
 use crate::entities::pull_request;
 use crate::error::{DbError, Result};

@@ -6,7 +6,8 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
     QueryOrder, Set,
 };
-use sourcelab_domain::{OrganisationId, Project, ProjectId, UserId};
+use sourcelab_domain::Project;
+use sourcelab_primitives::{OrganisationId, ProjectId, UserId};
 
 use crate::entities::project;
 use crate::error::{DbError, Result};

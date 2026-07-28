@@ -37,7 +37,7 @@ impl From<sea_orm::DbErr> for DbError {
     }
 }
 
-impl From<DbError> for sourcelab_domain::DomainError {
+impl From<DbError> for sourcelab_primitives::DomainError {
     fn from(err: DbError) -> Self {
         match err {
             DbError::NotFound(msg) => Self::NotFound(msg),
@@ -53,7 +53,7 @@ impl From<DbError> for sourcelab_domain::DomainError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_domain::DomainError;
+    use sourcelab_primitives::DomainError;
 
     #[test]
     fn test_display_connection() {

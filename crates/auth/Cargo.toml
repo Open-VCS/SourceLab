@@ -37,7 +37,7 @@ actix-web = "4"
 base64 = "0.22"
 
 # Domain types
-sourcelab-domain = { path = "../domain" }
+sourcelab-primitives.workspace = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }

@@ -1,7 +1,8 @@
 //! Mapping between domain Session and SeaORM session entity.
 
 use chrono::Utc;
-use sourcelab_domain::{Session, SessionId, UserId};
+use sourcelab_domain::Session;
+use sourcelab_primitives::{SessionId, UserId};
 
 use crate::entities::session;
 

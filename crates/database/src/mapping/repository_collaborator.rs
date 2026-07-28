@@ -1,9 +1,8 @@
 //! Mapping between domain RepositoryCollaborator and SeaORM repository_collaborator entity.
 
 use chrono::Utc;
-use sourcelab_domain::{
-    CollaboratorRole, RepositoryCollaborator, RepositoryCollaboratorId, RepositoryId, UserId,
-};
+use sourcelab_domain::{CollaboratorRole, RepositoryCollaborator};
+use sourcelab_primitives::{RepositoryCollaboratorId, RepositoryId, UserId};
 
 use crate::entities::repository_collaborator;
 

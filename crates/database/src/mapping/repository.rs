@@ -2,9 +2,9 @@
 
 use chrono::Utc;
 use sourcelab_domain::{
-    LoreRepositoryId, ProjectId, Repository, RepositoryId, RepositoryProvisioningState,
-    RepositoryStorageId, RepositoryVisibility, UserId,
-};
+    LoreRepositoryId, Repository, RepositoryProvisioningState, RepositoryVisibility,
+    };
+use sourcelab_primitives::{ProjectId, RepositoryId, RepositoryStorageId, UserId};
 
 use crate::entities::repository;
 

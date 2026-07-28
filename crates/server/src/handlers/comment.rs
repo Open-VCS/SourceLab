@@ -68,7 +68,7 @@ impl From<IssueComment> for CommentResponse {
 pub async fn list_comments(
     state: web::Data<AppState>,
     path: web::Path<String>,
-    query: web::Query<sourcelab_domain::pagination::PaginationParams>,
+    query: web::Query<sourcelab_domain::PaginationParams>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
     let caller_id = state.authorize_request(&req).await?;
@@ -91,7 +91,7 @@ pub async fn list_comments(
         .collect();
 
     let response =
-        sourcelab_domain::pagination::PaginatedResponse::new(items, total, page, per_page);
+        sourcelab_domain::PaginatedResponse::new(items, total, page, per_page);
     Ok(HttpResponse::Ok().json(response))
 }
 

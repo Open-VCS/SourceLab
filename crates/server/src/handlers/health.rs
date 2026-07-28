@@ -1,5 +1,5 @@
 use actix_web::{HttpResponse, get, web};
-use sourcelab_domain::health::{
+use sourcelab_domain::{
     ComponentHealth, ComponentStatus, DatabaseDiagnostics, DiagnosticsResponse, HealthResponse,
     HealthStatus, LoreDiagnostics, LoreStatus, ReadinessResponse,
 };
