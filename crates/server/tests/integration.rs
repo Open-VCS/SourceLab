@@ -1595,4 +1595,521 @@ mod tests {
         let body: serde_json::Value = test::read_body_json(resp).await;
         assert_eq!(body["allowed"], true, "owner can push implicitly");
     }
+
+
+// =============================================================
+// Project endpoint coverage expansion
+// =============================================================
+
+#[actix_web::test]
+async fn test_project_get_and_update_and_delete() {
+    let (state, _db) = setup().await;
+    let app = test_app!(state).await;
+    let owner = register_test_user!(&app, "proj-owner");
+
+    // Create organisation
+    let body = serde_json::json!({"slug": "projtest", "name": "ProjTest"});
+    let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let org: serde_json::Value = test::read_body_json(resp).await;
+    let org_id = org["id"].as_str().unwrap().to_string();
+
+    // Create project
+    let body = serde_json::json!({"slug": "myproj", "name": "My Project"});
+    let uri = format!("/api/v1/organisations/{}/projects", org_id);
+    let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let project: serde_json::Value = test::read_body_json(resp).await;
+    let project_id = project["id"].as_str().unwrap().to_string();
+
+    // Get project
+    let uri = format!("/api/v1/organisations/{}/projects/{}", org_id, project_id);
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["name"], "My Project");
+
+    // Update project
+    let body = serde_json::json!({"slug": "updated-proj", "name": "Updated Project"});
+    let req = auth_put(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["name"], "Updated Project");
+
+    // List projects
+    let uri = format!("/api/v1/organisations/{}/projects", org_id);
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let list: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // Delete project
+    let uri = format!("/api/v1/organisations/{}/projects/{}", org_id, project_id);
+    let req = test::TestRequest::delete()
+        .uri(&uri)
+        .cookie(Cookie::new("sourcelab_session", &owner.session))
+        .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+        .insert_header(("Origin", "http://localhost:8080"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 204);
+
+    // Verify deletion
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+}
+
+#[actix_web::test]
+async fn test_organisation_get_and_update_and_delete() {
+    let (state, _db) = setup().await;
+    let app = test_app!(state).await;
+    let owner = register_test_user!(&app, "org-owner");
+
+    // Create
+    let body = serde_json::json!({"slug": "orgtest", "name": "Org Test"});
+    let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let created: serde_json::Value = test::read_body_json(resp).await;
+    let org_id = created["id"].as_str().unwrap().to_string();
+
+    // Get
+    let uri = format!("/api/v1/organisations/{}", org_id);
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["slug"], "orgtest");
+
+    // Update
+    let body = serde_json::json!({"slug": "orgtest-updated", "name": "Org Test Updated"});
+    let req = auth_put(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // Delete
+    let req = test::TestRequest::delete()
+        .uri(&uri)
+        .cookie(Cookie::new("sourcelab_session", &owner.session))
+        .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+        .insert_header(("Origin", "http://localhost:8080"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 204);
+
+    // Verify deletion
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+}
+
+#[actix_web::test]
+async fn test_membership_add_update_remove() {
+    let (state, _db) = setup().await;
+    let app = test_app!(state).await;
+    let owner = register_test_user!(&app, "mem-owner");
+    let member = register_test_user!(&app, "mem-member");
+
+    // Create org
+    let body = serde_json::json!({"slug": "memorg", "name": "Mem Org"});
+    let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let org: serde_json::Value = test::read_body_json(resp).await;
+    let org_id = org["id"].as_str().unwrap().to_string();
+
+    // List members (should have 1 - the owner)
+    let uri = format!("/api/v1/organisations/{}/members", org_id);
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let list: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // Add member as developer
+    let body = serde_json::json!({"user_id": &member.user_id, "role": "developer"});
+    let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let added: serde_json::Value = test::read_body_json(resp).await;
+    let membership_id = added["id"].as_str().unwrap().to_string();
+
+    // Update member role
+    let uri = format!("/api/v1/organisations/{}/members/{}", org_id, membership_id);
+    let body = serde_json::json!({"role": "maintainer"});
+    let req = auth_put(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // Remove member
+    let req = test::TestRequest::delete()
+        .uri(&uri)
+        .cookie(Cookie::new("sourcelab_session", &owner.session))
+        .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+        .insert_header(("Origin", "http://localhost:8080"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 204);
+
+    // Verify list now has 1 again
+    let uri = format!("/api/v1/organisations/{}/members", org_id);
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    let list: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+}
+
+#[actix_web::test]
+async fn test_issue_get_update_close_delete() {
+    let (state, db) = setup().await;
+    let app = test_app!(state).await;
+    let owner = register_test_user!(&app, "issue-owner");
+
+    // Create org, project, seed repo
+    let body = serde_json::json!({"slug": "issueorg", "name": "Issue Org"});
+    let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let org: serde_json::Value = test::read_body_json(resp).await;
+    let org_id = org["id"].as_str().unwrap();
+    let body = serde_json::json!({"slug": "issueproj", "name": "Issue Proj"});
+    let uri = format!("/api/v1/organisations/{}/projects", org_id);
+    let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let proj: serde_json::Value = test::read_body_json(resp).await;
+    let project_id = proj["id"].as_str().unwrap();
+    let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+    let repo = seed_repository(
+        &db,
+        ProjectId::from_uuid(project_id_uuid),
+        UserId::from_uuid(uuid::Uuid::parse_str(&owner.user_id).unwrap()),
+        "issue-owner",
+        "issue-repo",
+    ).await;
+    let repo_id = repo.id.as_str();
+
+    // Create issue
+    let body = serde_json::json!({"title": "Bug", "body": "Something broke"});
+    let uri = format!("/api/v1/repos/{}/issues", repo_id);
+    let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let issue: serde_json::Value = test::read_body_json(resp).await;
+    let issue_id = issue["id"].as_str().unwrap().to_string();
+
+    // Get issue
+    let uri = format!("/api/v1/repos/{}/issues/{}", repo_id, issue_id);
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // Update issue
+    let update_body = serde_json::json!({"title": "Bug Updated", "body": "Fixed", "state": "open"});
+    let req = test::TestRequest::patch()
+        .uri(&uri)
+        .cookie(Cookie::new("sourcelab_session", &owner.session))
+        .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+        .insert_header(("Origin", "http://localhost:8080"))
+        .set_json(&update_body)
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["title"], "Bug Updated");
+
+    // Close issue
+    let uri = format!("/api/v1/repos/{}/issues/{}/close", repo_id, issue_id);
+    let req = test::TestRequest::post()
+        .uri(&uri)
+        .cookie(Cookie::new("sourcelab_session", &owner.session))
+        .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+        .insert_header(("Origin", "http://localhost:8080"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["state"], "closed");
+
+    // Delete issue
+    let uri = format!("/api/v1/repos/{}/issues/{}", repo_id, issue_id);
+    let req = test::TestRequest::delete()
+        .uri(&uri)
+        .cookie(Cookie::new("sourcelab_session", &owner.session))
+        .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+        .insert_header(("Origin", "http://localhost:8080"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 204);
+}
+
+#[actix_web::test]
+async fn test_comment_get_update_delete() {
+    let (state, db) = setup().await;
+    let app = test_app!(state).await;
+    let owner = register_test_user!(&app, "cmt-owner");
+
+    // Create org, project, seed repo, issue, comment
+    let body = serde_json::json!({"slug": "cmtorg", "name": "Cmt Org"});
+    let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let org: serde_json::Value = test::read_body_json(resp).await;
+    let org_id = org["id"].as_str().unwrap();
+    let body = serde_json::json!({"slug": "cmtproj", "name": "Cmt Proj"});
+    let uri = format!("/api/v1/organisations/{}/projects", org_id);
+    let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let proj: serde_json::Value = test::read_body_json(resp).await;
+    let project_id = proj["id"].as_str().unwrap();
+    let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+    let repo = seed_repository(
+        &db,
+        ProjectId::from_uuid(project_id_uuid),
+        UserId::from_uuid(uuid::Uuid::parse_str(&owner.user_id).unwrap()),
+        "cmt-owner",
+        "cmt-repo",
+    ).await;
+    let repo_id = repo.id.as_str();
+
+    // Create issue
+    let body = serde_json::json!({"title": "Issue", "body": "Body"});
+    let uri = format!("/api/v1/repos/{}/issues", repo_id);
+    let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let issue: serde_json::Value = test::read_body_json(resp).await;
+    let issue_id = issue["id"].as_str().unwrap().to_string();
+
+    // Create comment
+    let body = serde_json::json!({"body": "A comment"});
+    let uri = format!("/api/v1/issues/{}/comments", issue_id);
+    let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let comment: serde_json::Value = test::read_body_json(resp).await;
+    let comment_id = comment["id"].as_str().unwrap().to_string();
+
+    // List comments
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let list: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(list["items"].as_array().unwrap().len(), 1);
+
+    // Get comment
+    let uri = format!("/api/v1/comments/{}", comment_id);
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["body"], "A comment");
+
+    // Update comment
+    let body = serde_json::json!({"body": "Updated comment"});
+    let req = test::TestRequest::patch()
+        .uri(&uri)
+        .cookie(Cookie::new("sourcelab_session", &owner.session))
+        .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+        .insert_header(("Origin", "http://localhost:8080"))
+        .set_json(&body)
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["body"], "Updated comment");
+
+    // Delete comment
+    let req = test::TestRequest::delete()
+        .uri(&uri)
+        .cookie(Cookie::new("sourcelab_session", &owner.session))
+        .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+        .insert_header(("Origin", "http://localhost:8080"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 204);
+
+    // Verify deletion
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+}
+
+#[actix_web::test]
+async fn test_repository_list_and_get_and_update() {
+    let (state, db) = setup().await;
+    let app = test_app!(state).await;
+    let owner = register_test_user!(&app, "repo-owner");
+
+    // Create org, project, seed repo
+    let body = serde_json::json!({"slug": "repotest", "name": "Repo Test"});
+    let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let org: serde_json::Value = test::read_body_json(resp).await;
+    let org_id = org["id"].as_str().unwrap();
+    let body = serde_json::json!({"slug": "proj", "name": "Proj"});
+    let uri = format!("/api/v1/organisations/{}/projects", org_id);
+    let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let proj: serde_json::Value = test::read_body_json(resp).await;
+    let project_id = proj["id"].as_str().unwrap();
+   
+    let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+    let owner_uuid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
+    let repo = seed_repository(
+        &db,
+        ProjectId::from_uuid(project_id_uuid),
+        UserId::from_uuid(owner_uuid),
+        "repo-owner",
+        "test-repo",
+    ).await;
+    let repo_id = repo.id.as_str();
+
+    // List user repositories
+    let req = auth_get("/api/v1/user/repos", &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let list: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // List project repositories
+    let uri = format!("/api/v1/projects/{}/repos", project_id);
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let list: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // Get repository by ID
+    let uri = format!("/api/v1/repos/{}", repo_id);
+    let req = auth_get(&uri, &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // Get repository by path (owner/slug)
+    let req = auth_get("/api/v1/repos/by-path/repo-owner/test-repo", &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // Update repository
+    let uri = format!("/api/v1/repos/{}", repo_id);
+    let update_body = serde_json::json!({"slug": "updated-repo", "visibility": "private"});
+    let req = test::TestRequest::patch()
+        .uri(&uri)
+        .cookie(Cookie::new("sourcelab_session", &owner.session))
+        .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+        .insert_header(("Origin", "http://localhost:8080"))
+        .set_json(&update_body)
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["slug"], "updated-repo");
+
+    // Delete repository
+    let req = test::TestRequest::delete()
+        .uri(&uri)
+        .cookie(Cookie::new("sourcelab_session", &owner.session))
+        .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+        .insert_header(("Origin", "http://localhost:8080"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 204);
+}
+
+#[actix_web::test]
+async fn test_pull_requests_with_seeded_repo() {
+    let (state, db) = setup().await;
+    let app = test_app!(state).await;
+    let owner = register_test_user!(&app, "pr-owner");
+
+    // Create org, project, seed repo
+    let body = serde_json::json!({"slug": "prorg", "name": "PR Org"});
+    let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let org: serde_json::Value = test::read_body_json(resp).await;
+    let org_id = org["id"].as_str().unwrap();
+    let body = serde_json::json!({"slug": "prproj", "name": "PR Proj"});
+    let uri = format!("/api/v1/organisations/{}/projects", org_id);
+    let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let proj: serde_json::Value = test::read_body_json(resp).await;
+    let project_id = proj["id"].as_str().unwrap();
+    let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+    let owner_uuid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
+    seed_repository(
+        &db,
+        ProjectId::from_uuid(project_id_uuid),
+        UserId::from_uuid(owner_uuid),
+        "pr-owner",
+        "pr-repo",
+    ).await;
+
+    // List pull requests (should be empty)
+    let req = auth_get("/api/v1/user/pulls", &owner.session).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body, serde_json::json!([]));
+}
+
+#[actix_web::test]
+async fn test_public_repo_unauthenticated_access() {
+    let (state, db) = setup().await;
+    let app = test_app!(state).await;
+    let owner = register_test_user!(&app, "pub-owner");
+
+    // Create org, project, seed a PUBLIC repo
+    let body = serde_json::json!({"slug": "puborg", "name": "Pub Org"});
+    let req = auth_post("/api/v1/organisations", &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let org: serde_json::Value = test::read_body_json(resp).await;
+    let org_id = org["id"].as_str().unwrap();
+    let body = serde_json::json!({"slug": "pubproj", "name": "Pub Proj"});
+    let uri = format!("/api/v1/organisations/{}/projects", org_id);
+    let req = auth_post(&uri, &owner.session, &owner.csrf, body).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let proj: serde_json::Value = test::read_body_json(resp).await;
+    let project_id = proj["id"].as_str().unwrap();
+    let conn = db.connection();
+    let repo_repo = RepositoryRepository::new(conn);
+    let storage_id = RepositoryStorageId::new();
+    let owner_uuid = uuid::Uuid::parse_str(&owner.user_id).unwrap();
+    let project_id_uuid = uuid::Uuid::parse_str(project_id).unwrap();
+    repo_repo.create(
+        ProjectId::from_uuid(project_id_uuid),
+        storage_id,
+        UserId::from_uuid(owner_uuid),
+        "pub-owner",
+        "public-repo",
+        RepositoryVisibility::Public,
+    ).await.expect("failed to seed public repo");
+
+    // Unauthenticated access to public repo should succeed
+    let req = test::TestRequest::get()
+        .uri("/api/v1/repos/by-path/pub-owner/public-repo")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // Unauthenticated listing of public repositories
+    let req = test::TestRequest::get()
+        .uri(format!("/api/v1/projects/{}/repos", project_id).as_str())
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+}
 }

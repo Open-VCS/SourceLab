@@ -311,4 +311,59 @@ mod tests {
             "JWT payload must begin with a JSON object"
         );
     }
+
+    #[test]
+    fn mint_managed_creates_valid_jwt_with_default_hostname() {
+        let now = chrono::Utc::now().timestamp();
+        let token = mint_managed("test-secret", "user-1", "Alice", "jti-123", "lore:read", now, now + 3600, "");
+        let parts: Vec<&str> = token.split('.').collect();
+        assert_eq!(parts.len(), 3, "JWT must have 3 parts");
+        let claims = verify_managed("test-secret", &token).unwrap();
+        assert_eq!(claims.sub, "user-1");
+        assert_eq!(claims.jti, "jti-123");
+        assert_eq!(claims.scope, "lore:read");
+    }
+
+    #[test]
+    fn mint_managed_with_hostname_includes_aud() {
+        let now = chrono::Utc::now().timestamp();
+        let token = mint_managed("secret", "uid", "user", "jti", "scope", now, now + 3600, "myhost.local");
+        let parts: Vec<&str> = token.split('.').collect();
+        let payload_b64 = parts[1];
+        let payload = decode_base64url(payload_b64).unwrap();
+        let claims: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(claims["aud"], serde_json::json!(["lore", "myhost.local"]));
+    }
+
+    #[test]
+    fn verify_managed_rejects_bad_signature() {
+        let now = chrono::Utc::now().timestamp();
+        let token = mint_managed("secret1", "uid", "u", "jti", "scope", now, now + 3600, "");
+        assert!(verify_managed("secret2", &token).is_err());
+    }
+
+    #[test]
+    fn verify_managed_rejects_malformed_token() {
+        assert!(verify_managed("secret", "not-a-valid-jwt").is_err());
+        assert!(verify_managed("secret", "only.two.parts.here").is_err());
+    }
+
+    #[test]
+    fn base64url_roundtrip() {
+        let input = b"hello world";
+        let encoded = base64url(input);
+        let decoded = decode_base64url(&encoded).unwrap();
+        assert_eq!(decoded, input);
+    }
+
+    #[test]
+    fn verify_managed_rejects_invalid_claims_json() {
+        // Token with valid header and signature but invalid JSON in payload
+        let payload = base64url(b"not-valid-json");
+        let header_b64 = base64url(JWT_HEADER.as_bytes());
+        let signing_input = format!("{}.{}", header_b64, payload);
+        let sig = base64url(&hmac_sha256(b"secret", signing_input.as_bytes()));
+        let token = format!("{}.{}", signing_input, sig);
+        assert!(verify_managed("secret", &token).is_err());
+    }
 }

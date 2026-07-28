@@ -211,4 +211,53 @@ mod tests {
         let debug = format!("{:?}", config);
         assert!(debug.contains("None"));
     }
+
+    #[test]
+    fn test_generate_secret_length() {
+        let secret = generate_lore_jwt_secret();
+        // Two UUIDs without dashes = 64 hex chars
+        assert_eq!(secret.len(), 64);
+        assert!(secret.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn test_debug_redacts_internal_api_key() {
+        let config = ServerConfig {
+            internal_api_key: Some("secret-key-123".to_string()),
+            ..Default::default()
+        };
+        let debug = format!("{:?}", config);
+        assert!(debug.contains("[REDACTED]"));
+        assert!(!debug.contains("secret-key-123"));
+    }
+
+    fn test_from_env_with_custom_vars() {
+        // Set env vars for testing
+        unsafe {
+            std::env::set_var("SOURCELAB_API_BIND", "0.0.0.0:9090");
+            std::env::set_var("SOURCELAB_PUBLIC_URL", "https://example.com");
+            std::env::set_var("SOURCELAB_ALLOWED_ORIGINS", "https://a.com,https://b.com");
+            std::env::set_var("SOURCELAB_STATIC_ASSETS_PATH", "/tmp/assets");
+            std::env::set_var("SOURCELAB_LORE_JWT_SECRET", "my-test-secret");
+            std::env::set_var("SOURCELAB_INTERNAL_API_KEY", "my-internal-key");
+        }
+
+        let config = ServerConfig::from_env();
+        assert_eq!(config.bind_address, "0.0.0.0:9090");
+        assert_eq!(config.public_url, "https://example.com");
+        assert_eq!(config.allowed_origins, vec!["https://a.com", "https://b.com"]);
+        assert_eq!(config.static_assets_path, Some("/tmp/assets".to_string()));
+        assert_eq!(config.lore_jwt_secret, "my-test-secret");
+        assert_eq!(config.internal_api_key, Some("my-internal-key".to_string()));
+
+        // Clean up
+        unsafe {
+            std::env::remove_var("SOURCELAB_API_BIND");
+            std::env::remove_var("SOURCELAB_PUBLIC_URL");
+            std::env::remove_var("SOURCELAB_ALLOWED_ORIGINS");
+            std::env::remove_var("SOURCELAB_STATIC_ASSETS_PATH");
+            std::env::remove_var("SOURCELAB_LORE_JWT_SECRET");
+            std::env::remove_var("SOURCELAB_INTERNAL_API_KEY");
+        }
+    }
 }

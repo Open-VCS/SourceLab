@@ -429,4 +429,40 @@ mod tests {
         let svc = IssueService::new(&db);
         assert!(svc.create(rid, uid, "", "Body").await.is_err());
     }
+
+    #[tokio::test]
+    async fn test_close_non_existent_issue() {
+        let (db, uid, _rid) = setup_db().await;
+        let svc = IssueService::new(&db);
+        let fake_id = IssueId::from_uuid(uuid::Uuid::parse_str("00000000-0000-0000-0000-000000009999").unwrap());
+        let result = svc.close(fake_id, uid).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_update_non_existent_issue() {
+        let (db, uid, _rid) = setup_db().await;
+        let svc = IssueService::new(&db);
+        let fake_id = IssueId::from_uuid(uuid::Uuid::parse_str("00000000-0000-0000-0000-000000009999").unwrap());
+        let result = svc.update(fake_id, "Title", "Body", IssueState::Open, uid).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_delete_non_existent_issue() {
+        let (db, uid, _rid) = setup_db().await;
+        let svc = IssueService::new(&db);
+        let fake_id = IssueId::from_uuid(uuid::Uuid::parse_str("00000000-0000-0000-0000-000000009999").unwrap());
+        let result = svc.delete(fake_id, uid).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_too_long_title_rejected() {
+        let (db, uid, rid) = setup_db().await;
+        let svc = IssueService::new(&db);
+        let long_title = "a".repeat(256);
+        let result = svc.create(rid, uid, &long_title, "Body").await;
+        assert!(result.is_err());
+    }
 }

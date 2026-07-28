@@ -364,4 +364,41 @@ mod tests {
         let svc = ProjectService::new(&db);
         assert!(svc.create(oid, "", "Empty", uid).await.is_err());
     }
+
+    #[tokio::test]
+    async fn test_get_non_existent_project() {
+        let (db, uid, _oid) = setup_db().await;
+        let svc = ProjectService::new(&db);
+        let fake_id = ProjectId::from_uuid(uuid::Uuid::parse_str("00000000-0000-0000-0000-000000009999").unwrap());
+        let result = svc.get(fake_id, uid).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_update_non_existent_project() {
+        let (db, uid, _oid) = setup_db().await;
+        let svc = ProjectService::new(&db);
+        let fake_id = ProjectId::from_uuid(uuid::Uuid::parse_str("00000000-0000-0000-0000-000000009999").unwrap());
+        let result = svc.update(fake_id, "slug", "Name", uid).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_delete_non_existent_project() {
+        let (db, uid, _oid) = setup_db().await;
+        let svc = ProjectService::new(&db);
+        let fake_id = ProjectId::from_uuid(uuid::Uuid::parse_str("00000000-0000-0000-0000-000000009999").unwrap());
+        let result = svc.delete(fake_id, uid).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_list_by_organisation_non_member() {
+        let (db, _uid, oid) = setup_db().await;
+        let repo = sourcelab_database::UserRepository::new(db.connection());
+        let u2 = repo.create("outsider-proj", "out-proj@test.com", "hash").await.unwrap();
+        let svc = ProjectService::new(&db);
+        let result = svc.list_by_organisation(oid, u2.id).await;
+        assert!(result.is_err());
+    }
 }

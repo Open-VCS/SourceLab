@@ -461,7 +461,7 @@ impl LoreRepositoryService for LoreLibAdapter {
             .config
             .data_root
             .join("workspaces")
-            .join(&location.storage_id.to_string());
+            .join(location.storage_id.to_string());
         self.inner
             .workspaces
             .lock()
@@ -727,9 +727,8 @@ mod tests {
     async fn make_adapter() -> (TempDir, LoreLibAdapter) {
         // Remove any stray LORE_USE_SERVICE that another test may have set
         // (env var is process-global, so parallel tests race on it).
-        // SAFETY: single-threaded test context, no concurrent env access.
         unsafe {
-            let _ = std::env::remove_var("LORE_USE_SERVICE");
+            std::env::remove_var("LORE_USE_SERVICE");
         }
         let tmp = TempDir::new().expect("temp dir");
         let config = LoreLibConfig {
@@ -905,14 +904,14 @@ mod tests {
     // -----------------------------------------------------------------------
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn new_rejects_when_lore_use_service_is_set() {
         let tmp = TempDir::new().expect("temp dir");
         let config = LoreLibConfig {
             data_root: tmp.path().join("data"),
             ..Default::default()
         };
-        // SAFETY: set_var/remove_var are unsafe in Rust 2024 but this test is
-        // isolated — no other test depends on LORE_USE_SERVICE.
+        // SAFETY: serialized via #[serial_test::serial] so no concurrent env access.
         unsafe {
             std::env::set_var("LORE_USE_SERVICE", "1");
         }
@@ -922,7 +921,6 @@ mod tests {
         }
         assert!(result.is_err());
     }
-
     // -----------------------------------------------------------------------
     // make_capture / read_execution  (private helpers)
     // -----------------------------------------------------------------------
@@ -950,5 +948,118 @@ mod tests {
         }
         let guard = events.lock().expect("lock");
         assert_eq!(guard.len(), 1);
+    }
+
+    // -----------------------------------------------------------------------
+    // context_for  (private helper)
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn context_for_returns_context_with_partition() {
+        let (_tmp, adapter) = make_adapter().await;
+        let partition = Partition::from([0xAB; 16]);
+        let ctx = adapter.context_for(partition);
+        assert_eq!(ctx.id, partition);
+    }
+
+    // -----------------------------------------------------------------------
+    // resolve_selector - Branch variant
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn resolve_selector_branch_empty_repo_returns_none() {
+        let (_tmp, adapter) = make_adapter().await;
+        let ctx = adapter.context_for(Partition::from([0u8; 16]));
+        let selector = RevisionSelector::Branch("main".to_string());
+        let result = resolve_selector(ctx, selector).await;
+        assert!(result.is_ok());
+        assert!(result.unwrap().is_none());
+    }
+
+    // -----------------------------------------------------------------------
+    // LoreRepositoryService impl basics
+    // -----------------------------------------------------------------------
+
+    fn dummy_handle() -> RepositoryHandle {
+        RepositoryHandle {
+            repository_id: sourcelab_domain::lore::LoreRepositoryId::new("any-id".to_string()),
+        }
+    }
+
+    #[tokio::test]
+    async fn validate_repository_returns_ok() {
+        let (_tmp, adapter) = make_adapter().await;
+        let result = LoreLibAdapter::validate_repository(&adapter, dummy_handle()).await;
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn revision_returns_unsupported() {
+        let (_tmp, adapter) = make_adapter().await;
+        let h = dummy_handle();
+        let result = adapter.revision(h, RevisionSelector::Branch("main".to_string())).await;
+        assert!(matches!(result, Err(LoreIntegrationError::UnsupportedOperation)));
+    }
+
+    #[tokio::test]
+    async fn compare_returns_unsupported() {
+        let (_tmp, adapter) = make_adapter().await;
+        let sel_a = RevisionSelector::Branch("a".into());
+        let sel_b = RevisionSelector::Branch("b".into());
+        let result = adapter.compare(dummy_handle(), sel_a, sel_b).await;
+        assert!(matches!(result, Err(LoreIntegrationError::UnsupportedOperation)));
+    }
+
+    #[tokio::test]
+    async fn verify_integrity_returns_unsupported() {
+        let (_tmp, adapter) = make_adapter().await;
+        let result = adapter.verify_integrity(dummy_handle()).await;
+        assert!(matches!(result, Err(LoreIntegrationError::UnsupportedOperation)));
+    }
+
+    #[tokio::test]
+    async fn delete_repository_returns_unsupported() {
+        let (_tmp, adapter) = make_adapter().await;
+        let result = adapter.delete_repository(dummy_handle()).await;
+        assert!(matches!(result, Err(LoreIntegrationError::UnsupportedOperation)));
+    }
+
+    #[tokio::test]
+    async fn history_with_zero_limit_returns_empty() {
+        let (_tmp, adapter) = make_adapter().await;
+        let query = HistoryQuery { limit: 0, cursor: None };
+        let page = adapter.history(dummy_handle(), query).await.unwrap();
+        assert!(page.revisions.is_empty());
+        assert!(page.next_cursor.is_none());
+    }
+
+    #[tokio::test]
+    async fn open_repository_rejects_missing_lore_id() {
+        let location = sourcelab_domain::lore::RepositoryLocation {
+            repository_id: sourcelab_domain::RepositoryId::new(),
+            storage_id: sourcelab_domain::RepositoryStorageId::new(),
+            remote_name: "test".to_string(),
+            lore_repository_id: None,
+        };
+        let (_tmp, adapter) = make_adapter().await;
+        let result = adapter.open_repository(location).await;
+        assert!(matches!(result, Err(LoreIntegrationError::InvalidRepositoryState)));
+    }
+
+    #[tokio::test]
+    async fn open_repository_with_valid_uuid_succeeds() {
+        let location = sourcelab_domain::lore::RepositoryLocation {
+            repository_id: sourcelab_domain::RepositoryId::new(),
+            storage_id: sourcelab_domain::RepositoryStorageId::new(),
+            remote_name: "test".to_string(),
+            lore_repository_id: Some(sourcelab_domain::lore::LoreRepositoryId::new(
+                "00000000000000000000000000000001".to_string(),
+            )),
+        };
+        let (_tmp, adapter) = make_adapter().await;
+        let result = adapter.open_repository(location).await;
+        assert!(result.is_ok());
+        let handle = result.unwrap();
+        assert_eq!(handle.repository_id.as_str(), "00000000000000000000000000000001");
     }
 }

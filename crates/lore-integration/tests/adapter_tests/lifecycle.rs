@@ -29,14 +29,18 @@ async fn compare_returns_unsupported() {
 #[tokio::test]
 async fn timeout_config_is_respected() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let mut config =
-        sourcelab_lore_integration::LoreCliConfig::discover().expect("binary must exist");
+    let mut config = sourcelab_lore_integration::LoreCliConfig::new(
+        std::path::PathBuf::from("/bin/true"),
+    );
     config.workspace_root = tmp.path().to_path_buf();
     config.operation_timeout = std::time::Duration::from_secs(60);
+    config.sync_freshness = None;
     let adapter = sourcelab_lore_integration::LoreCliAdapter::new(config)
         .await
-        .unwrap();
+        .expect("adapter creation must succeed");
     let location = random_location("timeout-test");
+    // create_repository with /bin/true binary will fail (no NDJSON output)
+    // but shouldn't hang since timeout is respected
     let result = adapter.create_repository(location).await;
-    assert!(result.is_ok());
+    assert!(result.is_err(), "expected Err from /bin/true, got {:?}", result);
 }

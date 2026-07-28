@@ -276,6 +276,7 @@ async fn shared_store_can_be_created_offline() {
 
 /// Proves that the content-addressed storage API works in-process at the
 /// `lore::storage` module level, exercising put and get round-trips.
+#[allow(clippy::type_complexity)]
 #[tokio::test]
 async fn storage_put_get_roundtrip() {
     sourcelab_lore_lib::route_lore_logs();
