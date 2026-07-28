@@ -5849,6 +5849,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "sourcelab-issues"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "sea-orm",
+ "serde",
+ "sourcelab-database",
+ "sourcelab-migration",
+ "sourcelab-organisations",
+ "sourcelab-primitives",
+ "sourcelab-repositories",
+ "sourcelab-users",
+ "thiserror 2.0.19",
+ "tokio",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "sourcelab-lore-integration"
 version = "0.1.0"
 dependencies = [
@@ -5945,6 +5965,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "sourcelab-pull-requests"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "sea-orm",
+ "serde",
+ "sourcelab-database",
+ "sourcelab-migration",
+ "sourcelab-organisations",
+ "sourcelab-primitives",
+ "sourcelab-repositories",
+ "sourcelab-users",
+ "thiserror 2.0.19",
+ "tokio",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "sourcelab-repositories"
 version = "0.1.0"
 dependencies = [
@@ -5998,6 +6038,22 @@ dependencies = [
  "utoipa",
  "utoipa-actix-web",
  "utoipa-swagger-ui",
+ "uuid",
+]
+
+[[package]]
+name = "sourcelab-tokens"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "sea-orm",
+ "serde",
+ "sourcelab-database",
+ "sourcelab-migration",
+ "sourcelab-primitives",
+ "thiserror 2.0.19",
+ "tokio",
  "uuid",
 ]
 
