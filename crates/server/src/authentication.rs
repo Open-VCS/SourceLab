@@ -1,3 +1,4 @@
+
 //! Shared authentication helpers for request authorization.
 //!
 //! Provides session cookie extraction, origin validation, CSRF enforcement,

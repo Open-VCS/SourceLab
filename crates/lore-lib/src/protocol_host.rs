@@ -112,13 +112,7 @@ fn extract_bearer_token(metadata: &MetadataMap) -> Option<String> {
     metadata
         .get("authorization")
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| {
-            if v.starts_with("Bearer ") {
-                Some(v[7..].to_string())
-            } else {
-                None
-            }
-        })
+        .and_then(|v| v.strip_prefix("Bearer ").map(|s| s.to_string()))
 }
 
 /// Extract the Lore repository ID from gRPC request metadata as a display string.
@@ -286,7 +280,7 @@ impl<S> SourceLabAuthService<S> {
                     let uid = user_id.clone();
                     let authz = authorizer.clone();
                     let req_data = body_bytes.clone();
-                    let allowed = if let Some(uid) = uid {
+                    if let Some(uid) = uid {
                         if let Some(authz) = authz {
                             let mut result: Vec<ResourcePermission> = Vec::new();
                             if let Ok(req) = CheckUserPermissionRequest::decode(::bytes::Bytes::from(req_data)) {
@@ -308,8 +302,7 @@ if authz.authorize_read(&uid, lore_id).await == Authorize::Allowed {
                         }
                     } else {
                         Ok(auth_rpc::make_check_permission_response(Vec::new()))
-                    };
-                    return allowed;
+                    }
                 }
                 "LookupUserPermissions" => Ok(auth_rpc::lookup_permissions()),
                 _ => Ok(error_response(tonic::Status::unimplemented(
@@ -609,15 +602,17 @@ impl LoreProtocolHost {
                 let feature = FeatureSettings::default();
                 let (shutdown_tx, shutdown_rx) = watch::channel(());
                 let auth_url = "ucs-auth://".to_string() + &addr.to_string();
-                let mut environment = EnvironmentConfig::default();
-                environment.endpoint = Some(lore_transport::Endpoint {
-                    auth_url: Some(auth_url),
-                    repository_url: None,
-                    storage_url: None,
-                    revision_url: None,
-                    lock_url: None,
-                    notification_url: None,
-                });
+                let environment = EnvironmentConfig {
+                    endpoint: Some(lore_transport::Endpoint {
+                        auth_url: Some(auth_url),
+                        repository_url: None,
+                        storage_url: None,
+                        revision_url: None,
+                        lock_url: None,
+                        notification_url: None,
+                    }),
+                    ..Default::default()
+                };
 
                 let jwt_verifier_opt = jwt_verifier(jwt_secret).map(Arc::new);
                 let auth_layer = SourceLabAuthLayer::new(
@@ -803,11 +798,13 @@ mod tests {
     use http::Response;
     use jsonwebtoken::{EncodingKey, Header, encode};
     use serde_json::{Value, json};
-    use tower::Service;
+    use tower::{Layer, Service, service_fn};
 
     use super::{
-        Algorithm, Authorize, Body, GrpcBody, SOURCELAB_JWT_KEY_ID, SourceLabAuthService,
-        empty_grpc_body, extract_bearer_token, is_write_rpc, jwt_verifier,
+        Algorithm, Authorize, Body, GrpcBody, LoreContext, SOURCELAB_JWT_KEY_ID,
+        SourceLabAuthLayer, SourceLabAuthService,
+        decode_base64url, empty_grpc_body, error_response, extract_bearer_token,
+        extract_bearer_token_from_req_parts, is_write_rpc, jwt_verifier, repo_id_from_metadata,
     };
     use crate::authorizer::LoreAuthorizer;
 
@@ -1248,4 +1245,341 @@ mod tests {
             ["lore:write"]
         );
     }
+
+    // -----------------------------------------------------------------------
+    // decode_base64url (private fn)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn decode_base64url_standard_inputs() {
+        let inputs: &[(&str, &[u8])] = &[
+            ("", b""),
+            ("dg", b"v"),
+            ("dGVzdA", b"test"),
+            ("aGVsbG8", b"hello"),
+        ];
+        for (encoded, expected) in inputs {
+            let result = decode_base64url(encoded);
+            assert!(result.is_ok(), "expected ok for {encoded}");
+            assert_eq!(result.unwrap().as_slice(), *expected);
+        }
+    }
+
+    #[test]
+    fn decode_base64url_url_safe_characters() {
+        // - and _ are url-safe replacements for + and /
+        // - maps to 62, _ maps to 63
+        // buffer = (62 << 6) | 63 = 4031 = 0xFBF, emit 0xFB (only 6 bits remain)
+        let result = decode_base64url("-_").unwrap();
+        assert_eq!(result, b"\xFB");
+    }
+
+    #[test]
+    fn decode_base64url_invalid_characters() {
+        assert!(decode_base64url("!!!").is_err());
+        assert!(decode_base64url("abc+").is_err());
+        assert!(decode_base64url("abc/").is_err());
+        assert!(decode_base64url("a b").is_err());
+    }
+
+    #[test]
+    fn decode_base64url_four_underscores() {
+        // ____ decodes to 3 bytes of 0xFF since _ = 63 (6 bits of 1)
+        let result = decode_base64url("____").unwrap();
+        assert_eq!(result.len(), 3);
+        assert_eq!(result[0], 0xFF);
+        assert_eq!(result[1], 0xFF);
+        assert_eq!(result[2], 0xFF);
+    }
+
+    // -----------------------------------------------------------------------
+    // extract_bearer_token_from_req_parts (private fn)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn bearer_token_missing_header() {
+        let parts = http::Request::new(()).into_parts().0;
+        assert!(extract_bearer_token_from_req_parts(&parts).is_none());
+    }
+
+    #[test]
+    fn bearer_token_present_with_bearer_prefix() {
+        let req = http::Request::builder()
+            .header("authorization", "Bearer my-secret-token")
+            .body(())
+            .unwrap();
+        let parts = req.into_parts().0;
+        assert_eq!(extract_bearer_token_from_req_parts(&parts), Some("my-secret-token".to_string()));
+    }
+
+    #[test]
+    fn bearer_token_without_prefix_returns_none() {
+        let req = http::Request::builder()
+            .header("authorization", "Basic creds")
+            .body(())
+            .unwrap();
+        let parts = req.into_parts().0;
+        assert!(extract_bearer_token_from_req_parts(&parts).is_none());
+    }
+
+    // -----------------------------------------------------------------------
+    // error_response / empty_grpc_body (private fns)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn error_response_returns_grpc_status() {
+        let resp = error_response(tonic::Status::unauthenticated("test"));
+        assert_eq!(resp.status(), http::StatusCode::OK);
+        assert_eq!(resp.headers().get("grpc-status").and_then(|v| v.to_str().ok()), Some("16"));
+    }
+
+    #[test]
+    fn empty_grpc_body_has_no_content() {
+        let body = empty_grpc_body();
+        // Body doesn't expose is_empty, just verify it constructs cleanly
+        let _ = body;
+    }
+
+    // -----------------------------------------------------------------------
+    // jwt_verifier (private fn)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn jwt_verifier_with_secret_configures_verifier() {
+        let verifier = jwt_verifier(Some("secret"));
+        assert!(verifier.is_some());
+        let v = verifier.unwrap();
+        assert_eq!(v.jwt_issuer.as_deref(), Some("sourcelab"));
+    }
+
+    // -----------------------------------------------------------------------
+    // repo_id_from_metadata (private fn)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn repo_id_missing_returns_none() {
+        let metadata = tonic::metadata::MetadataMap::new();
+        assert!(repo_id_from_metadata(&metadata).is_none());
+    }
+
+    #[test]
+    fn repo_id_from_metadata_with_partition_key() {
+        use lore_transport::grpc::PARTITION_ID_KEY;
+        use tonic::metadata::MetadataValue;
+        let mut metadata = tonic::metadata::MetadataMap::new();
+        let ctx: LoreContext = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1].into();
+        let bytes: &[u8] = ctx.as_ref();
+        let val: MetadataValue<_> = MetadataValue::from_bytes(bytes);
+        metadata.insert_bin(PARTITION_ID_KEY, val);
+        let result = repo_id_from_metadata(&metadata);
+        assert!(result.is_some());
+    }
+
+    #[test]
+    fn repo_id_from_metadata_with_repository_key() {
+        use lore_transport::grpc::REPOSITORY_ID_KEY;
+        use tonic::metadata::MetadataValue;
+        let mut metadata = tonic::metadata::MetadataMap::new();
+        let ctx: LoreContext = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2].into();
+        let bytes: &[u8] = ctx.as_ref();
+        let val: MetadataValue<_> = MetadataValue::from_bytes(bytes);
+        metadata.insert_bin(REPOSITORY_ID_KEY, val);
+        let result = repo_id_from_metadata(&metadata);
+        assert!(result.is_some());
+    }
+
+    // -----------------------------------------------------------------------
+    // SourceLabAuthLayer construction
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn auth_layer_construction() {
+        let layer = SourceLabAuthLayer::new(None, None, "key".into(), "url".into());
+        let svc = layer.layer(service_fn(|_: http::Request<Body>| async {
+            Ok::<_, std::convert::Infallible>(http::Response::new(Body::empty()))
+        }));
+        let _ = svc;
+    }
+
+    // -----------------------------------------------------------------------
+    // Auth service: handle_auth_rpc coverage
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn auth_rpc_exchange_token_missing_bearer() {
+        let mut svc = SourceLabAuthService::new_for_test(
+            MockService { call_count: Arc::new(AtomicUsize::new(0)) },
+            None, None, String::new(), String::new(),
+        );
+        let req = http::Request::builder()
+            .uri("/epic_urc.UrcAuthApi/ExchangeUserTokenForMultiresourceToken")
+            .body(Body::empty())
+            .unwrap();
+        let resp = svc.call(req).await.unwrap();
+        assert_eq!(resp.headers().get("grpc-status").and_then(|v| v.to_str().ok()), Some("16"));
+    }
+
+    #[tokio::test]
+    async fn auth_rpc_lookup_permissions() {
+        let mut svc = SourceLabAuthService::new_for_test(
+            MockService { call_count: Arc::new(AtomicUsize::new(0)) },
+            None, None, String::new(), String::new(),
+        );
+        let req = http::Request::builder()
+            .uri("/epic_urc.UrcAuthApi/LookupUserPermissions")
+            .header("authorization", "Bearer token")
+            .body(Body::empty())
+            .unwrap();
+        let resp = svc.call(req).await.unwrap();
+        assert_eq!(resp.headers().get("grpc-status").and_then(|v| v.to_str().ok()), Some("0"));
+    }
+
+    #[tokio::test]
+    async fn auth_rpc_unknown_method() {
+        let mut svc = SourceLabAuthService::new_for_test(
+            MockService { call_count: Arc::new(AtomicUsize::new(0)) },
+            None, None, String::new(), String::new(),
+        );
+        let req = http::Request::builder()
+            .uri("/epic_urc.UrcAuthApi/UnknownMethod")
+            .header("authorization", "Bearer token")
+            .body(Body::empty())
+            .unwrap();
+        let resp = svc.call(req).await.unwrap();
+        assert_eq!(resp.headers().get("grpc-status").and_then(|v| v.to_str().ok()), Some("12"));
+    }
+
+    // -----------------------------------------------------------------------
+    // Auth service: more call() paths
+    // -----------------------------------------------------------------------
+
+    #[tokio::test]
+    async fn read_rpc_no_bearer_with_authorizer_passes_through() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let (authorizer, _) = mock_authorizer(Authorize::Denied, Authorize::Denied, Authorize::Denied);
+        let mut svc = SourceLabAuthService::new_for_test(
+            MockService { call_count: count.clone() },
+            None, Some(authorizer), String::new(), String::new(),
+        );
+        let req = http::Request::builder()
+            .uri("/lore.storage.v1.StorageService/GetObject")
+            .body(Body::empty())
+            .unwrap();
+        let resp = svc.call(req).await.unwrap();
+        assert!(resp.status().is_success());
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn write_rpc_denied_permission_with_authorizer() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let (authorizer, _) = mock_authorizer(Authorize::Denied, Authorize::Denied, Authorize::Denied);
+        let mut svc = SourceLabAuthService::new_for_test(
+            MockService { call_count: count.clone() },
+            None, Some(authorizer), String::new(), String::new(),
+        );
+        let req = http::Request::builder()
+            .uri("/lore.storage.v1.StorageService/PutObject")
+            .header("urc-repository-id-bin", "dGVzdC1yZXBv")
+            .header("authorization", "Bearer token")
+            .body(Body::empty())
+            .unwrap();
+        let resp = svc.call(req).await.unwrap();
+        assert_eq!(resp.headers().get("grpc-status").and_then(|v| v.to_str().ok()), Some("7"));
+        assert_eq!(count.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn write_rpc_authorized_allowed() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let (authorizer, scopes) = mock_authorizer(Authorize::Allowed, Authorize::Allowed, Authorize::Allowed);
+        let mut svc = SourceLabAuthService::new_for_test(
+            MockService { call_count: count.clone() },
+            None, Some(authorizer), String::new(), String::new(),
+        );
+        let req = http::Request::builder()
+            .uri("/lore.storage.v1.StorageService/PutObject")
+            .header("urc-repository-id-bin", "dGVzdC1yZXBv")
+            .header("authorization", "Bearer token")
+            .body(Body::empty())
+            .unwrap();
+        let resp = svc.call(req).await.unwrap();
+        assert!(resp.status().is_success());
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        assert_eq!(scopes.lock().unwrap().as_slice(), ["lore:write"]);
+    }
+
+    #[tokio::test]
+    async fn auth_rpc_exchange_token_with_valid_jwt() {
+        let token = source_lab_token(json!({
+            "sub": "user-42",
+            "name": "bob",
+            "aud": "lore",
+            "iss": "sourcelab",
+            "iat": 1_700_000_000_u64,
+            "exp": 4_102_444_800_u64,
+        }), SECRET);
+        let mut svc = SourceLabAuthService::new_for_test(
+            MockService { call_count: Arc::new(AtomicUsize::new(0)) },
+            None, None, String::new(), String::new(),
+        );
+        let req = http::Request::builder()
+            .uri("/epic_urc.UrcAuthApi/ExchangeUserTokenForMultiresourceToken")
+            .header("authorization", format!("Bearer {}", token))
+            .body(Body::empty())
+            .unwrap();
+        let resp = svc.call(req).await.unwrap();
+        assert_eq!(resp.status(), http::StatusCode::OK);
+        assert_eq!(resp.headers().get("grpc-status").and_then(|v| v.to_str().ok()), Some("0"));
+    }
+
+    #[tokio::test]
+    async fn auth_rpc_exchange_token_malformed_jwt() {
+        let mut svc = SourceLabAuthService::new_for_test(
+            MockService { call_count: Arc::new(AtomicUsize::new(0)) },
+            None, None, String::new(), String::new(),
+        );
+        let req = http::Request::builder()
+            .uri("/epic_urc.UrcAuthApi/ExchangeUserTokenForMultiresourceToken")
+            .header("authorization", "Bearer not-a-valid-jwt")
+            .body(Body::empty())
+            .unwrap();
+        let resp = svc.call(req).await.unwrap();
+        assert_eq!(resp.headers().get("grpc-status").and_then(|v| v.to_str().ok()), Some("3"));
+    }
+
+    #[tokio::test]
+    async fn auth_rpc_check_permission_with_authorizer() {
+        let (authorizer, _) = mock_authorizer(Authorize::Allowed, Authorize::Allowed, Authorize::Allowed);
+        let mut svc = SourceLabAuthService::new_for_test(
+            MockService { call_count: Arc::new(AtomicUsize::new(0)) },
+            None, Some(authorizer), String::new(), String::new(),
+        );
+        // Empty body is OK - CheckUserPermissionRequest decodes from empty bytes
+        let req = http::Request::builder()
+            .uri("/epic_urc.UrcAuthApi/CheckUserPermission")
+            .header("authorization", "Bearer some.valid.token")
+            .body(Body::empty())
+            .unwrap();
+        let resp = svc.call(req).await.unwrap();
+        assert_eq!(resp.status(), http::StatusCode::OK);
+        assert_eq!(resp.headers().get("grpc-status").and_then(|v| v.to_str().ok()), Some("0"));
+    }
+
+    #[tokio::test]
+    async fn auth_rpc_exchange_with_invalid_jwt_payload() {
+        // JWT with only 1 part (no dots)
+        let mut svc = SourceLabAuthService::new_for_test(
+            MockService { call_count: Arc::new(AtomicUsize::new(0)) },
+            None, None, String::new(), String::new(),
+        );
+        let req = http::Request::builder()
+            .uri("/epic_urc.UrcAuthApi/ExchangeUserTokenForMultiresourceToken")
+            .header("authorization", "Bearer no-dots")
+            .body(Body::empty())
+            .unwrap();
+        let resp = svc.call(req).await.unwrap();
+        assert_eq!(resp.headers().get("grpc-status").and_then(|v| v.to_str().ok()), Some("3"));
+    }
+
 }

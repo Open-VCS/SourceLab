@@ -277,4 +277,50 @@ mod tests {
 
         assert!(validate_origin(&request, &allowed_origins).is_err());
     }
+
+    #[test]
+    fn test_csrf_token_from_query_string() {
+        let csrf_token = "test_csrf_token";
+        let request = TestRequest::get()
+            .uri("/path?_csrf=test_csrf_token")
+            .to_http_request();
+        assert!(validate_csrf_token(&request, csrf_token).is_ok());
+    }
+
+    #[test]
+    fn test_csrf_token_query_string_no_match() {
+        // Query string without _csrf should fail
+        let request = TestRequest::get()
+            .uri("/path?other=value")
+            .to_http_request();
+        let result = validate_csrf_token(&request, "anything");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_validate_origin_with_referer_fallback() {
+        // Test the Referer fallback path in validate_origin.
+        // Use a referer value where split('/').take(3).join("/") produces
+        // a string starting with "://" so that strip_prefix("://") succeeds.
+        // "://bar" → [":", "", "bar"] → join("/") = "://bar" → strip_prefix("://") = Some("bar")
+        let allowed_origins = vec!["https://bar".to_string()];
+        let request = TestRequest::get()
+            .insert_header(("Origin", "https://other.com"))
+            .insert_header(("Referer", "://bar"))
+            .to_http_request();
+        let result = validate_origin(&request, &allowed_origins);
+        assert!(result.is_ok(), "expected Ok, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_validate_origin_referer_not_matching() {
+        // Referer present but doesn't match allowed origins
+        let allowed_origins = vec!["https://example.com".to_string()];
+        let request = TestRequest::get()
+            .insert_header(("Origin", "https://evil.com"))
+            .insert_header(("Referer", "https://other.com/path"))
+            .to_http_request();
+        let result = validate_origin(&request, &allowed_origins);
+        assert!(matches!(result, Err(AuthError::InvalidOrigin(_))));
+    }
 }

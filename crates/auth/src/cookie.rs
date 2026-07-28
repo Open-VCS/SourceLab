@@ -192,4 +192,67 @@ mod tests {
 
         assert_eq!(cookie.path(), Some("/api"));
     }
+
+    #[test]
+    fn test_csrf_cookie_with_domain() {
+        let config = CookieConfig {
+            domain: Some("example.com".to_string()),
+            ..Default::default()
+        };
+        let token = "test_csrf_token";
+        let expires_at = Utc::now() + chrono::Duration::days(30);
+
+        let cookie = create_csrf_cookie(&config, token, expires_at).unwrap();
+
+        assert_eq!(cookie.name(), config.csrf_cookie_name);
+        assert_eq!(cookie.value(), token);
+        assert_eq!(cookie.domain(), Some("example.com"));
+        assert_eq!(cookie.http_only(), Some(false));
+        assert_eq!(cookie.secure(), Some(true));
+    }
+
+    #[test]
+    fn test_csrf_cookie_with_custom_path() {
+        let config = CookieConfig {
+            path: "/api".to_string(),
+            ..Default::default()
+        };
+        let token = "test_csrf_token";
+        let expires_at = Utc::now() + chrono::Duration::days(30);
+
+        let cookie = create_csrf_cookie(&config, token, expires_at).unwrap();
+
+        assert_eq!(cookie.path(), Some("/api"));
+        assert_eq!(cookie.http_only(), Some(false));
+    }
+
+    #[test]
+    fn test_clear_csrf_cookie_thorough() {
+        let config = CookieConfig {
+            domain: Some("example.com".to_string()),
+            ..Default::default()
+        };
+        let cookie = clear_csrf_cookie(&config);
+
+        assert_eq!(cookie.name(), config.csrf_cookie_name);
+        assert_eq!(cookie.value(), "");
+        assert_eq!(cookie.http_only(), Some(false));
+        assert_eq!(cookie.secure(), Some(true));
+        assert!(cookie.max_age().is_some_and(|m| m.whole_seconds() == 0));
+    }
+
+    #[test]
+    fn test_clear_session_cookie_thorough() {
+        let config = CookieConfig {
+            domain: Some("example.com".to_string()),
+            ..Default::default()
+        };
+        let cookie = clear_session_cookie(&config);
+
+        assert_eq!(cookie.name(), config.session_cookie_name);
+        assert_eq!(cookie.value(), "");
+        assert_eq!(cookie.http_only(), Some(true));
+        assert_eq!(cookie.secure(), Some(true));
+        assert!(cookie.max_age().is_some_and(|m| m.whole_seconds() == 0));
+    }
 }

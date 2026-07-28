@@ -594,4 +594,308 @@ mod tests {
 
         assert!(matches!(result, Err(AuthError::SessionNotFound)));
     }
+    // ── Register edge cases ──
+
+    #[tokio::test]
+    async fn test_register_empty_username() {
+        let user_repo = Box::new(MockUserRepository::new());
+        let session_repo = Box::new(MockSessionRepository::new());
+        let service = AuthService::new(user_repo, session_repo);
+
+        let request = RegisterRequest {
+            username: String::new(),
+            email: "test@example.com".to_string(),
+            password: "secure_password".to_string(),
+        };
+        let result = service.register(request).await;
+        assert!(matches!(result, Err(AuthError::InvalidCredentials)));
+    }
+
+    #[tokio::test]
+    async fn test_register_empty_email() {
+        let user_repo = Box::new(MockUserRepository::new());
+        let session_repo = Box::new(MockSessionRepository::new());
+        let service = AuthService::new(user_repo, session_repo);
+
+        let request = RegisterRequest {
+            username: "testuser".to_string(),
+            email: String::new(),
+            password: "secure_password".to_string(),
+        };
+        let result = service.register(request).await;
+        assert!(matches!(result, Err(AuthError::InvalidCredentials)));
+    }
+
+    #[tokio::test]
+    async fn test_register_empty_password() {
+        let user_repo = Box::new(MockUserRepository::new());
+        let session_repo = Box::new(MockSessionRepository::new());
+        let service = AuthService::new(user_repo, session_repo);
+
+        let request = RegisterRequest {
+            username: "testuser".to_string(),
+            email: "test@example.com".to_string(),
+            password: String::new(),
+        };
+        let result = service.register(request).await;
+        assert!(matches!(result, Err(AuthError::InvalidCredentials)));
+    }
+
+    #[tokio::test]
+    async fn test_register_duplicate_username() {
+        let user_repo = Box::new(MockUserRepository::new());
+        let session_repo = Box::new(MockSessionRepository::new());
+        let service = AuthService::new(user_repo, session_repo);
+
+        let request1 = RegisterRequest {
+            username: "sameuser".to_string(),
+            email: "user1@example.com".to_string(),
+            password: "password1".to_string(),
+        };
+        let request2 = RegisterRequest {
+            username: "sameuser".to_string(),
+            email: "user2@example.com".to_string(),
+            password: "password2".to_string(),
+        };
+        service.register(request1).await.unwrap();
+        let result = service.register(request2).await;
+        assert!(matches!(result, Err(AuthError::UserAlreadyExists)));
+    }
+
+    // ── Login edge cases ──
+
+    #[tokio::test]
+    async fn test_login_wrong_password() {
+        let user_repo = Box::new(MockUserRepository::new());
+        let session_repo = Box::new(MockSessionRepository::new());
+        let service = AuthService::new(user_repo, session_repo);
+
+        let reg_request = RegisterRequest {
+            username: "testuser".to_string(),
+            email: "test@example.com".to_string(),
+            password: "correct_password".to_string(),
+        };
+        service.register(reg_request).await.unwrap();
+
+        let login_request = LoginRequest {
+            email: "test@example.com".to_string(),
+            password: "wrong_password".to_string(),
+        };
+        let result = service.login(login_request).await;
+        assert!(matches!(result, Err(AuthError::InvalidCredentials)));
+    }
+
+    // ── Current user edge cases ──
+
+    #[tokio::test]
+    async fn test_current_user_expired_session() {
+        let repo = MockSessionRepository::new();
+        let sessions = repo.sessions.clone();
+        let session_repo = Box::new(repo);
+        let user_repo = Box::new(MockUserRepository::new());
+        let service = AuthService::new(user_repo, session_repo);
+
+        // Register a user to get a valid user_id
+        let reg_request = RegisterRequest {
+            username: "testuser".to_string(),
+            email: "test@example.com".to_string(),
+            password: "password".to_string(),
+        };
+        let response = service.register(reg_request).await.unwrap();
+
+        // Build an expired session from scratch with the registered user's id
+        let expired = SessionInfo {
+            id: Uuid::new_v4(),
+            user_id: response.user.id,
+            session_token: "expired_token".to_string(),
+            csrf_token: "csrf".to_string(),
+            created_at: Utc::now() - chrono::Duration::hours(2),
+            expires_at: Utc::now() - chrono::Duration::hours(1),
+        };
+        sessions.lock().await.insert(
+            expired.session_token.clone(),
+            expired.clone(),
+        );
+
+        let result = service.current_user("expired_token").await;
+        assert!(matches!(result, Err(AuthError::SessionNotFound)));
+    }
+    #[tokio::test]
+    async fn test_current_user_deleted_user() {
+        let user_repo_raw = MockUserRepository::new();
+        let users = user_repo_raw.users.clone();
+        let hashes = user_repo_raw.password_hashes.clone();
+        let user_repo = Box::new(user_repo_raw);
+        let session_repo = Box::new(MockSessionRepository::new());
+        let service = AuthService::new(user_repo, session_repo);
+
+        let reg_request = RegisterRequest {
+            username: "testuser".to_string(),
+            email: "test@example.com".to_string(),
+            password: "password".to_string(),
+        };
+        let response = service.register(reg_request).await.unwrap();
+
+        // Remove user from mock
+        users.lock().await.clear();
+        hashes.lock().await.clear();
+
+        let result = service.current_user(&response.session_token).await;
+        assert!(matches!(result, Err(AuthError::UserNotFound)));
+    }
+
+    // ── Rotate session ──
+
+    #[tokio::test]
+    async fn test_rotate_session_success() {
+        let user_repo = Box::new(MockUserRepository::new());
+        let session_repo = Box::new(MockSessionRepository::new());
+        let service = AuthService::new(user_repo, session_repo);
+
+        let reg_request = RegisterRequest {
+            username: "testuser".to_string(),
+            email: "test@example.com".to_string(),
+            password: "password".to_string(),
+        };
+        let response = service.register(reg_request).await.unwrap();
+        let old_token = response.session_token.clone();
+
+        let rotated = service.rotate_session(&old_token).await.unwrap();
+        assert_ne!(rotated.session_token, old_token);
+        assert!(!rotated.csrf_token.is_empty());
+        assert_eq!(rotated.user.email, "test@example.com");
+    }
+
+    #[tokio::test]
+    async fn test_rotate_session_invalid_token() {
+        let user_repo = Box::new(MockUserRepository::new());
+        let session_repo = Box::new(MockSessionRepository::new());
+        let service = AuthService::new(user_repo, session_repo);
+
+        let result = service.rotate_session("invalid_token").await;
+        assert!(matches!(result, Err(AuthError::SessionNotFound)));
+    }
+
+    #[tokio::test]
+    async fn test_rotate_session_expired() {
+        let repo = MockSessionRepository::new();
+        let sessions = repo.sessions.clone();
+        let session_repo = Box::new(repo);
+        let user_repo = Box::new(MockUserRepository::new());
+        let service = AuthService::new(user_repo, session_repo);
+
+        // Register a user
+        let reg_request = RegisterRequest {
+            username: "testuser".to_string(),
+            email: "test@example.com".to_string(),
+            password: "password".to_string(),
+        };
+        let response = service.register(reg_request).await.unwrap();
+
+        // Build an expired session from scratch
+        let expired = SessionInfo {
+            id: Uuid::new_v4(),
+            user_id: response.user.id,
+            session_token: "expired_rotate_token".to_string(),
+            csrf_token: "csrf".to_string(),
+            created_at: Utc::now() - chrono::Duration::hours(2),
+            expires_at: Utc::now() - chrono::Duration::hours(1),
+        };
+        sessions.lock().await.insert(
+            expired.session_token.clone(),
+            expired.clone(),
+        );
+
+        let result = service.rotate_session("expired_rotate_token").await;
+        assert!(matches!(result, Err(AuthError::SessionNotFound)));
+    }
+
+    #[tokio::test]
+    async fn test_rotate_session_user_deleted() {
+        let user_repo_raw = MockUserRepository::new();
+        let users = user_repo_raw.users.clone();
+        let hashes = user_repo_raw.password_hashes.clone();
+        let user_repo = Box::new(user_repo_raw);
+        let session_repo = Box::new(MockSessionRepository::new());
+        let service = AuthService::new(user_repo, session_repo);
+
+        let reg_request = RegisterRequest {
+            username: "testuser".to_string(),
+            email: "test@example.com".to_string(),
+            password: "password".to_string(),
+        };
+        let response = service.register(reg_request).await.unwrap();
+
+        // Remove user from mock
+        users.lock().await.clear();
+        hashes.lock().await.clear();
+
+        let result = service.rotate_session(&response.session_token).await;
+        assert!(matches!(result, Err(AuthError::UserNotFound)));
+    }
+
+    // ── Logout edge cases ──
+
+    #[tokio::test]
+    async fn test_logout_invalid_token() {
+        let user_repo = Box::new(MockUserRepository::new());
+        let session_repo = Box::new(MockSessionRepository::new());
+        let service = AuthService::new(user_repo, session_repo);
+
+        let result = service.logout("invalid_token").await;
+        assert!(matches!(result, Err(AuthError::SessionNotFound)));
+    }
+
+    // ── Session repository edge cases ──
+
+    #[tokio::test]
+    async fn test_session_repository_delete_all_for_user() {
+        let repo = MockSessionRepository::new();
+        repo.sessions.lock().await.insert(
+            "token1".to_string(),
+            SessionInfo {
+                id: Uuid::new_v4(),
+                user_id: Uuid::new_v4(),
+                session_token: "token1".to_string(),
+                csrf_token: "csrf1".to_string(),
+                created_at: Utc::now(),
+                expires_at: Utc::now() + chrono::Duration::days(30),
+            },
+        );
+
+        let result = repo.delete_all_for_user(Uuid::new_v4()).await;
+        assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    async fn test_session_repository_delete_expired() {
+        let repo = MockSessionRepository::new();
+        let sessions = repo.sessions.clone();
+
+        sessions.lock().await.insert(
+            "expired_token".to_string(),
+            SessionInfo {
+                id: Uuid::new_v4(),
+                user_id: Uuid::new_v4(),
+                session_token: "expired_token".to_string(),
+                csrf_token: "csrf".to_string(),
+                created_at: Utc::now() - chrono::Duration::days(60),
+                expires_at: Utc::now() - chrono::Duration::days(30),
+            },
+        );
+        sessions.lock().await.insert(
+            "active_token".to_string(),
+            SessionInfo {
+                id: Uuid::new_v4(),
+                user_id: Uuid::new_v4(),
+                session_token: "active_token".to_string(),
+                csrf_token: "csrf".to_string(),
+                created_at: Utc::now(),
+                expires_at: Utc::now() + chrono::Duration::days(30),
+            },
+        );
+
+        let deleted = repo.delete_expired().await.unwrap();
+        assert_eq!(deleted, 1);
+    }
 }

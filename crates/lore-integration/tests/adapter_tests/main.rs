@@ -11,8 +11,27 @@ use sourcelab_domain::lore::RepositoryLocation;
 use sourcelab_lore_integration::{LoreCliAdapter, LoreCliConfig};
 use std::path::PathBuf;
 
+/// Finds the lore binary by checking the ThirdParty path, then PATH.
+fn find_lore_binary() -> Option<PathBuf> {
+    // First try the ThirdParty path used by LoreCliConfig::discover()
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let third_party = manifest_dir.join("../../ThirdParty/lore/lore");
+    if third_party.is_file() {
+        return Some(third_party);
+    }
+    // Fall back to PATH lookup
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|p| p.join("lore"))
+            .find(|p| p.is_file())
+    })
+}
+
 pub(crate) async fn test_adapter_with_root(workspace_root: &std::path::Path) -> LoreCliAdapter {
-    let mut config = LoreCliConfig::discover().expect("lore binary must exist");
+    let binary_path = find_lore_binary().expect(
+        "lore binary not found. Place it at crates/lore-integration/../../ThirdParty/lore/lore ",
+    );
+    let mut config = LoreCliConfig::new(binary_path);
     config.workspace_root = workspace_root.to_path_buf();
     // Use non-default ports to avoid conflicts with running server.
     config.server_port = 41437;
@@ -35,11 +54,7 @@ pub(crate) fn random_location(_name: &str) -> RepositoryLocation {
 }
 
 pub(crate) fn lore_cmd(repo_path: &std::path::Path, args: &[&str]) -> std::process::Output {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let binary = manifest_dir
-        .join("../../ThirdParty/lore/lore")
-        .canonicalize()
-        .expect("lore binary must exist");
+    let binary = find_lore_binary().expect("lore binary must exist");
     std::process::Command::new(binary)
         .arg("--json")
         .arg("--repository")

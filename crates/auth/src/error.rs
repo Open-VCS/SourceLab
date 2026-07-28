@@ -206,13 +206,12 @@ mod tests {
     #[test]
     fn result_type_alias_ok() {
         let ok: Result<i32> = Ok(42);
-        assert_eq!(ok.unwrap(), 42);
+        assert!(ok.is_ok_and(|v| v == 42));
     }
 
     #[test]
     fn result_type_alias_err() {
         let err: Result<i32> = Err(AuthError::Internal("fail".into()));
-        assert!(err.is_err());
-        assert_eq!(err.unwrap_err().to_string(), "internal error: fail");
+        assert!(err.is_err_and(|e| e.to_string() == "internal error: fail"));
     }
 }

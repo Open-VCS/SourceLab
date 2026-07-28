@@ -402,4 +402,50 @@ mod tests {
         let svc = CommentService::new(&db);
         assert!(svc.create(iid, uid, "").await.is_err());
     }
+
+    #[tokio::test]
+    async fn test_create_comment_non_existent_issue() {
+        let (db, uid, _iid) = setup_db().await;
+        let svc = CommentService::new(&db);
+        let fake_id = IssueId::from_uuid(uuid::Uuid::parse_str("00000000-0000-0000-0000-000000009999").unwrap());
+        let result = svc.create(fake_id, uid, "Body").await;
+        assert!(result.is_err());
+        assert!(matches!(result.unwrap_err(), DomainError::NotFound(_)));
+    }
+
+    #[tokio::test]
+    async fn test_get_comment_non_existent() {
+        let (db, uid, _iid) = setup_db().await;
+        let svc = CommentService::new(&db);
+        let fake_id = CommentId::from_uuid(uuid::Uuid::parse_str("00000000-0000-0000-0000-000000009999").unwrap());
+        let result = svc.get(fake_id, uid).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_update_comment_empty_body() {
+        let (db, uid, iid) = setup_db().await;
+        let svc = CommentService::new(&db);
+        let c = svc.create(iid, uid, "Original").await.unwrap();
+        let result = svc.update(c.id, "", uid).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_update_comment_non_existent() {
+        let (db, uid, _iid) = setup_db().await;
+        let svc = CommentService::new(&db);
+        let fake_id = CommentId::from_uuid(uuid::Uuid::parse_str("00000000-0000-0000-0000-000000009999").unwrap());
+        let result = svc.update(fake_id, "Body", uid).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_delete_comment_non_existent() {
+        let (db, uid, _iid) = setup_db().await;
+        let svc = CommentService::new(&db);
+        let fake_id = CommentId::from_uuid(uuid::Uuid::parse_str("00000000-0000-0000-0000-000000009999").unwrap());
+        let result = svc.delete(fake_id, uid).await;
+        assert!(result.is_err());
+    }
 }

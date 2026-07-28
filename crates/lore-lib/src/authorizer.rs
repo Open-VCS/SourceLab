@@ -107,11 +107,27 @@ mod tests {
         let auth: SharedAuthorizer = Some(Arc::new(PermitAll));
         assert!(auth.is_some());
     }
-
     /// Compile-time assertion that `Arc<dyn LoreAuthorizer>` satisfies Send + Sync.
     #[test]
     fn lore_authorizer_is_send_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<Arc<dyn LoreAuthorizer>>();
+    }
+
+    #[tokio::test]
+    async fn permit_all_allows_everything() {
+        struct PermitAll;
+        #[async_trait::async_trait]
+        impl LoreAuthorizer for PermitAll {
+            async fn authorize_anonymous_read(&self, _: &str) -> Authorize { Authorize::Allowed }
+            async fn verify_token(&self, _: &str, _: &str) -> Result<String, String> { Ok("user".to_string()) }
+            async fn authorize_read(&self, _: &str, _: &str) -> Authorize { Authorize::Allowed }
+            async fn authorize_write(&self, _: &str, _: &str) -> Authorize { Authorize::Allowed }
+        }
+        let auth = PermitAll;
+        assert_eq!(auth.authorize_anonymous_read("repo").await, Authorize::Allowed);
+        assert_eq!(auth.verify_token("tok", "read").await, Ok("user".to_string()));
+        assert_eq!(auth.authorize_read("uid", "repo").await, Authorize::Allowed);
+        assert_eq!(auth.authorize_write("uid", "repo").await, Authorize::Allowed);
     }
 }

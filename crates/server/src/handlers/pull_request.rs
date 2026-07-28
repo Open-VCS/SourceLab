@@ -96,4 +96,67 @@ mod tests {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 401);
     }
+
+    #[actix_web::test]
+    async fn test_list_user_pull_requests_success() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig {
+            public_url: "http://localhost:8080".to_string(),
+            allowed_origins: vec!["http://localhost:8080".to_string()],
+            ..Default::default()
+        };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+
+        // Register a user to get a session cookie
+        let body = serde_json::json!({
+            "username": "puller",
+            "email": "puller@test.com",
+            "password": "testpassword123"
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+
+        // Extract session cookie
+        let all_cookies: Vec<String> = resp
+            .headers()
+            .get_all("set-cookie")
+            .filter_map(|v| v.to_str().ok().map(|s| s.to_string()))
+            .collect();
+        let session = all_cookies
+            .iter()
+            .find(|c| c.contains("sourcelab_session"))
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .split_once('=')
+            .unwrap()
+            .1
+            .to_string();
+
+        // Call the pull requests endpoint
+        let req = test::TestRequest::get()
+            .uri("/api/v1/user/pulls")
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+
+        // Should return empty list
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body, serde_json::json!([]), "expected empty pull requests");
+    }
 }

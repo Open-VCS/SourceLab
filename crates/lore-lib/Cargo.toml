@@ -41,6 +41,7 @@ http = "1"
 prost = { workspace = true }
 lore-proto = { workspace = true }
 
+serial_test = "3.3.1"
 [dev-dependencies]
 tempfile = "3"
 uuid = { workspace = true }

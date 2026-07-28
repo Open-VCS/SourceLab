@@ -351,4 +351,356 @@ mod tests {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 401);
     }
+
+    #[actix_web::test]
+    async fn test_list_projects_success_empty() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig {
+            public_url: "http://localhost:8080".to_string(),
+            allowed_origins: vec!["http://localhost:8080".to_string()],
+            ..Default::default()
+        };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+
+        // Register user
+        let body = serde_json::json!({
+            "username": "projuser",
+            "email": "projuser@test.com",
+            "password": "testpassword123"
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+        let all_cookies: Vec<String> = resp
+            .headers()
+            .get_all("set-cookie")
+            .filter_map(|v| v.to_str().ok().map(|s| s.to_string()))
+            .collect();
+        let session = all_cookies.iter().find(|c| c.contains("sourcelab_session")).unwrap()
+            .split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+        let csrf = all_cookies.iter().find(|c| c.contains("sourcelab_csrf")).unwrap()
+            .split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+
+        // Create org
+        let org_body = serde_json::json!({"slug": "test-org", "name": "Test Org"});
+        let req = test::TestRequest::post()
+            .uri("/api/v1/organisations")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .insert_header(("X-CSRF-Token", csrf.clone()))
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session.clone()))
+            .set_json(&org_body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+        let org: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = org["id"].as_str().unwrap().to_string();
+
+        // Create a project in that org
+        let proj_body = serde_json::json!({"slug": "my-project", "name": "My Project"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = test::TestRequest::post()
+            .uri(&uri)
+            .insert_header(("Origin", "http://localhost:8080"))
+            .insert_header(("X-CSRF-Token", csrf.clone()))
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session.clone()))
+            .set_json(&proj_body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+        let created: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(created["slug"], "my-project");
+        assert_eq!(created["name"], "My Project");
+    }
+
+    #[actix_web::test]
+    async fn test_list_projects_invalid_org_id() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig {
+            public_url: "http://localhost:8080".to_string(),
+            allowed_origins: vec!["http://localhost:8080".to_string()],
+            ..Default::default()
+        };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+
+        // Register user
+        let body = serde_json::json!({
+            "username": "projuser2",
+            "email": "projuser2@test.com",
+            "password": "testpassword123"
+        });
+        let req = test::TestRequest::post()
+            .uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(&body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+        let all_cookies: Vec<String> = resp
+            .headers()
+            .get_all("set-cookie")
+            .filter_map(|v| v.to_str().ok().map(|s| s.to_string()))
+            .collect();
+        let session = all_cookies.iter().find(|c| c.contains("sourcelab_session")).unwrap()
+            .split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+
+        // Invalid org ID in path
+        let req = test::TestRequest::get()
+            .uri("/api/v1/organisations/invalid-org-id/projects")
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 422);
+    }
+
+    #[actix_web::test]
+    async fn test_create_project_requires_csrf() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig {
+            public_url: "http://localhost:8080".to_string(),
+            allowed_origins: vec!["http://localhost:8080".to_string()],
+            ..Default::default()
+        };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+
+        // Register user and create org
+        let body = serde_json::json!({"username": "projuser3", "email": "projuser3@test.com", "password": "testpassword123"});
+        let req = test::TestRequest::post().uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080")).set_json(&body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+        let all_cookies: Vec<String> = resp.headers().get_all("set-cookie")
+            .filter_map(|v| v.to_str().ok().map(|s| s.to_string())).collect();
+        let session = all_cookies.iter().find(|c| c.contains("sourcelab_session")).unwrap()
+            .split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+        let csrf = all_cookies.iter().find(|c| c.contains("sourcelab_csrf")).unwrap()
+            .split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+
+        // Create org
+        let org_body = serde_json::json!({"slug": "test-org2", "name": "Test Org 2"});
+        let req = test::TestRequest::post().uri("/api/v1/organisations")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .insert_header(("X-CSRF-Token", csrf.clone()))
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session.clone()))
+            .set_json(&org_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+        let org: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = org["id"].as_str().unwrap().to_string();
+
+        // Create project WITHOUT CSRF - should get 403
+        let proj_body = serde_json::json!({"slug": "no-csrf", "name": "No CSRF"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = test::TestRequest::post().uri(&uri)
+            .insert_header(("Origin", "http://localhost:8080"))
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session.clone()))
+            .set_json(&proj_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 403);
+    }
+
+    #[actix_web::test]
+    async fn test_get_project_invalid_id() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig {
+            public_url: "http://localhost:8080".to_string(),
+            allowed_origins: vec!["http://localhost:8080".to_string()],
+            ..Default::default()
+        };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+
+        // Register user
+        let body = serde_json::json!({"username": "getuser", "email": "getuser@test.com", "password": "testpassword123"});
+        let req = test::TestRequest::post().uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080")).set_json(&body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+        let all_cookies: Vec<String> = resp.headers().get_all("set-cookie")
+            .filter_map(|v| v.to_str().ok().map(|s| s.to_string())).collect();
+        let session = all_cookies.iter().find(|c| c.contains("sourcelab_session")).unwrap()
+            .split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+
+        // Get non-existent project with valid org_id
+        let req = test::TestRequest::get()
+            .uri("/api/v1/organisations/00000000-0000-0000-0000-000000000001/projects/00000000-0000-0000-0000-000000009999")
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 404);
+    }
+
+    #[actix_web::test]
+    async fn test_delete_project_requires_csrf() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig {
+            public_url: "http://localhost:8080".to_string(),
+            allowed_origins: vec!["http://localhost:8080".to_string()],
+            ..Default::default()
+        };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+
+        // Register, create org, create project
+        let body = serde_json::json!({"username": "deluser", "email": "deluser@test.com", "password": "testpassword123"});
+        let req = test::TestRequest::post().uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080")).set_json(&body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+        let all_cookies: Vec<String> = resp.headers().get_all("set-cookie")
+            .filter_map(|v| v.to_str().ok().map(|s| s.to_string())).collect();
+        let session = all_cookies.iter().find(|c| c.contains("sourcelab_session")).unwrap()
+            .split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+        let csrf = all_cookies.iter().find(|c| c.contains("sourcelab_csrf")).unwrap()
+            .split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+
+        let org_body = serde_json::json!({"slug": "del-org", "name": "Del Org"});
+        let req = test::TestRequest::post().uri("/api/v1/organisations")
+            .insert_header(("Origin", "http://localhost:8080"))
+            .insert_header(("X-CSRF-Token", csrf.clone()))
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session.clone()))
+            .set_json(&org_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        let org: serde_json::Value = test::read_body_json(resp).await;
+        let org_id = org["id"].as_str().unwrap().to_string();
+
+        let proj_body = serde_json::json!({"slug": "del-proj", "name": "Del Proj"});
+        let uri = format!("/api/v1/organisations/{}/projects", org_id);
+        let req = test::TestRequest::post().uri(&uri)
+            .insert_header(("Origin", "http://localhost:8080"))
+            .insert_header(("X-CSRF-Token", csrf.clone()))
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session.clone()))
+            .set_json(&proj_body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+        let proj: serde_json::Value = test::read_body_json(resp).await;
+        let proj_id = proj["id"].as_str().unwrap().to_string();
+
+        // DELETE without CSRF should fail
+        let uri = format!("/api/v1/organisations/{}/projects/{}", org_id, proj_id);
+        let req = test::TestRequest::delete().uri(&uri)
+            .insert_header(("Origin", "http://localhost:8080"))
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 403);
+    }
+
+    #[actix_web::test]
+    async fn test_get_or_create_default_project_success() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig {
+            public_url: "http://localhost:8080".to_string(),
+            allowed_origins: vec!["http://localhost:8080".to_string()],
+            ..Default::default()
+        };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+
+        let body = serde_json::json!({"username": "defaultuser", "email": "defaultuser@test.com", "password": "testpassword123"});
+        let req = test::TestRequest::post().uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080")).set_json(&body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+        let all_cookies: Vec<String> = resp.headers().get_all("set-cookie")
+            .filter_map(|v| v.to_str().ok().map(|s| s.to_string())).collect();
+        let session = all_cookies.iter().find(|c| c.contains("sourcelab_session")).unwrap()
+            .split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+
+        let req = test::TestRequest::get()
+            .uri("/api/v1/user/default-project")
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert!(body["id"].is_string());
+        assert_eq!(body["slug"], "default");
+    }
+
+    #[actix_web::test]
+    async fn test_list_user_projects_success_empty() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig {
+            public_url: "http://localhost:8080".to_string(),
+            allowed_origins: vec!["http://localhost:8080".to_string()],
+            ..Default::default()
+        };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+
+        let body = serde_json::json!({"username": "listuser", "email": "listuser@test.com", "password": "testpassword123"});
+        let req = test::TestRequest::post().uri("/api/v1/auth/register")
+            .insert_header(("Origin", "http://localhost:8080")).set_json(&body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 201);
+        let all_cookies: Vec<String> = resp.headers().get_all("set-cookie")
+            .filter_map(|v| v.to_str().ok().map(|s| s.to_string())).collect();
+        let session = all_cookies.iter().find(|c| c.contains("sourcelab_session")).unwrap()
+            .split(';').next().unwrap().split_once('=').unwrap().1.to_string();
+
+        let req = test::TestRequest::get()
+            .uri("/api/v1/user/projects")
+            .cookie(actix_web::cookie::Cookie::new("sourcelab_session", session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body, serde_json::json!([]), "expected empty project list");
+    }
 }

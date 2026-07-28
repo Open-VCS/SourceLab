@@ -298,4 +298,43 @@ mod tests {
         let svc = MembershipService::new(&db);
         assert!(svc.update_role(m.id, MembershipRole::Developer, uid).await.is_err());
     }
+
+    #[tokio::test]
+    async fn test_remove_non_existent_membership() {
+        let (db, uid, _oid) = setup_db().await;
+        let svc = MembershipService::new(&db);
+        let fake_id = MembershipId::from_uuid(uuid::Uuid::parse_str("00000000-0000-0000-0000-000000009999").unwrap());
+        let result = svc.remove(fake_id, uid).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_update_non_existent_membership() {
+        let (db, uid, _oid) = setup_db().await;
+        let svc = MembershipService::new(&db);
+        let fake_id = MembershipId::from_uuid(uuid::Uuid::parse_str("00000000-0000-0000-0000-000000009999").unwrap());
+        let result = svc.update_role(fake_id, MembershipRole::Developer, uid).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_add_member_duplicate() {
+        let (db, uid, oid) = setup_db().await;
+        let svc = MembershipService::new(&db);
+        // Trying to add the same user (the owner) again
+        let result = svc.add(oid, uid, MembershipRole::Developer, uid).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_list_by_organisation_non_member() {
+        let (db, uid, oid) = setup_db().await;
+        // Create a second user who is NOT a member
+        let repo = sourcelab_database::UserRepository::new(db.connection());
+        let u2 = repo.create("outsider", "out@test.com", "hash").await.unwrap();
+        let svc = MembershipService::new(&db);
+        // non-member should get permission denied
+        let result = svc.list_by_organisation(oid, u2.id).await;
+        assert!(result.is_err());
+    }
 }
