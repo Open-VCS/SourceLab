@@ -340,12 +340,13 @@ pub async fn list_user_issues(
     Ok(HttpResponse::Ok().json(responses))
 }
 
+#[cfg(test)]
 mod tests {
     use super::*;
-    use actix_web::{App, test, web};
+    use actix_web::{App, test};
     use std::sync::Arc;
     use sourcelab_database::{Database, DatabaseConfig};
-    use crate::{AppState, ServerConfig, routes};
+    use crate::{ServerConfig, routes};
 
     #[tokio::test]
     async fn test_parse_repo_id_valid() {
