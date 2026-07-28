@@ -13,6 +13,9 @@ members = [
     "crates/users",
     "crates/organisations",
     "crates/repositories",
+    "crates/pull-requests",
+    "crates/tokens",
+    "crates/issues",
 ]
 
 [workspace.package]
@@ -107,6 +110,9 @@ sourcelab-primitives = { path = "crates/primitives" }
 sourcelab-users = { path = "crates/users" }
 sourcelab-organisations = { path = "crates/organisations" }
 sourcelab-repositories = { path = "crates/repositories" }
+sourcelab-pull-requests = { path = "crates/pull-requests" }
+sourcelab-tokens = { path = "crates/tokens" }
+sourcelab-issues = { path = "crates/issues" }
 
 # Lore fork library crates (from lore-rust-library submodule)
 lore-base = { path = "ThirdParty/lore-rust-library/lore-base" }

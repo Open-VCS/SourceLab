@@ -1,0 +1,21 @@
+[package]
+name = "sourcelab-tokens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+sourcelab-primitives.workspace = true
+sourcelab-database.workspace = true
+sea-orm.workspace = true
+serde.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+
+[dev-dependencies]
+sourcelab-migration.workspace = true
+tokio.workspace = true
