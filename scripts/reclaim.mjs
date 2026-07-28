@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+
+/**
+ * Remove stale build artifacts from a target directory.
+ *
+ * This is NOT cargo clean. Only removes files that have aged past a
+ * configurable threshold and does NOT touch anything that would force
+ * cargo to recompile.
+ */
+
+import { rmSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = fileURLToPath(new URL('.', import.meta.url));
+const root = resolve(__dirname, '..');
+
+// --- help ---
+
+const HELP = `\
+Usage: reclaim [age] [options]
+
+Remove stale build artifacts from a target directory.
+
+This is NOT cargo clean. Only removes files that have aged past a
+configurable threshold and does NOT touch cargo's dependency build
+output, incremental cache, or build scripts.
+
+Positional:
+  age    Duration string like "2h", "30m", "24h", "7d"
+         (default: 24h)
+
+Options:
+  --target <dir>   Target directory to clean (default: ./target)
+  --dry-run        Show what would be removed without deleting anything
+  --help, -h       Show this help
+
+Examples:
+  reclaim
+  reclaim 30m
+  reclaim 2h --dry-run
+  reclaim 7d --target some/other/target
+`;
+
+// --- arg parsing ---
+
+let dryRun = false;
+let ageRaw;
+let targetPath;
+
+const args = process.argv.slice(2);
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i];
+  if (arg === '--help' || arg === '-h') {
+    process.stdout.write(HELP);
+    process.exit(0);
+  } else if (arg === '--dry-run') {
+    dryRun = true;
+  } else if (arg === '--target') {
+    targetPath = args[++i];
+    if (!targetPath || targetPath.startsWith('--')) {
+      process.stderr.write('[reclaim] error: --target requires a path argument\n');
+      process.exit(1);
+    }
+  } else if (!ageRaw) {
+    ageRaw = arg;
+  }
+}
+
+const targetDir = targetPath ? resolve(targetPath) : resolve(root, 'target');
+
+function parseAge(raw) {
+  const m = raw.match(/^(\d+)\s*(m|min|h|hr|d|day)s?$/);
+  if (!m) {
+    process.stderr.write(`[reclaim] invalid age: "${raw}" (use e.g. 30m, 2h, 7d)\n`);
+    process.exit(1);
+  }
+  const n = Number(m[1]);
+  switch (m[2]) {
+    case 'm':
+    case 'min': return n / 60;
+    case 'h':
+    case 'hr': return n;
+    case 'd':
+    case 'day': return n * 24;
+    default: return n;
+  }
+}
+
+const ageHours = parseAge(ageRaw);
+const ageMs = ageHours * 60 * 60 * 1000;
+
+function fmtAge() {
+  if (ageHours < 1) return `${Math.round(ageHours * 60)}m`;
+  if (ageHours % 24 === 0) return `${ageHours / 24}d`;
+  return `${ageHours}h`;
+}
+
+function log(msg) {
+  process.stdout.write(`[reclaim] ${msg}\n`);
+}
+
+function isStale(p) {
+  try {
+    return Date.now() - statSync(p).mtimeMs > ageMs;
+  } catch {
+    return false;
+  }
+}
+
+function rmDir(path, desc) {
+  if (!existsSync(path)) return;
+  if (!isStale(path)) {
+    log(`skipping ${desc} (modified within last ${fmtAge()})`);
+    return;
+  }
+  const action = dryRun ? 'would remove' : 'removing';
+  log(`${action} ${desc} ...`);
+  if (!dryRun) rmSync(path, { recursive: true, force: true });
+}
+
+function rmFile(path, desc) {
+  if (!existsSync(path)) return;
+  if (!isStale(path)) {
+    log(`skipping ${desc} (modified within last ${fmtAge()})`);
+    return;
+  }
+  const action = dryRun ? 'would remove' : 'removing';
+  log(`${action} ${desc} ...`);
+  if (!dryRun) rmSync(path, { force: true });
+}
+
+// --- main ---
+
+let exitCode = 0;
+
+try {
+  log(`target: ${targetDir}`);
+  log(`threshold: ${fmtAge()}${dryRun ? ' (dry-run)' : ''}`);
+
+  // Temp directory — accumulates transient files during builds
+  rmDir(resolve(targetDir, 'tmp'), 'temp files');
+
+  // Rustc metadata — single tiny file, safe to clear when stale
+  rmFile(resolve(targetDir, '.rustc_info.json'), 'rustc metadata');
+
+  // Raw profiling data from coverage runs — each run drops a dozen+ .profraw files
+  let profrawCount = 0;
+  if (existsSync(targetDir)) {
+    for (const entry of readdirSync(targetDir)) {
+      if (!entry.endsWith('.profraw')) continue;
+      const p = resolve(targetDir, entry);
+      if (!isStale(p)) continue;
+      const action = dryRun ? 'would remove' : 'removing';
+      log(`${action} ${entry} ...`);
+      if (!dryRun) rmSync(p, { force: true });
+      profrawCount++;
+    }
+  }
+  if (profrawCount > 0) {
+    log(`${dryRun ? 'would remove' : 'removed'} ${profrawCount} raw profiling data files`);
+  }
+
+  log(`done${dryRun ? ' (dry-run — nothing deleted)' : ' — cargo build will NOT recompile anything'}`);
+} catch (e) {
+  process.stderr.write(`[reclaim] error: ${e.message}\n`);
+  exitCode = 1;
+}
+
+process.exit(exitCode);
