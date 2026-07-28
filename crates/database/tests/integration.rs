@@ -771,6 +771,9 @@ mod tests {
         sourcelab_migration::rollback_last(db.connection())
             .await
             .unwrap();
+        sourcelab_migration::rollback_last(db.connection())
+            .await
+            .unwrap();
 
         let result = db
             .connection()
@@ -824,6 +827,9 @@ mod tests {
             .await
             .unwrap();
 
+        sourcelab_migration::rollback_last(db.connection())
+            .await
+            .unwrap();
         sourcelab_migration::rollback_last(db.connection())
             .await
             .unwrap();
@@ -893,6 +899,9 @@ mod tests {
         sourcelab_migration::rollback_last(db.connection())
             .await
             .unwrap();
+        sourcelab_migration::rollback_last(db.connection())
+            .await
+            .unwrap();
 
         let repo_id = "00000000-0000-4000-8000-000000000097";
         db.connection()
@@ -934,6 +943,9 @@ mod tests {
             .await
             .unwrap();
 
+        sourcelab_migration::rollback_last(db.connection())
+            .await
+            .unwrap();
         sourcelab_migration::rollback_last(db.connection())
             .await
             .unwrap();
@@ -986,6 +998,9 @@ mod tests {
             .await
             .unwrap();
 
+        sourcelab_migration::rollback_last(db.connection())
+            .await
+            .unwrap();
         sourcelab_migration::rollback_last(db.connection())
             .await
             .unwrap();
