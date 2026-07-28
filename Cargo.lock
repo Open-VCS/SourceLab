@@ -6020,6 +6020,7 @@ dependencies = [
  "sea-orm-migration",
  "serde",
  "serde_json",
+ "serial_test",
  "sourcelab-auth",
  "sourcelab-database",
  "sourcelab-domain",
