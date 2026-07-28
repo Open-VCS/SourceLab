@@ -9,6 +9,7 @@ members = [
     "crates/lore-integration",
     "crates/lore-integration/mock-lore",
     "crates/lore-lib",
+    "crates/primitives",
 ]
 
 [workspace.package]
@@ -99,6 +100,7 @@ sourcelab-migration = { path = "crates/migration" }
 sourcelab-lore-integration = { path = "crates/lore-integration" }
 sourcelab-lore-lib = { path = "crates/lore-lib" }
 sourcelab-auth = { path = "crates/auth" }
+sourcelab-primitives = { path = "crates/primitives" }
 
 # Lore fork library crates (from lore-rust-library submodule)
 lore-base = { path = "ThirdParty/lore-rust-library/lore-base" }
