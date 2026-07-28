@@ -5953,6 +5953,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sourcelab-users"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "sea-orm",
+ "serde",
+ "sourcelab-database",
+ "sourcelab-migration",
+ "sourcelab-primitives",
+ "thiserror 2.0.19",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
