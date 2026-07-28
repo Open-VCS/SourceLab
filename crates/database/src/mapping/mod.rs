@@ -6,7 +6,4 @@
 pub mod issue;
 pub mod issue_comment;
 pub mod lore_token;
-pub mod project;
 pub mod pull_request;
-pub mod repository;
-pub mod repository_collaborator;

@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use sourcelab_database::Database;
 use sourcelab_domain::lore::{LoreRepositoryService, RepositoryLocation};
-use sourcelab_domain::{
+use sourcelab_repositories::{
     Repository, RepositoryId, RepositoryProvisioningState, RepositoryStorageId,
 };
 use tracing::{debug, info, warn};
@@ -49,7 +49,7 @@ impl LoreProvisioningService {
         adapter: &L,
     ) -> Result<Repository, LoreProvisioningError> {
         let conn = self.db.connection();
-        let repo_repo = sourcelab_database::RepositoryRepository::new(conn);
+        let repo_repo = sourcelab_repositories::RepositoryRepository::new(conn);
 
         // Check existing state.
         let repo = repo_repo
@@ -136,7 +136,7 @@ impl LoreProvisioningService {
             let rid = repository_id;
             tokio::spawn(async move {
                 let conn = db.connection();
-                let repo_repo = sourcelab_database::RepositoryRepository::new(conn);
+                let repo_repo = sourcelab_repositories::RepositoryRepository::new(conn);
                 let _ = repo_repo
                     .transition_provisioning_state(
                         rid,
@@ -166,7 +166,7 @@ impl LoreProvisioningService {
                 let rid = repository_id;
                 tokio::spawn(async move {
                     let conn = db.connection();
-                    let repo_repo = sourcelab_database::RepositoryRepository::new(conn);
+                    let repo_repo = sourcelab_repositories::RepositoryRepository::new(conn);
                     let _ = repo_repo
                         .transition_provisioning_state(
                             rid,
@@ -203,7 +203,8 @@ pub enum LoreProvisioningError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::{DatabaseConfig, ProjectRepository, RepositoryRepository};
+    use sourcelab_repositories::{ProjectRepository, RepositoryRepository, RepositoryVisibility};
+    use sourcelab_database::DatabaseConfig;
     use sourcelab_organisations::OrganisationRepository;
     use sourcelab_users::UserRepository;
     use sourcelab_domain::lore::{
@@ -211,7 +212,6 @@ mod tests {
         RepositoryHandle, RepositoryInfo, Revision, RevisionSelector, RepositoryPath,
         TreeListing, ChangeSet,
     };
-    use sourcelab_domain::RepositoryVisibility;
 
     /// Mock LoreRepositoryService that succeeds on create_repository.
     struct MockLoreServiceSuccess;

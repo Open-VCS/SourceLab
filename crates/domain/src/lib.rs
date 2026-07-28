@@ -3,17 +3,11 @@
 //! This crate contains the core domain model, error types, and repository traits.
 //! It must not depend on SeaORM, actix-web, or any persistence-specific crate.
 
-pub mod access;
 pub mod issues;
 pub mod lore;
 pub mod lore_token;
 pub mod pull_requests;
 pub mod services;
-
-pub use access::{
-    CollaboratorRole, Project, Repository,
-    RepositoryCollaborator, RepositoryProvisioningState, RepositoryVisibility,
-};
 pub use sourcelab_primitives::{DomainError, Result};
     pub use sourcelab_primitives::{
     CommentId, IssueId, LoreTokenId, MembershipId, OrganisationId, ProjectId, PullRequestId,

@@ -5,7 +5,8 @@
 
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{DomainError, ProjectId, RepositoryId, RepositoryVisibility, UserId};
+use sourcelab_domain::{DomainError, ProjectId, RepositoryId, UserId};
+use sourcelab_repositories::RepositoryVisibility;
 use sourcelab_organisations::Permission;
 use utoipa::ToSchema;
 
@@ -49,7 +50,7 @@ pub struct RepositoryResponse {
 
 impl RepositoryResponse {
     pub fn from_repo(
-        r: sourcelab_domain::Repository,
+        r: sourcelab_repositories::Repository,
         owner: &str,
         lore_remote_url: Option<String>,
     ) -> Self {

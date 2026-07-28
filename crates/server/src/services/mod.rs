@@ -6,12 +6,12 @@
 pub mod comment;
 pub mod issue;
 pub mod lore_authorizer;
-pub mod project;
 pub mod pull_request;
-pub mod repository;
 
 pub use comment::CommentService;
 pub use issue::IssueService;
-pub use project::ProjectService;
 pub use pull_request::PullRequestService;
-pub use repository::{PermissionCheckResult, RepositoryService};
+pub use sourcelab_repositories::service::repository::{
+    PermissionCheckResult,
+    RepositoryServiceImpl as RepositoryService,
+};

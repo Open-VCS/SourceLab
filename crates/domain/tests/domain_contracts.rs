@@ -1,8 +1,8 @@
 use chrono::Utc;
-use sourcelab_domain::{
-    CollaboratorRole, IssueState, LoreIntegrationError, RepositoryCollaborator,
-    RepositoryCollaboratorId, RepositoryId, RepositoryPath,
-    RepositoryProvisioningState, RepositoryVisibility, UserId,
+use sourcelab_domain::{IssueState, LoreIntegrationError, RepositoryCollaboratorId, RepositoryId, RepositoryPath, UserId};
+    use sourcelab_repositories::{
+    CollaboratorRole, Repository, RepositoryCollaborator, RepositoryProvisioningState,
+    RepositoryVisibility,
 };
 use sourcelab_organisations::{MembershipRole, Permission};
 
@@ -298,13 +298,13 @@ fn repository_remote_name_derived_from_owner_and_slug() {
     let slug = "test-repo";
 
     // When: deriving the remote name.
-    let name = sourcelab_domain::Repository::format_remote_name(owner, slug);
+    let name = Repository::format_remote_name(owner, slug);
 
     // Then: the name is '{owner}/{slug}' and is deterministic.
     assert!(name.contains('/'));
     assert_eq!(name, format!("{}/{}", owner, slug));
     // Derived again: same result.
-    let name2 = sourcelab_domain::Repository::format_remote_name(owner, slug);
+    let name2 = Repository::format_remote_name(owner, slug);
     assert_eq!(name, name2);
 }
 

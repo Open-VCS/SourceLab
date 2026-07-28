@@ -198,11 +198,11 @@ mod tests {
         }.insert(db.connection()).await.unwrap();
         let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("issue-org", "Issue Org").await.unwrap();
-        let proj_repo = crate::ProjectRepository::new(db.connection());
+        let proj_repo = sourcelab_repositories::ProjectRepository::new(db.connection());
         let proj = proj_repo.create(org.id, "issue-proj", "Issue Proj").await.unwrap();
-        let repo_repo = crate::RepositoryRepository::new(db.connection());
+        let repo_repo = sourcelab_repositories::RepositoryRepository::new(db.connection());
         let storage_id = sourcelab_domain::RepositoryStorageId::new();
-        let r = repo_repo.create(proj.id, storage_id, user_id, "owner", "issues-repo", sourcelab_domain::RepositoryVisibility::Private).await.unwrap();
+        let r = repo_repo.create(proj.id, storage_id, user_id, "owner", "issues-repo", sourcelab_repositories::RepositoryVisibility::Private).await.unwrap();
         (r.id, user_id)
     }
 

@@ -73,11 +73,11 @@ mod tests {
         }.insert(db.connection()).await.unwrap();
         let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("pr-org", "PR Org").await.unwrap();
-        let proj_repo = crate::ProjectRepository::new(db.connection());
+        let proj_repo = sourcelab_repositories::ProjectRepository::new(db.connection());
         let proj = proj_repo.create(org.id, "pr-proj", "PR Proj").await.unwrap();
-        let repo_repo = crate::RepositoryRepository::new(db.connection());
+        let repo_repo = sourcelab_repositories::RepositoryRepository::new(db.connection());
         let storage_id = sourcelab_domain::RepositoryStorageId::new();
-        let r = repo_repo.create(proj.id, storage_id, user_id, "owner", "pr-repo", sourcelab_domain::RepositoryVisibility::Private).await.unwrap();
+        let r = repo_repo.create(proj.id, storage_id, user_id, "owner", "pr-repo", sourcelab_repositories::RepositoryVisibility::Private).await.unwrap();
         // Insert a pull request directly via ActiveModel
         let pr_active = crate::entities::pull_request::ActiveModel {
             id: Set(uuid::Uuid::new_v4().to_string()),
@@ -119,11 +119,11 @@ mod tests {
         }.insert(db.connection()).await.unwrap();
         let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("empty-org", "Empty").await.unwrap();
-        let proj_repo = crate::ProjectRepository::new(db.connection());
+        let proj_repo = sourcelab_repositories::ProjectRepository::new(db.connection());
         let proj = proj_repo.create(org.id, "empty-proj", "Empty").await.unwrap();
-        let repo_repo = crate::RepositoryRepository::new(db.connection());
+        let repo_repo = sourcelab_repositories::RepositoryRepository::new(db.connection());
         let storage_id = sourcelab_domain::RepositoryStorageId::new();
-        let r = repo_repo.create(proj.id, storage_id, user_id, "owner", "empty", sourcelab_domain::RepositoryVisibility::Private).await.unwrap();
+        let r = repo_repo.create(proj.id, storage_id, user_id, "owner", "empty", sourcelab_repositories::RepositoryVisibility::Private).await.unwrap();
         let repo = PullRequestRepository::new(db.connection());
         let list = repo.list_by_repository(r.id).await.unwrap();
         assert_eq!(list.len(), 0);
@@ -139,11 +139,11 @@ mod tests {
         let membership_repo = sourcelab_organisations::MembershipRepository::new(db.connection());
         membership_repo.create(org.id, user_id, sourcelab_organisations::MembershipRole::Developer).await.unwrap();
         // Create a project and repo in this org
-        let proj_repo = crate::ProjectRepository::new(db.connection());
+        let proj_repo = sourcelab_repositories::ProjectRepository::new(db.connection());
         let proj = proj_repo.create(org.id, "list-user-proj", "List User Proj").await.unwrap();
-        let repo_repo = crate::RepositoryRepository::new(db.connection());
+        let repo_repo = sourcelab_repositories::RepositoryRepository::new(db.connection());
         let storage_id = sourcelab_domain::RepositoryStorageId::new();
-        let r = repo_repo.create(proj.id, storage_id, user_id, "owner", "list-user", sourcelab_domain::RepositoryVisibility::Public).await.unwrap();
+        let r = repo_repo.create(proj.id, storage_id, user_id, "owner", "list-user", sourcelab_repositories::RepositoryVisibility::Public).await.unwrap();
         // Insert PR
         let pr_active = crate::entities::pull_request::ActiveModel {
             id: Set(uuid::Uuid::new_v4().to_string()),

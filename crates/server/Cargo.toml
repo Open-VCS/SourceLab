@@ -19,6 +19,8 @@ sourcelab-lore-lib.workspace = true
 sourcelab-lore-integration.workspace = true
 sourcelab-users.workspace = true
 sourcelab-organisations.workspace = true
+#ZP
+sourcelab-repositories.workspace = true
 
 actix-web.workspace = true
 actix-files.workspace = true

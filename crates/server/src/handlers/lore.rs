@@ -452,7 +452,7 @@ pub async fn commit_files(
 
     // Verify PushRepository permission
     let conn = state.database.connection();
-    let project_repo = sourcelab_database::ProjectRepository::new(conn);
+    let project_repo = sourcelab_repositories::ProjectRepository::new(conn);
     let membership_repo = sourcelab_organisations::MembershipRepository::new(conn);
 
     let project = project_repo
@@ -532,7 +532,7 @@ async fn get_repository_with_permission(
     state: &AppState,
     repo_id: RepositoryId,
     caller_id: sourcelab_domain::UserId,
-) -> Result<sourcelab_domain::Repository, AppError> {
+) -> Result<sourcelab_repositories::Repository, AppError> {
     let service = crate::services::RepositoryService::new(&state.database);
     service
         .get(repo_id, Some(caller_id))
