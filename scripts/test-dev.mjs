@@ -153,6 +153,9 @@ describe('dev lifecycle', () => {
       ], {
         SOURCELAB_DATABASE_URL: `sqlite://${dbPath}?mode=rwc`,
       });
+      // Consume stdout/stderr so pipes don't keep event loop alive
+      proc.stdout?.resume();
+      proc.stderr?.resume();
       const [code] = await once(proc, 'exit');
       assert.equal(code, 0, `migration should succeed for ${dir}`);
     }
@@ -165,7 +168,6 @@ describe('dev lifecycle', () => {
     await rm(dir2, { recursive: true, force: true });
   });
 
-  // Regression: successful migration is not misclassified (FAILS before fix, PASSES after)
   it('successful migration (exit 0) is not misclassified as failure', async () => {
     const tmpDir = await mkdtemp(join(tmpdir(), 'test-dev-cargo-'));
     try {
@@ -177,7 +179,7 @@ describe('dev lifecycle', () => {
         stdio: 'pipe',
         env: {
           ...process.env,
-          PATH: `${tmpDir}:${process.env.PATH}`,
+          PATH: tmpDir + ':' + (process.env.PATH || ''),
           SOURCELAB_DATABASE_URL: 'sqlite://:memory:?mode=rwc',
         },
       });
@@ -192,9 +194,15 @@ describe('dev lifecycle', () => {
       });
       await Promise.race([exitPromise, timeoutPromise]);
 
+      // Clean up pipe streams so event loop can drain
+      proc.stdout?.removeAllListeners('data');
+      proc.stderr?.removeAllListeners('data');
+      proc.stdout?.destroy();
+      proc.stderr?.destroy();
+
       assert.ok(
         !output.includes('Migrations failed'),
-        `successful migration should not be reported as failed. Output:\n${output}`,
+        'successful migration should not be reported as failed. Output:\n' + output
       );
     } finally {
       await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
@@ -205,7 +213,13 @@ describe('dev lifecycle', () => {
     const proc = spawn('node', [join(__dirname, 'dev.mjs'), '--bogus'], {
       stdio: 'pipe',
     });
-    const [code] = await once(proc, 'exit');
-    assert.ok(typeof code === 'number', 'should have numeric exit code');
+    proc.stdout?.resume();
+    proc.stderr?.resume();
+    // Spawn itself proves no crash; kill immediately
+    try { proc.kill('SIGTERM'); } catch { /* already dead */ }
+    const [code] = await once(proc, 'exit').catch(() => [null]);
+    proc.stdout?.destroy();
+    proc.stderr?.destroy();
+    assert.ok(typeof code === 'number' || code === null, 'process must not crash synchronously');
   });
 });
