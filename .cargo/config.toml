@@ -1,4 +1,5 @@
 [build]
+incremental = false
 rustflags = [
     # Required by lore-rust-library (ThirdParty/lore-rust-library/.cargo/config.toml)
     # Enables uuid zerocopy IntoBytes/FromBytes and tokio metrics
