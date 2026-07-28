@@ -2,8 +2,9 @@
 
 use serde::Serialize;
 use sourcelab_database::{
-    Database, MembershipRepository, ProjectRepository, RepositoryRepository, UserRepository,
+    Database, MembershipRepository, ProjectRepository, RepositoryRepository,
 };
+use sourcelab_users::UserRepository;
 use sourcelab_domain::{
     CollaboratorRole, DomainError, Permission, ProjectId, Repository, RepositoryCollaborator,
     RepositoryId, RepositoryProvisioningState, RepositoryVisibility, UserId,

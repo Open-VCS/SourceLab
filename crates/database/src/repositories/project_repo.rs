@@ -228,14 +228,20 @@ mod tests {
     async fn test_list_by_user() {
         let db = create_test_db().await;
         let org_id = seed_org(&db).await;
-        let user_repo = crate::UserRepository::new(db.connection());
-        let user = user_repo.create("user", "user@test.com", "hash").await.unwrap();
-        // Need a membership for the user to see the org
+        let user_id = UserId::new();
+        let now = chrono::Utc::now();
+        crate::entities::user::ActiveModel {
+            id: Set(user_id.as_uuid().to_string()),
+            username: Set("user".to_string()),
+            email: Set("user@test.com".to_string()),
+            password_hash: Set("hash".to_string()),
+            created_at: Set(now),
+        }.insert(db.connection()).await.unwrap();
         let membership_repo = crate::MembershipRepository::new(db.connection());
-        membership_repo.create(org_id, user.id, sourcelab_domain::MembershipRole::Developer).await.unwrap();
+        membership_repo.create(org_id, user_id, sourcelab_domain::MembershipRole::Developer).await.unwrap();
         let repo = ProjectRepository::new(db.connection());
         repo.create(org_id, "visible", "Visible").await.unwrap();
-        let list = repo.list_by_user(user.id).await.unwrap();
+        let list = repo.list_by_user(user_id).await.unwrap();
         assert_eq!(list.len(), 1);
     }
 

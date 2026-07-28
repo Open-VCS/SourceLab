@@ -15,7 +15,7 @@ use sourcelab_auth::{
     identity::{LoginRequest, RegisterRequest},
     session::SessionConfig,
 };
-use sourcelab_database::UserRepository;
+use sourcelab_users::UserRepository;
 use sourcelab_domain::{DomainError, LoreScopeSet};
 use uuid::Uuid;
 
@@ -454,7 +454,7 @@ pub async fn current_user(
     let service = build_auth_service(&state.database);
 
     // Look up the session to get last_rotated_at for rotation decisions.
-    let db_session_repo = sourcelab_database::SessionRepository::new(state.database.connection());
+    let db_session_repo = sourcelab_users::SessionRepository::new(state.database.connection());
     let session_model = db_session_repo
         .find_by_token(&session_token)
         .await
@@ -536,7 +536,7 @@ pub async fn logout(
         .ok_or(sourcelab_domain::DomainError::AuthenticationRequired)?;
 
     // Validate CSRF token from header against the persisted token.
-    let db_session_repo = sourcelab_database::SessionRepository::new(state.database.connection());
+    let db_session_repo = sourcelab_users::SessionRepository::new(state.database.connection());
     let session_model = db_session_repo
         .find_by_token(&session_token)
         .await

@@ -222,7 +222,8 @@ impl<'a> MembershipService<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::{OrganisationRepository, UserRepository};
+    use sourcelab_database::OrganisationRepository;
+    use sourcelab_users::UserRepository;
     use sourcelab_domain::UserId;
 
     async fn setup_db() -> (Database, UserId, OrganisationId) {
@@ -330,7 +331,7 @@ mod tests {
     async fn test_list_by_organisation_non_member() {
         let (db, _uid, oid) = setup_db().await;
         // Create a second user who is NOT a member
-        let repo = sourcelab_database::UserRepository::new(db.connection());
+        let repo = sourcelab_users::UserRepository::new(db.connection());
         let u2 = repo.create("outsider", "out@test.com", "hash").await.unwrap();
         let svc = MembershipService::new(&db);
         // non-member should get permission denied

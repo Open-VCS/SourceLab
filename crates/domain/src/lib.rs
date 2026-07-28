@@ -4,7 +4,6 @@
 //! It must not depend on SeaORM, actix-web, or any persistence-specific crate.
 
 pub mod access;
-pub mod identity;
 pub mod issues;
 pub mod lore;
 pub mod lore_token;
@@ -20,7 +19,6 @@ pub use sourcelab_primitives::{DomainError, Result};
     CommentId, IssueId, LoreTokenId, MembershipId, OrganisationId, ProjectId, PullRequestId,
     RepositoryCollaboratorId, RepositoryId, RepositoryStorageId, SessionId, UserId,
 };
-pub use identity::{Session, User};
     pub use issues::{Issue, IssueComment, IssueState};
     pub use lore::{
     ChangeEntry, ChangeKind, ChangeSet, FileContent, HistoryPage, HistoryQuery,

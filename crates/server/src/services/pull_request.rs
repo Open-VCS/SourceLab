@@ -29,7 +29,7 @@ impl<'a> PullRequestService<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::UserRepository;
+    use sourcelab_users::UserRepository;
 
     #[tokio::test]
     async fn test_list_for_user_empty() {

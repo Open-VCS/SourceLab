@@ -167,7 +167,7 @@ mod tests {
     }
 
     async fn create_test_user(db: &Database) -> UserId {
-        let user_repo = sourcelab_database::repositories::UserRepository::new(db.connection());
+        let user_repo = crate::UserRepository::new(db.connection());
         let user = user_repo.create("session_user", "session@test.com", "hash").await.unwrap();
         user.id
     }

@@ -334,7 +334,8 @@ impl<'a> IssueService<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::{OrganisationRepository, UserRepository, RepositoryRepository};
+    use sourcelab_database::{OrganisationRepository, RepositoryRepository};
+    use sourcelab_users::UserRepository;
     use sourcelab_domain::{UserId, MembershipRole, RepositoryVisibility};
 
     async fn setup_db() -> (Database, UserId, RepositoryId) {
