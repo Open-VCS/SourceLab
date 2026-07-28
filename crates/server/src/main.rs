@@ -183,7 +183,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     let db_config = DatabaseConfig::from_env();
     let server_config = sourcelab_server::ServerConfig::from_env();
-    let lore_config = sourcelab_server::LoreConfig::from_env();
 
     let database = Arc::new(Database::new(db_config).await?);
     database.apply_sqlite_pragmas().await?;
@@ -196,14 +195,10 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
     sourcelab_lore_lib::route_lore_logs();
 
     // Initialize Lore adapter (in-process, no external process)
-    let lore_adapter = if lore_config.enabled {
-        // Get data root from env or default
-        let data_root = std::env::var("SOURCELAB_LORE_DATA_ROOT")
-            .unwrap_or_else(|_| "./.data/lore".to_string());
-
+    let lore_adapter = {
         let config = sourcelab_lore_lib::LoreLibConfig {
-            data_root: std::path::PathBuf::from(&data_root),
-            lore_port: lore_config.lore_port,
+            data_root: server_config.lore_data_root.clone(),
+            lore_port: server_config.lore_port,
             ..Default::default()
         };
 
@@ -212,13 +207,11 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|e| format!("Lore adapter init failed: {e}"))?;
         info!("Lore in-process adapter initialized");
         Some(std::sync::Arc::new(adapter))
-    } else {
-        None
     };
 
-    // Start Lore protocol server (QUIC + gRPC for CLI access)
+    // Start Lore protocol server (QUIC + gRPC)
     let lore_host = if let Some(ref adapter) = lore_adapter {
-        let addr = format!("{}:{}", lore_config.bind_host, lore_config.lore_port)
+        let addr = format!("127.0.0.1:{}", server_config.lore_port)
             .parse::<std::net::SocketAddr>()?;
         let authorizer: Arc<dyn sourcelab_lore_lib::LoreAuthorizer> = Arc::new(
             sourcelab_server::services::lore_authorizer::ServerAuthorizer::new(
