@@ -1,10 +1,9 @@
 //! Project service with permission checks.
 
-use sourcelab_database::{
-    Database, MembershipRepository, OrganisationRepository, ProjectRepository,
-};
-use sourcelab_domain::{
-    DomainError, MembershipRole, OrganisationId, Permission, Project, ProjectId, UserId,
+use sourcelab_database::{Database, ProjectRepository};
+use sourcelab_domain::{DomainError, Project, ProjectId, UserId};
+use sourcelab_organisations::{
+    MembershipRepository, MembershipRole, OrganisationId, OrganisationRepository, Permission,
 };
 
 /// Service for project operations with permission checks.
@@ -223,11 +222,20 @@ impl<'a> ProjectService<'a> {
     pub async fn list_for_user(&self, caller_id: UserId) -> Result<Vec<Project>, DomainError> {
         let conn = self.db.connection();
         let project_repo = ProjectRepository::new(conn);
-
-        project_repo
+        let membership_repo = MembershipRepository::new(conn);
+        let memberships = membership_repo
             .list_by_user(caller_id)
             .await
-            .map_err(DomainError::from)
+            .map_err(DomainError::from)?;
+        let mut all_projects = Vec::new();
+        for mship in &memberships {
+            let projects = project_repo
+                .list_by_organisation(mship.organisation_id)
+                .await
+                .map_err(DomainError::from)?;
+            all_projects.extend(projects);
+        }
+        Ok(all_projects)
     }
 
     /// Get or create a default project for the user.
@@ -236,20 +244,25 @@ impl<'a> ProjectService<'a> {
     pub async fn get_or_create_default(&self, caller_id: UserId) -> Result<Project, DomainError> {
         let conn = self.db.connection();
         let project_repo = ProjectRepository::new(conn);
-
-        // Try to find an existing project for the user
-        let projects = project_repo
+        let membership_repo = MembershipRepository::new(conn);
+        let memberships = membership_repo
             .list_by_user(caller_id)
             .await
             .map_err(DomainError::from)?;
 
-        if let Some(project) = projects.into_iter().next() {
-            return Ok(project);
+        // Try to find an existing project for the user
+        for mship in &memberships {
+            let projects = project_repo
+                .list_by_organisation(mship.organisation_id)
+                .await
+                .map_err(DomainError::from)?;
+            if let Some(project) = projects.into_iter().next() {
+                return Ok(project);
+            }
         }
 
         // No projects found - create a default organisation and project
         let org_repo = OrganisationRepository::new(conn);
-        let membership_repo = MembershipRepository::new(conn);
 
         let slug = format!("default-{}", caller_id.as_uuid().as_simple());
         let org = org_repo
@@ -275,7 +288,7 @@ impl<'a> ProjectService<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::OrganisationRepository;
+    use sourcelab_organisations::OrganisationRepository;
     use sourcelab_users::UserRepository;
     use sourcelab_domain::UserId;
 
@@ -290,8 +303,8 @@ mod tests {
         let user = repo.create("prouser", "pro@test.com", "hash").await.unwrap();
         let org_repo = OrganisationRepository::new(database.connection());
         let org = org_repo.create("proj-org", "Project Org").await.unwrap();
-        let mship = MembershipRepository::new(database.connection());
-        mship.create(org.id, user.id, MembershipRole::Owner).await.unwrap();
+        let mship = sourcelab_organisations::MembershipRepository::new(database.connection());
+        mship.create(org.id, user.id, sourcelab_organisations::MembershipRole::Owner).await.unwrap();
         (database, user.id, org.id)
     }
 

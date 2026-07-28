@@ -130,7 +130,7 @@ mod tests {
             password_hash: Set("hash".to_string()),
             created_at: Set(now),
         }.insert(db.connection()).await.unwrap();
-        let org_repo = crate::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("comment-org", "Comment Org").await.unwrap();
         let proj_repo = crate::ProjectRepository::new(db.connection());
         let proj = proj_repo.create(org.id, "comment-proj", "Comment Proj").await.unwrap();

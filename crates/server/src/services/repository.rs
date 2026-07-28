@@ -1,12 +1,11 @@
 //! Repository metadata service with permission checks.
 
 use serde::Serialize;
-use sourcelab_database::{
-    Database, MembershipRepository, ProjectRepository, RepositoryRepository,
-};
+use sourcelab_database::{Database, ProjectRepository, RepositoryRepository};
+use sourcelab_organisations::{MembershipRepository, Permission};
 use sourcelab_users::UserRepository;
 use sourcelab_domain::{
-    CollaboratorRole, DomainError, Permission, ProjectId, Repository, RepositoryCollaborator,
+    CollaboratorRole, DomainError, ProjectId, Repository, RepositoryCollaborator,
     RepositoryId, RepositoryProvisioningState, RepositoryVisibility, UserId,
 };
 
@@ -244,11 +243,22 @@ impl<'a> RepositoryService<'a> {
     pub async fn list_for_user(&self, caller_id: UserId) -> Result<Vec<Repository>, DomainError> {
         let conn = self.db.connection();
         let repo_repo = RepositoryRepository::new(conn);
+        let membership_repo = MembershipRepository::new(conn);
+        let memberships = membership_repo.list_by_user(caller_id).await.map_err(DomainError::from)?;
 
-        repo_repo
-            .list_by_user(caller_id)
-            .await
-            .map_err(DomainError::from)
+        let mut all_repos = Vec::new();
+        for mship in &memberships {
+            let projects = ProjectRepository::new(conn)
+                .list_by_organisation(mship.organisation_id)
+                .await
+                .map_err(DomainError::from)?;
+            for project in &projects {
+                let repos = repo_repo.list_by_project(project.id).await.map_err(DomainError::from)?;
+                all_repos.extend(repos);
+            }
+        }
+
+        Ok(all_repos)
     }
 
     /// Resolve the owner username for a repository by walking its project's organisation.
@@ -280,7 +290,7 @@ impl<'a> RepositoryService<'a> {
 
         let owner_membership = memberships
             .into_iter()
-            .find(|m| m.role == sourcelab_domain::MembershipRole::Owner)
+            .find(|m| m.role == sourcelab_organisations::MembershipRole::Owner)
             .ok_or_else(|| DomainError::NotFound("no owner found for organisation".to_string()))?;
 
         let owner_user = user_repo
@@ -591,8 +601,9 @@ pub struct PermissionCheckResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::{OrganisationRepository, UserRepository};
-    use sourcelab_domain::{UserId, MembershipRole};
+    use sourcelab_database::UserRepository;
+    use sourcelab_organisations::{MembershipRole, OrganisationRepository};
+    use sourcelab_domain::UserId;
 
     async fn setup_db() -> (Database, UserId, ProjectId) {
         let cfg = sourcelab_database::DatabaseConfig {

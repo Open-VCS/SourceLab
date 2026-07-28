@@ -5,8 +5,9 @@ mod tests {
     use sea_orm::{ActiveModelTrait, ConnectionTrait};
     use sourcelab_database::{Database, DatabaseConfig};
     use sourcelab_domain::{
-        CollaboratorRole, MembershipRole, RepositoryProvisioningState, RepositoryVisibility, UserId,
+        CollaboratorRole, RepositoryProvisioningState, RepositoryVisibility, UserId,
     };
+    use sourcelab_organisations::MembershipRole;
 
     /// Creates an in-memory SQLite database for testing.
     async fn create_test_db() -> Database {
@@ -37,7 +38,7 @@ mod tests {
     /// Helper: create a user + org + project + repository, returning key IDs.
     async fn seed_repo(db: &Database) -> (UserId, sourcelab_domain::RepositoryId) {
         let owner_id = create_test_user(db, "repo_owner", "owner@test.com").await;
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("test-org", "Test Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
@@ -124,7 +125,7 @@ mod tests {
 
         let user_id = create_test_user(&db, "alice", "alice@example.com").await;
 
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("acme", "Acme Corp").await.unwrap();
         assert_eq!(org.slug, "acme");
         assert_eq!(org.name, "Acme Corp");
@@ -151,7 +152,7 @@ mod tests {
             .unwrap();
         assert_eq!(repo.slug, "my-repo");
 
-        let membership_repo = sourcelab_database::MembershipRepository::new(db.connection());
+        let membership_repo = sourcelab_organisations::MembershipRepository::new(db.connection());
         let membership = membership_repo
             .create(org.id, user_id, MembershipRole::Owner)
             .await
@@ -211,7 +212,7 @@ mod tests {
             .await
             .unwrap();
 
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("acme", "Acme Corp").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
@@ -298,7 +299,7 @@ mod tests {
             .await
             .unwrap();
 
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("acme", "Acme Corp").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
@@ -351,7 +352,7 @@ mod tests {
             .await
             .unwrap();
 
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("acme", "Acme Corp").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
@@ -417,7 +418,7 @@ mod tests {
             .unwrap();
 
         let user_id = create_test_user(&db, "legacy_user", "legacy@test.com").await;
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("legacy-org", "Legacy Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo
@@ -494,7 +495,7 @@ mod tests {
             .await
             .unwrap();
 
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("acme", "Acme Corp").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
@@ -551,7 +552,7 @@ mod tests {
             .await
             .unwrap();
 
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("acme", "Acme Corp").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
@@ -608,7 +609,7 @@ mod tests {
             .await
             .unwrap();
 
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("acme", "Acme Corp").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
@@ -666,7 +667,7 @@ mod tests {
 
         let owner_id = create_test_user(&db, "repo_owner", "owner@test.com").await;
 
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("acme", "Acme Corp").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo.create(org.id, "proj", "Proj").await.unwrap();
@@ -805,7 +806,7 @@ mod tests {
             .await
             .unwrap();
 
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("test-org", "Test Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo
@@ -853,7 +854,7 @@ mod tests {
             .await
             .unwrap();
 
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("test-org", "Test Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo
@@ -903,7 +904,7 @@ mod tests {
             .await
             .unwrap();
 
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("test-org", "Test Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo
@@ -954,7 +955,7 @@ mod tests {
             .unwrap();
 
         let owner_id = create_test_user(&db, "issue_owner", "issue-owner@test.com").await;
-        let org_repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("issue-org", "Issue Org").await.unwrap();
         let project_repo = sourcelab_database::ProjectRepository::new(db.connection());
         let project = project_repo

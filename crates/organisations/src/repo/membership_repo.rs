@@ -175,7 +175,7 @@ mod tests {
     }
 
     async fn seed_org(db: &Database) -> OrganisationId {
-        let repo = sourcelab_database::OrganisationRepository::new(db.connection());
+        let repo = crate::OrganisationRepository::new(db.connection());
         let slug = unique_slug().await;
         repo.create(&slug, "Test Org").await.unwrap().id
     }

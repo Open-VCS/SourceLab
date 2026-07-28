@@ -453,7 +453,7 @@ pub async fn commit_files(
     // Verify PushRepository permission
     let conn = state.database.connection();
     let project_repo = sourcelab_database::ProjectRepository::new(conn);
-    let membership_repo = sourcelab_database::MembershipRepository::new(conn);
+    let membership_repo = sourcelab_organisations::MembershipRepository::new(conn);
 
     let project = project_repo
         .find_by_id(repo.project_id)
@@ -471,7 +471,7 @@ pub async fn commit_files(
 
     if !membership
         .role
-        .allows(sourcelab_domain::Permission::PushRepository)
+        .allows(sourcelab_organisations::Permission::PushRepository)
     {
         return Err(AppError(DomainError::PermissionDenied(
             "insufficient permissions to push".to_string(),

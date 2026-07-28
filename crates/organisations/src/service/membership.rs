@@ -223,7 +223,7 @@ impl<'a> MembershipService<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::OrganisationRepository;
+    use crate::repo::OrganisationRepository;
     use sourcelab_users::UserRepository;
     use sourcelab_primitives::UserId;
 

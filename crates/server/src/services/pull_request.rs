@@ -1,7 +1,8 @@
 //! Pull request service with permission checks.
 
-use sourcelab_database::{Database, PullRequestRepository};
+use sourcelab_database::{Database, PullRequestRepository, RepositoryRepository};
 use sourcelab_domain::{DomainError, PullRequest, UserId};
+use sourcelab_organisations::MembershipRepository;
 
 /// Service for pull request operations.
 pub struct PullRequestService<'a> {
@@ -18,11 +19,29 @@ impl<'a> PullRequestService<'a> {
     pub async fn list_for_user(&self, caller_id: UserId) -> Result<Vec<PullRequest>, DomainError> {
         let conn = self.db.connection();
         let pr_repo = PullRequestRepository::new(conn);
+        let membership_repo = MembershipRepository::new(conn);
+        let memberships = membership_repo.list_by_user(caller_id).await.map_err(DomainError::from)?;
 
-        pr_repo
-            .list_by_user(caller_id)
-            .await
-            .map_err(DomainError::from)
+        let mut all_prs = Vec::new();
+        for mship in &memberships {
+            let projects = sourcelab_database::ProjectRepository::new(conn)
+                .list_by_organisation(mship.organisation_id)
+                .await
+                .map_err(DomainError::from)?;
+            for project in &projects {
+                let repos = RepositoryRepository::new(conn)
+                    .list_by_project(project.id)
+                    .await
+                    .map_err(DomainError::from)?;
+                for repo in &repos {
+                    let prs = pr_repo.list_by_repository(repo.id).await.map_err(DomainError::from)?;
+                    all_prs.extend(prs);
+                }
+            }
+        }
+
+        all_prs.sort_by_key(|b| std::cmp::Reverse(b.updated_at));
+        Ok(all_prs)
     }
 }
 

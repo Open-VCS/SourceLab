@@ -7,7 +7,7 @@ use sea_orm::{
     QueryOrder, Set,
 };
 use sourcelab_domain::Project;
-use sourcelab_primitives::{OrganisationId, ProjectId, UserId};
+use sourcelab_primitives::{OrganisationId, ProjectId};
 
 use crate::entities::project;
 use crate::error::{DbError, Result};
@@ -88,22 +88,6 @@ impl<'a> ProjectRepository<'a> {
             .collect()
     }
 
-    /// List all projects the user has access to via organisation memberships.
-    pub async fn list_by_user(&self, user_id: UserId) -> Result<Vec<Project>> {
-        let membership_repo = crate::repositories::MembershipRepository::new(self.db);
-        let memberships = membership_repo.list_by_user(user_id).await?;
-
-        let mut all_projects = Vec::new();
-        for membership in &memberships {
-            let projects = self
-                .list_by_organisation(membership.organisation_id)
-                .await?;
-            all_projects.extend(projects);
-        }
-
-        Ok(all_projects)
-    }
-
     /// Update a project's slug and name.
     pub async fn update(&self, id: ProjectId, slug: &str, name: &str) -> Result<Project> {
         let model = project::Entity::find_by_id(id.as_uuid().to_string())
@@ -145,6 +129,7 @@ impl<'a> ProjectRepository<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sourcelab_primitives::UserId;
     use crate::{Database, DatabaseConfig};
 
     async fn create_test_db() -> Database {
@@ -161,7 +146,7 @@ mod tests {
     }
 
     async fn seed_org(db: &Database) -> OrganisationId {
-        let repo = crate::OrganisationRepository::new(db.connection());
+        let repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         repo.create("proj-org", "Proj Org").await.unwrap().id
     }
 
@@ -237,11 +222,11 @@ mod tests {
             password_hash: Set("hash".to_string()),
             created_at: Set(now),
         }.insert(db.connection()).await.unwrap();
-        let membership_repo = crate::MembershipRepository::new(db.connection());
-        membership_repo.create(org_id, user_id, sourcelab_domain::MembershipRole::Developer).await.unwrap();
+        let membership_repo = sourcelab_organisations::MembershipRepository::new(db.connection());
+        membership_repo.create(org_id, user_id, sourcelab_organisations::MembershipRole::Developer).await.unwrap();
         let repo = ProjectRepository::new(db.connection());
         repo.create(org_id, "visible", "Visible").await.unwrap();
-        let list = repo.list_by_user(user_id).await.unwrap();
+        let list = repo.list_by_organisation(org_id).await.unwrap();
         assert_eq!(list.len(), 1);
     }
 

@@ -2,9 +2,11 @@
 
 use actix_web::{HttpResponse, delete, get, post, put, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{DomainError, Organisation, OrganisationId};
+use sourcelab_domain::{DomainError, OrganisationId};
 
-use crate::{error::AppError, services::OrganisationService, state::AppState};
+use sourcelab_organisations::Organisation;
+use sourcelab_organisations::service::organisation::OrganisationService;
+use crate::{error::AppError, state::AppState};
 
 /// Request body for creating an organisation.
 #[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]

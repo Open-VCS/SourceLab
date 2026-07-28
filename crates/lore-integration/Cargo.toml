@@ -14,6 +14,7 @@ name = "sourcelab_lore_integration"
 sourcelab-domain = { path = "../domain" }
 sourcelab-database = { path = "../database" }
 sourcelab-users = { path = "../users" }
+sourcelab-organisations = { path = "../organisations" }
 
 # Async runtime
 tokio = { workspace = true }

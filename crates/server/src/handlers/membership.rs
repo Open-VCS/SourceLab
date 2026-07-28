@@ -2,9 +2,11 @@
 
 use actix_web::{HttpResponse, delete, get, post, put, web};
 use serde::{Deserialize, Serialize};
-use sourcelab_domain::{DomainError, Membership, MembershipId, MembershipRole, OrganisationId};
+use sourcelab_domain::{DomainError, OrganisationId};
 
-use crate::{error::AppError, services::MembershipService, state::AppState};
+use sourcelab_organisations::{Membership, MembershipId, MembershipRole};
+use sourcelab_organisations::service::membership::MembershipService;
+use crate::{error::AppError, state::AppState};
 
 /// Request body for adding a member.
 #[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
