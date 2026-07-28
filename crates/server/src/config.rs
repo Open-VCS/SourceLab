@@ -140,6 +140,7 @@ fn generate_lore_jwt_secret() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serial_test::serial;
 
     #[test]
     fn test_default_config() {
@@ -180,6 +181,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn test_from_env_with_defaults() {
         // Save all env vars that from_env() reads, then clear them
         let saved_vars: [&str; 8] = [
@@ -265,6 +267,7 @@ mod tests {
         assert!(!debug.contains("secret-key-123"));
     }
     #[test]
+    #[serial]
     fn test_from_env_with_custom_vars() {
         // Set env vars for testing
         unsafe {
