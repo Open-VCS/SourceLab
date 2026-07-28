@@ -189,3 +189,59 @@ impl<'a> OrganisationService<'a> {
         org_repo.delete(org_id).await.map_err(DomainError::from)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sourcelab_database::UserRepository;
+    use sourcelab_domain::UserId;
+
+    async fn setup_db() -> (Database, UserId) {
+        let cfg = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(cfg).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let repo = UserRepository::new(database.connection());
+        let user = repo.create("testuser", "test@test.com", "hash").await.unwrap();
+        (database, user.id)
+    }
+
+    #[tokio::test]
+    async fn test_create_and_get() {
+        let (db, uid) = setup_db().await;
+        let svc = OrganisationService::new(&db);
+        let org = svc.create("slug1", "Name1", uid).await.unwrap();
+        assert_eq!(org.slug, "slug1");
+        let got = svc.get(org.id, uid).await.unwrap();
+        assert_eq!(got.id, org.id);
+    }
+
+    #[tokio::test]
+    async fn test_list() {
+        let (db, uid) = setup_db().await;
+        let svc = OrganisationService::new(&db);
+        svc.create("a", "A", uid).await.unwrap();
+        svc.create("b", "B", uid).await.unwrap();
+        assert_eq!(svc.list(uid).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_update_and_delete() {
+        let (db, uid) = setup_db().await;
+        let svc = OrganisationService::new(&db);
+        let org = svc.create("orig", "Original", uid).await.unwrap();
+        let upd = svc.update(org.id, "changed", "Changed", uid).await.unwrap();
+        assert_eq!(upd.slug, "changed");
+        svc.delete(org.id, uid).await.unwrap();
+        assert!(svc.get(org.id, uid).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_invalid_slug_rejected() {
+        let (db, uid) = setup_db().await;
+        let svc = OrganisationService::new(&db);
+        assert!(svc.create("", "Name", uid).await.is_err());
+    }
+}

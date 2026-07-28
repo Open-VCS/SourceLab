@@ -218,3 +218,84 @@ impl<'a> MembershipService<'a> {
             .map_err(DomainError::from)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sourcelab_database::{OrganisationRepository, UserRepository};
+    use sourcelab_domain::UserId;
+
+    async fn setup_db() -> (Database, UserId, OrganisationId) {
+        let cfg = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(cfg).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let repo = UserRepository::new(database.connection());
+        let user = repo.create("memuser", "mem@test.com", "hash").await.unwrap();
+        let org_repo = OrganisationRepository::new(database.connection());
+        let org = org_repo.create("mem-org", "Membership Org").await.unwrap();
+        let membership_repo = MembershipRepository::new(database.connection());
+        membership_repo.create(org.id, user.id, MembershipRole::Owner).await.unwrap();
+        (database, user.id, org.id)
+    }
+
+    #[tokio::test]
+    async fn test_list_members() {
+        let (db, uid, oid) = setup_db().await;
+        let svc = MembershipService::new(&db);
+        let members = svc.list_by_organisation(oid, uid).await.unwrap();
+        assert_eq!(members.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_add_member() {
+        let (db, uid, oid) = setup_db().await;
+        let repo = UserRepository::new(db.connection());
+        let new_user = repo.create("newguy", "new@test.com", "hash").await.unwrap();
+        let svc = MembershipService::new(&db);
+        let m = svc.add(oid, new_user.id, MembershipRole::Developer, uid).await.unwrap();
+        assert_eq!(m.role, MembershipRole::Developer);
+    }
+
+    #[tokio::test]
+    async fn test_add_owner_rejected() {
+        let (db, uid, oid) = setup_db().await;
+        let repo = UserRepository::new(db.connection());
+        let u2 = repo.create("u2", "u2@test.com", "hash").await.unwrap();
+        let svc = MembershipService::new(&db);
+        assert!(svc.add(oid, u2.id, MembershipRole::Owner, uid).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_update_role() {
+        let (db, uid, oid) = setup_db().await;
+        let repo = UserRepository::new(db.connection());
+        let u2 = repo.create("u2", "u2@test.com", "hash").await.unwrap();
+        let svc = MembershipService::new(&db);
+        let m = svc.add(oid, u2.id, MembershipRole::Developer, uid).await.unwrap();
+        let upd = svc.update_role(m.id, MembershipRole::Maintainer, uid).await.unwrap();
+        assert_eq!(upd.role, MembershipRole::Maintainer);
+    }
+
+    #[tokio::test]
+    async fn test_remove_member() {
+        let (db, uid, oid) = setup_db().await;
+        let repo = UserRepository::new(db.connection());
+        let u2 = repo.create("u2", "u2@test.com", "hash").await.unwrap();
+        let svc = MembershipService::new(&db);
+        let m = svc.add(oid, u2.id, MembershipRole::Developer, uid).await.unwrap();
+        svc.remove(m.id, uid).await.unwrap();
+        assert_eq!(svc.list_by_organisation(oid, uid).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_cannot_demote_last_owner() {
+        let (db, uid, oid) = setup_db().await;
+        let memberships = MembershipRepository::new(db.connection());
+        let m = memberships.find_by_org_and_user(oid, uid).await.unwrap().unwrap();
+        let svc = MembershipService::new(&db);
+        assert!(svc.update_role(m.id, MembershipRole::Developer, uid).await.is_err());
+    }
+}

@@ -71,3 +71,29 @@ pub async fn list_user_pull_requests(
         .collect();
     Ok(HttpResponse::Ok().json(responses))
 }
+
+#[cfg(test)]
+mod tests {
+    use actix_web::{App, test, web};
+    use std::sync::Arc;
+    use sourcelab_database::{Database, DatabaseConfig};
+    use crate::{AppState, ServerConfig, routes};
+
+    #[actix_web::test]
+    async fn test_list_user_pull_requests_requires_auth() {
+        let db_config = DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(db_config).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let config = ServerConfig { public_url: "http://localhost:8080".to_string(), allowed_origins: vec!["http://localhost:8080".to_string()], ..Default::default() };
+        let state = AppState::new(Arc::new(database), config, None);
+        let app = test::init_service(
+            App::new().app_data(web::Data::new(state)).configure(routes::configure)
+        ).await;
+        let req = test::TestRequest::get().uri("/api/v1/user/pulls").to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 401);
+    }
+}

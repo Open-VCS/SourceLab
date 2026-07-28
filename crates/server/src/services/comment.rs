@@ -322,3 +322,84 @@ impl<'a> CommentService<'a> {
             .map_err(DomainError::from)
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sourcelab_database::{IssueRepository, OrganisationRepository, UserRepository, RepositoryRepository};
+    use sourcelab_domain::{UserId, MembershipRole, RepositoryVisibility};
+
+    async fn setup_db() -> (Database, UserId, IssueId) {
+        let cfg = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(cfg).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let repo = UserRepository::new(database.connection());
+        let user = repo.create("comuser", "com@test.com", "hash").await.unwrap();
+        let org_repo = OrganisationRepository::new(database.connection());
+        let org = org_repo.create("com-org", "Comment Org").await.unwrap();
+        let mship = MembershipRepository::new(database.connection());
+        mship.create(org.id, user.id, MembershipRole::Owner).await.unwrap();
+        let proj = ProjectRepository::new(database.connection());
+        let project = proj.create(org.id, "com-proj", "Com Project").await.unwrap();
+        let storage_id = sourcelab_domain::RepositoryStorageId::new();
+        let rrepo = RepositoryRepository::new(database.connection());
+        let repo = rrepo.create(project.id, storage_id, user.id, "comuser", "com-repo", RepositoryVisibility::Private).await.unwrap();
+        let irepo = IssueRepository::new(database.connection());
+        let issue = irepo.create(repo.id, user.id, "Test Issue", "Body").await.unwrap();
+        (database, user.id, issue.id)
+    }
+
+    #[tokio::test]
+    async fn test_create_comment() {
+        let (db, uid, iid) = setup_db().await;
+        let svc = CommentService::new(&db);
+        let c = svc.create(iid, uid, "A comment").await.unwrap();
+        assert_eq!(c.body, "A comment");
+    }
+
+    #[tokio::test]
+    async fn test_get_comment() {
+        let (db, uid, iid) = setup_db().await;
+        let svc = CommentService::new(&db);
+        let c = svc.create(iid, uid, "Get me").await.unwrap();
+        let got = svc.get(c.id, uid).await.unwrap();
+        assert_eq!(got.id, c.id);
+    }
+
+    #[tokio::test]
+    async fn test_list_by_issue() {
+        let (db, uid, iid) = setup_db().await;
+        let svc = CommentService::new(&db);
+        svc.create(iid, uid, "C1").await.unwrap();
+        svc.create(iid, uid, "C2").await.unwrap();
+        let comments = svc.list_by_issue(iid, uid).await.unwrap();
+        assert_eq!(comments.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_update_comment() {
+        let (db, uid, iid) = setup_db().await;
+        let svc = CommentService::new(&db);
+        let c = svc.create(iid, uid, "Original").await.unwrap();
+        let upd = svc.update(c.id, "Updated", uid).await.unwrap();
+        assert_eq!(upd.body, "Updated");
+    }
+
+    #[tokio::test]
+    async fn test_delete_comment() {
+        let (db, uid, iid) = setup_db().await;
+        let svc = CommentService::new(&db);
+        let c = svc.create(iid, uid, "Delete me").await.unwrap();
+        svc.delete(c.id, uid).await.unwrap();
+        assert!(svc.get(c.id, uid).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_empty_body_rejected() {
+        let (db, uid, iid) = setup_db().await;
+        let svc = CommentService::new(&db);
+        assert!(svc.create(iid, uid, "").await.is_err());
+    }
+}

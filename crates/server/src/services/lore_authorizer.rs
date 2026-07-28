@@ -129,3 +129,72 @@ impl LoreAuthorizer for ServerAuthorizer {
         Authorize::Denied
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn test_server_authorizer_new() {
+        let cfg = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let database = rt.block_on(async { Database::new(cfg).await.unwrap() });
+        let auth = ServerAuthorizer::new(Arc::new(database), "test-secret");
+        assert_eq!(auth.jwt_secret, "test-secret");
+    }
+
+    #[test]
+    fn test_authorize_anonymous_read_no_repo() {
+        let cfg = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let database = rt.block_on(async { Database::new(cfg).await.unwrap() });
+        let auth = ServerAuthorizer::new(Arc::new(database), "secret");
+        let result = rt.block_on(async { auth.authorize_anonymous_read("nonexistent").await });
+        assert_eq!(result, Authorize::Denied);
+    }
+
+    #[test]
+    fn test_authorize_read_invalid_user_id() {
+        let cfg = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let database = rt.block_on(async { Database::new(cfg).await.unwrap() });
+        let auth = ServerAuthorizer::new(Arc::new(database), "secret");
+        let result = rt.block_on(async { auth.authorize_read("not-a-uuid", "repo1").await });
+        assert_eq!(result, Authorize::Denied);
+    }
+
+    #[test]
+    fn test_authorize_write_invalid_user_id() {
+        let cfg = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let database = rt.block_on(async { Database::new(cfg).await.unwrap() });
+        let auth = ServerAuthorizer::new(Arc::new(database), "secret");
+        let result = rt.block_on(async { auth.authorize_write("not-a-uuid", "repo1").await });
+        assert_eq!(result, Authorize::Denied);
+    }
+
+    #[test]
+    fn test_authorize_anonymous_read_empty_db() {
+        let cfg = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let database = rt.block_on(async {
+            let db = Database::new(cfg).await.unwrap();
+            db.apply_sqlite_pragmas().await.unwrap();
+            db
+        });
+        let auth = ServerAuthorizer::new(Arc::new(database), "secret");
+        let result = rt.block_on(async { auth.authorize_anonymous_read("unknown").await });
+        assert_eq!(result, Authorize::Denied);
+    }
+}

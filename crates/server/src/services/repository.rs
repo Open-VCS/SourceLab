@@ -586,3 +586,140 @@ pub struct PermissionCheckResult {
     /// Whether the caller has the requested permission.
     pub allowed: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sourcelab_database::{OrganisationRepository, UserRepository};
+    use sourcelab_domain::{UserId, MembershipRole};
+
+    async fn setup_db() -> (Database, UserId, ProjectId) {
+        let cfg = sourcelab_database::DatabaseConfig {
+            url: "sqlite::memory:".to_string(), max_connections: 1, min_connections: 1, ..Default::default()
+        };
+        let database = Database::new(cfg).await.unwrap();
+        database.apply_sqlite_pragmas().await.unwrap();
+        sourcelab_migration::run_migrations(database.connection()).await.unwrap();
+        let repo = UserRepository::new(database.connection());
+        let user = repo.create("repouser", "repo@test.com", "hash").await.unwrap();
+        let org_repo = OrganisationRepository::new(database.connection());
+        let org = org_repo.create("repo-org", "Repository Org").await.unwrap();
+        let mship = MembershipRepository::new(database.connection());
+        mship.create(org.id, user.id, MembershipRole::Owner).await.unwrap();
+        let proj_repo = ProjectRepository::new(database.connection());
+        let project = proj_repo.create(org.id, "repo-proj", "Repo Project").await.unwrap();
+        (database, user.id, project.id)
+    }
+
+    #[tokio::test]
+    async fn test_create_repository() {
+        let (db, uid, pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        let r = svc.create(pid, "my-repo", RepositoryVisibility::Private, uid).await.unwrap();
+        assert_eq!(r.slug, "my-repo");
+        assert_eq!(r.visibility, RepositoryVisibility::Private);
+    }
+
+    #[tokio::test]
+    async fn test_get_repository() {
+        let (db, uid, pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        let r = svc.create(pid, "get-repo", RepositoryVisibility::Private, uid).await.unwrap();
+        let got = svc.get(r.id, Some(uid)).await.unwrap();
+        assert_eq!(got.id, r.id);
+    }
+
+    #[tokio::test]
+    async fn test_get_public_repo_no_auth() {
+        let (db, uid, pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        let r = svc.create(pid, "pub-repo", RepositoryVisibility::Public, uid).await.unwrap();
+        let got = svc.get(r.id, None).await.unwrap();
+        assert_eq!(got.id, r.id);
+    }
+
+    #[tokio::test]
+    async fn test_get_private_repo_no_auth_fails() {
+        let (db, uid, pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        let r = svc.create(pid, "priv-repo", RepositoryVisibility::Private, uid).await.unwrap();
+        assert!(svc.get(r.id, None).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_list_by_project() {
+        let (db, uid, pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        svc.create(pid, "r1", RepositoryVisibility::Private, uid).await.unwrap();
+        svc.create(pid, "r2", RepositoryVisibility::Private, uid).await.unwrap();
+        let repos = svc.list_by_project(pid, Some(uid)).await.unwrap();
+        assert_eq!(repos.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_update_repository() {
+        let (db, uid, pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        let r = svc.create(pid, "update-me", RepositoryVisibility::Private, uid).await.unwrap();
+        let upd = svc.update(r.id, "updated", RepositoryVisibility::Public, uid).await.unwrap();
+        assert_eq!(upd.slug, "updated");
+        assert_eq!(upd.visibility, RepositoryVisibility::Public);
+    }
+
+    #[tokio::test]
+    async fn test_delete_repository() {
+        let (db, uid, pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        let r = svc.create(pid, "delete-me", RepositoryVisibility::Private, uid).await.unwrap();
+        svc.delete(r.id, uid).await.unwrap();
+        assert!(svc.get(r.id, Some(uid)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_resolve_username() {
+        let (db, uid, _pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        let name = svc.resolve_username(uid).await.unwrap();
+        assert_eq!(name, "repouser");
+    }
+
+    #[tokio::test]
+    async fn test_list_for_user() {
+        let (db, uid, pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        svc.create(pid, "u-repo", RepositoryVisibility::Public, uid).await.unwrap();
+        let repos = svc.list_for_user(uid).await.unwrap();
+        assert_eq!(repos.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_get_by_remote_name_not_found() {
+        let (db, uid, _pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        let result = svc.get_by_remote_name("nonexistent", uid, Permission::ViewRepository).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_can_push_owner() {
+        let (db, uid, pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        let r = svc.create(pid, "push-test", RepositoryVisibility::Private, uid).await.unwrap();
+        assert!(svc.can_push(&r, uid).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn test_can_admin_owner() {
+        let (db, uid, pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        let r = svc.create(pid, "admin-test", RepositoryVisibility::Private, uid).await.unwrap();
+        assert!(svc.can_admin(&r, uid).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn test_invalid_slug_rejected() {
+        let (db, uid, pid) = setup_db().await;
+        let svc = RepositoryService::new(&db);
+        assert!(svc.create(pid, "", RepositoryVisibility::Private, uid).await.is_err());
+    }
+}
