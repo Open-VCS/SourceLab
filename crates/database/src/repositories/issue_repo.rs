@@ -166,22 +166,6 @@ impl<'a> IssueRepository<'a> {
         Ok(count)
     }
 
-    /// List all issues across repositories the user has access to.
-    /// Returns issues ordered by created_at descending (most recent first).
-    pub async fn list_by_user(&self, user_id: UserId) -> Result<Vec<Issue>> {
-        let repo_repo = crate::repositories::RepositoryRepository::new(self.db);
-        let repos = repo_repo.list_by_user(user_id).await?;
-
-        let mut all_issues = Vec::new();
-        for repo in repos {
-            let issues = self.list_by_repository(repo.id).await?;
-            all_issues.extend(issues);
-        }
-
-        all_issues.sort_by_key(|b| std::cmp::Reverse(b.created_at));
-
-        Ok(all_issues)
-    }
 }
 
 #[cfg(test)]
@@ -212,7 +196,7 @@ mod tests {
             password_hash: Set("hash".to_string()),
             created_at: Set(now),
         }.insert(db.connection()).await.unwrap();
-        let org_repo = crate::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("issue-org", "Issue Org").await.unwrap();
         let proj_repo = crate::ProjectRepository::new(db.connection());
         let proj = proj_repo.create(org.id, "issue-proj", "Issue Proj").await.unwrap();

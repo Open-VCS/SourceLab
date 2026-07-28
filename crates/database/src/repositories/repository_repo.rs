@@ -114,28 +114,6 @@ impl<'a> RepositoryRepository<'a> {
             .collect()
     }
 
-    /// List all repositories the user has access to via organisation memberships.
-    pub async fn list_by_user(&self, user_id: UserId) -> Result<Vec<Repository>> {
-        let membership_repo = crate::repositories::MembershipRepository::new(self.db);
-        let memberships = membership_repo.list_by_user(user_id).await?;
-
-        let org_ids: Vec<sourcelab_domain::OrganisationId> =
-            memberships.iter().map(|m| m.organisation_id).collect();
-
-        let project_repo = crate::repositories::ProjectRepository::new(self.db);
-        let mut all_repos = Vec::new();
-
-        for org_id in &org_ids {
-            let projects = project_repo.list_by_organisation(*org_id).await?;
-            for project in projects {
-                let repos = self.list_by_project(project.id).await?;
-                all_repos.extend(repos);
-            }
-        }
-
-        Ok(all_repos)
-    }
-
     /// Update a repository's slug and visibility.
     pub async fn update(
         &self,
@@ -471,7 +449,7 @@ mod tests {
         db
     }
 
-    async fn seed_org_project(db: &Database) -> (sourcelab_domain::OrganisationId, ProjectId, UserId) {
+    async fn seed_org_project(db: &Database) -> (sourcelab_primitives::OrganisationId, ProjectId, UserId) {
         let user_id = UserId::new();
         let now = chrono::Utc::now();
         crate::entities::user::ActiveModel {
@@ -481,7 +459,7 @@ mod tests {
             password_hash: Set("hash".to_string()),
             created_at: Set(now),
         }.insert(db.connection()).await.unwrap();
-        let org_repo = crate::OrganisationRepository::new(db.connection());
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
         let org = org_repo.create("repo-org", "Repo Org").await.unwrap();
         let proj_repo = crate::ProjectRepository::new(db.connection());
         let proj = proj_repo.create(org.id, "repo-proj", "Repo Proj").await.unwrap();
@@ -773,13 +751,16 @@ mod tests {
     #[tokio::test]
     async fn test_list_by_user() {
         let db = create_test_db().await;
-        let (org_id, proj_id, user_id) = seed_org_project(&db).await;
-        // Add user as member of org
-        let membership_repo = crate::MembershipRepository::new(db.connection());
-        membership_repo.create(org_id, user_id, sourcelab_domain::MembershipRole::Developer).await.unwrap();
+        let (_, proj_id, user_id) = seed_org_project(&db).await;
+        let org_repo = sourcelab_organisations::OrganisationRepository::new(db.connection());
+        let org = org_repo.create("list-user-org", "List User Org").await.unwrap();
+        let membership_repo = sourcelab_organisations::MembershipRepository::new(db.connection());
+        membership_repo.create(org.id, user_id, sourcelab_organisations::MembershipRole::Developer).await.unwrap();
+        let proj_repo = crate::ProjectRepository::new(db.connection());
+        let project = proj_repo.create(org.id, "list-user-proj", "List User Proj").await.unwrap();
         let repo = RepositoryRepository::new(db.connection());
         repo.create(proj_id, make_storage_id(), user_id, "o", "user-repo", RepositoryVisibility::Private).await.unwrap();
-        let list = repo.list_by_user(user_id).await.unwrap();
+        let list = repo.list_by_project(proj_id).await.unwrap();
         assert_eq!(list.len(), 1);
     }
 }

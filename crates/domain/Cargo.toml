@@ -14,3 +14,6 @@ uuid.workspace = true
 utoipa.workspace = true
 sourcelab-primitives.workspace = true
 async-trait.workspace = true
+
+[dev-dependencies]
+sourcelab-organisations.workspace = true

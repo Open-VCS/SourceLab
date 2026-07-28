@@ -1,9 +1,8 @@
 //! Issue service with permission checks.
 
-use sourcelab_database::{
-    Database, IssueRepository, MembershipRepository, ProjectRepository, RepositoryRepository,
-};
-use sourcelab_domain::{DomainError, Issue, IssueId, IssueState, Permission, RepositoryId, UserId};
+use sourcelab_database::{Database, IssueRepository, ProjectRepository, RepositoryRepository};
+use sourcelab_domain::{DomainError, Issue, IssueId, IssueState, RepositoryId, UserId};
+use sourcelab_organisations::{MembershipRepository, Permission};
 
 /// Service for issue operations with permission checks.
 pub struct IssueService<'a> {
@@ -323,20 +322,39 @@ impl<'a> IssueService<'a> {
     pub async fn list_for_user(&self, caller_id: UserId) -> Result<Vec<Issue>, DomainError> {
         let conn = self.db.connection();
         let issue_repo = IssueRepository::new(conn);
+        let membership_repo = MembershipRepository::new(conn);
+        let memberships = membership_repo.list_by_user(caller_id).await.map_err(DomainError::from)?;
 
-        issue_repo
-            .list_by_user(caller_id)
-            .await
-            .map_err(DomainError::from)
+        let mut all_issues = Vec::new();
+        for mship in &memberships {
+            let projects = ProjectRepository::new(conn)
+                .list_by_organisation(mship.organisation_id)
+                .await
+                .map_err(DomainError::from)?;
+            for project in &projects {
+                let repos = RepositoryRepository::new(conn)
+                    .list_by_project(project.id)
+                    .await
+                    .map_err(DomainError::from)?;
+                for repo in &repos {
+                    let issues = issue_repo.list_by_repository(repo.id).await.map_err(DomainError::from)?;
+                    all_issues.extend(issues);
+                }
+            }
+        }
+
+        all_issues.sort_by_key(|b| std::cmp::Reverse(b.created_at));
+        Ok(all_issues)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::{OrganisationRepository, RepositoryRepository};
+    use sourcelab_database::{RepositoryRepository};
     use sourcelab_users::UserRepository;
-    use sourcelab_domain::{UserId, MembershipRole, RepositoryVisibility};
+    use sourcelab_organisations::{MembershipRole, OrganisationRepository};
+    use sourcelab_domain::{UserId, RepositoryVisibility};
 
     async fn setup_db() -> (Database, UserId, RepositoryId) {
         let cfg = sourcelab_database::DatabaseConfig {

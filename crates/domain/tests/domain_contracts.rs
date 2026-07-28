@@ -1,9 +1,10 @@
 use chrono::Utc;
 use sourcelab_domain::{
-    CollaboratorRole, IssueState, LoreIntegrationError, MembershipRole, Permission,
-    RepositoryCollaborator, RepositoryCollaboratorId, RepositoryId, RepositoryPath,
+    CollaboratorRole, IssueState, LoreIntegrationError, RepositoryCollaborator,
+    RepositoryCollaboratorId, RepositoryId, RepositoryPath,
     RepositoryProvisioningState, RepositoryVisibility, UserId,
 };
+use sourcelab_organisations::{MembershipRole, Permission};
 
 #[test]
 fn role_policy_when_role_is_checked_is_exhaustive() {

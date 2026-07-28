@@ -103,7 +103,7 @@ mod openapi;
         sourcelab_server::handlers::membership::AddMembershipRequest,
         sourcelab_server::handlers::membership::UpdateMembershipRequest,
         sourcelab_server::handlers::membership::MembershipResponse,
-        sourcelab_domain::MembershipRole,
+        sourcelab_organisations::MembershipRole,
         sourcelab_server::handlers::project::CreateProjectRequest,
         sourcelab_server::handlers::project::UpdateProjectRequest,
         sourcelab_server::handlers::project::ProjectResponse,
@@ -135,7 +135,7 @@ mod openapi;
         sourcelab_domain::access::CollaboratorRole,
         sourcelab_server::services::PermissionCheckResult,
         sourcelab_server::handlers::repository::PermissionQuery,
-        sourcelab_domain::access::Permission,
+        sourcelab_organisations::Permission,
     )),
     tags(
         (name = "auth", description = "Authentication endpoints"),
