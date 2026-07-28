@@ -5942,6 +5942,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "sourcelab-repositories"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "sea-orm",
+ "sea-query",
+ "serde",
+ "sourcelab-database",
+ "sourcelab-domain",
+ "sourcelab-migration",
+ "sourcelab-organisations",
+ "sourcelab-primitives",
+ "sourcelab-users",
+ "thiserror 2.0.19",
+ "tokio",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "sourcelab-server"
 version = "0.1.0"
 dependencies = [

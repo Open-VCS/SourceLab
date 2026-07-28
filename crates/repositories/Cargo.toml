@@ -1,0 +1,26 @@
+[package]
+name = "sourcelab-repositories"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+sea-query.workspace = true
+utoipa.workspace = true
+sourcelab-primitives.workspace = true
+sourcelab-database.workspace = true
+sourcelab-domain.workspace = true
+sourcelab-organisations.workspace = true
+sourcelab-users.workspace = true
+sea-orm.workspace = true
+serde.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+
+[dev-dependencies]
+sourcelab-migration.workspace = true
+tokio.workspace = true
