@@ -181,21 +181,36 @@ mod tests {
 
     #[test]
     fn test_from_env_with_defaults() {
-        let original_bind = std::env::var("SOURCELAB_API_BIND").ok();
-        let original_url = std::env::var("SOURCELAB_PUBLIC_URL").ok();
-        unsafe { std::env::remove_var("SOURCELAB_API_BIND"); }
-        unsafe { std::env::remove_var("SOURCELAB_PUBLIC_URL"); }
+        // Save all env vars that from_env() reads, then clear them
+        let saved_vars: [&str; 8] = [
+            "SOURCELAB_API_BIND",
+            "SOURCELAB_PUBLIC_URL",
+            "SOURCELAB_ALLOWED_ORIGINS",
+            "SOURCELAB_STATIC_ASSETS_PATH",
+            "SOURCELAB_LORE_JWT_SECRET",
+            "SOURCELAB_INTERNAL_API_KEY",
+            "SOURCELAB_LORE_PORT",
+            "SOURCELAB_LORE_DATA_ROOT",
+        ];
+        let saved: Vec<_> = saved_vars
+            .iter()
+            .map(|k| (*k, std::env::var(k).ok()))
+            .collect();
+        for (k, _) in &saved {
+            unsafe { std::env::remove_var(k); }
+        }
 
         let config = ServerConfig::from_env();
         assert_eq!(config.bind_address, "127.0.0.1:8080");
         assert_eq!(config.public_url, "http://localhost:8080");
         assert_eq!(config.lore_port, 41337);
         assert_eq!(config.lore_data_root, PathBuf::from("./.data/lore"));
-        if let Some(val) = original_bind {
-            unsafe { std::env::set_var("SOURCELAB_API_BIND", val); }
-        }
-        if let Some(val) = original_url {
-            unsafe { std::env::set_var("SOURCELAB_PUBLIC_URL", val); }
+
+        // Restore all saved vars
+        for (k, v) in &saved {
+            if let Some(val) = v {
+                unsafe { std::env::set_var(k, val); }
+            }
         }
     }
 
