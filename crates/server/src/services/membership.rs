@@ -328,7 +328,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_by_organisation_non_member() {
-        let (db, uid, oid) = setup_db().await;
+        let (db, _uid, oid) = setup_db().await;
         // Create a second user who is NOT a member
         let repo = sourcelab_database::UserRepository::new(db.connection());
         let u2 = repo.create("outsider", "out@test.com", "hash").await.unwrap();

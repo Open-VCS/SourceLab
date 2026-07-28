@@ -602,4 +602,28 @@ mod tests {
             assert!(!path.exists());
         }
     }
+
+    #[test]
+    fn storage_config_from_env_custom_values() {
+        unsafe {
+            std::env::set_var("SOURCELAB_REPOSITORY_ROOT", "/tmp/custom-repos");
+            std::env::set_var("SOURCELAB_ATTACHMENT_ROOT", "/tmp/custom-attachments");
+        }
+        let config = StorageConfig::from_env();
+        assert_eq!(config.repository_root, PathBuf::from("/tmp/custom-repos"));
+        assert_eq!(config.attachment_root, PathBuf::from("/tmp/custom-attachments"));
+        unsafe {
+            std::env::remove_var("SOURCELAB_REPOSITORY_ROOT");
+            std::env::remove_var("SOURCELAB_ATTACHMENT_ROOT");
+        }
+    }
+
+    #[test]
+    fn cleanup_rejects_empty_path() {
+        let tmp = TempDir::new("cln_empty");
+        let root = StorageRoot::new(tmp.path()).unwrap();
+        let result = root.cleanup(Path::new(""));
+        // Empty path should be rejected
+        assert!(result.is_err());
+    }
 }

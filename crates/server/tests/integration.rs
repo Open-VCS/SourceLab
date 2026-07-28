@@ -2112,4 +2112,67 @@ async fn test_public_repo_unauthenticated_access() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 }
+
+    // =============================================================
+    // Lore handler endpoint tests (adapter absent → 503)
+    // =============================================================
+
+    #[actix_web::test]
+    async fn test_lore_tree_no_adapter() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "lore-owner");
+        let req = auth_get("/api/v1/repos/00000000-0000-0000-0000-000000000001/tree", &owner.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 503);
+    }
+
+    #[actix_web::test]
+    async fn test_lore_file_no_adapter() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "lore-owner2");
+        let req = test::TestRequest::get()
+            .uri("/api/v1/repos/00000000-0000-0000-0000-000000000001/file?path=test.txt")
+            .cookie(Cookie::new("sourcelab_session", &owner.session))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 503);
+    }
+
+    #[actix_web::test]
+    async fn test_lore_readme_no_adapter() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "lore-owner3");
+        let req = auth_get("/api/v1/repos/00000000-0000-0000-0000-000000000001/readme", &owner.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 503);
+    }
+
+    #[actix_web::test]
+    async fn test_lore_history_no_adapter() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "lore-owner4");
+        let req = auth_get("/api/v1/repos/00000000-0000-0000-0000-000000000001/history", &owner.session).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 503);
+    }
+
+    #[actix_web::test]
+    async fn test_lore_commit_no_adapter() {
+        let (state, _db) = setup().await;
+        let app = test_app!(state).await;
+        let owner = register_test_user!(&app, "lore-owner5");
+        let req = test::TestRequest::post()
+            .uri("/api/v1/repos/00000000-0000-0000-0000-000000000001/commit")
+            .cookie(Cookie::new("sourcelab_session", &owner.session))
+            .insert_header(("X-CSRF-Token", owner.csrf.as_str()))
+            .insert_header(("Origin", "http://localhost:8080"))
+            .set_json(serde_json::json!({"message": "test", "files": []}))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 503);
+    }
 }
