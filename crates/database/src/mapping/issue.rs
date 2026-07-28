@@ -1,7 +1,8 @@
 //! Mapping between domain Issue and SeaORM issue entity.
 
 use chrono::Utc;
-use sourcelab_domain::{Issue, IssueId, IssueState, RepositoryId, UserId};
+use sourcelab_domain::{Issue, IssueState};
+use sourcelab_primitives::{IssueId, RepositoryId, UserId};
 
 use crate::entities::issue;
 

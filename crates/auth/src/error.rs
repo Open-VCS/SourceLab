@@ -43,7 +43,7 @@ pub enum AuthError {
     Internal(String),
 }
 
-impl From<AuthError> for sourcelab_domain::DomainError {
+impl From<AuthError> for sourcelab_primitives::DomainError {
     fn from(err: AuthError) -> Self {
         match err {
             AuthError::InvalidCredentials => Self::InvalidCredentials,
@@ -66,7 +66,7 @@ impl From<AuthError> for sourcelab_domain::DomainError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_domain::DomainError;
+    use sourcelab_primitives::DomainError;
 
     // ── AuthError → DomainError conversions ──
 

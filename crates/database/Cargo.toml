@@ -10,6 +10,7 @@ description = "SourceLab database layer with SeaORM"
 sourcelab-domain.workspace = true
 sourcelab-migration.workspace = true
 sourcelab-auth.workspace = true
+sourcelab-primitives.workspace = true
 
 sea-orm.workspace = true
 sea-orm-migration.workspace = true

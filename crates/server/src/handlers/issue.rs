@@ -81,7 +81,7 @@ impl From<Issue> for IssueResponse {
 pub async fn list_issues(
     state: web::Data<AppState>,
     path: web::Path<String>,
-    query: web::Query<sourcelab_domain::pagination::IssueFilterParams>,
+    query: web::Query<sourcelab_domain::IssueFilterParams>,
     req: actix_web::HttpRequest,
 ) -> Result<HttpResponse, AppError> {
     let caller_id = state.authorize_request(&req).await?;
@@ -112,7 +112,7 @@ pub async fn list_issues(
         .collect();
 
     let response =
-        sourcelab_domain::pagination::PaginatedResponse::new(items, total, page, per_page);
+        sourcelab_domain::PaginatedResponse::new(items, total, page, per_page);
     Ok(HttpResponse::Ok().json(response))
 }
 

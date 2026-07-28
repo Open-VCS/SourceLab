@@ -5803,7 +5803,7 @@ dependencies = [
  "rand 0.8.7",
  "serde",
  "serde_json",
- "sourcelab-domain",
+ "sourcelab-primitives",
  "thiserror 2.0.19",
  "time",
  "tokio",
@@ -5824,6 +5824,7 @@ dependencies = [
  "sourcelab-auth",
  "sourcelab-domain",
  "sourcelab-migration",
+ "sourcelab-primitives",
  "thiserror 2.0.19",
  "tokio",
  "tracing",
@@ -5837,6 +5838,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "serde",
+ "sourcelab-primitives",
  "thiserror 2.0.19",
  "utoipa",
  "uuid",
@@ -5904,6 +5906,17 @@ dependencies = [
  "sea-orm-migration",
  "sea-query",
  "tracing",
+]
+
+[[package]]
+name = "sourcelab-primitives"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "thiserror 2.0.19",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

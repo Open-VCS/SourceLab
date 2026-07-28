@@ -6,7 +6,8 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
     QueryOrder, Set,
 };
-use sourcelab_domain::{Session, SessionId, UserId};
+use sourcelab_domain::Session;
+use sourcelab_primitives::{SessionId, UserId};
 
 use crate::entities::session;
 use crate::error::{DbError, Result};

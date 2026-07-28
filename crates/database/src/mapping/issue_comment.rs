@@ -1,7 +1,8 @@
 //! Mapping between domain IssueComment and SeaORM issue_comment entity.
 
 use chrono::Utc;
-use sourcelab_domain::{CommentId, IssueComment, IssueId, UserId};
+use sourcelab_domain::IssueComment;
+use sourcelab_primitives::{CommentId, IssueId, UserId};
 
 use crate::entities::issue_comment;
 

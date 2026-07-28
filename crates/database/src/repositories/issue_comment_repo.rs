@@ -6,7 +6,8 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
     QueryOrder, Set,
 };
-use sourcelab_domain::{CommentId, IssueComment, IssueId, UserId};
+use sourcelab_domain::IssueComment;
+use sourcelab_primitives::{CommentId, IssueId, UserId};
 
 use crate::entities::issue_comment;
 use crate::error::{DbError, Result};

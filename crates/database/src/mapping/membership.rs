@@ -1,7 +1,8 @@
 //! Mapping between domain Membership and SeaORM membership entity.
 
 use chrono::Utc;
-use sourcelab_domain::{Membership, MembershipId, MembershipRole, OrganisationId, UserId};
+use sourcelab_domain::{Membership, MembershipRole};
+use sourcelab_primitives::{MembershipId, OrganisationId, UserId};
 
 use crate::entities::membership;
 
