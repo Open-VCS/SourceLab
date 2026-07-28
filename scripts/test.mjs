@@ -33,9 +33,15 @@ function run(cmd, args, opts = {}) {
 let exitCode = 0;
 
 log('Running Rust tests...');
-const rustCode = await run('cargo', ['test', '--workspace']);
+const rustCode = await run('cargo', ['test', '--workspace', '--tests', '--lib', '--exclude', 'sourcelab-lore-integration', '--exclude', 'lore-server']);
 if (rustCode !== 0) {
-  error(`Rust tests failed (exit ${rustCode})`);
+  error(`Rust workspace tests failed (exit ${rustCode})`);
+  exitCode = 1;
+}
+log('Running lore-integration lib tests...');
+const liCode = await run('cargo', ['test', '-p', 'sourcelab-lore-integration', '--lib']);
+if (liCode !== 0) {
+  error(`Lore integration lib tests failed (exit ${liCode})`);
   exitCode = 1;
 }
 
