@@ -5,7 +5,7 @@
 
 use actix_web::{HttpResponse, get, web};
 use serde::Serialize;
-use sourcelab_domain::{PullRequest, PullRequestState};
+use sourcelab_pull_requests::{PullRequest, PullRequestState};
 use utoipa::ToSchema;
 
 use crate::{error::AppError, services::PullRequestService, state::AppState};

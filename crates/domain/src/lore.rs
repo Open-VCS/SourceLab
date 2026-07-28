@@ -281,9 +281,9 @@ mod tests {
 
     #[test]
     fn lore_revision_id_valid_uuid() {
-        let uuid = uuid::Uuid::new_v4();
-        let id = LoreRevisionId::new(uuid.to_string());
-        assert_eq!(id.as_str(), uuid.to_string());
+        let uuid_str = "550e8400-e29b-41d4-a716-446655440000";
+        let id = LoreRevisionId::new(uuid_str.to_string());
+        assert_eq!(id.as_str(), uuid_str);
     }
 
     #[test]

@@ -1,8 +1,9 @@
 //! Pull request service with permission checks.
 
-use sourcelab_database::{Database, PullRequestRepository};
+use sourcelab_database::Database;
+use sourcelab_pull_requests::{PullRequest, PullRequestRepository};
 use sourcelab_repositories::RepositoryRepository;
-use sourcelab_domain::{DomainError, PullRequest, UserId};
+use sourcelab_domain::{DomainError, UserId};
 use sourcelab_organisations::MembershipRepository;
 
 /// Service for pull request operations.

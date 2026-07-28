@@ -9,13 +9,12 @@ description = "SourceLab domain types and traits"
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true
-chrono.workspace = true
-uuid.workspace = true
-utoipa.workspace = true
 sourcelab-primitives.workspace = true
-async-trait.workspace = true
 
 [dev-dependencies]
 sourcelab-organisations.workspace = true
 #JR
 sourcelab-repositories.workspace = true
+sourcelab-issues.workspace = true
+sourcelab-tokens.workspace = true
+chrono.workspace = true

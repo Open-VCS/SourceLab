@@ -16,7 +16,8 @@ use sourcelab_auth::{
     session::SessionConfig,
 };
 use sourcelab_users::UserRepository;
-use sourcelab_domain::{DomainError, LoreScopeSet};
+use sourcelab_domain::DomainError;
+use sourcelab_tokens::LoreScopeSet;
 use uuid::Uuid;
 
 use crate::{
@@ -144,7 +145,7 @@ pub async fn list_lore_tokens(
 ) -> Result<HttpResponse, AppError> {
     let user_id = state.authenticated_session(&req).await?;
     let repo =
-        sourcelab_database::repositories::LoreTokenRepository::new(state.database.connection());
+        sourcelab_tokens::LoreTokenRepository::new(state.database.connection());
     let tokens = repo
         .list_by_user(user_id)
         .await
@@ -252,7 +253,7 @@ pub async fn create_lore_token(
     );
 
     let repo =
-        sourcelab_database::repositories::LoreTokenRepository::new(state.database.connection());
+        sourcelab_tokens::LoreTokenRepository::new(state.database.connection());
     let lore_token = repo
         .create(user_id, &name, &jti, scopes, expires_at)
         .await
@@ -302,7 +303,7 @@ pub async fn revoke_lore_token(
         .map_err(|_| DomainError::InvalidOperation("invalid token ID".to_string()))?;
 
     let repo =
-        sourcelab_database::repositories::LoreTokenRepository::new(state.database.connection());
+        sourcelab_tokens::LoreTokenRepository::new(state.database.connection());
     repo.revoke(token_id, user_id, Utc::now())
         .await
         .map_err(|e| DomainError::Internal(e.to_string()))?;

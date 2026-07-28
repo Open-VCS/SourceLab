@@ -10,13 +10,6 @@ pub mod connection;
 pub mod entities;
 pub mod error;
 pub mod health;
-pub mod mapping;
-pub mod repositories;
-
 pub use config::DatabaseConfig;
 pub use connection::Database;
 pub use error::{DbError, Result};
-pub use repositories::{
-    IssueCommentRepository, IssueRepository, LoreTokenRepository,
-    PullRequestRepository,
-};

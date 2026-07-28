@@ -4,7 +4,7 @@
 mod tests {
     use sea_orm::{ActiveModelTrait, ConnectionTrait};
     use sourcelab_database::{Database, DatabaseConfig};
-    use sourcelab_domain::UserId;
+    use sourcelab_primitives::UserId;
     use sourcelab_repositories::{CollaboratorRole, RepositoryProvisioningState, RepositoryVisibility};
     use sourcelab_organisations::MembershipRole;
 
@@ -158,15 +158,15 @@ mod tests {
             .unwrap();
         assert_eq!(membership.role, MembershipRole::Owner);
 
-        let issue_repo = sourcelab_database::IssueRepository::new(db.connection());
+        let issue_repo = sourcelab_issues::IssueRepository::new(db.connection());
         let issue = issue_repo
             .create(repo.id, user_id, "Test Issue", "Some body")
             .await
             .unwrap();
         assert_eq!(issue.title, "Test Issue");
-        assert_eq!(issue.state, sourcelab_domain::IssueState::Open);
+        assert_eq!(issue.state, sourcelab_issues::IssueState::Open);
 
-        let comment_repo = sourcelab_database::IssueCommentRepository::new(db.connection());
+        let comment_repo = sourcelab_issues::IssueCommentRepository::new(db.connection());
         let comment = comment_repo
             .create(issue.id, user_id, "A comment")
             .await

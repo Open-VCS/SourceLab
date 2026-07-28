@@ -1,8 +1,9 @@
 //! Issue comment service with permission checks.
 
-use sourcelab_database::{Database, IssueCommentRepository, IssueRepository};
+use sourcelab_database::Database;
+use sourcelab_issues::{IssueComment, IssueCommentRepository, IssueRepository};
 use sourcelab_repositories::{ProjectRepository, RepositoryRepository};
-use sourcelab_domain::{CommentId, DomainError, IssueComment, IssueId, UserId};
+use sourcelab_domain::{CommentId, DomainError, IssueId, UserId};
 use sourcelab_organisations::{MembershipRepository, Permission};
 
 /// Service for issue comment operations with permission checks.
@@ -324,7 +325,7 @@ impl<'a> CommentService<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sourcelab_database::IssueRepository;
+    use sourcelab_issues::IssueRepository;
     use sourcelab_repositories::{RepositoryRepository, RepositoryVisibility};
     use sourcelab_users::UserRepository;
     use sourcelab_organisations::{MembershipRole, OrganisationRepository};

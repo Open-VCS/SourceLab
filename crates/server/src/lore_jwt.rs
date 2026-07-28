@@ -54,6 +54,7 @@ pub fn mint(secret: &str, user_id: &str, username: &str, now: i64) -> String {
     encode_jwt(secret, &claims)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn mint_managed(
     secret: &str,
     user_id: &str,
@@ -226,7 +227,7 @@ fn sha256(input: &[u8]) -> [u8; 32] {
     let bit_length = (input.len() as u64) * 8;
     let mut padded = input.to_vec();
     padded.push(0x80);
-    while (padded.len() + 8) % 64 != 0 {
+    while !(padded.len() + 8).is_multiple_of(64) {
         padded.push(0);
     }
     padded.extend_from_slice(&bit_length.to_be_bytes());

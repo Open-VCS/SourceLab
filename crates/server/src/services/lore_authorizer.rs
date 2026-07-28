@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::Utc;
-use sourcelab_database::{Database, LoreTokenRepository};
+use sourcelab_database::Database;
+use sourcelab_tokens::LoreTokenRepository;
 use sourcelab_repositories::{CollaboratorRole, RepositoryRepository};
 use sourcelab_domain::UserId;
 use sourcelab_lore_lib::{Authorize, LoreAuthorizer};

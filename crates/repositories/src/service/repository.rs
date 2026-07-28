@@ -214,11 +214,10 @@ impl<'a> RepositoryServiceImpl<'a> {
             if let Ok(Some(membership)) = membership_repo
                 .find_by_org_and_user(project.organisation_id, caller_id)
                 .await
+                && membership.role.allows(Permission::ViewRepository)
             {
-                if membership.role.allows(Permission::ViewRepository) {
-                    // Member with permission: return all repos.
-                    return Ok(repos);
-                }
+                // Member with permission: return all repos.
+                return Ok(repos);
             }
         }
 

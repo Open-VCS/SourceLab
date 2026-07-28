@@ -1,8 +1,9 @@
 //! Issue service with permission checks.
 
-use sourcelab_database::{Database, IssueRepository};
+use sourcelab_database::Database;
+use sourcelab_issues::{Issue, IssueRepository, IssueState};
 use sourcelab_repositories::{ProjectRepository, RepositoryRepository};
-use sourcelab_domain::{DomainError, Issue, IssueId, IssueState, RepositoryId, UserId};
+use sourcelab_domain::{DomainError, IssueId, RepositoryId, UserId};
 use sourcelab_organisations::{MembershipRepository, Permission};
 
 /// Service for issue operations with permission checks.

@@ -1,4 +1,4 @@
-use sourcelab_domain::{LoreScope, LoreScopeSet};
+use sourcelab_tokens::{LoreScope, LoreScopeSet};
 
 #[test]
 fn scopes_canonicalize_write_to_read_and_write() {

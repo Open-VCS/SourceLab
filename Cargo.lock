@@ -5823,6 +5823,7 @@ dependencies = [
  "serde_json",
  "sourcelab-auth",
  "sourcelab-domain",
+ "sourcelab-issues",
  "sourcelab-migration",
  "sourcelab-organisations",
  "sourcelab-primitives",
@@ -5837,15 +5838,14 @@ dependencies = [
 name = "sourcelab-domain"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "chrono",
  "serde",
+ "sourcelab-issues",
  "sourcelab-organisations",
  "sourcelab-primitives",
  "sourcelab-repositories",
+ "sourcelab-tokens",
  "thiserror 2.0.19",
- "utoipa",
- "uuid",
 ]
 
 [[package]]
@@ -6023,11 +6023,14 @@ dependencies = [
  "sourcelab-auth",
  "sourcelab-database",
  "sourcelab-domain",
+ "sourcelab-issues",
  "sourcelab-lore-integration",
  "sourcelab-lore-lib",
  "sourcelab-migration",
  "sourcelab-organisations",
+ "sourcelab-pull-requests",
  "sourcelab-repositories",
+ "sourcelab-tokens",
  "sourcelab-users",
  "tempfile",
  "thiserror 2.0.19",
