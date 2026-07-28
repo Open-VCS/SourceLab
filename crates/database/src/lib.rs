@@ -5,7 +5,6 @@
 //!
 //! Domain code must not depend on this crate's entity types.
 
-pub mod auth;
 pub mod config;
 pub mod connection;
 pub mod entities;
