@@ -31,20 +31,25 @@ Positional:
          (default: 24h)
 
 Options:
-  --target <dir>   Target directory to clean (default: ./target)
-  --dry-run        Show what would be removed without deleting anything
-  --help, -h       Show this help
+  --prune              Prune older duplicate incremental compilation
+                       folders in <target>/{debug,release}/incremental/,
+                       keeping only the newest per crate.
+  --dry-run            Show what would be removed without deleting anything
+  --help, -h           Show this help
 
 Examples:
   reclaim
   reclaim 30m
   reclaim 2h --dry-run
   reclaim 7d --target some/other/target
+  reclaim --prune
+  reclaim --prune --dry-run
 `;
 
 // --- arg parsing ---
 
 let dryRun = false;
+let doPrune = false;
 let ageRaw;
 let targetPath;
 
@@ -56,6 +61,8 @@ for (let i = 0; i < args.length; i++) {
     process.exit(0);
   } else if (arg === '--dry-run') {
     dryRun = true;
+  } else if (arg === '--prune') {
+    doPrune = true;
   } else if (arg === '--target') {
     targetPath = args[++i];
     if (!targetPath || targetPath.startsWith('--')) {
@@ -87,7 +94,7 @@ function parseAge(raw) {
   }
 }
 
-const ageHours = parseAge(ageRaw);
+const ageHours = parseAge(ageRaw ?? '24h');
 const ageMs = ageHours * 60 * 60 * 1000;
 
 function fmtAge() {
@@ -130,6 +137,47 @@ function rmFile(path, desc) {
   if (!dryRun) rmSync(path, { force: true });
 }
 
+function pruneIncremental() {
+  const bases = ['', 'llvm-cov-target'];
+  const profiles = ['debug', 'release'];
+
+  for (const base of bases) {
+    for (const profile of profiles) {
+      const dir = resolve(targetDir, base, profile, 'incremental');
+      if (!existsSync(dir)) continue;
+
+      const label = base ? `${base}/${profile}` : profile;
+      const entries = readdirSync(dir, { withFileTypes: true })
+        .filter(d => d.isDirectory() && d.name.includes('-'));
+
+      // Group by prefix (everything before the last `-`)
+      const groups = new Map();
+      for (const e of entries) {
+        const idx = e.name.lastIndexOf('-');
+        if (idx === -1) continue;
+        const prefix = e.name.slice(0, idx);
+        if (!groups.has(prefix)) groups.set(prefix, []);
+        groups.get(prefix).push({
+          name: e.name,
+          path: resolve(dir, e.name),
+          mtimeMs: statSync(resolve(dir, e.name)).mtimeMs,
+        });
+      }
+
+      for (const [, items] of groups) {
+        if (items.length < 2) continue;
+        items.sort((a, b) => b.mtimeMs - a.mtimeMs); // newest first
+        const keep = items[0];
+        for (let i = 1; i < items.length; i++) {
+          const action = dryRun ? 'would remove' : 'removing';
+          log(`${action} ${label}/incremental/${items[i].name} (older duplicate of ${keep.name})`);
+          if (!dryRun) rmSync(items[i].path, { recursive: true, force: true });
+        }
+      }
+    }
+  }
+}
+
 // --- main ---
 
 let exitCode = 0;
@@ -159,6 +207,9 @@ try {
   }
   if (profrawCount > 0) {
     log(`${dryRun ? 'would remove' : 'removed'} ${profrawCount} raw profiling data files`);
+  }
+  if (doPrune) {
+    pruneIncremental();
   }
 
   log(`done${dryRun ? ' (dry-run — nothing deleted)' : ' — cargo build will NOT recompile anything'}`);
