@@ -150,8 +150,9 @@ mod tests {
         assert!(config.static_assets_path.is_none());
         assert!(config.lore_jwt_verifier_secret.is_none());
         assert_eq!(config.internal_api_key, Some("test-internal-key".to_string()));
+        assert_eq!(config.lore_port, 41337);
+        assert_eq!(config.lore_data_root, PathBuf::from("./.data/lore"));
     }
-
     #[test]
     fn test_debug_redacts_secrets() {
         let config = ServerConfig::default();
@@ -188,7 +189,8 @@ mod tests {
         let config = ServerConfig::from_env();
         assert_eq!(config.bind_address, "127.0.0.1:8080");
         assert_eq!(config.public_url, "http://localhost:8080");
-
+        assert_eq!(config.lore_port, 41337);
+        assert_eq!(config.lore_data_root, PathBuf::from("./.data/lore"));
         if let Some(val) = original_bind {
             unsafe { std::env::set_var("SOURCELAB_API_BIND", val); }
         }
@@ -257,6 +259,8 @@ mod tests {
             std::env::set_var("SOURCELAB_STATIC_ASSETS_PATH", "/tmp/assets");
             std::env::set_var("SOURCELAB_LORE_JWT_SECRET", "my-test-secret");
             std::env::set_var("SOURCELAB_INTERNAL_API_KEY", "my-internal-key");
+            std::env::set_var("SOURCELAB_LORE_PORT", "51423");
+            std::env::set_var("SOURCELAB_LORE_DATA_ROOT", "/custom/lore/data");
         }
 
         let config = ServerConfig::from_env();
@@ -266,6 +270,8 @@ mod tests {
         assert_eq!(config.static_assets_path, Some("/tmp/assets".to_string()));
         assert_eq!(config.lore_jwt_secret, "my-test-secret");
         assert_eq!(config.internal_api_key, Some("my-internal-key".to_string()));
+        assert_eq!(config.lore_port, 51423);
+        assert_eq!(config.lore_data_root, PathBuf::from("/custom/lore/data"));
 
         // Clean up
         unsafe {
@@ -275,6 +281,8 @@ mod tests {
             std::env::remove_var("SOURCELAB_STATIC_ASSETS_PATH");
             std::env::remove_var("SOURCELAB_LORE_JWT_SECRET");
             std::env::remove_var("SOURCELAB_INTERNAL_API_KEY");
+            std::env::remove_var("SOURCELAB_LORE_PORT");
+            std::env::remove_var("SOURCELAB_LORE_DATA_ROOT");
         }
     }
 }
