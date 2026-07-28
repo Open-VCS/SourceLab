@@ -158,6 +158,6 @@ mod tests {
         pr_active.insert(db.connection()).await.unwrap();
         let pr_repo = PullRequestRepository::new(db.connection());
         let list = pr_repo.list_by_repository(r.id).await.unwrap();
-        assert!(list.len() >= 1);
+        assert!(!list.is_empty());
     }
 }

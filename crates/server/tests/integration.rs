@@ -10,10 +10,9 @@ mod tests {
     use std::sync::Arc;
 
     use actix_web::{App, cookie::Cookie, test, web};
-    use sourcelab_database::{Database, DatabaseConfig, RepositoryRepository};
-    use sourcelab_domain::{
-        LoreRepositoryId, ProjectId, RepositoryStorageId, RepositoryVisibility, UserId,
-    };
+    use sourcelab_database::{Database, DatabaseConfig};
+    use sourcelab_domain::{LoreRepositoryId, ProjectId, RepositoryStorageId, UserId};
+    use sourcelab_repositories::{Repository, RepositoryRepository, RepositoryVisibility};
     use sourcelab_server::{AppState, ServerConfig, routes};
 
     /// Authenticated credentials for a registered user.
@@ -62,7 +61,7 @@ mod tests {
         owner_id: UserId,
         owner: &str,
         slug: &str,
-    ) -> sourcelab_domain::Repository {
+    ) -> Repository {
         let conn = db.connection();
         let repo_repo = RepositoryRepository::new(conn);
         let storage_id = RepositoryStorageId::new();
@@ -1045,7 +1044,7 @@ mod tests {
         let created: serde_json::Value = test::read_body_json(resp).await;
         assert_eq!(created["user_id"], member.user_id);
         assert_eq!(created["role"], "read");
-        assert!(created["id"].as_str().unwrap().len() > 0);
+        assert!(!created["id"].as_str().unwrap().is_empty());
 
         // GET — should now have one collaborator
         let req = auth_get(&uri, &owner.session).to_request();

@@ -7,7 +7,6 @@ license.workspace = true
 description = "SourceLab database layer with SeaORM"
 
 [dependencies]
-sourcelab-domain.workspace = true
 sourcelab-migration.workspace = true
 sourcelab-auth.workspace = true
 sourcelab-primitives.workspace = true
@@ -30,3 +29,5 @@ tokio = { workspace = true, features = ["test-util", "macros"] }
 sourcelab-organisations.workspace = true
 #HT
 sourcelab-repositories.workspace = true
+sourcelab-domain.workspace = true
+sourcelab-issues.workspace = true

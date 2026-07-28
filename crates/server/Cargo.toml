@@ -21,6 +21,9 @@ sourcelab-users.workspace = true
 sourcelab-organisations.workspace = true
 #ZP
 sourcelab-repositories.workspace = true
+sourcelab-issues.workspace = true
+sourcelab-pull-requests.workspace = true
+sourcelab-tokens.workspace = true
 
 actix-web.workspace = true
 actix-files.workspace = true

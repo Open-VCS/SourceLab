@@ -4,8 +4,6 @@ use repository_access_support::fixture;
 use sourcelab_repositories::{CollaboratorRole, RepositoryRepository, RepositoryStorageId, RepositoryVisibility};
 use sourcelab_domain::DomainError;
 use sourcelab_server::services::RepositoryService;
-use sourcelab_domain::{CollaboratorRole, DomainError, RepositoryStorageId, RepositoryVisibility};
-use sourcelab_server::services::RepositoryService;
 
 #[actix_web::test]
 async fn repository_visibility_when_caller_has_owner_collaborator_or_org_access() {

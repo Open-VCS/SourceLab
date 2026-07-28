@@ -1,5 +1,6 @@
 use chrono::Utc;
-use sourcelab_domain::{IssueState, LoreIntegrationError, RepositoryCollaboratorId, RepositoryId, RepositoryPath, UserId};
+use sourcelab_domain::{LoreIntegrationError, RepositoryCollaboratorId, RepositoryId, RepositoryPath, UserId};
+use sourcelab_issues::IssueState;
     use sourcelab_repositories::{
     CollaboratorRole, Repository, RepositoryCollaborator, RepositoryProvisioningState,
     RepositoryVisibility,

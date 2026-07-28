@@ -1,10 +1,8 @@
-use sourcelab_database::{
-    Database, DatabaseConfig, MembershipRepository, OrganisationRepository, ProjectRepository,
-    RepositoryRepository, UserRepository,
-};
-use sourcelab_domain::{
-    CollaboratorRole, MembershipRole, Repository, RepositoryStorageId, RepositoryVisibility, UserId,
-};
+use sourcelab_database::{Database, DatabaseConfig};
+use sourcelab_organisations::{MembershipRepository, MembershipRole, OrganisationRepository};
+use sourcelab_repositories::{CollaboratorRole, ProjectRepository, Repository, RepositoryRepository, RepositoryStorageId, RepositoryVisibility};
+use sourcelab_users::UserRepository;
+use sourcelab_domain::UserId;
 
 pub struct Fixture {
     pub db: Database,
