@@ -172,25 +172,13 @@ function pruneIncremental() {
         if (!sub.isDirectory()) continue;
         const dir = resolve(profileDir, sub.name);
 
-        const entries = readdirSync(dir, { withFileTypes: true })
-          .filter(d => d.isDirectory() && d.name.includes('-'));
-        if (entries.length < 2) continue;
+        // Collect both directories and files matching prefix-hash pattern
+        const dirEnts = readdirSync(dir, { withFileTypes: true });
 
-        // Group by prefix (everything before the last `-`)
-        const groups = new Map();
-        for (const e of entries) {
-          const idx = e.name.lastIndexOf('-');
-          if (idx === -1) continue;
-          const prefix = e.name.slice(0, idx);
-          if (!groups.has(prefix)) groups.set(prefix, []);
-          groups.get(prefix).push({
-            name: e.name,
-            path: resolve(dir, e.name),
-            mtimeMs: statSync(resolve(dir, e.name)).mtimeMs,
-          });
-        }
-
-        for (const [, items] of groups) {
+        // --- Deduplicate directories (e.g. build/, incremental/) ---
+        const dirs = dirEnts.filter(d => d.isDirectory() && d.name.includes('-'));
+        const dirGroups = groupByPrefix(dirs, dir);
+        for (const [, items] of dirGroups) {
           if (items.length < 2) continue;
           items.sort((a, b) => b.mtimeMs - a.mtimeMs);
           const keep = items[0];
@@ -207,6 +195,50 @@ function pruneIncremental() {
             }
           }
         }
+
+        // --- Deduplicate files matching prefix-hash.ext (e.g. deps/) ---
+        const files = dirEnts
+          .filter(f => f.isFile())
+          .map(f => {
+            const name = f.name;
+            // Find the split between hash and extension
+            // name looks like: prefix-hash.ext  or  libprefix-hash.ext
+            const dashIdx = name.lastIndexOf('-');
+            if (dashIdx === -1) return null;
+            const dotIdx = name.indexOf('.', dashIdx);
+            if (dotIdx === -1) return null;
+            const prefix = name.slice(0, dashIdx);
+            const ext = name.slice(dotIdx); // includes the dot
+            return {
+              name,
+              path: resolve(dir, name),
+              mtimeMs: statSync(resolve(dir, name)).mtimeMs,
+              size: statSync(resolve(dir, name)).size,
+              groupKey: `${prefix}${ext}`,
+            };
+          })
+          .filter(Boolean);
+
+        const fileGroups = new Map();
+        for (const f of files) {
+          if (!fileGroups.has(f.groupKey)) fileGroups.set(f.groupKey, []);
+          fileGroups.get(f.groupKey).push(f);
+        }
+
+        for (const [, items] of fileGroups) {
+          if (items.length < 2) continue;
+          items.sort((a, b) => b.mtimeMs - a.mtimeMs);
+          const keep = items[0];
+          for (let i = 1; i < items.length; i++) {
+            const sz = items[i].size;
+            const action = dryRun ? 'would remove' : 'removing';
+            log(`${action} ${label}/${sub.name}/${items[i].name} (${fmtBytes(sz)}, older duplicate of ${keep.name})`);
+            if (!dryRun) {
+              rmSync(items[i].path, { force: true });
+            }
+            totalBytes += sz;
+          }
+        }
       }
     }
   }
@@ -214,6 +246,23 @@ function pruneIncremental() {
   if (totalBytes > 0) {
     log(`${dryRun ? 'would reclaim' : 'reclaimed'} ${fmtBytes(totalBytes)}`);
   }
+}
+
+/* Extract prefix-hash dirs/files from a list of directory entries */
+function groupByPrefix(entries, parentDir) {
+  const groups = new Map();
+  for (const e of entries) {
+    const dashIdx = e.name.lastIndexOf('-');
+    if (dashIdx === -1) continue;
+    const prefix = e.name.slice(0, dashIdx);
+    if (!groups.has(prefix)) groups.set(prefix, []);
+    groups.get(prefix).push({
+      name: e.name,
+      path: resolve(parentDir, e.name),
+      mtimeMs: statSync(resolve(parentDir, e.name)).mtimeMs,
+    });
+  }
+  return groups;
 }
 
 // --- main ---
