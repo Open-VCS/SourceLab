@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -591,6 +592,7 @@ impl LoreProtocolHost {
         authorizer: SharedAuthorizer,
         internal_api_key: Option<String>,
         internal_url: String,
+        data_root: &std::path::Path,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         lore_storage::assume_server_policies();
         lore_transport::grpc::set_user_agent("sourcelab-lore/0.1.0".to_string());
@@ -622,6 +624,20 @@ impl LoreProtocolHost {
                     internal_url,
                 );
 
+                // Generate persistent TLS cert for gRPC + QUIC.
+                let lore_cert_dir = data_root.join("tls");
+                std::fs::create_dir_all(&lore_cert_dir)?;
+                let cert_file = lore_cert_dir.join("server-cert.pem");
+                let key_file = lore_cert_dir.join("server-key.pem");
+                if !cert_file.exists() {
+                    let sans = vec![addr.ip().to_string(), "localhost".to_string()];
+                    let cert = lore_transport::tls::generate_self_signed(sans)?;
+                    std::fs::write(&cert_file, &cert.cert_pem)?;
+                    std::fs::write(&key_file, &cert.key_pem)?;
+                }
+
+                let grpc_tls_cert = cert_file.clone();
+                let grpc_tls_key = key_file.clone();
                 let grpc_immutable = immutable.clone();
                 let grpc_mutable = mutable.clone();
                 let grpc_handle = lore_base::runtime::runtime().spawn(LORE_CONTEXT.scope(
@@ -635,23 +651,13 @@ impl LoreProtocolHost {
                             .with_lock_store(None)
                             .with_notification(Arc::new(NotificationSender::default()), None)
                             .with_hook_dispatcher(Arc::new(HookDispatcher::empty()))
-                            .with_tls_config(None, None, None)
+                            .with_tls_config(Some(grpc_tls_cert), Some(grpc_tls_key), None)
                             .unwrap()
                             .with_admin_endpoints(HashMap::new(), Vec::new())
-                            .with_http2_config(
-                                None,
-                                None,
-                                Duration::from_secs(50),
-                                None,
-                                Default::default(),
-                                None,
-                            )
+                            .with_http2_config(None, None, Duration::from_secs(50), None, Default::default(), None)
                             .serve_with_layer(
                                 addr,
-                                async move {
-                                    let mut rx = shutdown_rx;
-                                    rx.changed().await.ok();
-                                },
+                                async move { let mut rx = shutdown_rx; rx.changed().await.ok(); },
                                 None,
                                 auth_layer,
                             )
@@ -662,15 +668,7 @@ impl LoreProtocolHost {
                     },
                 ));
 
-                // --- QUIC server ---
-                let cert =
-                    lore_transport::tls::generate_self_signed(vec!["sourcelab.local".to_string()])?;
-                let cert_dir = std::env::temp_dir().join("sourcelab-lore");
-                std::fs::create_dir_all(&cert_dir)?;
-                let cert_file = cert_dir.join("quic-cert.pem");
-                let key_file = cert_dir.join("quic-key.pem");
-                std::fs::write(&cert_file, &cert.cert_pem)?;
-                std::fs::write(&key_file, &cert.key_pem)?;
+
 
                 let factory = SourceLabQuicHandler::new(immutable.clone(), mutable.clone());
                 let quinn_config = QuinnConfigBuilder::default()
