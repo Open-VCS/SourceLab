@@ -48,6 +48,7 @@ impl<'a> LoreTokenRepository<'a> {
     pub async fn list_by_user(&self, user_id: UserId) -> Result<Vec<LoreToken>> {
         let models = lore_token::Entity::find()
             .filter(lore_token::Column::UserId.eq(user_id.as_str()))
+            .filter(lore_token::Column::RevokedAt.is_null())
             .order_by_desc(lore_token::Column::CreatedAt)
             .all(self.db)
             .await
@@ -186,6 +187,24 @@ mod tests {
         assert_eq!(list.len(), 0);
     }
 
+    #[tokio::test]
+    async fn test_list_by_user_excludes_revoked() {
+        let db = create_test_db().await;
+        let user_id = seed_user(&db).await;
+        let repo = LoreTokenRepository::new(db.connection());
+        repo.create(user_id, "token-a", "jti-a", make_scopes(), future_time()).await.unwrap();
+        repo.create(user_id, "token-b", "jti-b", make_scopes(), future_time()).await.unwrap();
+        let list_before = repo.list_by_user(user_id).await.unwrap();
+        assert_eq!(list_before.len(), 2, "both tokens visible before revoke");
+
+        // Revoke token-a
+        let token_a = list_before.into_iter().find(|t| t.jti == "jti-a").unwrap();
+        repo.revoke(token_a.id, user_id, Utc::now()).await.unwrap();
+
+        let list_after = repo.list_by_user(user_id).await.unwrap();
+        assert_eq!(list_after.len(), 1, "revoked token excluded");
+        assert_eq!(list_after[0].jti, "jti-b", "only non-revoked token remains");
+    }
     #[tokio::test]
     async fn test_find_active_by_jti() {
         let db = create_test_db().await;
