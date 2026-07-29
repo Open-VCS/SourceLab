@@ -41,6 +41,7 @@ const validManagedLoreTokenPayload = {
   token: 'sl-token-value',
   scopes: 'lore:read',
   expires_at: '2026-08-01T00:00:00Z',
+  remote_url: 'lore://localhost:41337',
 };
 
 // ---------------------------------------------------------------------------
@@ -288,6 +289,7 @@ describe('createLoreToken', () => {
     expect(result.name).toBe('my-token');
     expect(result.token).toBe('sl-token-value');
     expect(result.scopes).toBe('lore:read');
+    expect(result.remote_url).toBe('lore://localhost:41337');
   });
 
   it('sends X-CSRF-Token header when cookie exists', async () => {
@@ -552,6 +554,7 @@ describe('managedLoreTokenSchema', () => {
   it('parses a valid payload', () => {
     const result = managedLoreTokenSchema.parse(validManagedLoreTokenPayload);
     expect(result.token).toBe('sl-token-value');
+    expect(result.remote_url).toBe('lore://localhost:41337');
   });
 
   it('rejects payload with non-uuid id', () => {
@@ -572,6 +575,14 @@ describe('managedLoreTokenSchema', () => {
     ).toThrow();
   });
 
+  it('rejects payload with empty remote_url', () => {
+    expect(() =>
+      managedLoreTokenSchema.parse({
+        ...validManagedLoreTokenPayload,
+        remote_url: '',
+      }),
+    ).toThrow();
+  });
   it('rejects empty payload', () => {
     expect(() => managedLoreTokenSchema.parse({})).toThrow();
   });

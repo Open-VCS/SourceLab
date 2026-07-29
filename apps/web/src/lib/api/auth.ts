@@ -48,6 +48,7 @@ export const managedLoreTokenSchema = z.object({
   token: z.string().min(1),
   scopes: z.string().min(1),
   expires_at: z.string().min(1),
+  remote_url: z.string().min(1),
 });
 
 export type LoreTokenMetadata = z.infer<typeof loreTokenMetadataSchema>;
