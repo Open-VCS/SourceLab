@@ -26,6 +26,9 @@ let loaded = $state(false);
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let copied = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  let cmdCopied = $state(false);
+  let cmdCopyTimer: ReturnType<typeof setTimeout> | undefined;
 
   const loadTokens = async (): Promise<void> => {
     loading = true;
@@ -81,6 +84,22 @@ let loaded = $state(false);
     } catch {
       copied = false;
       error = 'Unable to copy the token. Select it and copy manually.';
+    }
+  };
+
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  const copyCommand = async (): Promise<void> => {
+    if (!tokenData || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(`lore auth login --token-type lore --token ${tokenData.token}`);
+      cmdCopied = true;
+      if (cmdCopyTimer) clearTimeout(cmdCopyTimer);
+      cmdCopyTimer = setTimeout(() => {
+        cmdCopied = false;
+      }, 2400);
+    } catch {
+      cmdCopied = false;
+      error = 'Unable to copy the command. Select it and copy manually.';
     }
   };
 
@@ -147,7 +166,10 @@ let loaded = $state(false);
         <div class="token-reveal" aria-live="polite">
           <strong>Token created — copy it now. It will not be shown again.</strong>
           <textarea id="lore-token" class="token-value" readonly rows="3" value={tokenData.token}></textarea>
-          <button class="primary-button" type="button" onclick={copyToken}>{copied ? 'Copied' : 'Copy token'}</button>
+          <div class="token-actions">
+            <button class="primary-button" type="button" onclick={copyToken}>{copied ? 'Copied' : 'Copy token'}</button>
+            <button class="secondary-button" type="button" onclick={copyCommand}>{cmdCopied ? 'Copied' : 'Copy command'}</button>
+          </div>
         </div>
       {/if}
 
@@ -195,6 +217,7 @@ let loaded = $state(false);
   .expiration { margin: var(--space-4) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }
   .token-loading { padding: var(--space-5); border: 1px dashed var(--color-line-2); color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
   .token-reveal { display: grid; gap: var(--space-3); margin: var(--space-6) 0; padding: var(--space-4); border: 1px solid var(--color-signal-1); border-radius: var(--radius-control); }
+  .token-actions { display: flex; gap: var(--space-2); }
   .token-list { margin-top: var(--space-8); }
   .token-list h3 { margin: 0 0 var(--space-3); font: 600 var(--type-subheading) var(--font-ui); }
   .token-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--color-line-1); }
