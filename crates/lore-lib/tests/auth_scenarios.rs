@@ -22,6 +22,7 @@ use std::task::{Context, Poll};
 
 use http::Request;
 use http::Response;
+use uuid::Uuid;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use tonic::body::Body;
 use tower::Service;
@@ -35,10 +36,11 @@ use sourcelab_lore_lib::{Authorize, LoreAuthorizer, SourceLabAuthService};
 const JWT_SECRET: &str = "test-auth-scenario-secret-0000000";
 const USER_ALICE: &str = "alice-00000000-0000-0000-0000-000000000001";
 const USER_BOB: &str = "bob-00000000-0000-0000-0000-000000000002";
-const REPO_PUBLIC_ALICE: &str = "aaaaaaaa-0000-0000-0000-0000000000a1";
-const REPO_PRIVATE_ALICE: &str = "aaaaaaaa-0000-0000-0000-0000000000a2";
-const REPO_PRIVATE_BOB: &str = "bbbbbbbb-0000-0000-0000-0000000000b2";
-
+// Repo IDs in hex format (Context::to_string() uses hex::encode, no dashes).
+// These match 32-char hex encoded [u8; 16] UUIDs.
+const REPO_PUBLIC_ALICE: &str  = "aaaaaaaa0000000000000000000000a1";
+const REPO_PRIVATE_ALICE: &str = "aaaaaaaa0000000000000000000000a2";
+const REPO_PRIVATE_BOB: &str   = "bbbbbbbb0000000000000000000000b2";
 // ---------------------------------------------------------------------------
 // Mock authorizer — configurable scenario controller
 // ---------------------------------------------------------------------------
@@ -193,7 +195,6 @@ impl Service<http::Request<Body>> for MockInner {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
 fn empty() -> Body {
     Body::empty()
 }
@@ -228,11 +229,7 @@ fn grpc_status(resp: &http::Response<Body>) -> u32 {
         .unwrap_or(0)
 }
 
-/// Base64-encode a string for binary metadata headers.
-fn b64(s: &str) -> String {
-    use base64::Engine;
-    base64::engine::general_purpose::STANDARD.encode(s.as_bytes())
-}
+
 
 fn decode_base64url(value: &str) -> Result<Vec<u8>, ()> {
     fn digit(byte: u8) -> Result<u8, ()> {
@@ -273,8 +270,7 @@ fn make_service(
     )
 }
 
-/// Build a gRPC read request (e.g. BranchGet, GetObject) with optional Bearer
-/// token and repository ID in binary metadata.
+/// Build a gRPC read request with optional Bearer token and repository ID.
 fn read_request(
     uri: &str,
     token: Option<&str>,
@@ -285,12 +281,12 @@ fn read_request(
         builder = builder.header("authorization", format!("Bearer {token}"));
     }
     if let Some(repo_id) = repo_id {
-        builder = builder.header("urc-repository-id-bin", &b64(repo_id));
+        builder = builder.header("urc-repository-id-bin", &repo_id_bin(repo_id));
     }
     builder.body(empty()).expect("request should build")
 }
 
-/// Build a gRPC write request (e.g. BranchPush, PutObject).
+/// Build a gRPC write request with optional Bearer token and repository ID.
 fn write_request(
     uri: &str,
     token: Option<&str>,
@@ -301,9 +297,16 @@ fn write_request(
         builder = builder.header("authorization", format!("Bearer {token}"));
     }
     if let Some(repo_id) = repo_id {
-        builder = builder.header("urc-repository-id-bin", &b64(repo_id));
+        builder = builder.header("urc-repository-id-bin", &repo_id_bin(repo_id));
     }
     builder.body(empty()).expect("request should build")
+}
+
+/// Encode a UUID string as base64 raw bytes for a gRPC binary metadata header.
+fn repo_id_bin(repo_id: &str) -> String {
+    use base64::Engine;
+    let uuid = Uuid::parse_str(repo_id).expect("repo_id must be a valid UUID");
+    base64::engine::general_purpose::STANDARD.encode(uuid.as_bytes())
 }
 
 // ---------------------------------------------------------------------------
@@ -366,11 +369,7 @@ async fn scenario_2_owner_reads_own_private_repo() {
         .await
         .expect("service should respond");
 
-    assert!(
-        resp.status().is_success(),
-        "owner reading own private repo should succeed (status={})",
-        grpc_status(&resp),
-    );
+    assert_eq!(grpc_status(&resp), 0, "expected OK for owner reading own private repo");
     assert_eq!(
         count.load(Ordering::SeqCst),
         1,
@@ -404,11 +403,8 @@ async fn scenario_3_user_reads_others_public_repo() {
         .await
         .expect("service should respond");
 
-    assert!(
-        resp.status().is_success(),
-        "reading another's public repo should succeed (status={})",
-        grpc_status(&resp),
-    );
+    let status = grpc_status(&resp);
+    assert_eq!(status, 0, "expected OK for reading others' public repo, got status={status}");
     assert_eq!(
         count.load(Ordering::SeqCst),
         1,
@@ -472,11 +468,8 @@ async fn scenario_5_owner_writes_own_private_repo() {
         .await
         .expect("service should respond");
 
-    assert!(
-        resp.status().is_success(),
-        "owner writing own private repo should succeed (status={})",
-        grpc_status(&resp),
-    );
+    let status = grpc_status(&resp);
+    assert_eq!(status, 0, "expected OK for owner writing own private repo, got status={status}");
     assert_eq!(
         count.load(Ordering::SeqCst),
         1,
