@@ -230,9 +230,9 @@ async fn cmd_serve() -> Result<(), Box<dyn std::error::Error>> {
             Some(authorizer),
             server_config.internal_api_key.clone(),
             server_config.public_url.clone(),
+            &server_config.lore_data_root,
         )
         .await?;
-        info!("Lore protocol server listening on {addr}");
         Some(host)
     } else {
         None
