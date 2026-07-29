@@ -122,6 +122,8 @@ pub struct CreateLoreTokenResponse {
     pub scopes: String,
     /// Expiry timestamp (RFC3339).
     pub expires_at: String,
+    /// Lore protocol remote URL (hostname:port) for use with `lore auth login`.
+    pub remote_url: String,
 }
 
 // =============================================================
@@ -230,6 +232,8 @@ pub async fn create_lore_token(
     let expires_at = now + chrono::Duration::days(expires_in_days as i64);
     let jti = Uuid::new_v4().to_string();
 
+    let uses_tls = state.config.public_url.starts_with("https://");
+    let lore_scheme = if uses_tls { "lores" } else { "lore" };
     let hostname = state
         .config
         .public_url
@@ -267,6 +271,7 @@ pub async fn create_lore_token(
             token,
             scopes: lore_token.scopes.as_str().to_string(),
             expires_at: lore_token.expires_at.to_rfc3339(),
+            remote_url: format!("{}://{}:{}", lore_scheme, hostname, state.config.lore_port),
         }))
 }
 
@@ -1137,6 +1142,7 @@ mod tests {
         assert!(created["id"].is_string());
         assert!(created["token"].is_string(), "raw JWT must be returned");
         assert!(created["expires_at"].is_string());
+        assert_eq!(created["remote_url"], "lore://localhost:41337", "lore protocol remote URL must use lore:// scheme");
 
         // The JWT should be parseable
         let token_str = created["token"].as_str().unwrap();

@@ -191,6 +191,32 @@ describe('preferences page', () => {
     expect(view.getByRole('button', { name: 'Copy token' })).toBeTruthy();
   });
 
+  it('copies the lore CLI login command with remote URL', async () => {
+    const createdToken = {
+      ...token,
+      token: 'sl_secret_value',
+      remote_url: 'lore://myhost:41337',
+    };
+    listLoreTokens.mockResolvedValueOnce([]).mockResolvedValueOnce([token]);
+    createLoreToken.mockResolvedValue(createdToken);
+    const view = await loadPage();
+
+    await fireEvent.submit(
+      view.getByRole('button', { name: 'Regenerate token' }).closest('form')!
+    );
+    await view.findByDisplayValue('sl_secret_value');
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+
+    await fireEvent.click(
+      await view.findByRole('button', { name: 'Copy command' }),
+    );
+    expect(writeText).toHaveBeenCalledWith(
+      'lore auth login --token-type lore --token sl_secret_value lore://myhost:41337',
+    );
+  });
+
   it('shows create, revoke, and clipboard errors', async () => {
     listLoreTokens.mockResolvedValue([token]);
     createLoreToken.mockRejectedValue(new Error('create failed'));

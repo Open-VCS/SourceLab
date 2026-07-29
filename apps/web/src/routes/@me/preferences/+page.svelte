@@ -91,7 +91,7 @@ let loaded = $state(false);
   const copyCommand = async (): Promise<void> => {
     if (!tokenData || !navigator.clipboard) return;
     try {
-      await navigator.clipboard.writeText(`lore auth login --token-type lore --token ${tokenData.token}`);
+      await navigator.clipboard.writeText(`lore auth login --token-type lore --token ${tokenData.token} ${tokenData.remote_url}`);
       cmdCopied = true;
       if (cmdCopyTimer) clearTimeout(cmdCopyTimer);
       cmdCopyTimer = setTimeout(() => {
