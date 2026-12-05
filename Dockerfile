@@ -16,8 +16,9 @@ RUN go mod download
 COPY config ./config
 COPY cmd ./cmd
 COPY internal ./internal
-ARG TARGETARCH=amd64
-RUN GOOS=linux GOARCH="${TARGETARCH}" \
+ARG TARGETARCH
+RUN arch="${TARGETARCH:-$(go env GOARCH)}"; \
+    GOOS=linux GOARCH="$arch" \
     go build -trimpath -ldflags='-s -w' -o /out/sourcelab ./cmd/sourcelab
 
 # ---- Svelte static frontend ----------------------------------------------
@@ -34,14 +35,15 @@ RUN npm run build
 # verified by the SHA-256 digest of each GitHub release asset for every
 # supported target architecture.
 FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS lore-bin
-ARG TARGETARCH=amd64
+ARG TARGETARCH
 COPY config/lore.version /tmp/lore.version
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl tar \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eux; \
+    arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
     version="$(tr -d '[:space:]' < /tmp/lore.version)"; \
-    case "${TARGETARCH}" in \
+    case "${arch}" in \
         amd64) \
             cli_asset="lore-v${version}-x86_64-unknown-linux-gnu.tar.gz"; \
             cli_digest="5da5feb601b350b22e70cd3a97f5da27f70528817f363d83b2583386b2904d20"; \
@@ -55,7 +57,7 @@ RUN set -eux; \
             server_digest="d7220026bdc10df26e7bfa4fced60fb566913114b46d4da595d5f4ce6c3aabc4"; \
             ;; \
         *) \
-            echo "unsupported TARGETARCH '${TARGETARCH}': supported values are amd64 and arm64" >&2; \
+            echo "unsupported architecture '${arch}': supported values are amd64 and arm64" >&2; \
             exit 1; \
             ;; \
     esac; \
