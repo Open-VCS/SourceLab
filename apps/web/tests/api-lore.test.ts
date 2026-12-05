@@ -150,16 +150,19 @@ describe('historyResponseSchema', () => {
         { revision: 'def', summary: 'Second' },
       ],
       has_more: true,
+      total: 42,
     };
     const result = historyResponseSchema.parse(payload);
     expect(result.entries).toHaveLength(2);
     expect(result.has_more).toBe(true);
+    expect(result.total).toBe(42);
   });
 
   it('parses response with has_more false', () => {
     const payload: unknown = {
       entries: [{ revision: 'abc', summary: 'Only' }],
       has_more: false,
+      total: 1,
     };
     const result = historyResponseSchema.parse(payload);
     expect(result.has_more).toBe(false);
@@ -168,6 +171,15 @@ describe('historyResponseSchema', () => {
   it('rejects payload missing has_more', () => {
     const payload: unknown = {
       entries: [{ revision: 'abc', summary: 'Only' }],
+      total: 1,
+    };
+    expect(() => historyResponseSchema.parse(payload)).toThrow();
+  });
+
+  it('rejects payload missing total', () => {
+    const payload: unknown = {
+      entries: [{ revision: 'abc', summary: 'Only' }],
+      has_more: false,
     };
     expect(() => historyResponseSchema.parse(payload)).toThrow();
   });
@@ -450,6 +462,7 @@ describe('fetchHistory', () => {
         { revision: 'def', summary: 'Second commit' },
       ],
       has_more: false,
+      total: 2,
     };
     vi.stubGlobal(
       'fetch',
@@ -467,7 +480,7 @@ describe('fetchHistory', () => {
     const fetchMock = vi.fn(() =>
       Promise.resolve(
         new Response(
-          JSON.stringify({ entries: [], has_more: false }),
+          JSON.stringify({ entries: [], has_more: false, total: 0 }),
           { status: 200 },
         ),
       ),
@@ -485,7 +498,7 @@ describe('fetchHistory', () => {
     const fetchMock = vi.fn(() =>
       Promise.resolve(
         new Response(
-          JSON.stringify({ entries: [], has_more: false }),
+          JSON.stringify({ entries: [], has_more: false, total: 0 }),
           { status: 200 },
         ),
       ),

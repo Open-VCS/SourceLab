@@ -30,14 +30,16 @@ let repository = $state<{
   lore_remote_url: string | null;
   created_at: string;
 } | null>(null);
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let history = $state<HistoryEntry[]>([]);
+let historyTotal = $state(0);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let readme = $state<string | null>(null);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let contentWarning = $state<string | null>(null);
 
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-const commitCount = $derived(history.length);
+const commitCount = $derived(historyTotal);
 
 $effect(() => {
   if (authState.status === 'anonymous')
@@ -49,6 +51,7 @@ $effect(() => {
   loading = true;
   error = null;
   contentWarning = null;
+  historyTotal = 0;
 
   // Fetch repository metadata by owner and slug
   fetchRepositoryByOwnerAndSlug(username, reponame)
@@ -62,6 +65,7 @@ $effect(() => {
       const [historyResult, readmeResult] = await Promise.allSettled([
         fetchHistory(repoId, 10).then((r) => {
           history = r.entries;
+          historyTotal = r.total ?? r.entries.length;
         }),
         fetchReadme(repoId).then((r) => {
           readme = r.content;

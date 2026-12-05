@@ -152,6 +152,7 @@ describe('repository page', () => {
       vi.fn().mockResolvedValue({
         entries: [{ revision: 'abcdef1234567890', summary: 'Initial commit' }],
         has_more: false,
+        total: 12,
       }),
       vi
         .fn()
@@ -165,6 +166,7 @@ describe('repository page', () => {
     expect(await view.findByRole('heading', { name: 'README' })).toBeTruthy();
     expect(view.getByText('# Demo repository')).toBeTruthy();
     expect(await view.findByText('README.md')).toBeTruthy();
+    expect(await view.findByText('12 commits')).toBeTruthy();
     expect(view.getByRole('heading', { name: 'Recent History' })).toBeTruthy();
   });
 

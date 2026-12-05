@@ -70,6 +70,7 @@ const installAuthenticatedRepositoryRoutes = async (
             },
           ],
           has_more: false,
+          total: 1,
         }),
   );
   await page.route(`**/api/v1/repos/${repositoryId}/readme`, (route) =>

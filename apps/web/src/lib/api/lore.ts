@@ -34,6 +34,7 @@ export const historyEntrySchema = z.object({
 export const historyResponseSchema = z.object({
   entries: z.array(historyEntrySchema),
   has_more: z.boolean(),
+  total: z.number().int().nonnegative(),
 });
 
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;

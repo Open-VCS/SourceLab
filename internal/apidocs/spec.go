@@ -376,10 +376,11 @@ const openAPISpecJSON = `{
       },
       "HistoryResponse": {
         "type": "object",
-        "required": ["entries", "has_more"],
+        "required": ["entries", "has_more", "total"],
         "properties": {
           "entries": { "type": "array", "items": { "$ref": "#/components/schemas/HistoryEntry" } },
-          "has_more": { "type": "boolean" }
+          "has_more": { "type": "boolean" },
+          "total": { "type": "integer", "description": "Latest revision number on the branch." }
         }
       },
       "ReadmeResponse": {
