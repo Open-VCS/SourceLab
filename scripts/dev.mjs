@@ -154,9 +154,17 @@ if (!migrateResult.ok) {
 
 // Start backend
 log(`Starting SourceLab server on port ${API_PORT}...`);
+// A static-assets path from .env would serve a stale build instead of Vite.
+delete process.env.SOURCELAB_STATIC_ASSETS_PATH;
+delete process.env.SOURCELAB_WEB_DIR;
 serverProc = spawnDetached(BINARY, ['serve'], {
   SOURCELAB_API_BIND: `127.0.0.1:${API_PORT}`,
+  // The browser talks to Vite; Lore and native clients must reach the Go
+  // listener directly, so the issuer and auth endpoint stay on the API port.
   SOURCELAB_PUBLIC_URL: `http://127.0.0.1:${WEB_PORT}`,
+  SOURCELAB_LORE_AUTH_ISSUER: `http://127.0.0.1:${API_PORT}`,
+  SOURCELAB_LORE_AUTH_URL: `http://127.0.0.1:${API_PORT}`,
+  SOURCELAB_LORE_PUBLIC_URL: `lore://127.0.0.1:${process.env.SOURCELAB_LORE_PORT || '41337'}`,
 });
 
 // Wait for server readiness
