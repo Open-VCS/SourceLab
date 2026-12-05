@@ -79,6 +79,12 @@ Lore owns:
 
 Use SourceLab's database as the authority for grants. Upstream Lore v0.15.0 skips the permission callback when the token carries a `resources` claim, so SourceLab-issued native tokens must omit that claim.
 
+Native permission checks and `LookupUserPermissions` return only the
+intersection of the user's repository grants and the token's persisted scopes.
+A `lore:read` token cannot push, change branch protection, or delete a
+repository, even if the user owns it. `RebacApi` create and delete callbacks
+also require `lore:write`, which does not add any repository grants.
+
 Managed Lore defaults its auth URL to SourceLab's local HTTP listener. This
 keeps repository and permission callbacks off the reverse proxy without changing
 the public URL or JWT issuer. `SOURCELAB_LORE_AUTH_URL` can explicitly override

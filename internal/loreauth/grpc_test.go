@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -62,7 +63,7 @@ func newFixture(t *testing.T) *testFixture {
 	t.Helper()
 	now := time.Unix(1_800_000_000, 0).UTC()
 	store := &fakeTokenStore{records: map[string]PersistedToken{
-		"jti-1": persistedToken(now, "alice", "jti-1", "lore:read"),
+		"jti-1": persistedToken(now, "alice", "jti-1", ScopeRead),
 	}}
 	users := &fakeUsers{infos: map[string]UserInfo{
 		"alice": {UserID: "alice", DisplayName: "Alice"},
@@ -93,7 +94,15 @@ func newFixture(t *testing.T) *testFixture {
 
 func (f *testFixture) token(t *testing.T, expiresAt time.Time) string {
 	t.Helper()
-	identity := Identity{UserID: "alice", JTI: "jti-1", Scopes: "lore:read", ExpiresAt: expiresAt}
+	return f.tokenWithScopes(t, ScopeRead, expiresAt)
+}
+
+// tokenWithScopes signs a token whose scope claim is claimScopes. Online
+// authentication still takes the effective scope from the persisted row, so
+// tests can prove which source is authoritative.
+func (f *testFixture) tokenWithScopes(t *testing.T, claimScopes string, expiresAt time.Time) string {
+	t.Helper()
+	identity := Identity{UserID: "alice", JTI: "jti-1", Scopes: claimScopes, ExpiresAt: expiresAt}
 	token, err := f.service.tokens.Issue(identity, "Alice")
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
@@ -160,7 +169,7 @@ func TestHealthCheckGRPC(t *testing.T) {
 
 func TestExchangeExternalTokenSwapsLegacyToken(t *testing.T) {
 	fixture := newFixture(t)
-	legacy := signLegacy(t, legacyClaims(fixture.now, "alice", "jti-1", "lore:read"))
+	legacy := signLegacy(t, legacyClaims(fixture.now, "alice", "jti-1", ScopeRead))
 	request := appendProtoString(nil, 1, legacy)
 
 	_, payload := callGRPC(t, fixture.service, authServicePath+"ExchangeExternalTokenForUserToken", "", request)
@@ -202,12 +211,58 @@ func TestExchangeExternalTokenSwapsLegacyToken(t *testing.T) {
 	}
 }
 
-func TestCheckUserPermissionAllowedAndDenied(t *testing.T) {
+func TestCheckUserPermissionFiltersByTokenScope(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		scope  string
+		grants []string
+		want   []string
+	}{
+		{name: "read scope keeps read", scope: ScopeRead, grants: []string{"read", "write", "owner"}, want: []string{"read"}},
+		{name: "write scope keeps all", scope: ScopeReadWrite, grants: []string{"read", "write", "owner"}, want: []string{"read", "write", "owner"}},
+		{name: "read scope filters every non-read grant", scope: ScopeRead, grants: []string{"write"}, want: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			fixture.repos.permissions["alice"]["urc-abc"] = tc.grants
+			fixture.store.records["jti-1"] = persistedToken(fixture.now, "alice", "jti-1", tc.scope)
+			token := fixture.tokenWithScopes(t, tc.scope, fixture.now.Add(time.Hour))
+
+			request := appendProtoString(nil, 1, "urc-abc")
+			_, payload := callGRPC(t, fixture.service, authServicePath+"CheckUserPermission", token, request)
+			fields, err := decodeProto(payload)
+			if err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if tc.want == nil {
+				if len(protoStrings(fields, 1)) != 0 {
+					t.Fatal("fully filtered resource must be denied by omission")
+				}
+				return
+			}
+			permissionFields, present, err := protoMessage(fields, 1)
+			if err != nil || !present {
+				t.Fatalf("allowed permission missing: %v", err)
+			}
+			if got := protoString(permissionFields, 1); got != "urc-abc" {
+				t.Fatalf("allowed resource = %q", got)
+			}
+			if got := protoStrings(permissionFields, 2); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("allowed permissions = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestCheckUserPermissionUsesPersistedScope proves the persisted row, not the
+// signed scope claim, decides the effective scope: a token that claims write
+// but was persisted as read-only is still filtered to read.
+func TestCheckUserPermissionUsesPersistedScope(t *testing.T) {
 	fixture := newFixture(t)
-	token := fixture.token(t, fixture.now.Add(time.Hour))
+	fixture.repos.permissions["alice"]["urc-abc"] = []string{"read", "write"}
+	token := fixture.tokenWithScopes(t, ScopeReadWrite, fixture.now.Add(time.Hour))
 
 	request := appendProtoString(nil, 1, "urc-abc")
-	request = appendProtoString(request, 1, "urc-unknown")
 	_, payload := callGRPC(t, fixture.service, authServicePath+"CheckUserPermission", token, request)
 	fields, err := decodeProto(payload)
 	if err != nil {
@@ -217,12 +272,9 @@ func TestCheckUserPermissionAllowedAndDenied(t *testing.T) {
 	if err != nil || !present {
 		t.Fatalf("allowed permission missing: %v", err)
 	}
-	if got := protoString(permissionFields, 1); got != "urc-abc" {
-		t.Fatalf("allowed resource = %q", got)
-	}
-	permissions := protoStrings(permissionFields, 2)
-	if len(permissions) != 2 || permissions[0] != "read" || permissions[1] != "write" {
-		t.Fatalf("allowed permissions = %v", permissions)
+	want := []string{"read"}
+	if got := protoStrings(permissionFields, 2); !reflect.DeepEqual(got, want) {
+		t.Fatalf("persisted read scope permissions = %v, want %v", got, want)
 	}
 }
 
@@ -232,6 +284,29 @@ func TestCheckUserPermissionRequiresToken(t *testing.T) {
 	recorder, _ := callGRPC(t, fixture.service, authServicePath+"CheckUserPermission", "", request)
 	if status := grpcStatus(t, recorder); status != grpcUnauthenticated {
 		t.Fatalf("grpc status = %d, want %d", status, grpcUnauthenticated)
+	}
+}
+
+func TestEffectivePermissionsIntersectsScopeWithGrants(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		scopes string
+		grants []string
+		want   []string
+	}{
+		{name: "read scope drops write and owner", scopes: ScopeRead, grants: []string{"read", "write", "owner"}, want: []string{"read"}},
+		{name: "read scope drops grants without read", scopes: ScopeRead, grants: []string{"write", "owner"}, want: nil},
+		{name: "write scope preserves every grant", scopes: ScopeReadWrite, grants: []string{"read", "write", "owner"}, want: []string{"read", "write", "owner"}},
+		{name: "write scope preserves a read-only grant", scopes: ScopeReadWrite, grants: []string{"read"}, want: []string{"read"}},
+		{name: "write scope with no grants", scopes: ScopeReadWrite, grants: nil, want: nil},
+		{name: "unknown scope denies", scopes: "", grants: []string{"read", "write"}, want: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := effectivePermissions(Identity{Scopes: tc.scopes}, tc.grants)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("effectivePermissions(%q, %v) = %v, want %v", tc.scopes, tc.grants, got, tc.want)
+			}
+		})
 	}
 }
 
@@ -249,23 +324,46 @@ func TestCheckUserPermissionDeniesUnknownResource(t *testing.T) {
 	}
 }
 
-func TestLookupUserPermissions(t *testing.T) {
-	fixture := newFixture(t)
-	fixture.repos.grants = []ResourceGrant{{ResourceID: "urc-abc", Permissions: []string{"read"}}}
-	token := fixture.token(t, fixture.now.Add(time.Hour))
-	request := appendProtoString(nil, 1, "urc")
+func TestLookupUserPermissionsFiltersByTokenScope(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		scope  string
+		grants []string
+		want   []string
+	}{
+		{name: "read scope keeps read", scope: ScopeRead, grants: []string{"read", "write", "owner"}, want: []string{"read"}},
+		{name: "write scope keeps all", scope: ScopeReadWrite, grants: []string{"read", "write", "owner"}, want: []string{"read", "write", "owner"}},
+		{name: "read scope filters every non-read grant", scope: ScopeRead, grants: []string{"write"}, want: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newFixture(t)
+			fixture.repos.grants = []ResourceGrant{{ResourceID: "urc-abc", Permissions: tc.grants}}
+			fixture.store.records["jti-1"] = persistedToken(fixture.now, "alice", "jti-1", tc.scope)
+			token := fixture.tokenWithScopes(t, tc.scope, fixture.now.Add(time.Hour))
+			request := appendProtoString(nil, 1, "urc")
 
-	_, payload := callGRPC(t, fixture.service, authServicePath+"LookupUserPermissions", token, request)
-	fields, err := decodeProto(payload)
-	if err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	grantFields, present, err := protoMessage(fields, 1)
-	if err != nil || !present {
-		t.Fatalf("grant missing: %v", err)
-	}
-	if protoString(grantFields, 1) != "urc-abc" {
-		t.Fatalf("grant resource = %q", protoString(grantFields, 1))
+			_, payload := callGRPC(t, fixture.service, authServicePath+"LookupUserPermissions", token, request)
+			fields, err := decodeProto(payload)
+			if err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if tc.want == nil {
+				if len(protoStrings(fields, 1)) != 0 {
+					t.Fatal("fully filtered grant must be omitted")
+				}
+				return
+			}
+			grantFields, present, err := protoMessage(fields, 1)
+			if err != nil || !present {
+				t.Fatalf("grant missing: %v", err)
+			}
+			if got := protoString(grantFields, 1); got != "urc-abc" {
+				t.Fatalf("grant resource = %q", got)
+			}
+			if got := protoStrings(grantFields, 2); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("listed permissions = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -307,6 +405,13 @@ func TestRebacCreateAndDelete(t *testing.T) {
 	request := appendProtoString(nil, 1, "urc-abc")
 	request = appendProtoString(request, 2, "owner/repo")
 
+	for _, method := range []string{"CreateResource", "DeleteResource"} {
+		recorder, _ := callGRPC(t, fixture.service, rebacServicePath+method, token, request)
+		if status := grpcStatus(t, recorder); status != grpcPermissionDenied {
+			t.Fatalf("read-only %s status = %d, want permission denied", method, status)
+		}
+	}
+	fixture.store.records["jti-1"] = persistedToken(fixture.now, "alice", "jti-1", ScopeReadWrite)
 	for _, method := range []string{"CreateResource", "DeleteResource"} {
 		recorder, payload := callGRPC(t, fixture.service, rebacServicePath+method, token, request)
 		if status := grpcStatus(t, recorder); status != grpcOK {

@@ -118,7 +118,8 @@ func (s *Service) handleUrcAuth(ctx context.Context, r *http.Request, method str
 }
 
 func (s *Service) handleRebac(ctx context.Context, r *http.Request, method string, message []byte) ([]byte, error) {
-	if _, err := s.authenticateRequest(ctx, r); err != nil {
+	identity, err := s.authenticateRequest(ctx, r)
+	if err != nil {
 		return nil, err
 	}
 	fields, err := decodeProto(message)
@@ -131,6 +132,9 @@ func (s *Service) handleRebac(ctx context.Context, r *http.Request, method strin
 	}
 	switch method {
 	case "CreateResource", "DeleteResource":
+		if identity.Scopes != ScopeReadWrite {
+			return nil, rpcErrorf(grpcPermissionDenied, "repository mutation requires lore:write")
+		}
 		return nil, nil
 	default:
 		return nil, rpcErrorf(grpcUnimplemented, "unknown RebacApi method %q", method)
@@ -221,6 +225,7 @@ func (s *Service) handleCheckUserPermission(ctx context.Context, r *http.Request
 		if err != nil {
 			return nil, rpcErrorf(grpcInternal, "repository authorization failed")
 		}
+		permissions = effectivePermissions(identity, permissions)
 		if len(permissions) == 0 {
 			continue
 		}
@@ -250,7 +255,9 @@ func (s *Service) handleLookupUserPermissions(ctx context.Context, r *http.Reque
 	}
 	var response []byte
 	for _, grant := range grants {
-		response = appendProtoBytes(response, 1, encodeResourcePermission(grant.ResourceID, grant.Permissions))
+		if permissions := effectivePermissions(identity, grant.Permissions); len(permissions) != 0 {
+			response = appendProtoBytes(response, 1, encodeResourcePermission(grant.ResourceID, permissions))
+		}
 	}
 	if next != "" {
 		response = appendProtoString(response, 2, next)
@@ -272,7 +279,7 @@ func (s *Service) handleGetUserInfo(ctx context.Context, r *http.Request, messag
 		if _, err := resourcePrefixID(resourceID); err != nil {
 			return nil, rpcErrorf(grpcInvalidArgument, "invalid resource id")
 		}
-		if err := s.requireRead(ctx, identity.UserID, resourceID); err != nil {
+		if err := s.requireRead(ctx, identity, resourceID); err != nil {
 			return nil, err
 		}
 	}
@@ -308,7 +315,7 @@ func (s *Service) handleGetUserId(ctx context.Context, r *http.Request, message 
 		if _, err := resourcePrefixID(resourceID); err != nil {
 			return nil, rpcErrorf(grpcInvalidArgument, "invalid resource id")
 		}
-		if err := s.requireRead(ctx, identity.UserID, resourceID); err != nil {
+		if err := s.requireRead(ctx, identity, resourceID); err != nil {
 			return nil, err
 		}
 	}
@@ -345,12 +352,32 @@ func (s *Service) handleGetProviderUserID(ctx context.Context, r *http.Request, 
 	return response, nil
 }
 
-func (s *Service) requireRead(ctx context.Context, userID, resourceID string) error {
-	permissions, err := s.permissions(ctx, userID, resourceID)
+// effectivePermissions returns the Lore actions the caller may actually use:
+// the intersection of the repository grant with the token's persisted scope
+// set. A read-only scope can only ever preserve "read"; the full write scope
+// preserves the grant verbatim. For the write scope the returned slice aliases
+// permissions (it is borrowed, not copied), so callers must not mutate it. An
+// empty result means every grant was filtered out.
+func effectivePermissions(identity Identity, permissions []string) []string {
+	switch identity.Scopes {
+	case ScopeReadWrite:
+		return permissions
+	case ScopeRead:
+		for _, action := range permissions {
+			if action == "read" {
+				return []string{"read"}
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Service) requireRead(ctx context.Context, identity Identity, resourceID string) error {
+	permissions, err := s.permissions(ctx, identity.UserID, resourceID)
 	if err != nil {
 		return rpcErrorf(grpcInternal, "repository authorization failed")
 	}
-	for _, permission := range permissions {
+	for _, permission := range effectivePermissions(identity, permissions) {
 		if permission == "read" {
 			return nil
 		}
