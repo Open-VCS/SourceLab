@@ -289,7 +289,7 @@ func TestLoreTokenVerifierRejectsWrongSecretAndExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mint: %v", err)
 	}
-	if _, err := createLoreTokenRecord(t.Context(), s.db, userID, "active", "jti-active", "lore:read", now.Add(time.Hour)); err != nil {
+	if _, err := createLoreTokenRecord(t.Context(), mustGormDB(s.db), userID, "active", "jti-active", "lore:read", now.Add(time.Hour)); err != nil {
 		t.Fatalf("create record: %v", err)
 	}
 
@@ -312,6 +312,51 @@ func TestLoreTokenVerifierRejectsWrongSecretAndExpiry(t *testing.T) {
 
 	if _, err := (LoreTokenVerifier{Secret: s.cfg.loreJWTSecret}).Verify(t.Context(), token, "lore:read"); err == nil {
 		t.Fatal("nil DB should fail")
+	}
+}
+
+func TestLoreTokenVerifierBindsSubjectAndJTI(t *testing.T) {
+	s := newTestServer(t)
+	mux := newTestMux(s)
+	userA, _, _ := registerLoreUser(t, mux)
+
+	userB, err := s.createUser(t.Context(), "otheruser", "other@example.com", "hash")
+	if err != nil {
+		t.Fatalf("create second user: %v", err)
+	}
+
+	now := time.Now().UTC()
+	if _, err := createLoreTokenRecord(
+		t.Context(), s.orm, userB.id, "owned-by-b", "jti-b", "lore:read", now.Add(time.Hour),
+	); err != nil {
+		t.Fatalf("create record for second user: %v", err)
+	}
+
+	// A correctly signed token for user A must not be accepted against user B's
+	// persisted JTI.
+	forgedSubject, err := mintManagedLoreToken(
+		s.cfg.loreJWTSecret, userA, "loreuser", "jti-b", "lore:read",
+		now, now.Add(time.Hour), "localhost",
+	)
+	if err != nil {
+		t.Fatalf("mint: %v", err)
+	}
+
+	verifier := LoreTokenVerifier{DB: s.db, Secret: s.cfg.loreJWTSecret, Now: func() time.Time { return now }}
+	if _, err := verifier.Verify(t.Context(), forgedSubject, "lore:read"); err == nil || err.Error() != "token subject mismatch" {
+		t.Fatalf("cross-subject verification error = %v", err)
+	}
+
+	// The persisted owner still verifies with its own subject.
+	owned, err := mintManagedLoreToken(
+		s.cfg.loreJWTSecret, userB.id, "otheruser", "jti-b", "lore:read",
+		now, now.Add(time.Hour), "localhost",
+	)
+	if err != nil {
+		t.Fatalf("mint owned: %v", err)
+	}
+	if got, err := verifier.Verify(t.Context(), owned, "lore:read"); err != nil || got != userB.id {
+		t.Fatalf("owned token verification = %q, %v", got, err)
 	}
 }
 

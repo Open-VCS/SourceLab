@@ -19,11 +19,13 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	glebarezsqlite "github.com/glebarez/sqlite"
 	"github.com/go-sql-driver/mysql"
@@ -132,6 +134,39 @@ func OpenGORM(ctx context.Context, databaseURL string) (*gorm.DB, error) {
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: initialize gorm %s: %w", dialect, err)
+	}
+	return gormDB, nil
+}
+
+// OpenGORMFromDB binds GORM to an existing *sql.DB without reopening the pool.
+// It is the transitional helper for packages that still receive a *sql.DB from
+// Open: the dialect is recovered from pools opened by this package, and drivers
+// this package does not own (such as test handles) fall back to SQLite. Callers
+// can migrate incrementally without threading a second database handle through
+// their public API.
+func OpenGORMFromDB(db *sql.DB) (*gorm.DB, error) {
+	if db == nil {
+		return nil, errors.New("store: nil database handle")
+	}
+	dialect, ok := DialectOf(db)
+	if !ok {
+		dialect = DialectSQLite
+	}
+	gormDB, err := gorm.Open(dialectorFor(dialect, db), &gorm.Config{
+		DisableForeignKeyConstraintWhenMigrating: true,
+		TranslateError:                           true,
+		Logger: logger.New(
+			log.New(os.Stdout, "\r\n", log.LstdFlags),
+			logger.Config{
+				SlowThreshold:             200 * time.Millisecond,
+				LogLevel:                  logger.Warn,
+				IgnoreRecordNotFoundError: true,
+				Colorful:                  false,
+			},
+		),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: initialize gorm %s from existing handle: %w", dialect, err)
 	}
 	return gormDB, nil
 }

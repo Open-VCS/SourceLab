@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 )
 
@@ -288,6 +289,27 @@ func (s *Server) markProvisioning(ctx context.Context, id, from string) error {
 	}
 	if affected == 0 {
 		return &apiError{status: 409, message: "stale provisioning state"}
+	}
+	return nil
+}
+
+// setPendingLoreID records the immutable Lore identity before provisioning
+// touches the daemon. Callers retry with this value, which stock Lore treats
+// idempotently.
+func (s *Server) setPendingLoreID(ctx context.Context, id, loreID string) error {
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE repositories SET lore_repository_id = ?
+		 WHERE id = ? AND (lore_repository_id IS NULL OR lore_repository_id = '')`,
+		loreID, id)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return &apiError{status: http.StatusConflict, message: "repository identity is already set"}
 	}
 	return nil
 }

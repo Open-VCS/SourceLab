@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 var errLoreTokenNotFound = errors.New("Lore token not found")
@@ -27,7 +28,7 @@ type loreTokenRecord struct {
 // createLoreTokenRecord persists token metadata without retaining the raw JWT.
 func createLoreTokenRecord(
 	ctx context.Context,
-	db *sql.DB,
+	db *gorm.DB,
 	userID, name, jti, scopes string,
 	expiresAt time.Time,
 ) (loreTokenRecord, error) {
@@ -41,95 +42,81 @@ func createLoreTokenRecord(
 		createdAt: now,
 		expiresAt: expiresAt.UTC(),
 	}
-	if _, err := db.ExecContext(ctx,
-		`INSERT INTO lore_tokens
-			(id, user_id, name, jti, scopes, created_at, expires_at, revoked_at, last_used_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
-		record.id,
-		record.userID,
-		record.name,
-		record.jti,
-		record.scopes,
-		formatDBTime(record.createdAt),
-		formatDBTime(record.expiresAt),
-	); err != nil {
+	row := loreTokenRow{
+		ID:        record.id,
+		UserID:    record.userID,
+		Name:      record.name,
+		JTI:       record.jti,
+		Scopes:    record.scopes,
+		CreatedAt: formatDBTime(record.createdAt),
+		ExpiresAt: formatDBTime(record.expiresAt),
+	}
+	if err := db.WithContext(ctx).Create(&row).Error; err != nil {
 		return loreTokenRecord{}, err
 	}
 	return record, nil
 }
 
 // listLoreTokenRecords lists a user's non-revoked token metadata, newest first.
-func listLoreTokenRecords(ctx context.Context, db *sql.DB, userID string) ([]loreTokenRecord, error) {
-	rows, err := db.QueryContext(ctx,
-		`SELECT id, user_id, name, jti, scopes, created_at, expires_at, revoked_at, last_used_at
-		 FROM lore_tokens
-		 WHERE user_id = ? AND revoked_at IS NULL
-		 ORDER BY created_at DESC`,
-		userID,
-	)
-	if err != nil {
+func listLoreTokenRecords(ctx context.Context, db *gorm.DB, userID string) ([]loreTokenRecord, error) {
+	var rows []loreTokenRow
+	if err := db.WithContext(ctx).
+		Where("user_id = ? AND revoked_at IS NULL", userID).
+		Order("created_at DESC").
+		Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
-	var records []loreTokenRecord
-	for rows.Next() {
-		record, err := scanLoreTokenRecord(rows)
+	records := make([]loreTokenRecord, 0, len(rows))
+	for _, row := range rows {
+		record, err := loreTokenRecordFromRow(row)
 		if err != nil {
 			return nil, err
 		}
 		records = append(records, record)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	return records, nil
 }
 
 // revokeLoreTokenRecord revokes an owned token. Repeated revocations succeed
 // without changing the original revocation timestamp.
-func revokeLoreTokenRecord(ctx context.Context, db *sql.DB, id, userID string, now time.Time) error {
-	var revokedAt dbNullTime
-	err := db.QueryRowContext(ctx,
-		`SELECT revoked_at FROM lore_tokens WHERE id = ? AND user_id = ? LIMIT 1`,
-		id,
-		userID,
-	).Scan(&revokedAt)
-	if errors.Is(err, sql.ErrNoRows) {
+func revokeLoreTokenRecord(ctx context.Context, db *gorm.DB, id, userID string, now time.Time) error {
+	var row loreTokenRow
+	err := db.WithContext(ctx).
+		Select("revoked_at").
+		Where("id = ? AND user_id = ?", id, userID).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return errLoreTokenNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if revokedAt.Valid {
+	if row.RevokedAt != nil {
 		return nil
 	}
 
-	_, err = db.ExecContext(ctx,
-		`UPDATE lore_tokens SET revoked_at = ?
-		 WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
-		formatDBTime(now),
-		id,
-		userID,
-	)
-	return err
+	return db.WithContext(ctx).
+		Model(&loreTokenRow{}).
+		Where("id = ? AND user_id = ? AND revoked_at IS NULL", id, userID).
+		Update("revoked_at", formatDBTime(now)).Error
 }
 
 // findActiveLoreTokenByJTI returns a persisted token that has neither been
 // revoked nor expired. Expiry is compared in Go because the timestamp text
 // column is not safely ordered for mixed fractional-second precision.
-func findActiveLoreTokenByJTI(ctx context.Context, db *sql.DB, jti string, now time.Time) (loreTokenRecord, bool, error) {
-	row := db.QueryRowContext(ctx,
-		`SELECT id, user_id, name, jti, scopes, created_at, expires_at, revoked_at, last_used_at
-		 FROM lore_tokens
-		 WHERE jti = ? AND revoked_at IS NULL
-		 LIMIT 1`,
-		jti,
-	)
-	record, err := scanLoreTokenRecord(row)
-	if errors.Is(err, sql.ErrNoRows) {
+func findActiveLoreTokenByJTI(ctx context.Context, db *gorm.DB, jti string, now time.Time) (loreTokenRecord, bool, error) {
+	var row loreTokenRow
+	err := db.WithContext(ctx).
+		Where("jti = ? AND revoked_at IS NULL", jti).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return loreTokenRecord{}, false, nil
 	}
+	if err != nil {
+		return loreTokenRecord{}, false, err
+	}
+	record, err := loreTokenRecordFromRow(row)
 	if err != nil {
 		return loreTokenRecord{}, false, err
 	}
@@ -156,6 +143,10 @@ func (v LoreTokenVerifier) Verify(ctx context.Context, token, requiredScope stri
 	if v.DB == nil {
 		return "", errors.New("token store unavailable")
 	}
+	orm, err := gormDBFromSQL(v.DB)
+	if err != nil {
+		return "", err
+	}
 	now := time.Now().UTC()
 	if v.Now != nil {
 		now = v.Now().UTC()
@@ -165,12 +156,17 @@ func (v LoreTokenVerifier) Verify(ctx context.Context, token, requiredScope stri
 	if err != nil {
 		return "", err
 	}
-	persisted, ok, err := findActiveLoreTokenByJTI(ctx, v.DB, claims.JTI, now)
+	persisted, ok, err := findActiveLoreTokenByJTI(ctx, orm, claims.JTI, now)
 	if err != nil {
 		return "", fmt.Errorf("token lookup failed: %w", err)
 	}
 	if !ok {
 		return "", errors.New("token revoked or expired")
+	}
+	// Bind the signed claims to the persisted record so a token cannot be
+	// accepted against another user's or another token's row.
+	if persisted.jti != claims.JTI || persisted.userID != claims.Subject {
+		return "", errors.New("token subject mismatch")
 	}
 	scopes, err := parseLoreScopeSet(persisted.scopes)
 	if err != nil {
@@ -182,62 +178,32 @@ func (v LoreTokenVerifier) Verify(ctx context.Context, token, requiredScope stri
 	return claims.Subject, nil
 }
 
-type scanner interface {
-	Scan(dest ...any) error
-}
-
-func scanLoreTokenRecord(row scanner) (loreTokenRecord, error) {
-	var (
-		record    loreTokenRecord
-		createdAt dbTime
-		expiresAt dbTime
-		revokedAt dbNullTime
-		lastUsed  dbNullTime
-	)
-	if err := row.Scan(
-		&record.id,
-		&record.userID,
-		&record.name,
-		&record.jti,
-		&record.scopes,
-		&createdAt,
-		&expiresAt,
-		&revokedAt,
-		&lastUsed,
-	); err != nil {
+func loreTokenRecordFromRow(row loreTokenRow) (loreTokenRecord, error) {
+	createdAt, err := parseStoredTime(row.CreatedAt)
+	if err != nil {
 		return loreTokenRecord{}, err
 	}
-	record.createdAt = createdAt.Time
-	record.expiresAt = expiresAt.Time
-	if revokedAt.Valid {
-		t := revokedAt.Time
-		record.revokedAt = &t
+	expiresAt, err := parseStoredTime(row.ExpiresAt)
+	if err != nil {
+		return loreTokenRecord{}, err
 	}
-	if lastUsed.Valid {
-		t := lastUsed.Time
-		record.lastUsedAt = &t
+	revokedAt, err := parseNullableStoredTime(row.RevokedAt)
+	if err != nil {
+		return loreTokenRecord{}, err
 	}
-	return record, nil
-}
-
-// dbNullTime scans nullable timestamps using the same timestamp shapes as
-// dbTime while preserving NULL as invalid.
-type dbNullTime struct {
-	Time  time.Time
-	Valid bool
-}
-
-func (d *dbNullTime) Scan(value any) error {
-	if value == nil {
-		d.Time = time.Time{}
-		d.Valid = false
-		return nil
+	lastUsedAt, err := parseNullableStoredTime(row.LastUsedAt)
+	if err != nil {
+		return loreTokenRecord{}, err
 	}
-	var parsed dbTime
-	if err := parsed.Scan(value); err != nil {
-		return err
-	}
-	d.Time = parsed.Time
-	d.Valid = true
-	return nil
+	return loreTokenRecord{
+		id:         row.ID,
+		userID:     row.UserID,
+		name:       row.Name,
+		jti:        row.JTI,
+		scopes:     row.Scopes,
+		createdAt:  createdAt,
+		expiresAt:  expiresAt,
+		revokedAt:  revokedAt,
+		lastUsedAt: lastUsedAt,
+	}, nil
 }

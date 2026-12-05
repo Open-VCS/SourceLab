@@ -2,13 +2,13 @@ package authapi
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type userRecord struct {
@@ -30,17 +30,16 @@ type sessionRecord struct {
 }
 
 func (s *server) emailExists(ctx context.Context, email string) (bool, error) {
-	return s.rowExists(ctx, `SELECT 1 FROM users WHERE email = ? LIMIT 1`, email)
+	return s.rowExists(ctx, "email = ?", email)
 }
 
 func (s *server) usernameExists(ctx context.Context, username string) (bool, error) {
-	return s.rowExists(ctx, `SELECT 1 FROM users WHERE username = ? LIMIT 1`, username)
+	return s.rowExists(ctx, "username = ?", username)
 }
 
-func (s *server) rowExists(ctx context.Context, query string, args ...any) (bool, error) {
-	var one int
-	err := s.db.QueryRowContext(ctx, query, args...).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
+func (s *server) rowExists(ctx context.Context, predicate string, arg any) (bool, error) {
+	err := s.orm.WithContext(ctx).Select("id").Where(predicate, arg).Take(&userRow{}).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, nil
 	}
 	if err != nil {
@@ -57,11 +56,14 @@ func (s *server) createUser(ctx context.Context, username, email, passwordHash s
 		passwordHash: passwordHash,
 		createdAt:    time.Now().UTC(),
 	}
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)`,
-		record.id, record.username, record.email, record.passwordHash, formatDBTime(record.createdAt),
-	)
-	if err != nil {
+	row := userRow{
+		ID:           record.id,
+		Username:     record.username,
+		Email:        record.email,
+		PasswordHash: record.passwordHash,
+		CreatedAt:    formatDBTime(record.createdAt),
+	}
+	if err := s.orm.WithContext(ctx).Create(&row).Error; err != nil {
 		if isUniqueViolation(err) {
 			return userRecord{}, errUserAlreadyExists()
 		}
@@ -71,93 +73,90 @@ func (s *server) createUser(ctx context.Context, username, email, passwordHash s
 }
 
 func (s *server) findUserByEmail(ctx context.Context, email string) (userRecord, error) {
-	return s.findUser(ctx, `WHERE email = ?`, email)
+	return s.findUser(ctx, "email = ?", email)
 }
 
 func (s *server) findUserByID(ctx context.Context, id string) (userRecord, error) {
-	return s.findUser(ctx, `WHERE id = ?`, id)
+	return s.findUser(ctx, "id = ?", id)
 }
 
 func (s *server) findUser(ctx context.Context, predicate string, arg any) (userRecord, error) {
-	var (
-		record    userRecord
-		createdAt dbTime
-	)
-	err := s.db.QueryRowContext(ctx,
-		`SELECT id, username, email, password_hash, created_at FROM users `+predicate+` LIMIT 1`,
-		arg,
-	).Scan(&record.id, &record.username, &record.email, &record.passwordHash, &createdAt)
-	if errors.Is(err, sql.ErrNoRows) {
+	var row userRow
+	err := s.orm.WithContext(ctx).Where(predicate, arg).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return userRecord{}, errInvalidCredentials()
 	}
 	if err != nil {
 		return userRecord{}, errInternal(err)
 	}
-	record.createdAt = createdAt.Time
-	return record, nil
+	createdAt, err := parseStoredTime(row.CreatedAt)
+	if err != nil {
+		return userRecord{}, errInternal(err)
+	}
+	return userRecord{
+		id:           row.ID,
+		username:     row.Username,
+		email:        row.Email,
+		passwordHash: row.PasswordHash,
+		createdAt:    createdAt,
+	}, nil
 }
 
 func (s *server) createSession(ctx context.Context, userID, session, csrf string, now time.Time) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO sessions (id, user_id, session_token, csrf_token, created_at, expires_at, last_rotated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		uuid.NewString(),
-		userID,
-		session,
-		csrf,
-		formatDBTime(now),
-		formatDBTime(now.Add(sessionDuration)),
-		formatDBTime(now),
-	)
-	if err != nil {
+	row := sessionRow{
+		ID:            uuid.NewString(),
+		UserID:        userID,
+		SessionToken:  session,
+		CSRFToken:     csrf,
+		CreatedAt:     formatDBTime(now),
+		ExpiresAt:     formatDBTime(now.Add(sessionDuration)),
+		LastRotatedAt: formatDBTime(now),
+	}
+	if err := s.orm.WithContext(ctx).Create(&row).Error; err != nil {
 		return errInternal(err)
 	}
 	return nil
 }
 
 func (s *server) findSessionByToken(ctx context.Context, token string) (sessionRecord, error) {
-	var (
-		record        sessionRecord
-		createdAt     dbTime
-		expiresAt     dbTime
-		lastRotatedAt dbTime
-	)
-	err := s.db.QueryRowContext(ctx,
-		`SELECT id, user_id, session_token, csrf_token, created_at, expires_at, last_rotated_at
-		 FROM sessions WHERE session_token = ? LIMIT 1`,
-		token,
-	).Scan(
-		&record.id,
-		&record.userID,
-		&record.sessionToken,
-		&record.csrfToken,
-		&createdAt,
-		&expiresAt,
-		&lastRotatedAt,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
+	var row sessionRow
+	err := s.orm.WithContext(ctx).Where("session_token = ?", token).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return sessionRecord{}, errAuthenticationRequired()
 	}
 	if err != nil {
 		return sessionRecord{}, errInternal(err)
 	}
-	record.createdAt = createdAt.Time
-	record.expiresAt = expiresAt.Time
-	record.lastRotatedAt = lastRotatedAt.Time
-	return record, nil
+	createdAt, err := parseStoredTime(row.CreatedAt)
+	if err != nil {
+		return sessionRecord{}, errInternal(err)
+	}
+	expiresAt, err := parseStoredTime(row.ExpiresAt)
+	if err != nil {
+		return sessionRecord{}, errInternal(err)
+	}
+	lastRotatedAt, err := parseStoredTime(row.LastRotatedAt)
+	if err != nil {
+		return sessionRecord{}, errInternal(err)
+	}
+	return sessionRecord{
+		id:            row.ID,
+		userID:        row.UserID,
+		sessionToken:  row.SessionToken,
+		csrfToken:     row.CSRFToken,
+		createdAt:     createdAt,
+		expiresAt:     expiresAt,
+		lastRotatedAt: lastRotatedAt,
+	}, nil
 }
 
 func (s *server) updateSessionTokens(ctx context.Context, id, session, csrf string, now time.Time) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE sessions
-		 SET session_token = ?, csrf_token = ?, expires_at = ?, last_rotated_at = ?
-		 WHERE id = ?`,
-		session,
-		csrf,
-		formatDBTime(now.Add(sessionDuration)),
-		formatDBTime(now),
-		id,
-	)
+	err := s.orm.WithContext(ctx).Model(&sessionRow{}).Where("id = ?", id).Updates(map[string]any{
+		"session_token":   session,
+		"csrf_token":      csrf,
+		"expires_at":      formatDBTime(now.Add(sessionDuration)),
+		"last_rotated_at": formatDBTime(now),
+	}).Error
 	if err != nil {
 		return errInternal(err)
 	}
@@ -165,15 +164,21 @@ func (s *server) updateSessionTokens(ctx context.Context, id, session, csrf stri
 }
 
 func (s *server) deleteSession(ctx context.Context, id string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE id = ?`, id); err != nil {
+	if err := s.orm.WithContext(ctx).Where("id = ?", id).Delete(&sessionRow{}).Error; err != nil {
 		return errInternal(err)
 	}
 	return nil
 }
 
 func isUniqueViolation(err error) bool {
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
 	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "unique constraint") || strings.Contains(message, "unique violation")
+	return strings.Contains(message, "unique constraint") ||
+		strings.Contains(message, "unique violation") ||
+		strings.Contains(message, "duplicate entry") ||
+		strings.Contains(message, "duplicate key")
 }
 
 func formatDBTime(t time.Time) string {

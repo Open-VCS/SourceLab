@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -559,4 +563,202 @@ func findLorePID(t *testing.T, marker string) int {
 	}
 	t.Fatalf("could not find loreserver child for %s", marker)
 	return 0
+}
+
+func TestOfficialNativeManagedTokenClonePushAndDeniedAccess(t *testing.T) {
+	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
+	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
+	if loreServer == "" || loreCLI == "" {
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+	}
+
+	const (
+		ownerID      = "11111111-1111-1111-1111-111111111111"
+		outsiderID   = "22222222-2222-2222-2222-222222222222"
+		loreID       = "0123456789abcdef0123456789abcdef"
+		legacySecret = "native-integration-secret"
+	)
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "sourcelab.db")
+	seedNativeFixtures(t, dbPath, ownerID, outsiderID, loreID)
+
+	lorePort := freePort(t)
+	healthPort := freePort(t)
+	t.Setenv("SOURCELAB_LORE_SERVER_BINARY", loreServer)
+	t.Setenv("SOURCELAB_LORE_DATA_ROOT", filepath.Join(root, "lore"))
+	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
+	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(lorePort))
+	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(healthPort))
+	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", "0.15.0")
+	t.Setenv("SOURCELAB_LORE_JWT_SECRET", legacySecret)
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	authURL := "http://" + listener.Addr().String()
+	cfg := loadConfig()
+	cfg.loreBinary = loreCLI
+	cfg.databaseURL = "sqlite://" + dbPath
+	cfg.bindAddress = listener.Addr().String()
+	cfg.publicURL = authURL
+	cfg.loreAudience = []string{"lore"}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		result <- serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: io.Discard, listener: listener})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-result:
+		case <-time.After(60 * time.Second):
+			t.Error("serve did not stop")
+		}
+	})
+	waitHTTPReady(t, authURL+"/ready")
+
+	remote := fmt.Sprintf("lore://127.0.0.1:%d/%s", lorePort, "native-e2e")
+	ownerHome := filepath.Join(root, "owner-home")
+	loginNative(t, loreCLI, root, ownerHome, authURL, remote,
+		managedLegacyToken(legacySecret, ownerID, "owner", "jti-owner"))
+	work := filepath.Join(root, "work")
+	if err := os.Mkdir(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustRunLore(t, loreCLI, work, ownerHome, "repository", "create", "--id", loreID, remote)
+	if err := os.WriteFile(filepath.Join(work, "README.md"), []byte("managed token push\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustRunLore(t, loreCLI, work, ownerHome, "--repository", work, "stage", "--scan", ".")
+	mustRunLore(t, loreCLI, work, ownerHome, "--repository", work, "commit", "initial")
+	mustRunLore(t, loreCLI, work, ownerHome, "--repository", work, "push")
+
+	clone := filepath.Join(root, "clone")
+	mustRunLore(t, loreCLI, root, ownerHome, "clone", remote, clone)
+	content, err := os.ReadFile(filepath.Join(clone, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != "managed token push\n" {
+		t.Fatalf("cloned content = %q", content)
+	}
+
+	outsiderHome := filepath.Join(root, "outsider-home")
+	loginNative(t, loreCLI, root, outsiderHome, authURL, remote,
+		managedLegacyToken(legacySecret, outsiderID, "outsider", "jti-outsider"))
+	output, err := runLoreCommand(loreCLI, root, outsiderHome, "clone", remote, filepath.Join(root, "denied"))
+	if err == nil {
+		t.Fatal("outsider clone unexpectedly succeeded")
+	}
+	lower := strings.ToLower(output)
+	if !strings.Contains(lower, "permission") && !strings.Contains(lower, "denied") &&
+		!strings.Contains(lower, "not allowed") && !strings.Contains(lower, "authorization") &&
+		!strings.Contains(lower, "not found") {
+		t.Fatalf("outsider clone failed without an authorization denial:\n%s", output)
+	}
+}
+
+func seedNativeFixtures(t *testing.T, databasePath, ownerID, outsiderID, loreID string) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := store.Open(ctx, "sqlite://"+databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := store.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	stamp := now.Format(time.RFC3339Nano)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("seed fixture: %v\n%s", err, query)
+		}
+	}
+	exec(`INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, '', ?)`,
+		ownerID, "owner", "owner@example.com", stamp)
+	exec(`INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, '', ?)`,
+		outsiderID, "outsider", "outsider@example.com", stamp)
+	exec(`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, ?, ?, ?)`,
+		"33333333-3333-3333-3333-333333333333", "org", "Org", stamp)
+	exec(`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`,
+		"44444444-4444-4444-4444-444444444444", "33333333-3333-3333-3333-333333333333", "project", "Project", stamp)
+	exec(`INSERT INTO repositories
+		(id, project_id, storage_id, owner_id, slug, visibility, lore_repository_id, lore_remote_name, provisioning_state, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+		"55555555-5555-5555-5555-555555555555", "44444444-4444-4444-4444-444444444444",
+		"66666666-6666-6666-6666-666666666666", ownerID, "native-e2e", "private",
+		loreID, "owner/native-e2e", stamp)
+	for _, token := range []struct {
+		id, user, jti string
+	}{{ownerID, ownerID, "jti-owner"}, {outsiderID, outsiderID, "jti-outsider"}} {
+		exec(`INSERT INTO lore_tokens (id, user_id, name, jti, scopes, created_at, expires_at, revoked_at, last_used_at)
+			VALUES (?, ?, ?, ?, 'lore:read lore:write', ?, ?, NULL, NULL)`,
+			token.id, token.user, token.jti+"-row", token.jti, stamp, now.Add(time.Hour).Format(time.RFC3339Nano))
+	}
+}
+
+func managedLegacyToken(secret, userID, username, jti string) string {
+	now := time.Now().UTC()
+	header := `{"alg":"HS256","typ":"JWT","kid":"sourcelab"}`
+	payload, _ := json.Marshal(map[string]any{
+		"sub": userID, "aud": []string{"lore"}, "iss": "sourcelab",
+		"iat": now.Unix(), "exp": now.Add(time.Hour).Unix(), "jti": jti,
+		"scope": "lore:read lore:write", "name": username,
+		"username": username, "preferred_username": username,
+	})
+	encode := base64.RawURLEncoding.EncodeToString
+	signingInput := encode([]byte(header)) + "." + encode(payload)
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(signingInput))
+	return signingInput + "." + encode(mac.Sum(nil))
+}
+
+func loginNative(t *testing.T, binary, dir, home, authURL, remote, token string) {
+	t.Helper()
+	mustRunLore(t, binary, dir, home, "auth", "login", remote,
+		"--token", token, "--token-type", "api-key",
+		"--auth-url", authURL, "--no-browser", "--non-interactive")
+}
+
+func mustRunLore(t *testing.T, binary, dir, home string, args ...string) {
+	t.Helper()
+	if output, err := runLoreCommand(binary, dir, home, args...); err != nil {
+		t.Fatalf("lore %s: %v\n%s", strings.Join(args, " "), err, output)
+	}
+}
+
+func runLoreCommand(binary, dir, home string, args ...string) (string, error) {
+	command := exec.Command(binary, args...)
+	command.Dir = dir
+	command.Env = append(os.Environ(),
+		"HOME="+home,
+		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
+		"XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
+	)
+	output, err := command.CombinedOutput()
+	return string(output), err
+}
+
+func waitHTTPReady(t *testing.T, endpoint string) {
+	t.Helper()
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		response, err := http.Get(endpoint)
+		if err == nil {
+			_ = response.Body.Close()
+			if response.StatusCode == http.StatusOK {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("service never became ready")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
