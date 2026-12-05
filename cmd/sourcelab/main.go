@@ -424,6 +424,12 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		state.shuttingDown.Store(true)
 		_ = shutdownHTTP(server)
 		<-serveErr
+		// A caller-initiated shutdown during startup is a clean stop, not a
+		// deployment failure. Readiness timeouts and real child failures still
+		// propagate because they do not wrap context.Canceled.
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
 		return err
 	}
 	fmt.Fprintf(opts.stderr, "sourcelab: lore %s ready at grpc/quic %s, auth %s\n",
