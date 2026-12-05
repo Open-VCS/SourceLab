@@ -6,71 +6,76 @@ Accepted
 
 ## Context
 
-SourceLab targets SQLite, PostgreSQL, MySQL, and MariaDB. The architecture requires portable schema definitions.
+SourceLab targets SQLite, PostgreSQL, MySQL, and MariaDB. The architecture requires schema creation that works on all four engines without maintaining separate schemas.
 
 ## Decision
 
-Use a single SeaORM migration crate with portable SeaQuery schema definitions:
+Use one additive GORM schema path with portable schema definitions:
 
-1. **Primary target**: SQLite for native development and lightweight hosting
-2. **Recommended for hosted**: PostgreSQL for multi-replica and high concurrency
-3. **Supported alternatives**: MySQL for existing MySQL ecosystem installations
-4. **MariaDB**: Only after its dedicated compatibility suite passes
+1. **Primary target**: SQLite for native development and lightweight hosting.
+2. **Recommended for hosted**: PostgreSQL for multi-replica and high concurrency.
+3. **Supported alternative**: MySQL for existing MySQL ecosystem installations.
+4. **MariaDB**: only after its dedicated compatibility suite passes.
 
-### Portable Schema Rules
+### Portable schema rules
 
 Prefer:
-- Application-generated UUIDs or similarly portable identifiers
-- UTC timestamps
-- Explicit unique constraints and foreign keys
-- Portable text, integer, boolean, binary, and timestamp columns
-- Normalised relational data where backend JSON behaviour would diverge
-- Explicit ordering for paginated queries
-- Transactions around multi-step state changes
+
+- application-generated UUIDs or similarly portable identifiers;
+- UTC timestamps;
+- explicit unique constraints and foreign keys;
+- portable text, integer, boolean, binary, and timestamp columns;
+- normalised relational data where backend JSON behaviour would diverge;
+- explicit ordering for paginated queries;
+- transactions around multi-step state changes.
 
 Avoid:
-- PostgreSQL-only array, enum, range, or partial-index behaviour
-- MySQL-specific unsigned semantics or implicit coercion
-- SQLite's permissive type affinity
-- Backend-generated identifiers with incompatible retrieval semantics
-- Unbounded text comparisons with backend-dependent collations
-- Raw SQL when SeaQuery can express the operation portably
-- Assumptions that DDL migrations are transactional on every backend
 
-### SQLite Requirements
+- PostgreSQL-only array, enum, range, or partial-index behaviour;
+- MySQL-specific unsigned semantics or implicit coercion;
+- SQLite's permissive type affinity;
+- backend-generated identifiers with incompatible retrieval semantics;
+- unbounded text comparisons with backend-dependent collations;
+- assumptions that schema changes are transactional on every backend.
 
-- `PRAGMA foreign_keys = ON`
-- WAL journal mode
-- Busy timeout (5000ms)
-- Bounded connection count
-- Single active instance per database file
-- Not supported for multi-replica deployments
+### SQLite requirements
 
-### Migration Testing
+- `PRAGMA foreign_keys = ON`;
+- WAL journal mode;
+- busy timeout;
+- bounded connection count;
+- single active instance per database file;
+- not supported for multi-replica deployments.
 
-Migrations must be tested from:
-- An empty SQLite database
-- An empty PostgreSQL database
-- An empty MySQL database
-- The previous supported schema version on each backend
+### Schema testing
+
+A fresh schema and representative metadata workflows must be tested against:
+
+- SQLite;
+- PostgreSQL;
+- MySQL;
+- each MariaDB release SourceLab claims to support.
 
 ## Consequences
 
 ### Positive
-- Single codebase for all supported backends
-- Clear testing requirements prevent untested claims
-- Portable schema ensures consistency
+
+- Single codebase for all supported backends.
+- Clear testing requirements prevent untested claims.
+- Portable schema keeps behaviour consistent.
 
 ### Negative
-- Cannot use backend-specific optimizations without explicit branching
-- Some operations may be less efficient on certain backends
+
+- Cannot use backend-specific optimisations without explicit branching.
+- Some operations may be less efficient on certain backends.
 
 ### Mitigations
-- Backend-specific branches are permitted inside the migration or database crate
-- Every supported backend must be explicitly covered with tests
+
+- Backend-specific branches are permitted inside the database layer.
+- Every supported backend must be explicitly covered with tests.
 
 ## References
 
-- `Docs/ARCHITECTURE.md` - "Database portability"
-- `Docs/TECHNICAL_OVERVIEW.md` - "Portable schema rules"
-- `Docs/DEPLOYMENT.md` - "SQLite mode"
+- `Docs/ARCHITECTURE.md` — "Persistence".
+- `Docs/TECHNICAL_OVERVIEW.md` — "Portable schema rules".
+- `Docs/DEPLOYMENT.md` — "SQLite mode".
