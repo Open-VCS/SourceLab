@@ -15,6 +15,7 @@ Open `http://localhost:8080`. Point `SOURCELAB_LORE_BIN` and `SOURCELAB_LORE_SER
 
 ## Deployment
 
+- Every push to the default branch (`Dev`) and every `v*` tag publishes a multi-architecture image (`linux/amd64`, `linux/arm64`) to `ghcr.io/open-vcs/sourcelab`.
 - Persistence uses GORM on SQLite, PostgreSQL, MySQL, or MariaDB via `SOURCELAB_DATABASE_URL`.
 - Lore runs as a supervised child process. Native clients clone and push to the published Lore endpoint, and SourceLab authorizes them against its own users and repository permissions.
 - The Lore signing key is created once at `SOURCELAB_LORE_SIGNING_KEY_FILE` (default `.data/lore-signing-key.pem`) and reused across restarts. Keep it with the database volume; if it is lost, run `lore auth clear` on clients and log in again.

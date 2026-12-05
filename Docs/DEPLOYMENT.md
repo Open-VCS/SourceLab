@@ -235,6 +235,12 @@ The final image should not include frontend development dependencies, the Go too
 
 `docker compose up --build` builds and starts this image.
 
+CI builds and publishes the same image for `linux/amd64` and `linux/arm64` to `ghcr.io/open-vcs/sourcelab` on pushes to the default branch and on `v*` tags. Pull the published image instead of building it locally:
+
+```bash
+docker pull ghcr.io/open-vcs/sourcelab:latest
+```
+
 ## Ports and routing
 
 Production SourceLab exposes:

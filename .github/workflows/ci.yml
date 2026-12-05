@@ -1,0 +1,176 @@
+name: CI
+
+on:
+  push:
+    branches: [Dev]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: Go build and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check formatting
+        run: |
+          files="$(gofmt -l cmd internal)"
+          if [ -n "$files" ]; then
+            printf 'unformatted Go files:\n%s\n' "$files"
+            exit 1
+          fi
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -count=1 ./...
+
+  web:
+    name: Frontend checks, tests, and browser smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Type check
+        run: npm run check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit and component tests
+        run: npm run test
+
+      - name: Build static assets
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Preview smoke tests
+        run: npx playwright test --project=preview --grep 'landing|production surface'
+
+  lore-integration:
+    name: Official Lore integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # Same version, assets, and digests as the Dockerfile. The runner is
+      # x86_64, so only the x86_64 release assets are required.
+      - name: Download official Lore v0.15.0 binaries
+        env:
+          LORE_VERSION: v0.15.0
+          LORE_CLI_ASSET: lore-v0.15.0-x86_64-unknown-linux-gnu.tar.gz
+          LORE_CLI_SHA256: 5da5feb601b350b22e70cd3a97f5da27f70528817f363d83b2583386b2904d20
+          LORE_SERVER_ASSET: loreserver-v0.15.0-x86_64-unknown-linux-gnu.tar.gz
+          LORE_SERVER_SHA256: 99e5ea68c9b555ab847d77e678faf3e9b4a57415f33547b3fa87393a0ae525ce
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/lore-bin"
+          mkdir -p "$bin"
+          base="https://github.com/EpicGames/lore/releases/download/${LORE_VERSION}"
+          curl -fsSLo "$RUNNER_TEMP/lore.tar.gz" "$base/${LORE_CLI_ASSET}"
+          curl -fsSLo "$RUNNER_TEMP/loreserver.tar.gz" "$base/${LORE_SERVER_ASSET}"
+          echo "${LORE_CLI_SHA256}  $RUNNER_TEMP/lore.tar.gz" | sha256sum -c -
+          echo "${LORE_SERVER_SHA256}  $RUNNER_TEMP/loreserver.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/lore.tar.gz" -C "$bin" ./lore
+          tar -xzf "$RUNNER_TEMP/loreserver.tar.gz" -C "$bin" ./loreserver
+          echo "$bin" >> "$GITHUB_PATH"
+
+      # Verifies the CLI version and runs the Lore CLI integration tests.
+      - name: Lore CLI integration tests
+        run: scripts/test-go-lore.sh
+
+      - name: Lore server and permission integration tests
+        env:
+          SOURCELAB_TEST_LORE: ${{ runner.temp }}/lore-bin/lore
+          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
+        run: go test -count=1 ./internal/loreserver ./internal/loreauth ./internal/repoapi
+
+  docker:
+    name: Build and publish multi-arch image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    needs: [go, web, lore-integration]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=short
+            type=raw,value=latest,enable=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Pull requests build both architectures as a Dockerfile cross-compile
+      # check but never push. Pushes to main and v* tags publish the image index.
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
