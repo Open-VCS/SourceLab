@@ -143,7 +143,7 @@ services:
       SOURCELAB_LORE_SERVER_BINARY: /usr/local/bin/loreserver
       SOURCELAB_LORE_BIN: /usr/local/bin/lore
     volumes:
-      - sourcelab_data:/data
+      - ./data:/data
     ports:
       - "8080:8080"
     healthcheck:
@@ -159,16 +159,13 @@ services:
       POSTGRES_USER: sourcelab
       POSTGRES_PASSWORD: change-me
     volumes:
-      - sourcelab_postgres:/var/lib/postgresql/data
+      - ./postgres-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sourcelab -d sourcelab"]
       interval: 10s
       timeout: 5s
       retries: 10
 
-volumes:
-  sourcelab_data:
-  sourcelab_postgres:
 ```
 
 This example intentionally has one SourceLab application service.

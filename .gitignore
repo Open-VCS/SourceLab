@@ -6,6 +6,8 @@
 /apps/web/build
 /apps/web/node_modules
 **/.data/
+/data/
+/postgres-data/
 .env
 .env.prod
 /apps/web/test-results

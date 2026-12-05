@@ -10,6 +10,8 @@ apps/web/test-results/
 
 # Skip local data
 **/.data/
+/data/
+/postgres-data/
 .env
 .env.local
 .env.prod
