@@ -1,0 +1,10 @@
+# Build override for local development and source deployments.
+#
+# The base docker-compose.yml uses the published image so a downloaded file
+# works without the source tree. Use both files when building this checkout:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
+services:
+  sourcelab:
+    build: .
+    image: sourcelab:local

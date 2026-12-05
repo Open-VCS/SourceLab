@@ -85,6 +85,7 @@ async function deploy() {
     'config',
     'Dockerfile',
     'docker-compose.yml',
+    'docker-compose.build.yml',
     '.env.prod',
     'cmd',
     'internal',
@@ -98,7 +99,10 @@ async function deploy() {
   await ssh('cd ' + remotePath + ' && cp .env.prod .env');
 
   log('Building Docker image and starting container...');
-  await ssh('cd ' + remotePath + ' && docker compose up -d --build');
+  await ssh(
+    'cd ' + remotePath +
+    ' && docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build'
+  );
 
   log('Deploy complete!');
 }
