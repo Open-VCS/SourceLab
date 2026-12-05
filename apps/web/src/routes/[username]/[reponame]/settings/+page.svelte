@@ -280,14 +280,18 @@
 
   const confirmTransfer = async (): Promise<void> => {
     if (actionBusy || !transferTarget) return;
+    const target = transferTarget;
     actionBusy = true;
     actionError = null;
     try {
-      await transferRepository(repositoryId, transferTarget.id);
-      await refreshSettings();
+      await transferRepository(repositoryId, target.id);
       dialog = null;
+      // The caller may no longer administer the repository, so navigate to the
+      // new owner's public route instead of re-reading admin-only settings.
       if (settings) {
-        await goto(`/${settings.owner.username}/${settings.repository.slug}/settings`);
+        await goto(`/${target.username}/${settings.repository.slug}`);
+      } else {
+        await goto('/dashboard');
       }
     } catch (cause: unknown) {
       actionError =
