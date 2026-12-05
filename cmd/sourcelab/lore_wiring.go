@@ -10,11 +10,36 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
 )
+
+// acceptedIssuers builds the `jwt_issuer` list Lore verifies against. The
+// internal discovery issuer comes first so Lore advertises and discovers OIDC
+// on the internal listener, while the signing issuer remains accepted so tokens
+// already issued under the public issuer keep working. Only the discovery
+// issuer is normalised; the signing issuer must match issued JWTs byte for
+// byte.
+func acceptedIssuers(discoveryIssuer, signingIssuer string) []string {
+	issuers := make([]string, 0, 2)
+	seen := make(map[string]struct{}, 2)
+	add := func(value string) {
+		if value == "" {
+			return
+		}
+		if _, duplicate := seen[value]; duplicate {
+			return
+		}
+		seen[value] = struct{}{}
+		issuers = append(issuers, value)
+	}
+	add(strings.TrimRight(strings.TrimSpace(discoveryIssuer), "/"))
+	add(strings.TrimSpace(signingIssuer))
+	return issuers
+}
 
 func newLegacySecret() (string, error) {
 	raw := make([]byte, 32)
@@ -30,7 +55,7 @@ func newLegacySecret() (string, error) {
 func supervisorConfig(
 	cfg config,
 	authService *loreauth.Service,
-	issuer, authURL, jwksURL string,
+	issuer, authURL, discoveryIssuer, jwksURL string,
 	stderr io.Writer,
 ) (loreserver.Config, error) {
 	loreConfig := loreserver.ConfigFromEnv()
@@ -41,10 +66,18 @@ func supervisorConfig(
 		loreConfig.DataRoot = cfg.loreDataRoot
 	}
 	loreConfig.Auth = loreserver.AuthConfig{
-		Issuer:       issuer,
+		Issuers:      acceptedIssuers(discoveryIssuer, issuer),
 		Audience:     append([]string(nil), cfg.loreAudience...),
 		JWKSEndpoint: jwksURL,
 		AuthURL:      authURL,
+		OIDC: &loreserver.OIDCConfig{
+			// Tier 1: no resource or scope template, so a native client keeps
+			// the token SourceLab issued instead of exchanging it. Preferred
+			// routes clients to the OIDC path rather than the loopback gRPC
+			// auth service, which stays available for server-side callbacks.
+			ClientID:  cfg.loreOIDCClientID,
+			Preferred: true,
+		},
 	}
 	loreConfig.ReadinessProbe = newAuthenticatedReadinessProbe(authService, issuer, cfg.loreAudience)
 	loreConfig.LogWriter = stderr

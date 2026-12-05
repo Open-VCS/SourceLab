@@ -3,6 +3,7 @@ package loreauth
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -52,8 +53,15 @@ func (s *Service) ServeDiscovery(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) issuerURL(r *http.Request) string {
-	if s.publicURL != "" {
-		return s.publicURL
+	// A configured issuer wins over the request so a forwarded or spoofed Host
+	// header cannot change what the discovery document advertises.
+	for _, candidate := range []string{s.discoveryIssuer, s.publicURL} {
+		if candidate = strings.TrimSpace(candidate); candidate != "" {
+			return candidate
+		}
+	}
+	if parsed, err := url.Parse(strings.TrimSpace(s.issuer)); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+		return s.issuer
 	}
 	scheme := "http"
 	if r.TLS != nil {

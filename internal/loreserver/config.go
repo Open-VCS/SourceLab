@@ -71,8 +71,13 @@ type OIDCConfig struct {
 // remains the issuer and permission authority; this package only renders the
 // configuration that makes the stock Lore server verify those decisions.
 type AuthConfig struct {
-	// Issuer is the JWT `iss` value Lore accepts. Required.
+	// Issuer is the JWT `iss` value Lore accepts. Required unless Issuers is set.
+	// When both are set, Issuers wins.
 	Issuer string
+	// Issuers is the accepted JWT `iss` list, for an issuer cutover. Lore resolves
+	// OIDC discovery and advertises the OIDC provider from the first entry, so the
+	// first entry must be a reachable issuer URL when OIDC is enabled.
+	Issuers []string
 	// Audience is the JWT `aud` value Lore accepts. Required.
 	Audience []string
 	// JWKSEndpoint overrides OIDC discovery for the signing keys.
@@ -104,6 +109,7 @@ type AuthConfig struct {
 // Configured reports whether any authentication setting was supplied.
 func (a AuthConfig) Configured() bool {
 	return strings.TrimSpace(a.Issuer) != "" ||
+		len(a.Issuers) > 0 ||
 		len(a.Audience) > 0 ||
 		strings.TrimSpace(a.JWKSEndpoint) != "" ||
 		strings.TrimSpace(a.AuthURL) != "" ||
@@ -111,12 +117,33 @@ func (a AuthConfig) Configured() bool {
 		a.OIDC != nil
 }
 
+// AcceptedIssuers returns the trimmed `jwt_issuer` list Lore should accept. A
+// configured list wins over the single Issuer field.
+func (a AuthConfig) AcceptedIssuers() []string {
+	source := a.Issuers
+	if len(source) == 0 && strings.TrimSpace(a.Issuer) != "" {
+		source = []string{a.Issuer}
+	}
+	issuers := make([]string, 0, len(source))
+	for _, issuer := range source {
+		if issuer = strings.TrimSpace(issuer); issuer != "" {
+			issuers = append(issuers, issuer)
+		}
+	}
+	return issuers
+}
+
+func isHTTPURL(value string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
+}
+
 func (a AuthConfig) validate() error {
 	if !a.Configured() {
 		return ErrPublicAuthRequired
 	}
-	a.Issuer = strings.TrimSpace(a.Issuer)
-	if a.Issuer == "" {
+	issuers := a.AcceptedIssuers()
+	if len(issuers) == 0 {
 		return fmt.Errorf("%w: jwt_issuer is required", ErrPublicAuthRequired)
 	}
 	if len(a.Audience) == 0 {
@@ -127,11 +154,13 @@ func (a AuthConfig) validate() error {
 			return fmt.Errorf("%w: jwt_audience entries must not be empty", ErrPublicAuthRequired)
 		}
 	}
-	if strings.TrimSpace(a.JWKSEndpoint) == "" {
-		parsed, err := url.Parse(a.Issuer)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return fmt.Errorf("%w: jwt_issuer must be an http(s) URL when no JWKS endpoint is set", ErrPublicAuthRequired)
-		}
+	if strings.TrimSpace(a.JWKSEndpoint) == "" && !isHTTPURL(issuers[0]) {
+		return fmt.Errorf("%w: jwt_issuer must be an http(s) URL when no JWKS endpoint is set", ErrPublicAuthRequired)
+	}
+	if a.OIDC != nil && !isHTTPURL(issuers[0]) {
+		// Lore advertises its OIDC provider as the first jwt_issuer entry and
+		// fetches that entry's discovery document, so it must be a URL.
+		return fmt.Errorf("%w: OIDC requires the first jwt_issuer entry to be the provider's issuer URL", ErrPublicAuthRequired)
 	}
 	if a.OIDC != nil && strings.TrimSpace(a.OIDC.ClientID) == "" {
 		return fmt.Errorf("%w: OIDC client_id is required when OIDC is enabled", ErrPublicAuthRequired)
