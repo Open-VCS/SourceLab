@@ -200,15 +200,12 @@ SOURCELAB_LORE_PORT=41337
 SOURCELAB_LORE_HEALTH_PORT=41339
 ```
 
-By default the child binds only to loopback. Exposing native Lore clients requires all of:
+The native binary binds only to loopback by default. The container image sets `SOURCELAB_LORE_BIND_HOST=0.0.0.0` so published container ports reach the child, while the stock Compose file publishes them on host loopback only. Serving native clients from other machines requires:
 
-- `SOURCELAB_LORE_BIND_HOST=0.0.0.0`;
-- an authenticated configuration through the `SOURCELAB_LORE_AUTH_*` values;
-- a matching published host, such as `SOURCELAB_LORE_PUBLISH_HOST=0.0.0.0`.
+- publishing the mappings on a non-loopback host address;
+- setting `SOURCELAB_PUBLIC_URL` and `SOURCELAB_LORE_PUBLIC_URL` to the externally reachable URLs.
 
-Without authentication the supervisor refuses a public bind (fail closed).
-
-SourceLab remains the token issuer and permission authority. Set:
+SourceLab remains the token issuer and permission authority and always configures Lore authentication, so the child never runs unauthenticated. The `SOURCELAB_LORE_AUTH_*` values are optional overrides:
 
 ```text
 SOURCELAB_LORE_AUTH_ISSUER
@@ -219,7 +216,7 @@ SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID
 SOURCELAB_LORE_AUTH_OIDC_RESOURCE_TEMPLATE
 ```
 
-These values are rendered into Lore's `[server.auth]` configuration. See `Docs/LORE_INTEGRATION.md`.
+The effective values are rendered into Lore's `[server.auth]` configuration. See `Docs/LORE_INTEGRATION.md`.
 
 ## Application image
 

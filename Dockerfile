@@ -83,17 +83,19 @@ COPY --from=lore-bin /out/lore /usr/local/bin/lore
 COPY --from=lore-bin /out/loreserver /usr/local/bin/loreserver
 
 # SQLite, Lore stores, and CLI repository data live under /data so one volume
-# persists both. Lore binds loopback by default; a public listener requires
-# explicit SOURCELAB_LORE_AUTH_* configuration and is validated at startup.
-# Set SOURCELAB_PUBLIC_URL at run time to the externally reachable URL.
+# persists both. The container defaults serve the UI and native Lore ports on
+# localhost; SourceLab always configures Lore authentication. Override the
+# public URLs and/or port mappings for a different hostname or exposure.
 ENV SOURCELAB_GO_ADDR=0.0.0.0:8080 \
+    SOURCELAB_PUBLIC_URL=http://localhost:8080 \
+    SOURCELAB_LORE_PUBLIC_URL=lore://localhost:41337 \
     SOURCELAB_LORE_BIN=/usr/local/bin/lore \
     SOURCELAB_LORE_SERVER_BINARY=/usr/local/bin/loreserver \
     SOURCELAB_DATABASE_URL="sqlite:///data/sourcelab.db?mode=rwc" \
     SOURCELAB_LORE_REPO_ROOT=/data/repos \
     SOURCELAB_LORE_DATA_ROOT=/data/lore \
     SOURCELAB_LORE_SIGNING_KEY_FILE=/data/lore-signing-key.pem \
-    SOURCELAB_LORE_BIND_HOST=127.0.0.1 \
+    SOURCELAB_LORE_BIND_HOST=0.0.0.0 \
     SOURCELAB_LORE_PORT=41337 \
     SOURCELAB_LORE_HEALTH_PORT=41339 \
     SOURCELAB_WEB_DIR=/opt/sourcelab/web
@@ -102,8 +104,8 @@ RUN mkdir -p /data/repos /data/lore
 VOLUME ["/data"]
 
 EXPOSE 8080
-# Native Lore clients use 41337 for gRPC (TCP) and QUIC (UDP). Publish these
-# only together with explicit authentication configuration.
+# Native Lore clients use 41337 for gRPC (TCP) and QUIC (UDP). SourceLab
+# configures the supervised server's authentication automatically.
 EXPOSE 41337/tcp 41337/udp 41339/tcp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=5 \
     CMD curl -fsS http://127.0.0.1:8080/health || exit 1

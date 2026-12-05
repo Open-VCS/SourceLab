@@ -2,22 +2,19 @@ services:
   sourcelab:
     image: ghcr.io/open-vcs/sourcelab:latest
     restart: unless-stopped
+    # No environment is required: the image supplies working defaults
+    # (http://localhost:8080, lore://localhost:41337, SQLite under /data, Lore
+    # on 41337). Add an environment: block only to change the public URL,
+    # database, or similar deployment settings.
     ports:
-      - "${SOURCELAB_PORT:-8080}:8080"
+      - "8080:8080"
       # Native Lore clients need the gRPC (TCP) and QUIC (UDP) port. These
-      # mappings are intentionally loopback-only on the host. To serve native
-      # clients, set SOURCELAB_LORE_BIND_HOST=0.0.0.0, provide every required
-      # SOURCELAB_LORE_AUTH_* value in .env, and set
-      # SOURCELAB_LORE_PUBLISH_HOST=0.0.0.0. Without authentication the
-      # supervisor refuses a public bind (fail closed).
-      - "${SOURCELAB_LORE_PUBLISH_HOST:-127.0.0.1}:${SOURCELAB_LORE_PORT:-41337}:41337/tcp"
-      - "${SOURCELAB_LORE_PUBLISH_HOST:-127.0.0.1}:${SOURCELAB_LORE_PORT:-41337}:41337/udp"
-    # Optional runtime configuration (public URL, Lore bind/port, auth) lives
-    # in .env; see .env.example in the repository for the supported variables.
-    # Compose also reads .env for the port interpolation above.
-    env_file:
-      - path: .env
-        required: false
+      # mappings are loopback-only by default. To serve native clients from
+      # other machines, change 127.0.0.1 to 0.0.0.0 (or remove it) and set
+      # SOURCELAB_LORE_PUBLIC_URL to the reachable lore:// endpoint. SourceLab
+      # configures Lore authentication automatically.
+      - "127.0.0.1:41337:41337/tcp"
+      - "127.0.0.1:41337:41337/udp"
     volumes:
       - sourcelab_data:/data
     healthcheck:
