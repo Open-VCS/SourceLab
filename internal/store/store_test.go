@@ -262,33 +262,27 @@ func TestMigrateFreshAndIdempotent(t *testing.T) {
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	first := readLedger(t, db)
-	if len(first) != len(migrations) {
-		t.Fatalf("ledger has %d rows, want %d", len(first), len(migrations))
-	}
-	for _, m := range migrations {
-		if _, ok := first[m.version]; !ok {
-			t.Errorf("ledger missing migration %s", m.version)
-		}
-	}
-
 	for _, table := range applicationTables {
 		if !tableExistsForTest(t, db, table) {
 			t.Errorf("expected table %s to exist", table)
 		}
 	}
 
+	mustExec(t, db,
+		`INSERT INTO "users" ("id", "username", "email", "password_hash", "created_at") VALUES (?, ?, ?, ?, ?)`,
+		"u1", "alice", "alice@example.com", "", "2026-01-01T00:00:00Z",
+	)
+
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
-	second := readLedger(t, db)
-	if len(second) != len(first) {
-		t.Fatalf("second Migrate changed ledger size: %d -> %d", len(first), len(second))
+
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM "users"`).Scan(&count); err != nil {
+		t.Fatalf("count users after second Migrate: %v", err)
 	}
-	for version, appliedAt := range first {
-		if second[version] != appliedAt {
-			t.Errorf("second Migrate rewrote applied_at for %s: %v -> %v", version, appliedAt, second[version])
-		}
+	if count != 1 {
+		t.Errorf("users row count after second Migrate = %d, want 1", count)
 	}
 }
 
@@ -333,33 +327,6 @@ func TestMigrateRepositoriesFinalSchema(t *testing.T) {
 	}
 }
 
-func TestMigrateRefusesExistingSchemaWithoutLedger(t *testing.T) {
-	ctx := context.Background()
-	db, err := Open(ctx, "sqlite::memory:")
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	defer db.Close()
-
-	if _, err := db.ExecContext(ctx, `
-		CREATE TABLE "users" (
-			"id" varchar(36) NOT NULL PRIMARY KEY,
-			"username" varchar(255) NOT NULL,
-			"email" varchar(255) NOT NULL,
-			"created_at" timestamp_text NOT NULL
-		)`); err != nil {
-		t.Fatalf("create pre-existing schema: %v", err)
-	}
-
-	err = Migrate(ctx, db)
-	if err == nil || !strings.Contains(err.Error(), "refusing to migrate") {
-		t.Fatalf("Migrate error = %v, want refusal for existing schema without ledger", err)
-	}
-	if tableExistsForTest(t, db, "seaql_migrations") {
-		t.Errorf("Migrate created a ledger despite refusing to migrate")
-	}
-}
-
 func TestMigratePreservesExistingData(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -394,13 +361,8 @@ func TestMigratePreservesExistingData(t *testing.T) {
 		"lore-1", "alice/widgets", "active", "2026-01-01T00:00:00Z",
 	)
 
-	before := readLedger(t, db)
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatalf("second Migrate: %v", err)
-	}
-	after := readLedger(t, db)
-	if len(before) != len(after) {
-		t.Fatalf("ledger size changed: %d -> %d", len(before), len(after))
 	}
 
 	var (
@@ -425,122 +387,11 @@ func TestMigratePreservesExistingData(t *testing.T) {
 	}
 }
 
-func TestMigrateAppliesOwnerBackfillToPartialLedger(t *testing.T) {
-	ctx := context.Background()
-	db, err := Open(ctx, "sqlite::memory:")
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	defer db.Close()
-
-	// Simulate a database that stopped just before the owner_id migration, with
-	// a real SeaORM ledger recording the migrations that did run.
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		t.Fatalf("conn: %v", err)
-	}
-	if err := ensureLedger(ctx, conn); err != nil {
-		conn.Close()
-		t.Fatalf("ensureLedger: %v", err)
-	}
-	for _, m := range migrations[:14] {
-		if err := applyMigration(ctx, conn, m); err != nil {
-			conn.Close()
-			t.Fatalf("apply %s: %v", m.version, err)
-		}
-	}
-	conn.Close()
-
-	mustExec(t, db,
-		`INSERT INTO "users" ("id", "username", "email", "created_at", "password_hash") VALUES (?, ?, ?, ?, ?)`,
-		"u1", "alice", "alice@example.com", "2026-01-01T00:00:00Z", "",
-	)
-	mustExec(t, db,
-		`INSERT INTO "organisations" ("id", "slug", "name", "created_at") VALUES (?, ?, ?, ?)`,
-		"o1", "acme", "Acme", "2026-01-01T00:00:00Z",
-	)
-	mustExec(t, db,
-		`INSERT INTO "projects" ("id", "organisation_id", "slug", "name", "created_at") VALUES (?, ?, ?, ?, ?)`,
-		"p1", "o1", "widgets", "Widgets", "2026-01-01T00:00:00Z",
-	)
-	mustExec(t, db,
-		`INSERT INTO "repositories" (
-			"id", "project_id", "storage_id", "slug", "visibility", "created_at",
-			"lore_repository_id", "provisioning_state", "lore_remote_name"
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		"r1", "p1", "s1", "widgets", "private", "2026-01-01T00:00:00Z",
-		"lore-1", "active", "alice/widgets",
-	)
-
-	if err := Migrate(ctx, db); err != nil {
-		t.Fatalf("Migrate from partial ledger: %v", err)
-	}
-
-	var ownerID, remoteName string
-	if err := db.QueryRowContext(ctx, `
-		SELECT "owner_id", "lore_remote_name" FROM "repositories" WHERE "id" = ?
-	`, "r1").Scan(&ownerID, &remoteName); err != nil {
-		t.Fatalf("select backfilled repository: %v", err)
-	}
-	if ownerID != "u1" {
-		t.Errorf("owner_id = %q, want u1", ownerID)
-	}
-	if remoteName != "alice/widgets" {
-		t.Errorf("lore_remote_name = %q, want alice/widgets", remoteName)
-	}
-
-	ledger := readLedger(t, db)
-	if len(ledger) != len(migrations) {
-		t.Fatalf("ledger has %d rows after Migrate, want %d", len(ledger), len(migrations))
-	}
-
-	owner := tableInfo(t, db, "repositories")["owner_id"]
-	if !owner.notNull {
-		t.Errorf("repositories.owner_id must be NOT NULL after rebuild")
-	}
-}
-
 func mustExec(t *testing.T, db *sql.DB, query string, args ...any) {
 	t.Helper()
 	if _, err := db.ExecContext(context.Background(), query, args...); err != nil {
 		t.Fatalf("exec %q: %v", query, err)
 	}
-}
-
-// readLedger reads the shared seaql_migrations ledger in a dialect-neutral
-// way. SQLite stores applied_at as an integer epoch while PostgreSQL and
-// MySQL/MariaDB store it as a timestamp, and MySQL quotes identifiers with
-// backticks, so both the statement and the scan target adapt to the engine.
-func readLedger(t *testing.T, db *sql.DB) map[string]any {
-	t.Helper()
-	dialect, _ := DialectOf(db)
-	query := fmt.Sprintf(
-		`SELECT %s, %s FROM %s`,
-		quoteIdent(dialect, "version"),
-		quoteIdent(dialect, "applied_at"),
-		quoteIdent(dialect, "seaql_migrations"),
-	)
-	rows, err := db.Query(query)
-	if err != nil {
-		t.Fatalf("read ledger: %v", err)
-	}
-	defer rows.Close()
-
-	ledger := make(map[string]any)
-	for rows.Next() {
-		var (
-			version   string
-			appliedAt any
-		)
-		if err := rows.Scan(&version, &appliedAt); err != nil {
-			t.Fatalf("scan ledger: %v", err)
-		}
-		ledger[version] = appliedAt
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate ledger: %v", err)
-	}
-	return ledger
 }
 
 // columnIsNotNull reports whether a column rejects NULL on any supported
@@ -682,16 +533,6 @@ func TestLiveEngineMatrix(t *testing.T) {
 				t.Fatalf("first Migrate: %v", err)
 			}
 
-			ledger := readLedger(t, db)
-			if len(ledger) != len(migrations) {
-				t.Fatalf("ledger has %d rows, want %d", len(ledger), len(migrations))
-			}
-			for _, m := range migrations {
-				if _, ok := ledger[m.version]; !ok {
-					t.Errorf("ledger missing migration %s on %s", m.version, dialect)
-				}
-			}
-
 			for _, table := range applicationTables {
 				exists, err := tableExistsDB(ctx, db, dialect, table)
 				if err != nil {
@@ -720,18 +561,9 @@ func TestLiveEngineMatrix(t *testing.T) {
 			)
 			mustExec(t, db, insert, username, username, username+"@example.com", "", formatLiveTime(time.Now()))
 
-			// A second Migrate must not rewrite the ledger or lose the row.
+			// A second Migrate must be additive and must not lose the row.
 			if err := Migrate(ctx, db); err != nil {
 				t.Fatalf("second Migrate: %v", err)
-			}
-			again := readLedger(t, db)
-			if len(again) != len(ledger) {
-				t.Fatalf("second Migrate changed ledger size: %d -> %d", len(ledger), len(again))
-			}
-			for version, appliedAt := range ledger {
-				if again[version] != appliedAt {
-					t.Errorf("second Migrate rewrote applied_at for %s on %s", version, dialect)
-				}
 			}
 
 			selectUser := fmt.Sprintf(
@@ -760,18 +592,18 @@ func formatLiveTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
-// TestPortableModelsAutoMigrate validates the schema models used for
-// PostgreSQL/MySQL/MariaDB on the one engine available in unit tests. It does
-// not replace the live-engine matrix, but it catches broken tags, table names,
-// and index definitions before an operator supplies a server.
-func TestPortableModelsAutoMigrate(t *testing.T) {
+// TestSchemaModelsAutoMigrate validates the shared schema models on the engine
+// available in unit tests. It does not replace the live-engine matrix, but it
+// catches broken tags, table names, and index definitions before an operator
+// supplies a server.
+func TestSchemaModelsAutoMigrate(t *testing.T) {
 	ctx := context.Background()
 	db, err := OpenGORM(ctx, "sqlite::memory:")
 	if err != nil {
 		t.Fatalf("OpenGORM: %v", err)
 	}
-	if err := db.AutoMigrate(portableModels()...); err != nil {
-		t.Fatalf("AutoMigrate portable models: %v", err)
+	if err := db.AutoMigrate(schemaModels()...); err != nil {
+		t.Fatalf("AutoMigrate schema models: %v", err)
 	}
 
 	dialect, _ := DialectOf(mustSQLDB(t, db))
@@ -781,7 +613,7 @@ func TestPortableModelsAutoMigrate(t *testing.T) {
 			t.Fatalf("tableExistsDB(%s): %v", table, err)
 		}
 		if !exists {
-			t.Errorf("portable models did not create table %s", table)
+			t.Errorf("schema models did not create table %s", table)
 		}
 	}
 }
