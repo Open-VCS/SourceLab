@@ -1,21 +1,44 @@
+set dotenv-load
+
 default:
     @just --list
 
+# Build the frontend assets and the Go backend binary.
 build:
-    npm --prefix apps/web run build
-    go build -o .data/bin/sourcelab ./cmd/sourcelab
+    node scripts/build.mjs
 
+# Run the Go server and the Vite dev server with lifecycle supervision.
 dev:
-    npm --prefix apps/web run build
-    SOURCELAB_WEB_DIR=apps/web/build SOURCELAB_PUBLIC_URL=http://localhost:8080 go run ./cmd/sourcelab
+    node scripts/dev.mjs
 
+# Run an isolated end-to-end smoke test against a temporary database.
+smoke:
+    node scripts/smoke.mjs
+
+# Run the Go, frontend, and preview test suites.
 test:
-    go test ./...
-    npm --prefix apps/web test
+    node scripts/test.mjs
 
+# Run the Go integration suite against an official Lore v0.15.0 CLI.
 test-lore:
     bash scripts/test-go-lore.sh
 
+# Type-check the Go and Svelte sources.
 check:
-    go vet ./...
-    npm --prefix apps/web run check
+    node scripts/check.mjs
+
+# Lint the Go and frontend sources.
+lint:
+    node scripts/lint.mjs
+
+# Format Go sources.
+fmt:
+    gofmt -w cmd internal
+
+# Fail when Go sources are not gofmt-clean.
+fmt-check:
+    @files="$$(gofmt -l cmd internal)"; if [ -n "$$files" ]; then printf 'unformatted Go files:\n%s\n' "$$files"; exit 1; fi
+
+# Build the image remotely and (re)start it with Docker Compose.
+deploy:
+    node scripts/deploy.mjs

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 
 /**
- * Build backend and frontend.
+ * Build the Go backend and the static frontend.
  */
 
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { mkdir } from 'node:fs/promises';
 
 function log(msg) {
   process.stdout.write(`[build] ${msg}\n`);
@@ -32,13 +32,14 @@ function run(cmd, args, env) {
 let exitCode = 0;
 
 try {
-  log('Building backend...');
-  await run('cargo', ['build', '--workspace']);
-  log('Backend build succeeded');
-
   log('Building frontend...');
   await run('npm', ['--prefix', 'apps/web', 'run', 'build']);
   log('Frontend build succeeded');
+
+  log('Building backend...');
+  await mkdir('.data/bin', { recursive: true });
+  await run('go', ['build', '-o', '.data/bin/sourcelab', './cmd/sourcelab']);
+  log('Backend build succeeded');
 } catch (e) {
   error(e.message);
   exitCode = 1;
