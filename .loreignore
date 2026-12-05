@@ -5,19 +5,16 @@
 .git/
 .lore/
 .urc/
-.loreignore
 
-# Go and frontend build output
+# Local data and build output
 .data/
-bin/
+node_modules/
 coverage/
 lcov.info
-node_modules/
-.svelte-kit/
-build/
-test-results/
-playwright-report/
-target/
+apps/web/build/
+apps/web/.svelte-kit/
+apps/web/test-results/
+apps/web/playwright-report/
 
 # Local environment and secrets
 .env
