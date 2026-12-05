@@ -348,13 +348,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if issuer == "" {
 		issuer = internalBase
 	}
-	authURL := firstEnv("", "SOURCELAB_LORE_AUTH_URL")
-	if authURL == "" {
-		authURL = cfg.publicURL
-	}
-	if authURL == "" {
-		authURL = internalBase
-	}
+	authURL := firstEnv(internalBase, "SOURCELAB_LORE_AUTH_URL")
 	jwksURL := firstEnv(internalBase+loreauth.JWKSPath, "SOURCELAB_LORE_AUTH_JWKS_URL")
 
 	signingKeyPEM, err := loadSigningKey(cfg)

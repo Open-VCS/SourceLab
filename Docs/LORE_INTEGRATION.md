@@ -79,6 +79,18 @@ Lore owns:
 
 Use SourceLab's database as the authority for grants. Upstream Lore v0.15.0 skips the permission callback when the token carries a `resources` claim, so SourceLab-issued native tokens must omit that claim.
 
+Managed Lore defaults its auth URL to SourceLab's local HTTP listener. This
+keeps repository and permission callbacks off the reverse proxy without changing
+the public URL or JWT issuer. `SOURCELAB_LORE_AUTH_URL` can explicitly override
+the default.
+
+**Interactive authentication:** Lore v0.15.0 also advertises this auth URL to
+clients. Interactive login flows that contact the advertised URL need a
+client-reachable override when the default is loopback. The native `lore`
+token path in upstream `lore-revision/src/auth/login.rs` resolves the server
+environment and validates and stores the supplied token without an exchange.
+This does not establish Lore Desktop interactive login compatibility.
+
 ### Revocation
 
 Stock Lore verifies permissions when a native QUIC session or gRPC call starts. Revoking access is enforced for new sessions and calls, but stock Lore v0.15.0 has no supported way to selectively disconnect an already-open QUIC session. A revoked but unexpired token is denied on reconnect; an already-open session can retain the grants it established when it connected. Record this limit rather than claiming prompt disconnection.

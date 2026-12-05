@@ -351,7 +351,7 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 	cfg.loreBinary = loreCLI
 	cfg.databaseURL = "sqlite://" + filepath.Join(root, "sourcelab.db")
 	cfg.bindAddress = listener.Addr().String()
-	cfg.publicURL = "http://" + listener.Addr().String()
+	cfg.publicURL = "https://code.example.com"
 	cfg.loreAudience = []string{"lore"}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -842,12 +842,13 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(healthPort))
 	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", loreserver.DefaultExpectedVersion)
 	t.Setenv("SOURCELAB_LORE_JWT_SECRET", legacySecret)
+	t.Setenv("SOURCELAB_LORE_AUTH_URL", "")
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseURL := "http://" + listener.Addr().String()
+	baseURL := fmt.Sprintf("http://localhost:%d", listener.Addr().(*net.TCPAddr).Port)
 	t.Setenv("SOURCELAB_PUBLIC_URL", baseURL)
 	cfg := loadConfig()
 	cfg.loreBinary = loreCLI
@@ -919,9 +920,10 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 		t.Fatalf("lore_tokens grew during web commit: %d -> %d", tokensBefore, got)
 	}
 
-	remote := fmt.Sprintf("lore://127.0.0.1:%d/%s", lorePort, created.LoreRemoteName)
+	remote := fmt.Sprintf("lore://localhost:%d/%s", lorePort, created.LoreRemoteName)
 	ownerHome := filepath.Join(root, "owner-home")
-	loginNative(t, loreCLI, root, ownerHome, baseURL, remote, ownerToken)
+	mustRunLore(t, loreCLI, root, ownerHome, "auth", "login", remote,
+		"--token", ownerToken, "--token-type", "api-key", "--no-browser", "--non-interactive")
 	clone := filepath.Join(root, "native-clone")
 	mustRunLore(t, loreCLI, root, ownerHome, "clone", remote, clone)
 	cloned, err := os.ReadFile(filepath.Join(clone, "README.md"))
@@ -931,6 +933,8 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 	if string(cloned) != "from web\n" {
 		t.Fatalf("native clone content = %q", cloned)
 	}
+	pullClone := filepath.Join(root, "pull-clone")
+	mustRunLore(t, loreCLI, root, ownerHome, "clone", remote, pullClone)
 
 	if err := os.WriteFile(filepath.Join(clone, "README.md"), []byte("from native\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -938,6 +942,11 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 	mustRunLore(t, loreCLI, clone, ownerHome, "--repository", clone, "stage", "README.md")
 	mustRunLore(t, loreCLI, clone, ownerHome, "--repository", clone, "commit", "native change")
 	mustRunLore(t, loreCLI, clone, ownerHome, "--repository", clone, "push")
+	mustRunLore(t, loreCLI, pullClone, ownerHome, "--repository", pullClone, "sync", "@LATEST")
+	pulled, err := os.ReadFile(filepath.Join(pullClone, "README.md"))
+	if err != nil || string(pulled) != "from native\n" {
+		t.Fatalf("native pull content = %q, err = %v", pulled, err)
+	}
 
 	code, body = owner.request(t, http.MethodGet, "/api/v1/repos/"+created.ID+"/readme", nil)
 	if code != http.StatusOK {
