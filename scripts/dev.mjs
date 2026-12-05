@@ -3,22 +3,19 @@
 /**
  * Development server lifecycle.
  *
- * Starts migrations, Actix backend, and Vite frontend.
- * Forwards SIGINT/SIGTERM, fails when either child exits,
+ * Builds the Go backend, applies migrations, starts the server and the Vite
+ * dev server. Forwards SIGINT/SIGTERM, fails when either child exits, and
  * cleans full process groups.
  */
 
 import { spawn } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
+import { join } from 'node:path';
 
 /**
  * Interpret a child process exit tuple into a typed result.
- *
- * The 'exit' event passes (code, signal):
- *   - code:   numeric exit status (0 on success, non-zero on failure, null when
- *             the process was killed by a signal or never started)
- *   - signal: signal name string when killed by a signal, null otherwise
  *
  * @param {[number | null, string | null]} tuple - raw args from 'exit' event
  * @returns {{ ok: true, code: number } | { ok: false, code: number | null, signal: string | null }}
@@ -33,6 +30,7 @@ function interpretExit([code, signal]) {
 const API_PORT = process.env.SOURCELAB_API_BIND?.split(':')[1] || '8080';
 const WEB_PORT = '5173';
 const DATA_DIR = process.env.SOURCELAB_DATA_DIR || '.data';
+const BINARY = join(DATA_DIR, 'bin', 'sourcelab');
 const TIMEOUT_MS = 30_000;
 
 let serverProc = null;
@@ -93,6 +91,21 @@ function spawnDetached(cmd, args, env) {
   return proc;
 }
 
+function spawnWait(cmd, args, env) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(cmd, args, {
+      stdio: 'inherit',
+      env: { ...process.env, ...env },
+    });
+    proc.on('exit', (code, signal) => {
+      const result = interpretExit([code, signal]);
+      if (result.ok) resolve();
+      else reject(new Error(`${cmd} failed (exit=${code}, signal=${signal})`));
+    });
+    proc.on('error', reject);
+  });
+}
+
 async function waitForPort(port, timeoutMs, healthPath = '/health') {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -119,11 +132,20 @@ process.on('SIGTERM', async () => {
   process.exit(143);
 });
 
+// Build backend
+try {
+  await mkdir(join(DATA_DIR, 'bin'), { recursive: true });
+  log('Building backend...');
+  await spawnWait('go', ['build', '-o', BINARY, './cmd/sourcelab']);
+  log('Backend build succeeded');
+} catch (e) {
+  error(e.message);
+  process.exit(1);
+}
+
 // Run migrations
 log('Applying database migrations...');
-const migrate = spawnDetached('cargo', [
-  'run', '-p', 'sourcelab-server', '--', 'migrate',
-]);
+const migrate = spawnDetached(BINARY, ['migrate']);
 const migrateResult = interpretExit(await once(migrate, 'exit'));
 if (!migrateResult.ok) {
   error(`Migrations failed (exit=${migrateResult.code}, signal=${migrateResult.signal})`);
@@ -132,9 +154,10 @@ if (!migrateResult.ok) {
 
 // Start backend
 log(`Starting SourceLab server on port ${API_PORT}...`);
-serverProc = spawnDetached('cargo', [
-  'run', '-p', 'sourcelab-server', '--', 'serve',
-], { SOURCELAB_API_BIND: `127.0.0.1:${API_PORT}`, SOURCELAB_PUBLIC_URL: `http://127.0.0.1:${WEB_PORT}` });
+serverProc = spawnDetached(BINARY, ['serve'], {
+  SOURCELAB_API_BIND: `127.0.0.1:${API_PORT}`,
+  SOURCELAB_PUBLIC_URL: `http://127.0.0.1:${WEB_PORT}`,
+});
 
 // Wait for server readiness
 log('Waiting for server to be ready...');

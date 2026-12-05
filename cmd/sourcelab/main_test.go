@@ -923,8 +923,7 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 // authorization denies a revoked token and a removed collaborator on the next
 // new gRPC call and the next new QUIC session. It deliberately makes no
 // assertion about a session that was already open when access changed; that
-// window is recorded in public internal/loreserver/REVOCATION.md, not asserted
-// here.
+// window is recorded in internal/loreserver/REVOCATION.md, not asserted here.
 func TestOfficialRevocationDeniedOnNextSession(t *testing.T) {
 	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
 	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
@@ -1068,6 +1067,10 @@ func TestOfficialRevocationDeniedOnNextSession(t *testing.T) {
 		t.Fatalf("clone with revoked token unexpectedly succeeded:\n%s", revokedCloneOutput)
 	}
 	t.Logf("revoked token denied on next QUIC session:\n%s", revokedCloneOutput)
+
+	t.Log("already-open QUIC sessions are intentionally not asserted: stock Lore v0.15.0 " +
+		"authenticates at session establishment and exposes no session-revocation API " +
+		"(internal/loreserver/REVOCATION.md)")
 }
 
 type sessionClient struct {
