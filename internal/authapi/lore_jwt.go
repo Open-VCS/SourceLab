@@ -42,6 +42,20 @@ type TokenClaims struct {
 	ExpiresAt int64
 }
 
+// mintLoreTokenForClient prefers the asymmetric issuer wired by cmd so stock
+// Lore can verify the token against the JWKS, and falls back to the legacy
+// HS256 format when no issuer is installed (unit tests, older wiring).
+func mintLoreTokenForClient(
+	secret, userID, username, jti, scope string,
+	now, expiresAt time.Time,
+	hostname string,
+) (string, error) {
+	if loreTokenIssuer != nil {
+		return loreTokenIssuer(userID, username, jti, scope, expiresAt)
+	}
+	return mintManagedLoreToken(secret, userID, username, jti, scope, now, expiresAt, hostname)
+}
+
 // mintManagedLoreToken signs a managed Lore JWT. hostname is appended to the
 // audience when non-empty, matching the Rust mint_managed behaviour.
 func mintManagedLoreToken(

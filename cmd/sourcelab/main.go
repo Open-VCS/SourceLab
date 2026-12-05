@@ -9,17 +9,23 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"database/sql"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -80,14 +86,17 @@ func loadConfig() config {
 			"SOURCELAB_REPOSITORY_ROOT",
 			"SOURCELAB_LORE_DATA_ROOT",
 		),
-		loreBinary:         firstEnv("", "SOURCELAB_LORE_BIN", "SOURCELAB_LORE_CLI_BINARY"),
-		publicURL:          firstEnv("", "SOURCELAB_PUBLIC_URL"),
-		loreServerBinary:   firstEnv("", "SOURCELAB_LORE_SERVER_BINARY", "SOURCELAB_LORE_SERVER_BIN"),
-		loreDataRoot:       firstEnv("", "SOURCELAB_LORE_DATA_ROOT"),
-		loreSigningKeyFile: firstEnv("", "SOURCELAB_LORE_SIGNING_KEY_FILE"),
-		loreSigningKeyPEM:  firstEnv("", "SOURCELAB_LORE_SIGNING_KEY"),
-		loreJWTSecret:      firstEnv("", "SOURCELAB_LORE_JWT_SECRET"),
-		loreAudience:       splitEnvList("lore", "SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"),
+		loreBinary:       firstEnv("", "SOURCELAB_LORE_BIN", "SOURCELAB_LORE_CLI_BINARY"),
+		publicURL:        firstEnv("", "SOURCELAB_PUBLIC_URL"),
+		loreServerBinary: firstEnv("", "SOURCELAB_LORE_SERVER_BINARY", "SOURCELAB_LORE_SERVER_BIN"),
+		loreDataRoot:     firstEnv("", "SOURCELAB_LORE_DATA_ROOT"),
+		loreSigningKeyFile: firstEnv(
+			filepath.Join(firstEnv(".data", "SOURCELAB_DATA_DIR"), "lore-signing-key.pem"),
+			"SOURCELAB_LORE_SIGNING_KEY_FILE",
+		),
+		loreSigningKeyPEM: firstEnv("", "SOURCELAB_LORE_SIGNING_KEY"),
+		loreJWTSecret:     firstEnv("", "SOURCELAB_LORE_JWT_SECRET"),
+		loreAudience:      splitEnvList("lore", "SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"),
 	}
 }
 
@@ -375,6 +384,10 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return fmt.Errorf("configure Lore auth service: %w", err)
 	}
 	credentials.setSigner(authService.Signer())
+	// UI-issued Lore tokens must verify against the same JWKS stock Lore uses.
+	authapi.SetLoreTokenIssuer(func(userID, username, jti, scopes string, expiresAt time.Time) (string, error) {
+		return authService.IssueForUser(userID, username, jti, scopes, expiresAt)
+	})
 
 	loreConfig, err := supervisorConfig(cfg, authService, issuer, authURL, jwksURL, opts.stderr)
 	if err != nil {
@@ -464,14 +477,37 @@ func loadSigningKey(cfg config) ([]byte, error) {
 	if cfg.loreSigningKeyPEM != "" {
 		return []byte(cfg.loreSigningKeyPEM), nil
 	}
+	// Without a fixed key every restart invalidates tokens already stored by
+	// native Lore clients, which then prefer their stale identity and fail with
+	// an unexplained authorization error. Generate once and keep it.
 	if cfg.loreSigningKeyFile == "" {
 		return nil, nil
 	}
 	data, err := os.ReadFile(cfg.loreSigningKeyFile)
-	if err != nil {
+	if err == nil {
+		return data, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("read Lore signing key: %w", err)
 	}
-	return data, nil
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, fmt.Errorf("generate Lore signing key: %w", err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, fmt.Errorf("encode Lore signing key: %w", err)
+	}
+	if dir := filepath.Dir(cfg.loreSigningKeyFile); dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("create Lore signing key directory: %w", err)
+		}
+	}
+	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	if err := os.WriteFile(cfg.loreSigningKeyFile, pemBytes, 0o600); err != nil {
+		return nil, fmt.Errorf("write Lore signing key: %w", err)
+	}
+	return pemBytes, nil
 }
 
 func dialableBaseURL(address net.Addr) string {

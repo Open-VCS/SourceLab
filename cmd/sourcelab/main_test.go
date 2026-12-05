@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -565,6 +567,55 @@ func findLorePID(t *testing.T, marker string) int {
 	}
 	t.Fatalf("could not find loreserver child for %s", marker)
 	return 0
+}
+
+func TestMain(m *testing.M) {
+	// Keep generated signing keys out of the source tree; tests that start the
+	// real server derive their default key path from SOURCELAB_DATA_DIR.
+	if os.Getenv("SOURCELAB_DATA_DIR") == "" {
+		dir, err := os.MkdirTemp("", "sourcelab-test-data-")
+		if err != nil {
+			panic(err)
+		}
+		if err := os.Setenv("SOURCELAB_DATA_DIR", dir); err != nil {
+			panic(err)
+		}
+		code := m.Run()
+		_ = os.RemoveAll(dir)
+		os.Exit(code)
+	}
+	os.Exit(m.Run())
+}
+
+func TestLoadSigningKeyPersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys", "signing-key.pem")
+	cfg := config{loreSigningKeyFile: path}
+
+	first, err := loadSigningKey(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := loadSigningKey(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) == 0 || !bytes.Equal(first, second) {
+		t.Fatal("signing key changed between calls")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("key mode = %o, want 600", info.Mode().Perm())
+	}
+	block, _ := pem.Decode(first)
+	if block == nil {
+		t.Fatal("key is not PEM encoded")
+	}
+	if _, err := x509.ParsePKCS8PrivateKey(block.Bytes); err != nil {
+		t.Fatalf("key is not PKCS#8: %v", err)
+	}
 }
 
 func TestOfficialNativeManagedTokenClonePushAndDeniedAccess(t *testing.T) {
