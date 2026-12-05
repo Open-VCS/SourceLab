@@ -1,0 +1,173 @@
+package store
+
+// The models below are the single source of truth for the application schema
+// on every backend (SQLite, PostgreSQL, MySQL, MariaDB). They are intentionally
+// unexported: they exist so Migrate can create the schema with GORM, not to
+// leak persistence types into handlers or domain services.
+//
+// Timestamp columns use a text representation because raw-SQL writers store
+// RFC3339 strings through the transitional *sql.DB handle.
+
+type appMetadataModel struct {
+	Key       string `gorm:"column:key;type:varchar(255);not null;primaryKey"`
+	Value     string `gorm:"column:value;type:text;not null"`
+	UpdatedAt string `gorm:"column:updated_at;type:varchar(64);not null"`
+}
+
+func (appMetadataModel) TableName() string { return "app_metadata" }
+
+type appSchemaVersionModel struct {
+	Version   string `gorm:"column:version;type:varchar(255);not null;primaryKey"`
+	AppliedAt string `gorm:"column:applied_at;type:varchar(64);not null"`
+	Checksum  string `gorm:"column:checksum;type:varchar(64);not null"`
+}
+
+func (appSchemaVersionModel) TableName() string { return "app_schema_version" }
+
+type userModel struct {
+	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	Username     string `gorm:"column:username;type:varchar(255);not null;uniqueIndex:idx_users_username"`
+	Email        string `gorm:"column:email;type:varchar(255);not null;uniqueIndex:idx_users_email"`
+	PasswordHash string `gorm:"column:password_hash;type:varchar(255);not null;default:''"`
+	CreatedAt    string `gorm:"column:created_at;type:varchar(64);not null"`
+}
+
+func (userModel) TableName() string { return "users" }
+
+type sessionModel struct {
+	ID            string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	UserID        string `gorm:"column:user_id;type:varchar(36);not null;index:idx_sessions_user_id"`
+	SessionToken  string `gorm:"column:session_token;type:varchar(255);not null;default:'';uniqueIndex:idx_sessions_session_token"`
+	CSRFToken     string `gorm:"column:csrf_token;type:varchar(255);not null;default:''"`
+	CreatedAt     string `gorm:"column:created_at;type:varchar(64);not null"`
+	ExpiresAt     string `gorm:"column:expires_at;type:varchar(64);not null;index:idx_sessions_expires_at"`
+	LastRotatedAt string `gorm:"column:last_rotated_at;type:varchar(64);not null"`
+}
+
+func (sessionModel) TableName() string { return "sessions" }
+
+type organisationModel struct {
+	ID        string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	Slug      string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_organisations_slug"`
+	Name      string `gorm:"column:name;type:varchar(255);not null"`
+	CreatedAt string `gorm:"column:created_at;type:varchar(64);not null"`
+}
+
+func (organisationModel) TableName() string { return "organisations" }
+
+type membershipModel struct {
+	ID             string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	OrganisationID string `gorm:"column:organisation_id;type:varchar(36);not null;uniqueIndex:idx_memberships_organisation_user,priority:1"`
+	UserID         string `gorm:"column:user_id;type:varchar(36);not null;uniqueIndex:idx_memberships_organisation_user,priority:2;index:idx_memberships_user_id"`
+	Role           string `gorm:"column:role;type:varchar(32);not null"`
+	CreatedAt      string `gorm:"column:created_at;type:varchar(64);not null"`
+}
+
+func (membershipModel) TableName() string { return "memberships" }
+
+type projectModel struct {
+	ID             string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	OrganisationID string `gorm:"column:organisation_id;type:varchar(36);not null;uniqueIndex:idx_projects_organisation_slug,priority:1"`
+	Slug           string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_projects_organisation_slug,priority:2"`
+	Name           string `gorm:"column:name;type:varchar(255);not null"`
+	CreatedAt      string `gorm:"column:created_at;type:varchar(64);not null"`
+}
+
+func (projectModel) TableName() string { return "projects" }
+
+type repositoryModel struct {
+	ID                string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	ProjectID         string  `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repositories_project_slug,priority:1"`
+	StorageID         string  `gorm:"column:storage_id;type:varchar(36);not null;uniqueIndex:idx_repositories_storage_id"`
+	OwnerID           string  `gorm:"column:owner_id;type:varchar(36);not null"`
+	Slug              string  `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repositories_project_slug,priority:2"`
+	Visibility        string  `gorm:"column:visibility;type:varchar(32);not null"`
+	LoreRepositoryID  *string `gorm:"column:lore_repository_id;type:text"`
+	LoreRemoteName    string  `gorm:"column:lore_remote_name;type:varchar(255);not null;uniqueIndex:idx_repositories_lore_remote_name"`
+	ProvisioningState string  `gorm:"column:provisioning_state;type:text;not null"`
+	CreatedAt         string  `gorm:"column:created_at;type:varchar(64);not null"`
+}
+
+func (repositoryModel) TableName() string { return "repositories" }
+
+type issueModel struct {
+	ID           string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_issues_repository_state,priority:1"`
+	AuthorID     string  `gorm:"column:author_id;type:varchar(36);not null"`
+	Title        string  `gorm:"column:title;type:varchar(1024);not null"`
+	Body         string  `gorm:"column:body;type:text;not null"`
+	State        string  `gorm:"column:state;type:varchar(32);not null;index:idx_issues_repository_state,priority:2"`
+	CreatedAt    string  `gorm:"column:created_at;type:varchar(64);not null;index:idx_issues_created_at"`
+	ClosedAt     *string `gorm:"column:closed_at;type:varchar(64)"`
+}
+
+func (issueModel) TableName() string { return "issues" }
+
+type issueCommentModel struct {
+	ID        string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	IssueID   string `gorm:"column:issue_id;type:varchar(36);not null;index:idx_issue_comments_issue_id"`
+	AuthorID  string `gorm:"column:author_id;type:varchar(36);not null"`
+	Body      string `gorm:"column:body;type:text;not null"`
+	CreatedAt string `gorm:"column:created_at;type:varchar(64);not null;index:idx_issue_comments_created_at"`
+}
+
+func (issueCommentModel) TableName() string { return "issue_comments" }
+
+type pullRequestModel struct {
+	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;index:idx_pull_requests_repository_state,priority:1"`
+	AuthorID     string `gorm:"column:author_id;type:varchar(36);not null"`
+	Title        string `gorm:"column:title;type:varchar(255);not null"`
+	Description  string `gorm:"column:description;type:text;not null"`
+	State        string `gorm:"column:state;type:varchar(20);not null;index:idx_pull_requests_repository_state,priority:2"`
+	SourceBranch string `gorm:"column:source_branch;type:varchar(255);not null"`
+	TargetBranch string `gorm:"column:target_branch;type:varchar(255);not null"`
+	CreatedAt    string `gorm:"column:created_at;type:varchar(64);not null;index:idx_pull_requests_created_at"`
+	UpdatedAt    string `gorm:"column:updated_at;type:varchar(64);not null"`
+}
+
+func (pullRequestModel) TableName() string { return "pull_requests" }
+
+type repositoryCollaboratorModel struct {
+	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;uniqueIndex:idx_collaborators_repository_user,priority:1"`
+	UserID       string `gorm:"column:user_id;type:varchar(36);not null;uniqueIndex:idx_collaborators_repository_user,priority:2"`
+	Role         string `gorm:"column:role;type:varchar(32);not null"`
+	CreatedAt    string `gorm:"column:created_at;type:varchar(64);not null"`
+}
+
+func (repositoryCollaboratorModel) TableName() string { return "repository_collaborators" }
+
+type loreTokenModel struct {
+	ID         string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	UserID     string  `gorm:"column:user_id;type:varchar(36);not null;index:idx_lore_tokens_user_created,priority:1"`
+	Name       string  `gorm:"column:name;type:varchar(255);not null"`
+	JTI        string  `gorm:"column:jti;type:varchar(36);not null;uniqueIndex:idx_lore_tokens_jti"`
+	Scopes     string  `gorm:"column:scopes;type:varchar(32);not null"`
+	CreatedAt  string  `gorm:"column:created_at;type:varchar(64);not null;index:idx_lore_tokens_user_created,priority:2"`
+	ExpiresAt  string  `gorm:"column:expires_at;type:varchar(64);not null"`
+	RevokedAt  *string `gorm:"column:revoked_at;type:varchar(64)"`
+	LastUsedAt *string `gorm:"column:last_used_at;type:varchar(64)"`
+}
+
+func (loreTokenModel) TableName() string { return "lore_tokens" }
+
+// schemaModels is ordered parents-first so AutoMigrate can create the schema
+// on every backend without external DDL.
+func schemaModels() []any {
+	return []any{
+		&appMetadataModel{},
+		&appSchemaVersionModel{},
+		&userModel{},
+		&sessionModel{},
+		&organisationModel{},
+		&membershipModel{},
+		&projectModel{},
+		&repositoryModel{},
+		&issueModel{},
+		&issueCommentModel{},
+		&pullRequestModel{},
+		&repositoryCollaboratorModel{},
+		&loreTokenModel{},
+	}
+}

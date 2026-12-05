@@ -1,0 +1,320 @@
+package loreauth
+
+import (
+	"context"
+	"crypto/rsa"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// DefaultIssuer and DefaultAudience identify SourceLab-issued tokens. A daemon
+// that advertises a different issuer/audience to loreserver must pass the same
+// values here; they are the tokens' `iss` and `aud`.
+const (
+	DefaultIssuer   = "sourcelab"
+	DefaultAudience = "lore"
+)
+
+// UserInfo is a SourceLab directory entry exposed through UrcAuthApi.
+type UserInfo struct {
+	UserID      string
+	DisplayName string
+}
+
+// UserDirectory resolves Lore user IDs and display names. Implementations must
+// return only users SourceLab knows; an unknown user is an omitted entry, never
+// a fabricated one.
+type UserDirectory interface {
+	UserInfo(ctx context.Context, resourceID string, userIDs []string) ([]UserInfo, error)
+	UserIDByDisplayName(ctx context.Context, resourceID, displayName string) (UserInfo, bool, error)
+}
+
+// ResourceGrant is one repository resource and the Lore actions the user holds
+// on it.
+type ResourceGrant struct {
+	ResourceID  string
+	Permissions []string
+}
+
+// RepositoryAccess is the injected SourceLab authorization callback. Lore
+// never reads SourceLab tables or repoapi internals directly.
+//
+// Permissions returns the Lore action names (read, write, owner, admin,
+// migrate, push-protected, set-protected, obliterate, presign) the user holds
+// on resourceID. An empty result denies. An error is a failed lookup, not a
+// grant.
+//
+// ListReadable returns only resources the user may read, starting after
+// pageToken, with pageSize as a hint. The returned token continues the listing;
+// an empty token ends it.
+type RepositoryAccess interface {
+	Permissions(ctx context.Context, userID, resourceID string) ([]string, error)
+	ListReadable(ctx context.Context, userID, resourceFilter, pageToken string, pageSize int) ([]ResourceGrant, string, error)
+}
+
+// Options configures a Service. SigningKey may be nil for an ephemeral key;
+// production deployments should load a persistent key so tokens survive a
+// restart. Tokens is the revocation store; when nil every token is denied.
+type Options struct {
+	Issuer     string
+	Audience   []string
+	KeyID      string
+	SigningKey *rsa.PrivateKey
+	// SigningKeyPEM loads a persistent PKCS#1 or PKCS#8 RSA key when SigningKey
+	// is nil. Deployments should use this or SigningKey so issued tokens survive
+	// a restart.
+	SigningKeyPEM []byte
+	LegacySecret  string
+	Tokens        TokenStore
+	Users         UserDirectory
+	Repositories  RepositoryAccess
+	Now           func() time.Time
+	// PublicURL is SourceLab's externally visible origin. Its host becomes a
+	// `root_domains` claim when RootDomains is empty, so official Lore clients
+	// accept the token for the deployment domain.
+	PublicURL string
+	// RootDomains overrides the domains a client may send issued tokens to.
+	RootDomains []string
+}
+
+// Service implements the UrcAuthApi and RebacApi gRPC surfaces plus the JWKS
+// and OIDC discovery documents. It is an http.Handler so the daemon can mount
+// it directly on an unencrypted HTTP/2 listener.
+type Service struct {
+	signer    *Signer
+	tokens    *TokenAuthenticator
+	users     UserDirectory
+	repos     RepositoryAccess
+	issuer    string
+	audience  []string
+	now       func() time.Time
+	publicURL string
+}
+
+// New builds the Lore auth service.
+func New(opts Options) (*Service, error) {
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.Issuer == "" {
+		opts.Issuer = DefaultIssuer
+	}
+	if len(opts.Audience) == 0 {
+		opts.Audience = []string{DefaultAudience}
+	}
+	if opts.KeyID == "" {
+		opts.KeyID = DefaultKeyID
+	}
+
+	var signer *Signer
+	var err error
+	switch {
+	case opts.SigningKey != nil:
+		signer, err = NewSigner(opts.KeyID, opts.SigningKey)
+	case len(opts.SigningKeyPEM) > 0:
+		signer, err = LoadSignerPEM(opts.KeyID, opts.SigningKeyPEM)
+	default:
+		signer, err = GenerateSigner(opts.KeyID)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	authenticator := NewTokenAuthenticator(
+		signer,
+		opts.LegacySecret,
+		opts.Tokens,
+		opts.Now,
+		opts.Issuer,
+		opts.Audience,
+		deriveRootDomains(opts.RootDomains, opts.PublicURL, opts.Issuer, opts.Audience),
+	)
+	return &Service{
+		signer:    signer,
+		tokens:    authenticator,
+		users:     opts.Users,
+		repos:     opts.Repositories,
+		issuer:    opts.Issuer,
+		audience:  append([]string(nil), opts.Audience...),
+		now:       opts.Now,
+		publicURL: opts.PublicURL,
+	}, nil
+}
+
+// Signer exposes the public half and key identifier for the daemon's startup
+// diagnostics. Callers must not mutate it.
+func (s *Service) Signer() *Signer { return s.signer }
+
+// IssueForUser mints the asymmetric, resource-free token a native Lore client
+// presents after authenticating with a SourceLab-issued credential.
+func (s *Service) IssueForUser(userID, username, jti, scopes string, expiresAt time.Time) (string, error) {
+	return s.tokens.Issue(Identity{
+		UserID:    userID,
+		JTI:       jti,
+		Scopes:    scopes,
+		ExpiresAt: expiresAt,
+	}, username)
+}
+
+func (s *Service) displayName(ctx context.Context, resourceID, userID string) string {
+	if s.users == nil {
+		return userID
+	}
+	infos, err := s.users.UserInfo(ctx, resourceID, []string{userID})
+	if err != nil {
+		return userID
+	}
+	for _, info := range infos {
+		if info.UserID == userID && info.DisplayName != "" {
+			return info.DisplayName
+		}
+	}
+	return userID
+}
+
+// loreActions is the exact action vocabulary official Lore v0.15.0 evaluates.
+var loreActions = map[string]struct{}{
+	"read":           {},
+	"write":          {},
+	"owner":          {},
+	"admin":          {},
+	"migrate":        {},
+	"push-protected": {},
+	"set-protected":  {},
+	"obliterate":     {},
+	"presign":        {},
+}
+
+func (s *Service) permissions(ctx context.Context, userID, resourceID string) ([]string, error) {
+	if s.repos == nil || userID == "" {
+		return nil, nil
+	}
+	raw, err := s.repos.Permissions(ctx, userID, resourceID)
+	if err != nil {
+		return nil, err
+	}
+	return normalizeActions(raw), nil
+}
+
+func normalizeActions(raw []string) []string {
+	seen := make(map[string]struct{}, len(raw))
+	actions := make([]string, 0, len(raw))
+	for _, action := range raw {
+		if _, ok := loreActions[action]; !ok {
+			continue
+		}
+		if _, duplicate := seen[action]; duplicate {
+			continue
+		}
+		seen[action] = struct{}{}
+		actions = append(actions, action)
+	}
+	return actions
+}
+
+func (s *Service) listReadable(
+	ctx context.Context,
+	userID, resourceFilter, pageToken string,
+	pageSize int,
+) ([]ResourceGrant, string, error) {
+	if s.repos == nil || userID == "" {
+		return nil, "", nil
+	}
+	if pageSize < 1 {
+		pageSize = 100
+	}
+	if pageSize > 1000 {
+		pageSize = 1000
+	}
+	grants, next, err := s.repos.ListReadable(ctx, userID, resourceFilter, pageToken, pageSize)
+	if err != nil {
+		return nil, "", err
+	}
+	out := make([]ResourceGrant, 0, len(grants))
+	for _, grant := range grants {
+		actions := normalizeActions(grant.Permissions)
+		if len(actions) == 0 {
+			continue
+		}
+		out = append(out, ResourceGrant{ResourceID: grant.ResourceID, Permissions: actions})
+	}
+	return out, next, nil
+}
+
+// tokenFromRequest extracts the bearer token official Lore forwards on
+// auth-service calls.
+func tokenFromRequest(r *http.Request) (string, error) {
+	value := strings.TrimSpace(r.Header.Get("Authorization"))
+	if value == "" {
+		return "", errMissingToken
+	}
+	parts := strings.SplitN(value, " ", 2)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return "", errTokenRejected
+	}
+	token := strings.TrimSpace(parts[1])
+	if token == "" {
+		return "", errTokenRejected
+	}
+	return token, nil
+}
+
+var errMissingToken = errors.New("loreauth: missing bearer token")
+
+// deriveRootDomains builds the token-leak guard Lore clients require. An
+// explicit value wins; otherwise SourceLab's public host and any domain-shaped
+// audience entries contribute. The bare "lore" audience is intentionally not a
+// domain and contributes nothing.
+func deriveRootDomains(explicit []string, publicURL, issuer string, audience []string) []string {
+	seen := make(map[string]struct{})
+	domains := make([]string, 0, len(explicit)+2)
+	add := func(value string) {
+		value = strings.TrimSpace(strings.TrimPrefix(value, "."))
+		if value == "" {
+			return
+		}
+		if _, duplicate := seen[value]; duplicate {
+			return
+		}
+		seen[value] = struct{}{}
+		domains = append(domains, value)
+	}
+
+	for _, domain := range explicit {
+		add(domain)
+	}
+	if len(domains) == 0 {
+		for _, source := range []string{publicURL, issuer} {
+			if parsed, err := url.Parse(source); err == nil {
+				add(parsed.Hostname())
+			}
+		}
+		for _, value := range audience {
+			if strings.Contains(value, "://") {
+				if parsed, err := url.Parse(value); err == nil {
+					add(parsed.Hostname())
+				}
+				continue
+			}
+			if strings.Contains(value, ".") {
+				add(value)
+			}
+		}
+	}
+	return domains
+}
+
+func resourcePrefixID(resourceID string) (string, error) {
+	if !strings.HasPrefix(resourceID, "urc-") {
+		return "", fmt.Errorf("loreauth: invalid resource id %q", resourceID)
+	}
+	id := strings.TrimPrefix(resourceID, "urc-")
+	if id == "" || strings.ContainsAny(id, "/\\") {
+		return "", fmt.Errorf("loreauth: invalid resource id %q", resourceID)
+	}
+	return id, nil
+}

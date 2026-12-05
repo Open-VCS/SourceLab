@@ -1,0 +1,662 @@
+// Command sourcelab runs the Go backend under development.
+//
+// It exposes the same top-level commands as the Rust baseline:
+//
+//	sourcelab serve        Start the HTTP server (default)
+//	sourcelab migrate      Apply database migrations
+//	sourcelab healthcheck  Probe a running server's /health endpoint
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"database/sql"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/apidocs"
+	"github.com/Open-VCS/SourceLab/internal/authapi"
+	"github.com/Open-VCS/SourceLab/internal/issueapi"
+	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/loreauth"
+	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/projectapi"
+	"github.com/Open-VCS/SourceLab/internal/repoapi"
+	"github.com/Open-VCS/SourceLab/internal/store"
+)
+
+const (
+	version = "0.1.0"
+
+	defaultDatabaseURL = "sqlite://./.data/sourcelab.db?mode=rwc"
+	defaultBindAddress = "127.0.0.1:8080"
+	defaultRepoRoot    = ".data/go-lore/repos"
+)
+
+var (
+	errUsage     = errors.New("usage")
+	errUnhealthy = errors.New("unhealthy")
+)
+
+// config mirrors the Rust baseline's ServerConfig/DatabaseConfig inputs while
+// accepting both the Go-rewrite environment names and the original names.
+type config struct {
+	bindAddress string
+	databaseURL string
+	webDir      string
+	repoRoot    string
+	loreBinary  string
+
+	publicURL          string
+	loreServerBinary   string
+	loreDataRoot       string
+	loreSigningKeyFile string
+	loreSigningKeyPEM  string
+	loreJWTSecret      string
+	loreAudience       []string
+}
+
+// loadConfig reads the first non-empty alias for each setting. Go-specific
+// names take precedence so existing Go deployments keep working; the Rust
+// baseline names remain accepted for cutover parity.
+func loadConfig() config {
+	return config{
+		bindAddress: firstEnv(defaultBindAddress, "SOURCELAB_GO_ADDR", "SOURCELAB_API_BIND"),
+		databaseURL: firstEnv(defaultDatabaseURL, "SOURCELAB_DATABASE_URL"),
+		webDir:      firstEnv("", "SOURCELAB_WEB_DIR", "SOURCELAB_STATIC_ASSETS_PATH"),
+		repoRoot: firstEnv(defaultRepoRoot,
+			"SOURCELAB_LORE_REPO_ROOT",
+			"SOURCELAB_REPOSITORY_ROOT",
+			"SOURCELAB_LORE_DATA_ROOT",
+		),
+		loreBinary:       firstEnv("", "SOURCELAB_LORE_BIN", "SOURCELAB_LORE_CLI_BINARY"),
+		publicURL:        firstEnv("", "SOURCELAB_PUBLIC_URL"),
+		loreServerBinary: firstEnv("", "SOURCELAB_LORE_SERVER_BINARY", "SOURCELAB_LORE_SERVER_BIN"),
+		loreDataRoot:     firstEnv("", "SOURCELAB_LORE_DATA_ROOT"),
+		loreSigningKeyFile: firstEnv(
+			filepath.Join(firstEnv(".data", "SOURCELAB_DATA_DIR"), "lore-signing-key.pem"),
+			"SOURCELAB_LORE_SIGNING_KEY_FILE",
+		),
+		loreSigningKeyPEM: firstEnv("", "SOURCELAB_LORE_SIGNING_KEY"),
+		loreJWTSecret:     firstEnv("", "SOURCELAB_LORE_JWT_SECRET"),
+		loreAudience:      splitEnvList("lore", "SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"),
+	}
+}
+
+func splitEnvList(fallback string, names ...string) []string {
+	raw := firstEnv("", names...)
+	if raw == "" {
+		if fallback == "" {
+			return nil
+		}
+		return []string{fallback}
+	}
+	var values []string
+	for _, value := range strings.Split(raw, ",") {
+		if value = strings.TrimSpace(value); value != "" {
+			values = append(values, value)
+		}
+	}
+	if len(values) == 0 && fallback != "" {
+		return []string{fallback}
+	}
+	return values
+}
+
+func firstEnv(fallback string, names ...string) string {
+	for _, name := range names {
+		if value := os.Getenv(name); value != "" {
+			return value
+		}
+	}
+	return fallback
+}
+
+// processReadiness is the subset of a supervised Lore process /ready needs.
+type processReadiness interface {
+	Ready(context.Context) error
+	Status() loreserver.Status
+	GRPCAddress() string
+}
+
+// serviceState carries lifecycle state shared by the HTTP readiness surface and
+// the supervisor loop.
+type serviceState struct {
+	process      processReadiness
+	shuttingDown atomic.Bool
+}
+
+func routes(cli lore.CLI, db *sql.DB, webDir string) *http.ServeMux {
+	return routesWithState(cli, db, webDir, nil)
+}
+
+func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version})
+	})
+	web := os.DirFS(".")
+	if webDir != "" {
+		web = os.DirFS(webDir)
+	}
+	files := http.FileServerFS(web)
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name == "api" || strings.HasPrefix(name, "api/") || strings.HasPrefix(name, "api-docs") {
+			http.NotFound(w, r)
+			return
+		}
+		if webDir == "" {
+			// API-only mode: send browsers to the configured UI instead of a
+			// bare 404. A same-origin public URL would loop, so only redirect
+			// when the host actually differs.
+			if target := uiRedirectTarget(r); target != "" {
+				http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+				return
+			}
+			http.Error(w, "frontend assets not configured", http.StatusNotFound)
+			return
+		}
+		if f, err := web.Open(name); err == nil {
+			_ = f.Close()
+			files.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(name, "_app/") || strings.Contains(r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:], ".") {
+			http.NotFound(w, r)
+			return
+		}
+		if _, err := web.Open("index.html"); err != nil {
+			http.Error(w, "frontend is not built; run npm --prefix apps/web run build", http.StatusServiceUnavailable)
+			return
+		}
+		http.ServeFileFS(w, r, web, "index.html")
+	})
+	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		// Match the baseline readiness contract: one database component with
+		// the backend named in its message.
+		component := map[string]string{
+			"name":    "database",
+			"status":  "ready",
+			"message": "backend=" + databaseBackend(db),
+		}
+		components := []map[string]string{component}
+		status, code := "healthy", http.StatusOK
+		if db == nil || db.PingContext(ctx) != nil {
+			component["status"] = "not_ready"
+			status, code = "unhealthy", http.StatusServiceUnavailable
+		}
+		if state != nil {
+			loreComponent := map[string]string{"name": "lore", "status": "ready"}
+			switch {
+			case state.shuttingDown.Load():
+				loreComponent["status"] = "not_ready"
+				loreComponent["message"] = "shutting down"
+				status, code = "unhealthy", http.StatusServiceUnavailable
+			case state.process == nil:
+				loreComponent["status"] = "not_ready"
+				loreComponent["message"] = "not configured"
+				status, code = "unhealthy", http.StatusServiceUnavailable
+			default:
+				if err := state.process.Ready(ctx); err != nil {
+					loreComponent["status"] = "not_ready"
+					loreComponent["message"] = err.Error()
+					status, code = "unhealthy", http.StatusServiceUnavailable
+				} else {
+					processStatus := state.process.Status()
+					loreComponent["message"] = fmt.Sprintf("version=%s grpc=%s", processStatus.Version, state.process.GRPCAddress())
+				}
+			}
+			components = append(components, loreComponent)
+		}
+		writeJSON(w, code, map[string]any{
+			"status":     status,
+			"version":    version,
+			"components": components,
+		})
+	})
+	return mux
+}
+
+// uiRedirectTarget returns the browser UI URL for API-only mode, or "" when
+// no distinct public URL is configured. Redirecting to the same origin would
+// loop, so only a different host qualifies.
+func uiRedirectTarget(r *http.Request) string {
+	publicURL := firstEnv("", "SOURCELAB_PUBLIC_URL")
+	if publicURL == "" {
+		return ""
+	}
+	parsed, err := url.Parse(publicURL)
+	if err != nil || parsed.Host == "" || parsed.Host == r.Host {
+		return ""
+	}
+	return strings.TrimRight(publicURL, "/") + r.URL.RequestURI()
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
+		switch {
+		case errors.Is(err, errUsage):
+			fmt.Fprintln(os.Stderr, "Usage: sourcelab <serve|migrate|healthcheck>")
+			os.Exit(1)
+		case errors.Is(err, errUnhealthy):
+			os.Exit(1)
+		default:
+			log.Fatal(err)
+		}
+	}
+}
+
+// run dispatches the CLI. With no arguments it behaves like `serve`, matching
+// the baseline and the container's default command.
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	command := "serve"
+	if len(args) > 0 {
+		command = args[0]
+	}
+
+	cfg := loadConfig()
+	switch command {
+	case "serve":
+		return serve(ctx, cfg, serveOptions{stdout: stdout, stderr: stderr})
+	case "migrate":
+		return cmdMigrate(ctx, cfg)
+	case "healthcheck":
+		return cmdHealthcheck(ctx, cfg, stdout, stderr)
+	default:
+		return fmt.Errorf("%w: unknown command %q", errUsage, command)
+	}
+}
+
+type serveOptions struct {
+	stdout   io.Writer
+	stderr   io.Writer
+	listener net.Listener
+}
+
+func cmdServe(ctx context.Context, cfg config) error {
+	return serve(ctx, cfg, serveOptions{stdout: os.Stdout, stderr: os.Stderr})
+}
+
+func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
+	if opts.stdout == nil {
+		opts.stdout = os.Stdout
+	}
+	if opts.stderr == nil {
+		opts.stderr = os.Stderr
+	}
+	cli, err := lore.Open(cfg.loreBinary)
+	if err != nil {
+		return err
+	}
+	db, err := openMigratedDatabase(ctx, cfg.databaseURL)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := db.Close(); retErr == nil && closeErr != nil {
+			retErr = closeErr
+		}
+	}()
+
+	listener := opts.listener
+	if listener == nil {
+		listener, err = net.Listen("tcp", cfg.bindAddress)
+		if err != nil {
+			return err
+		}
+	}
+	defer func() { _ = listener.Close() }()
+
+	internalBase := dialableBaseURL(listener.Addr())
+	issuer := firstEnv("", "SOURCELAB_LORE_AUTH_ISSUER")
+	if issuer == "" {
+		issuer = cfg.publicURL
+	}
+	if issuer == "" {
+		issuer = internalBase
+	}
+	authURL := firstEnv("", "SOURCELAB_LORE_AUTH_URL")
+	if authURL == "" {
+		authURL = cfg.publicURL
+	}
+	if authURL == "" {
+		authURL = internalBase
+	}
+	jwksURL := firstEnv(internalBase+loreauth.JWKSPath, "SOURCELAB_LORE_AUTH_JWKS_URL")
+
+	signingKeyPEM, err := loadSigningKey(cfg)
+	if err != nil {
+		return err
+	}
+	if cfg.loreJWTSecret == "" {
+		// Share one process-lifetime legacy secret between authapi's managed
+		// HS256 tokens and the Lore auth exchange. Tokens still do not survive
+		// a restart unless SOURCELAB_LORE_JWT_SECRET is set explicitly.
+		secret, err := newLegacySecret()
+		if err != nil {
+			return err
+		}
+		cfg.loreJWTSecret = secret
+		if err := os.Setenv("SOURCELAB_LORE_JWT_SECRET", secret); err != nil {
+			return err
+		}
+	}
+	credentials := newManagedTokenStore(loreauth.SQLTokenStore{DB: db}, issuer, cfg.loreAudience)
+	authService, err := loreauth.New(loreauth.Options{
+		Issuer:        issuer,
+		Audience:      cfg.loreAudience,
+		SigningKeyPEM: signingKeyPEM,
+		LegacySecret:  cfg.loreJWTSecret,
+		Tokens:        credentials,
+		Users:         loreauth.SQLUserDirectory{DB: db},
+		Repositories:  loreauth.SQLRepositoryAccess{DB: db},
+		PublicURL:     issuer,
+	})
+	if err != nil {
+		return fmt.Errorf("configure Lore auth service: %w", err)
+	}
+	credentials.setSigner(authService.Signer())
+	// UI-issued Lore tokens must verify against the same JWKS stock Lore uses.
+	authapi.SetLoreTokenIssuer(func(userID, username, jti, scopes string, expiresAt time.Time) (string, error) {
+		return authService.IssueForUser(userID, username, jti, scopes, expiresAt)
+	})
+
+	loreConfig, err := supervisorConfig(cfg, authService, issuer, authURL, jwksURL, opts.stderr)
+	if err != nil {
+		return err
+	}
+	supervisor, err := loreserver.New(loreConfig)
+	if err != nil {
+		return err
+	}
+	state := &serviceState{process: supervisor}
+	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
+		Root:                cfg.repoRoot,
+		RemoteBaseURL:       "lore://" + supervisor.GRPCAddress(),
+		PublicRemoteBaseURL: firstEnv("", "SOURCELAB_LORE_PUBLIC_URL"),
+		Tokens:              credentials,
+	})
+	mux := http.NewServeMux()
+	mux.Handle("/", app)
+	mountLoreAuth(mux, authService)
+
+	// The auth listener must be live before the child starts: lore fetches the
+	// JWKS and calls UrcAuthApi during startup.
+	server := loreauth.NewHTTPServer(listener.Addr().String(), mux)
+	serveErr := make(chan error, 1)
+	go func() {
+		err := server.Serve(listener)
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+		serveErr <- err
+	}()
+
+	if err := supervisor.Start(ctx); err != nil {
+		state.shuttingDown.Store(true)
+		_ = shutdownHTTP(server)
+		<-serveErr
+		return err
+	}
+	fmt.Fprintf(opts.stderr, "sourcelab: lore %s ready at grpc/quic %s, auth %s\n",
+		supervisor.Status().Version, supervisor.GRPCAddress(), authURL)
+
+	var runErr error
+	serverStopped := false
+	select {
+	case err := <-serveErr:
+		serverStopped = true
+		if err != nil {
+			runErr = fmt.Errorf("serve HTTP: %w", err)
+		}
+	case <-ctx.Done():
+	case <-supervisor.Done():
+		runErr = fmt.Errorf("Lore child exited unexpectedly: %w", supervisor.Err())
+	}
+
+	state.shuttingDown.Store(true)
+	stopCtx, cancel := context.WithTimeout(context.Background(), supervisor.ShutdownTimeout())
+	stopErr := supervisor.Stop(stopCtx)
+	cancel()
+	// Keep the auth listener and database alive until the child has finished
+	// draining; only then stop accepting HTTP requests.
+	if err := shutdownHTTP(server); err != nil && runErr == nil {
+		runErr = err
+	}
+	if !serverStopped {
+		<-serveErr
+	}
+	if stopErr != nil {
+		return errors.Join(runErr, stopErr)
+	}
+	return runErr
+}
+
+func shutdownHTTP(server *http.Server) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return server.Shutdown(ctx)
+}
+
+func mountLoreAuth(mux *http.ServeMux, service *loreauth.Service) {
+	mux.Handle("GET "+loreauth.JWKSPath, service)
+	mux.Handle("GET "+loreauth.DiscoveryPath, service)
+	mux.Handle("/epic_urc.UrcAuthApi/", service)
+	mux.Handle("/ucs.auth.RebacApi/", service)
+}
+
+func loadSigningKey(cfg config) ([]byte, error) {
+	if cfg.loreSigningKeyPEM != "" {
+		return []byte(cfg.loreSigningKeyPEM), nil
+	}
+	// Without a fixed key every restart invalidates tokens already stored by
+	// native Lore clients, which then prefer their stale identity and fail with
+	// an unexplained authorization error. Generate once and keep it.
+	if cfg.loreSigningKeyFile == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(cfg.loreSigningKeyFile)
+	if err == nil {
+		return data, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read Lore signing key: %w", err)
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, fmt.Errorf("generate Lore signing key: %w", err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, fmt.Errorf("encode Lore signing key: %w", err)
+	}
+	if dir := filepath.Dir(cfg.loreSigningKeyFile); dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("create Lore signing key directory: %w", err)
+		}
+	}
+	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	if err := os.WriteFile(cfg.loreSigningKeyFile, pemBytes, 0o600); err != nil {
+		return nil, fmt.Errorf("write Lore signing key: %w", err)
+	}
+	return pemBytes, nil
+}
+
+func dialableBaseURL(address net.Addr) string {
+	host, port, err := net.SplitHostPort(address.String())
+	if err != nil {
+		return "http://" + address.String()
+	}
+	ip := net.ParseIP(host)
+	if host == "" || host == "0.0.0.0" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
+}
+
+func cmdMigrate(ctx context.Context, cfg config) error {
+	db, err := openMigratedDatabase(ctx, cfg.databaseURL)
+	if err != nil {
+		return err
+	}
+	return db.Close()
+}
+
+func openMigratedDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	db, err := store.Open(ctx, databaseURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := store.Migrate(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func cmdHealthcheck(ctx context.Context, cfg config, stdout, stderr io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	url := "http://" + cfg.bindAddress + "/health"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		fmt.Fprintf(stderr, "unhealthy: %v\n", err)
+		return errUnhealthy
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		fmt.Fprintf(stderr, "unhealthy: status %d\n", resp.StatusCode)
+		return errUnhealthy
+	}
+	fmt.Fprintln(stdout, "healthy")
+	return nil
+}
+
+func application(cli lore.CLI, db *sql.DB, webDir, repoRoot string) http.Handler {
+	return applicationWithState(cli, db, webDir, repoRoot, nil)
+}
+
+func applicationWithState(cli lore.CLI, db *sql.DB, webDir, repoRoot string, state *serviceState) http.Handler {
+	root := repoRoot
+	if root == "" {
+		root = defaultRepoRoot
+	}
+	return applicationWithRepoOptions(cli, db, webDir, root, state, repoapi.Options{Root: root})
+}
+
+func applicationWithRepoOptions(
+	cli lore.CLI,
+	db *sql.DB,
+	webDir, repoRoot string,
+	state *serviceState,
+	repoOptions repoapi.Options,
+) http.Handler {
+	mux := routesWithState(cli, db, webDir, state)
+	mux.HandleFunc("GET /api/v1/diagnostics", diagnostics(db, cli))
+	userID := func(r *http.Request) (string, error) { return authapi.UserID(r, db) }
+	authapi.Register(mux, db)
+	projectapi.Register(mux, db, userID)
+	issues := http.NewServeMux()
+	issueapi.Register(issues, db, userID)
+	if repoRoot == "" {
+		repoRoot = defaultRepoRoot
+	}
+	if repoOptions.Root == "" {
+		repoOptions.Root = repoRoot
+	}
+	repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
+	apidocs.Register(mux)
+	// The literal by-path route takes precedence over repository ID routes.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/v1/repos/by-path/") {
+			if _, pattern := issues.Handler(r); pattern != "" {
+				issues.ServeHTTP(w, r)
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func diagnostics(db *sql.DB, cli lore.CLI) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := db.PingContext(r.Context()); err != nil {
+			// The baseline maps database health failures to an internal error.
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database unavailable"})
+			return
+		}
+
+		message, err := cli.Version(r.Context())
+		status := "available"
+		if err != nil {
+			status, message = "not_configured", "Lore CLI unavailable"
+		} else {
+			message = "Lore CLI available (" + message + ")"
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"version": version,
+			"database": map[string]any{
+				"backend":         databaseBackend(db),
+				"migration_state": migrationState(r.Context(), db),
+				"pool_size":       db.Stats().MaxOpenConnections,
+			},
+			"lore_integration": map[string]string{"status": status, "message": message},
+		})
+	}
+}
+
+// databaseBackend names the configured SQL dialect for diagnostics.
+func databaseBackend(db *sql.DB) string {
+	dialect, ok := store.DialectOf(db)
+	if !ok {
+		return "unknown"
+	}
+	return string(dialect)
+}
+
+// migrationState reports how many application tables the current schema has.
+func migrationState(ctx context.Context, db *sql.DB) string {
+	present, total, err := store.SchemaStatus(ctx, db)
+	if err != nil {
+		return "unknown"
+	}
+	return fmt.Sprintf("%d/%d tables", present, total)
+}

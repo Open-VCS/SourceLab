@@ -4,90 +4,101 @@
 
 SourceLab is the web hosting and collaboration platform for Lore repositories.
 
-It provides user accounts, organisations, projects, repository browsing, permissions, issues, reviews, releases, administration, and operational tooling around Lore.
+It provides user accounts, organisations, projects, repository browsing, permissions, issues, comments, administration, and operational tooling around Lore.
 
 ## Technology stack
 
 ### Backend
 
-- Rust
-- Actix Web
-- Tokio
-- SeaORM
-- SeaORM Migration and SeaQuery
-- SQLite, PostgreSQL, and MySQL-compatible databases
-- OpenAPI
-- tracing and structured logs
+- Go
+- `net/http` routing with the standard `ServeMux` and explicit route patterns
+- `database/sql` for database access
+- GORM for schema creation and additive migration
+- SQLite, PostgreSQL, MySQL, and MariaDB-compatible databases
+- structured logging through the standard library `log` package
 
-SeaORM uses database drivers internally, but SourceLab application code should use SeaORM rather than direct driver-specific queries except where a measured backend-specific operation requires an isolated escape hatch.
-
-Use the latest stable SeaORM release available when implementation begins. Do not adopt a release candidate or other pre-release version without an Architecture Decision Record explaining the need and upgrade risk.
+There is no linked Lore library and no Lore fork. SourceLab supervises the official, unmodified `loreserver` executable as a child process and talks to it through official gRPC and CLI interfaces.
 
 ### Frontend
 
-- SvelteKit
+- SvelteKit 2
+- Svelte 5 runes
 - TypeScript
-- strongly typed API models
-- static production output served by Actix Web
+- Zod 4 validation at the API boundary
+- static production output served by the Go backend
 - Vite development server for native hot reloading
 
 ### Repository engine
 
-- reusable Lore Rust crates linked into SourceLab;
-- typed in-process integration;
+- the official, unmodified `loreserver` binary, supervised as a child process;
+- official Lore gRPC APIs wherever an operation is exposed;
+- the official Lore CLI only for operations that have no suitable RPC;
 - real Lore repositories in persistent storage.
 
 ## Single application design
 
-SourceLab has one production application binary and one application image.
+SourceLab ships as one deployable application: one Go process that serves the web UI, owns application metadata, supervises `loreserver`, and publishes Lore's native endpoints.
 
 ```text
-SourceLab binary
-├── HTTP server
-├── frontend asset server
-├── REST API
-├── authentication and permissions
-├── organisations and projects
-├── repository orchestration
-├── issues and collaboration
-├── background jobs
-├── Lore transport endpoints
-├── SeaORM persistence layer
-└── Lore integration
+SourceLab process
+├── HTTP server and static asset server
+├── REST API (/api/v1)
+├── authentication, sessions, tokens, and permissions
+├── organisations, projects, and repositories
+├── issues and comments
+├── Lore authorization endpoints (JWKS and grants)
+├── GORM persistence layer
+└── supervised official loreserver
+        ├── gRPC endpoint (TCP)
+        ├── QUIC endpoint (UDP)
+        └── Lore repository storage
+
+External stores
+├── SQLite, PostgreSQL, MySQL, or MariaDB metadata
+└── Lore repository data under the configured data root
 ```
 
-The production frontend is compiled and packaged with the Rust application. During native development, the SvelteKit development server may run beside the Rust server for hot reloading; this does not create an additional production service.
+The frontend is compiled and packaged with the Go application. During native development the SvelteKit development server may run beside the Go server for hot reloading; this does not create an additional production service.
+
+## Process lifecycle
+
+`cmd/sourcelab` owns lifecycle and operator commands:
+
+```text
+sourcelab serve        Start the HTTP server and supervise loreserver (default)
+sourcelab migrate      Apply GORM schema creation without starting Lore
+sourcelab healthcheck  Probe a running server's /health endpoint
+```
+
+`serve` starts SourceLab's authentication and key endpoints before launching Lore. Readiness requires both the database and the supervised daemon. Unexpected daemon termination makes the deployment unavailable rather than allowing an unauthenticated fallback. Shutdown stops the child while the auth endpoints are still available, with a bounded grace period.
 
 ## Persistence architecture
 
-SeaORM is the application persistence boundary.
+GORM is the schema and migration mechanism, reached through a bounded `internal/store` package. Application code uses `database/sql` with portable `?` placeholders; the store boundary rebinds placeholders for PostgreSQL.
 
 The database layer owns:
 
-- connection creation through `Database::connect` and `ConnectOptions`;
-- backend detection from the database URL;
-- SeaORM entities and relations;
-- ActiveModel persistence;
-- transactions;
-- migrations;
-- backend-specific query fragments when unavoidable;
-- fixtures and database integration tests.
+- backend detection from `SOURCELAB_DATABASE_URL`;
+- connection creation and dialect-specific configuration;
+- GORM model definitions used for `AutoMigrate`;
+- portable schema creation for a fresh installation;
+- schema diagnostics used by readiness and operator tooling.
 
-SeaORM entities are persistence models. They must not become SourceLab's public API or core domain model.
+GORM models are persistence models. They must not become SourceLab's public API or core domain model.
 
 Use explicit mapping between:
 
 ```text
 HTTP DTOs
     ↕
-Domain models and services
+Domain types and services
     ↕
-Persistence repositories
+Persistence stores
     ↕
-SeaORM entities and database
+GORM models and database
 ```
 
-Actix handlers, permission policies, Lore integration, and frontend-facing API models must not depend on `Entity`, `Model`, `ActiveModel`, or backend-specific database types.
+HTTP handlers, permission policies, Lore integration, and frontend-facing API models must not depend on GORM models or backend-specific database types.
 
 ## Supported database backends
 
@@ -99,13 +110,7 @@ SQLite is the default for:
 - local tests;
 - lightweight single-node self-hosting.
 
-Configure SQLite with:
-
-- foreign keys enabled;
-- WAL journal mode;
-- a sensible busy timeout;
-- bounded connection counts;
-- one active SourceLab application instance writing to the database file.
+Configure SQLite with foreign keys, WAL journal mode, a sensible busy timeout, bounded connection counts, and one active SourceLab application instance writing to the database file.
 
 SQLite must not be used for multiple SourceLab replicas or on an unsafe network filesystem.
 
@@ -124,7 +129,7 @@ PostgreSQL is the recommended default for:
 
 MySQL is supported for organisations that already operate the MySQL ecosystem.
 
-MariaDB uses the same SeaORM MySQL driver family, but a SourceLab release must not claim MariaDB support unless its migration and integration suites pass against the declared MariaDB version.
+MariaDB is supported through the same MySQL driver family, but a SourceLab release must not claim a specific MariaDB version unless its migration and integration suites pass against that version.
 
 Initial MySQL-family support should remain single-instance unless job claiming, locking, and concurrency behaviour have dedicated multi-replica tests.
 
@@ -134,15 +139,15 @@ Select the backend using `SOURCELAB_DATABASE_URL`:
 
 ```text
 sqlite://./.data/sourcelab.db?mode=rwc
-postgres://sourcelab:password@localhost/sourcelab
-mysql://sourcelab:password@localhost/sourcelab
+[REDACTED:connection_string]localhost:5432/sourcelab?sslmode=disable
+[REDACTED:connection_string]localhost:3306/sourcelab
 ```
 
-The database URL scheme selects the SeaORM backend. Domain services and route handlers must not branch on it.
+The database URL scheme selects the backend. Domain services and route handlers must not branch on it.
 
 ## Portable schema rules
 
-Use a schema-first migration workflow and portable SeaQuery definitions wherever possible.
+A fresh installation builds its schema from the current GORM models; `migrate` is additive and safe to repeat. There is no historical migration chain to maintain.
 
 Prefer:
 
@@ -161,43 +166,16 @@ Avoid relying on:
 - SQLite's permissive type affinity;
 - backend-generated identifiers with incompatible retrieval semantics;
 - unbounded text comparisons with backend-dependent collations;
-- raw SQL when SeaQuery can express the operation portably;
-- assumptions that DDL migrations are transactional on every backend.
+- assumptions that schema changes are transactional on every backend.
 
-Where dialect-specific handling is genuinely required, branch inside the migration or database crate using SeaORM's database-backend information and cover every supported backend with tests.
-
-## Migrations
-
-Use one SeaORM migration crate:
-
-```text
-migration/
-├── Cargo.toml
-└── src/
-    ├── lib.rs
-    ├── main.rs
-    └── mYYYYMMDD_HHMMSS_description.rs
-```
-
-Migrations should use SeaQuery schema statements by default. Raw SQL is acceptable only when the operation cannot be represented safely and portably.
-
-Each migration must be tested from:
-
-- an empty SQLite database;
-- an empty PostgreSQL database;
-- an empty MySQL database;
-- the previous supported schema version on each backend.
-
-MariaDB must run the same suite before SourceLab claims compatibility with a particular MariaDB release.
-
-Because migration atomicity differs by backend, migrations must be restart-safe where practical and must not assume every database rolls back DDL on failure.
+Where dialect-specific handling is genuinely required, branch inside the database layer and cover every supported backend with tests.
 
 ## Lore boundary
 
-SourceLab calls Lore through a typed Rust API for:
+SourceLab calls the official Lore surfaces for:
 
 - repository creation;
-- repository opening and validation;
+- repository validation and opening;
 - history;
 - revisions;
 - directory trees;
@@ -210,52 +188,47 @@ Lore identifiers remain opaque to SourceLab unless Lore explicitly defines their
 
 SourceLab does not parse repository files or duplicate Lore algorithms.
 
+Repository creation and deletion must be recoverable across a process crash. Commit the pending operation before calling Lore, because stock Lore calls back into SourceLab synchronously during repository creation; do not hold a database transaction across that RPC. Reconcile interrupted operations by immutable repository ID before retrying.
+
 ## Application modules
 
-Suggested Rust modules or crates:
-
 ```text
-apps/server
-crates/domain
-crates/database
-crates/entities
-crates/auth
-crates/lore-integration
-crates/storage
-crates/jobs
-migration
+cmd/sourcelab          Process lifecycle, operator commands, HTTP wiring
+internal/authapi       Registration, sessions, login, Lore token management
+internal/projectapi    Organisations, memberships, projects, roles
+internal/repoapi       Repository metadata, browsing, collaborators, commits
+internal/issueapi      Issues and comments
+internal/loreauth      Key issuance, JWKS, grant and token exchange
+internal/lore          Official Lore CLI adapter
+internal/loreserver    Supervised official loreserver and configuration
+internal/store         GORM models, dialect handling, schema migration
+apps/web               SvelteKit frontend
 ```
 
-Suggested frontend location:
-
-```text
-apps/web
-```
-
-This structure is a monorepo and modular monolith, not a set of independently deployed services.
+This is one module tree and one deployable application, not a set of independently deployed services.
 
 ## API
 
-Use versioned routes such as:
+Routes are versioned under `/api/v1`:
 
 ```text
 /api/v1/auth
-/api/v1/users
+/api/v1/user
 /api/v1/organisations
-/api/v1/projects
-/api/v1/repositories
+/api/v1/repos
 /api/v1/issues
-/api/v1/jobs
-/api/v1/admin
+/api/v1/comments
 ```
 
-Lore transport endpoints may use separate route prefixes or ports where required by the protocol, but they are served by the same SourceLab process.
+Lore's gRPC and QUIC endpoints are published by the supervised `loreserver` on their own ports, not through the HTTP API mux.
+
+Health and readiness are exposed at `/health` and `/ready`.
 
 ## Data ownership
 
-The configured SQL backend stores application metadata through SeaORM.
+The configured SQL backend stores application metadata.
 
-Lore owns repository contents under the repository root.
+Lore owns repository contents under the Lore data root.
 
 SourceLab stores an internal repository identifier and resolves it to a protected physical location. User-facing names are never physical paths.
 
@@ -271,22 +244,20 @@ Initial roles:
 
 All access checks happen in backend policy services. Frontend controls only reflect permissions; they do not enforce them.
 
+SourceLab issues Lore tokens and publishes the signing keys Lore verifies. Use SourceLab's database as the authority for grants. Upstream Lore v0.15.0 skips the permission callback when the token carries a `resources` claim, so SourceLab-issued native tokens must omit that claim.
+
 ## Background work
 
-A database-backed job queue may run inside the SourceLab process.
-
-The initial job queue must work correctly on SQLite, PostgreSQL, and MySQL using transactions and guarded state transitions. Backend-specific optimisations may be added only behind the database layer.
+Slow or recoverable work may run inside the SourceLab process against the configured database. The initial work queue must work correctly on SQLite, PostgreSQL, and MySQL using transactions and guarded state transitions. Backend-specific optimisations may be added only behind the database layer.
 
 PostgreSQL remains the required backend for the first supported multi-replica deployment unless equivalent job-claiming and locking behaviour is proven on another backend.
-
-Jobs cover slow or recoverable work such as repository creation, deletion, import, integrity checks, archives, and webhooks.
 
 ## Build output
 
 The production build produces:
 
-1. compiled frontend assets;
-2. one `sourcelab` Rust binary;
-3. one runtime image containing both when Docker is used.
+1. compiled frontend assets under `apps/web/build`;
+2. one `sourcelab` Go binary built from `./cmd/sourcelab`;
+3. one runtime image containing the frontend, the binary, and the official `loreserver` and `lore` binaries when Docker is used.
 
 The production build does not produce separate web, API, and Lore service images.

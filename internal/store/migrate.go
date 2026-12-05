@@ -1,0 +1,96 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+// applicationTables is the set of tables SourceLab creates on a fresh install.
+// It is kept as an explicit list for startup checks and tests so a schema
+// regression is caught without walking GORM internals.
+var applicationTables = []string{
+	"app_metadata",
+	"app_schema_version",
+	"users",
+	"sessions",
+	"organisations",
+	"memberships",
+	"projects",
+	"repositories",
+	"issues",
+	"issue_comments",
+	"pull_requests",
+	"repository_collaborators",
+	"lore_tokens",
+}
+
+// Migrate creates or updates the application schema with GORM's portable
+// AutoMigrate. The project has no historical migration chain: every new
+// installation is built from the current GORM models, so the same code path
+// runs on SQLite, PostgreSQL, MySQL, and MariaDB.
+//
+// AutoMigrate is additive. It adds missing tables, columns, and indexes while
+// leaving existing rows untouched, which also makes repeated calls safe.
+func Migrate(ctx context.Context, db *sql.DB) error {
+	if db == nil {
+		return errors.New("store: nil database handle")
+	}
+
+	dialect, _ := DialectOf(db)
+	gormDB, err := gorm.Open(dialectorFor(dialect, db), &gorm.Config{
+		DisableForeignKeyConstraintWhenMigrating: true,
+		Logger:                                   logger.Default.LogMode(logger.Warn),
+	})
+	if err != nil {
+		return fmt.Errorf("store: initialize gorm %s for migration: %w", dialect, err)
+	}
+
+	if err := gormDB.WithContext(ctx).AutoMigrate(schemaModels()...); err != nil {
+		return fmt.Errorf("store: auto-migrate %s schema: %w", dialect, err)
+	}
+	return nil
+}
+
+// SchemaStatus reports how many application tables exist out of the total that
+// a fresh installation should have. It backs operator diagnostics.
+func SchemaStatus(ctx context.Context, db *sql.DB) (present, total int, err error) {
+	if db == nil {
+		return 0, 0, errors.New("store: nil database handle")
+	}
+	dialect, _ := DialectOf(db)
+	for _, name := range applicationTables {
+		exists, err := tableExistsDB(ctx, db, dialect, name)
+		if err != nil {
+			return present, len(applicationTables), err
+		}
+		if exists {
+			present++
+		}
+	}
+	return present, len(applicationTables), nil
+}
+
+// tableExistsDB reports whether a table exists on the given backend. It keeps
+// engine-specific catalog queries behind one helper for tests and health checks.
+func tableExistsDB(ctx context.Context, db *sql.DB, dialect Dialect, name string) (bool, error) {
+	var query string
+	switch dialect {
+	case DialectPostgres:
+		query = `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ?`
+	case DialectMySQL:
+		query = `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?`
+	default:
+		query = `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`
+	}
+
+	var count int
+	if err := db.QueryRowContext(ctx, query, name).Scan(&count); err != nil {
+		return false, fmt.Errorf("store: inspect %s schema for %q: %w", dialect, name, err)
+	}
+	return count > 0, nil
+}

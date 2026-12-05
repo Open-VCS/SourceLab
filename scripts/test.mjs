@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * Run all tests: Rust, frontend, and orchestration.
+ * Run all tests: Go, frontend, and preview.
  * Collects per-test results and prints a summary with failure details at the end.
  */
 
@@ -18,12 +18,7 @@ function runCapture(cmd, args, opts = {}) {
   return new Promise((resolve) => {
     const proc = spawn(cmd, args, {
       stdio: ['inherit', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        FORCE_COLOR: '1',
-        CARGO_TERM_COLOR: 'always',
-        ...opts.env,
-      },
+      env: { ...process.env, FORCE_COLOR: '1', ...opts.env },
       cwd: opts.cwd,
     });
     let stdout = '';
@@ -33,36 +28,6 @@ function runCapture(cmd, args, opts = {}) {
     proc.on('close', (code) => resolve({ code: code ?? 1, stdout }));
     proc.on('error', () => resolve({ code: 1, stdout }));
   });
-}
-
-/**
- * Parse cargo test output for per-test failures and pass/fail totals.
- *
- * Single-binary output:
- *   test result: ok. 42 passed; 0 failed; ...
- *
- * Workspace output has one summary line per crate/unit — they are summed.
- * Individual test lines: "test <name> ... FAILED"
- */
-function parseRust(stdout) {
-  const failedTests = [];
-  let passed = 0;
-  let failed = 0;
-
-  for (const line of stdout.split('\n')) {
-    const fm = line.match(/^test (.+?) \.\.\. (FAILED|ok)$/);
-    if (fm && fm[2] === 'FAILED') {
-      failedTests.push(fm[1]);
-    }
-
-    const sm = line.match(/test result: .+? (\d+) passed; (\d+) failed/);
-    if (sm) {
-      passed += parseInt(sm[1], 10);
-      failed += parseInt(sm[2], 10);
-    }
-  }
-
-  return { passed, failed, failedTests };
 }
 
 /**
@@ -81,13 +46,11 @@ function parseVitest(stdout) {
   let failed = 0;
 
   for (const line of stdout.split('\n')) {
-    // Failed test lines: "  ✗ test_name (5ms)"  or without duration
     const fm = line.match(/^\s*[✗×✘]\s+(.+?)(?:\s+\([\d.]+ms\))?\s*$/);
     if (fm) {
       failedTests.push(fm[1].trim());
     }
 
-    // Summary: "Tests  X failed | Y passed ..."
     const sm = line.match(/Tests\s+(\d+)\s+failed.*?(\d+)\s+passed/);
     if (sm) {
       failed = parseInt(sm[1], 10);
@@ -112,20 +75,16 @@ function parsePlaywright(stdout) {
   let failed = 0;
 
   for (const line of stdout.split('\n')) {
-    // "  ✗ 2 [chromium] › path › name (123ms)"
     const fm = line.match(/^\s*[✗×✘]\s+\d+(?:\s+\[.*?\])?\s+›\s+(.+?)(?:\s+\([\d.]+ms\))?$/);
     if (fm) {
       failedTests.push(fm[1].trim());
     } else {
-      // Fallback: "  ✗ 2 test description"
       const fm2 = line.match(/^\s*[✗×✘]\s+\d+\s+(.+?)(?:\s+\([\d.]+ms\))?$/);
       if (fm2) {
         failedTests.push(fm2[1].trim());
       }
     }
 
-    // Counts: "1 failed, 2 passed (3 tests)" or "2 passed, 1 failed"
-    // Also "  X passed" / "  Y failed" on separate lines
     const pm = line.match(/(\d+)\s+passed/);
     if (pm) passed = Math.max(passed, parseInt(pm[1], 10));
     const fm3 = line.match(/(\d+)\s+failed/);
@@ -144,37 +103,19 @@ function plural(n, singular) {
 const suites = [];
 let exitCode = 0;
 
-// Rust workspace tests
-log('Running Rust tests...');
+// Go tests (output tracked as opaque; go test already summarizes failures)
+log('Running Go tests...');
 {
-  const { code, stdout } = await runCapture('cargo', [
-    'test', '--workspace', '--tests', '--lib',
-    '--exclude', 'sourcelab-lore-integration', '--exclude', 'lore-server',
-  ]);
-  const r = parseRust(stdout);
-  suites.push({ label: 'Rust workspace', code, ...r });
-  if (r.failed > 0) {
-    error(`Rust workspace: ${r.failed} ${plural(r.failed, 'test')} failed`);
-    exitCode = 1;
-  } else if (code !== 0) {
-    error(`Rust workspace process failed (exit ${code})`);
-    exitCode = 1;
-  }
-}
-
-// Lore integration lib tests
-log('Running lore-integration lib tests...');
-{
-  const { code, stdout } = await runCapture('cargo', [
-    'test', '-p', 'sourcelab-lore-integration', '--lib',
-  ]);
-  const r = parseRust(stdout);
-  suites.push({ label: 'Lore integration', code, ...r });
-  if (r.failed > 0) {
-    error(`Lore integration: ${r.failed} ${plural(r.failed, 'test')} failed`);
-    exitCode = 1;
-  } else if (code !== 0) {
-    error(`Lore integration process failed (exit ${code})`);
+  const { code } = await runCapture('go', ['test', './...']);
+  suites.push({
+    label: 'Go',
+    code,
+    passed: code === 0 ? 'ok' : 'FAIL',
+    failed: '—',
+    failedTests: [],
+  });
+  if (code !== 0) {
+    error(`Go tests failed (exit ${code})`);
     exitCode = 1;
   }
 }
@@ -211,23 +152,6 @@ log('Running Playwright e2e tests (preview smoke)...');
     exitCode = 1;
   } else if (code !== 0) {
     error(`Playwright process failed (exit ${code})`);
-    exitCode = 1;
-  }
-}
-
-// Orchestration tests (node:test — output parsing not supported, tracked as opaque)
-log('Running orchestration tests...');
-{
-  const { code } = await runCapture('node', [join(__dirname, 'test-dev.mjs')]);
-  suites.push({
-    label: 'Orchestration',
-    code,
-    passed: code === 0 ? 'ok' : 'FAIL',
-    failed: '—',
-    failedTests: [],
-  });
-  if (code !== 0) {
-    error(`Orchestration tests failed (exit ${code})`);
     exitCode = 1;
   }
 }

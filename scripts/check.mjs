@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * Run type checks: cargo check and svelte-check.
+ * Run type checks: Go build and svelte-check.
  */
 
 import { spawn } from 'node:child_process';
@@ -24,10 +24,10 @@ function run(cmd, args) {
 
 let exitCode = 0;
 
-log('Running cargo check...');
-const rustCode = await run('cargo', ['check', '--workspace', '--all-targets']);
-if (rustCode !== 0) {
-  error(`cargo check failed (exit ${rustCode})`);
+log('Running go build...');
+const goCode = await run('go', ['build', './...']);
+if (goCode !== 0) {
+  error(`go build failed (exit ${goCode})`);
   exitCode = 1;
 }
 

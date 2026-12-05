@@ -1,0 +1,28 @@
+# Lore ignore rules. Non-negated patterns exclude; prefix a rule with `!` to
+# re-include. Name rules such as `node_modules` match at any depth.
+
+# Version-control and Lore internals
+.git/
+.lore/
+.urc/
+.codegraph/
+.envsitter/
+.omo/
+
+# Local data and build output
+.data/
+node_modules/
+build/
+coverage/
+lcov.info
+.svelte-kit/
+test-results/
+playwright-report/
+evidence/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key

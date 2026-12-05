@@ -3,22 +3,19 @@
 /**
  * Development server lifecycle.
  *
- * Starts migrations, Actix backend, and Vite frontend.
- * Forwards SIGINT/SIGTERM, fails when either child exits,
+ * Builds the Go backend, applies migrations, starts the server and the Vite
+ * dev server. Forwards SIGINT/SIGTERM, fails when either child exits, and
  * cleans full process groups.
  */
 
 import { spawn } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
+import { join } from 'node:path';
 
 /**
  * Interpret a child process exit tuple into a typed result.
- *
- * The 'exit' event passes (code, signal):
- *   - code:   numeric exit status (0 on success, non-zero on failure, null when
- *             the process was killed by a signal or never started)
- *   - signal: signal name string when killed by a signal, null otherwise
  *
  * @param {[number | null, string | null]} tuple - raw args from 'exit' event
  * @returns {{ ok: true, code: number } | { ok: false, code: number | null, signal: string | null }}
@@ -33,6 +30,7 @@ function interpretExit([code, signal]) {
 const API_PORT = process.env.SOURCELAB_API_BIND?.split(':')[1] || '8080';
 const WEB_PORT = '5173';
 const DATA_DIR = process.env.SOURCELAB_DATA_DIR || '.data';
+const BINARY = join(DATA_DIR, 'bin', 'sourcelab');
 const TIMEOUT_MS = 30_000;
 
 let serverProc = null;
@@ -64,20 +62,13 @@ async function cleanup() {
   killGroup(webProc);
   killGroup(serverProc);
 
-  // Wait briefly for graceful shutdown
-  await sleep(500);
-
-  // Force kill if still alive
+  // The Go server keeps Lore alive while it drains and flushes (up to ~35s),
+  // so give it time before forcing anything.
+  if (serverProc && serverProc.exitCode === null) {
+    await Promise.race([once(serverProc, 'exit'), sleep(40_000)]);
+  }
   killGroup(webProc);
   killGroup(serverProc);
-
-  // Reap children
-  if (webProc && !webProc.killed) {
-    webProc.kill('SIGKILL');
-  }
-  if (serverProc && !serverProc.killed) {
-    serverProc.kill('SIGKILL');
-  }
 
   log('Cleanup complete');
 }
@@ -91,6 +82,21 @@ function spawnDetached(cmd, args, env) {
   proc.stdout?.on('data', (d) => process.stdout.write(d));
   proc.stderr?.on('data', (d) => process.stderr.write(d));
   return proc;
+}
+
+function spawnWait(cmd, args, env) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(cmd, args, {
+      stdio: 'inherit',
+      env: { ...process.env, ...env },
+    });
+    proc.on('exit', (code, signal) => {
+      const result = interpretExit([code, signal]);
+      if (result.ok) resolve();
+      else reject(new Error(`${cmd} failed (exit=${code}, signal=${signal})`));
+    });
+    proc.on('error', reject);
+  });
 }
 
 async function waitForPort(port, timeoutMs, healthPath = '/health') {
@@ -119,11 +125,20 @@ process.on('SIGTERM', async () => {
   process.exit(143);
 });
 
+// Build backend
+try {
+  await mkdir(join(DATA_DIR, 'bin'), { recursive: true });
+  log('Building backend...');
+  await spawnWait('go', ['build', '-o', BINARY, './cmd/sourcelab']);
+  log('Backend build succeeded');
+} catch (e) {
+  error(e.message);
+  process.exit(1);
+}
+
 // Run migrations
 log('Applying database migrations...');
-const migrate = spawnDetached('cargo', [
-  'run', '-p', 'sourcelab-server', '--', 'migrate',
-]);
+const migrate = spawnDetached(BINARY, ['migrate']);
 const migrateResult = interpretExit(await once(migrate, 'exit'));
 if (!migrateResult.ok) {
   error(`Migrations failed (exit=${migrateResult.code}, signal=${migrateResult.signal})`);
@@ -132,9 +147,18 @@ if (!migrateResult.ok) {
 
 // Start backend
 log(`Starting SourceLab server on port ${API_PORT}...`);
-serverProc = spawnDetached('cargo', [
-  'run', '-p', 'sourcelab-server', '--', 'serve',
-], { SOURCELAB_API_BIND: `127.0.0.1:${API_PORT}`, SOURCELAB_PUBLIC_URL: `http://127.0.0.1:${WEB_PORT}` });
+// A static-assets path from .env would serve a stale build instead of Vite.
+delete process.env.SOURCELAB_STATIC_ASSETS_PATH;
+delete process.env.SOURCELAB_WEB_DIR;
+serverProc = spawnDetached(BINARY, ['serve'], {
+  SOURCELAB_API_BIND: `127.0.0.1:${API_PORT}`,
+  // The browser talks to Vite; Lore and native clients must reach the Go
+  // listener directly, so the issuer and auth endpoint stay on the API port.
+  SOURCELAB_PUBLIC_URL: `http://127.0.0.1:${WEB_PORT}`,
+  SOURCELAB_LORE_AUTH_ISSUER: `http://127.0.0.1:${API_PORT}`,
+  SOURCELAB_LORE_AUTH_URL: `http://127.0.0.1:${API_PORT}`,
+  SOURCELAB_LORE_PUBLIC_URL: `lore://127.0.0.1:${process.env.SOURCELAB_LORE_PORT || '41337'}`,
+});
 
 // Wait for server readiness
 log('Waiting for server to be ready...');
@@ -176,6 +200,7 @@ const exitPromise = new Promise((resolve) => {
 });
 
 const { who, code } = await exitPromise;
+if (cleaning) process.exit(0);
 error(`${who} process exited with code ${code}`);
 await cleanup();
 process.exit(1);

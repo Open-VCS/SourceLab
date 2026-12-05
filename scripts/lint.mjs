@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * Run linting: cargo clippy and biome check.
+ * Run linting: go vet and Biome.
  */
 
 import { spawn } from 'node:child_process';
@@ -24,12 +24,10 @@ function run(cmd, args) {
 
 let exitCode = 0;
 
-log('Running cargo clippy...');
-const rustCode = await run('cargo', [
-  'clippy', '--workspace', '--all-targets', '--all-features', '--', '-D', 'warnings',
-]);
-if (rustCode !== 0) {
-  error(`cargo clippy failed (exit ${rustCode})`);
+log('Running go vet...');
+const goCode = await run('go', ['vet', './...']);
+if (goCode !== 0) {
+  error(`go vet failed (exit ${goCode})`);
   exitCode = 1;
 }
 
