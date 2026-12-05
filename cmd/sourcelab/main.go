@@ -325,6 +325,11 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 			retErr = closeErr
 		}
 	}()
+	if removed, err := repoapi.CleanupIncompleteRepositories(ctx, db, cfg.repoRoot); err != nil {
+		fmt.Fprintf(opts.stderr, "sourcelab: incomplete repository cleanup: %v\n", err)
+	} else if removed > 0 {
+		fmt.Fprintf(opts.stderr, "sourcelab: removed %d incomplete repository record(s)\n", removed)
+	}
 
 	listener := opts.listener
 	if listener == nil {

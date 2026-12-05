@@ -174,6 +174,11 @@ SourceLab records administrative operations through the process logger. There
 is no separate audit table; the structured `repository_audit` lines are the
 available operator record.
 
+At startup SourceLab removes repository rows left in `failed` or `provisioning`
+state by older builds, together with their dependent metadata and workspaces.
+Current builds never create those rows: a repository is inserted only after
+native provisioning succeeds.
+
 ## Testing
 Integration tests must use real Lore repositories and the official binaries, covering:
 
