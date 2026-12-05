@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -38,13 +37,24 @@ type managedToken struct {
 	record loreauth.PersistedToken
 }
 
-func newManagedTokenStore(persistent loreauth.TokenStore, issuer string, audience []string, extraURLs ...string) *managedTokenStore {
+// managedTokenStoreOptions are the inputs for a managed credential store. The
+// URLs exist separately so the shared root-domain helper can allow both the
+// SourceLab origin and the published Lore host.
+type managedTokenStoreOptions struct {
+	Persistent    loreauth.TokenStore
+	Issuer        string
+	Audience      []string
+	PublicURL     string
+	LorePublicURL string
+}
+
+func newManagedTokenStore(opts managedTokenStoreOptions) *managedTokenStore {
 	return &managedTokenStore{
 		entries:     make(map[string]managedToken),
-		persistent:  persistent,
-		issuer:      issuer,
-		audience:    append([]string(nil), audience...),
-		rootDomains: tokenRootDomains(issuer, extraURLs...),
+		persistent:  opts.Persistent,
+		issuer:      opts.Issuer,
+		audience:    append([]string(nil), opts.Audience...),
+		rootDomains: loreauth.RootDomains(nil, opts.Issuer, opts.PublicURL, opts.LorePublicURL),
 		now:         time.Now,
 		lifetime:    2 * time.Minute,
 	}
@@ -137,28 +147,6 @@ func randomID() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(raw), nil
-}
-
-func tokenRootDomains(issuer string, extraURLs ...string) []string {
-	seen := make(map[string]struct{}, 1+len(extraURLs))
-	domains := make([]string, 0, 1+len(extraURLs))
-	add := func(value string) {
-		parsed, err := url.Parse(strings.TrimSpace(value))
-		if err != nil || parsed.Hostname() == "" {
-			return
-		}
-		host := parsed.Hostname()
-		if _, duplicate := seen[host]; duplicate {
-			return
-		}
-		seen[host] = struct{}{}
-		domains = append(domains, host)
-	}
-	add(issuer)
-	for _, extra := range extraURLs {
-		add(extra)
-	}
-	return domains
 }
 
 var (

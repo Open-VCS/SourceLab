@@ -17,6 +17,23 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
 )
 
+// loreEndpoints are the URLs the managed Lore child and auth service use.
+// Naming them avoids positional string mistakes and records which issuer is
+// used for discovery versus signing.
+type loreEndpoints struct {
+	// Discovery is the internal listener base URL. It is both the first
+	// `jwt_issuer` and the issuer the discovery document must report.
+	Discovery string
+	// Signing is the `iss` minted into SourceLab tokens. It remains an accepted
+	// issuer so existing tokens stay valid.
+	Signing string
+	// Auth is `auth_url`, the gRPC callbacks Lore makes for repository and
+	// permission decisions.
+	Auth string
+	// JWKS is the signing-key endpoint.
+	JWKS string
+}
+
 // acceptedIssuers builds the `jwt_issuer` list Lore verifies against. The
 // internal discovery issuer comes first so Lore advertises and discovers OIDC
 // on the internal listener, while the signing issuer remains accepted so tokens
@@ -55,7 +72,7 @@ func newLegacySecret() (string, error) {
 func supervisorConfig(
 	cfg config,
 	authService *loreauth.Service,
-	issuer, authURL, discoveryIssuer, jwksURL string,
+	endpoints loreEndpoints,
 	stderr io.Writer,
 ) (loreserver.Config, error) {
 	loreConfig := loreserver.ConfigFromEnv()
@@ -66,10 +83,10 @@ func supervisorConfig(
 		loreConfig.DataRoot = cfg.loreDataRoot
 	}
 	loreConfig.Auth = loreserver.AuthConfig{
-		Issuers:      acceptedIssuers(discoveryIssuer, issuer),
+		Issuers:      acceptedIssuers(endpoints.Discovery, endpoints.Signing),
 		Audience:     append([]string(nil), cfg.loreAudience...),
-		JWKSEndpoint: jwksURL,
-		AuthURL:      authURL,
+		JWKSEndpoint: endpoints.JWKS,
+		AuthURL:      endpoints.Auth,
 		OIDC: &loreserver.OIDCConfig{
 			// Tier 1: no resource or scope template, so a native client keeps
 			// the token SourceLab issued instead of exchanging it. Preferred
@@ -79,7 +96,7 @@ func supervisorConfig(
 			Preferred: true,
 		},
 	}
-	loreConfig.ReadinessProbe = newAuthenticatedReadinessProbe(authService, issuer, cfg.loreAudience)
+	loreConfig.ReadinessProbe = newAuthenticatedReadinessProbe(authService, endpoints.Signing, cfg.loreAudience)
 	loreConfig.LogWriter = stderr
 	if loreConfig.LogPrefix == "" {
 		loreConfig.LogPrefix = "lore: "
