@@ -17,6 +17,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -142,7 +143,7 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version})
 	})
-	web := http.Dir(webDir)
+	web := os.DirFS(".")
 	if webDir != "" {
 		web = os.DirFS(webDir)
 	}
@@ -225,6 +226,21 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState)
 		})
 	})
 	return mux
+}
+
+// uiRedirectTarget returns the browser UI URL for API-only mode, or "" when
+// no distinct public URL is configured. Redirecting to the same origin would
+// loop, so only a different host qualifies.
+func uiRedirectTarget(r *http.Request) string {
+	publicURL := firstEnv("", "SOURCELAB_PUBLIC_URL")
+	if publicURL == "" {
+		return ""
+	}
+	parsed, err := url.Parse(publicURL)
+	if err != nil || parsed.Host == "" || parsed.Host == r.Host {
+		return ""
+	}
+	return strings.TrimRight(publicURL, "/") + r.URL.RequestURI()
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
