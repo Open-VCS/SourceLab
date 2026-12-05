@@ -122,6 +122,11 @@ func (s *Server) repositoryForView(ctx context.Context, repoID, userID string) (
 	if repo == nil {
 		return nil, &apiError{status: 404, message: "repository not found"}
 	}
+	if !repo.isUserVisible() {
+		// Failed provisioning and in-progress deletion are internal recovery
+		// states, not repositories users can browse or open.
+		return nil, &apiError{status: 404, message: "repository not found"}
+	}
 	if repo.isPublic() {
 		return repo, nil
 	}

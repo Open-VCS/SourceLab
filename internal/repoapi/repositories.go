@@ -150,6 +150,9 @@ func (s *Server) listProjectRepositories(w http.ResponseWriter, r *http.Request)
 
 	responses := make([]repositoryResponse, 0, len(repos))
 	for i := range repos {
+		if !repos[i].isUserVisible() {
+			continue
+		}
 		if !showAll && !repos[i].isPublic() {
 			continue
 		}
@@ -223,64 +226,64 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	}
 	if existing != nil {
 		switch existing.ProvisioningState {
-		case "provisioning", "failed":
-			// Retry an incomplete repository rather than creating a duplicate.
+		case "failed", "provisioning":
+			// Reap a row left by an older provisioning attempt. New creates do
+			// not insert until native provisioning succeeds.
+			if err := s.discardFailedRepository(r.Context(), existing); err != nil {
+				api := normalizeError(err)
+				fail(w, r, api.status, api.message)
+				return
+			}
 		default:
 			fail(w, r, http.StatusConflict, "repository with slug '"+slug+"' already exists in project")
 			return
 		}
-	} else {
-		owned, err := s.repositorySlugOwnedBy(r.Context(), callerID, slug, "")
-		if err != nil {
-			api := normalizeError(err)
-			fail(w, r, api.status, api.message)
-			return
-		}
-		if owned {
-			fail(w, r, http.StatusConflict, "you already have a repository named '"+slug+"'")
-			return
-		}
-		owner, err := s.usernameByID(r.Context(), callerID)
-		if err != nil {
-			api := normalizeError(err)
-			fail(w, r, api.status, api.message)
-			return
-		}
-		loreID, err := newLoreRepositoryID()
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, "failed to allocate repository identity")
-			return
-		}
-		existing = &repository{
-			ID:                uuid.NewString(),
-			ProjectID:         projectID,
-			StorageID:         uuid.NewString(),
-			OwnerID:           callerID,
-			Slug:              slug,
-			Description:       strings.TrimSpace(body.Description),
-			Visibility:        body.Visibility,
-			Archived:          false,
-			IssuesEnabled:     true,
-			PullsEnabled:      true,
-			LoreRepositoryID:  &loreID,
-			LoreRemoteName:    owner + "/" + slug,
-			ProvisioningState: "provisioning",
-			CreatedAt:         nowTimestamp(),
-		}
-		if err := s.insertRepository(r.Context(), *existing); err != nil {
-			api := normalizeError(err)
-			fail(w, r, api.status, api.message)
-			return
-		}
 	}
 
+	owned, err := s.repositorySlugOwnedBy(r.Context(), callerID, slug, "")
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	if owned {
+		fail(w, r, http.StatusConflict, "you already have a repository named '"+slug+"'")
+		return
+	}
+	owner, err := s.usernameByID(r.Context(), callerID)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	loreID, err := newLoreRepositoryID()
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "failed to allocate repository identity")
+		return
+	}
+	existing = &repository{
+		ID:                uuid.NewString(),
+		ProjectID:         projectID,
+		StorageID:         uuid.NewString(),
+		OwnerID:           callerID,
+		Slug:              slug,
+		Description:       strings.TrimSpace(body.Description),
+		Visibility:        body.Visibility,
+		Archived:          false,
+		IssuesEnabled:     true,
+		PullsEnabled:      true,
+		LoreRepositoryID:  &loreID,
+		LoreRemoteName:    owner + "/" + slug,
+		ProvisioningState: "provisioning",
+		CreatedAt:         nowTimestamp(),
+	}
 	provisioned, err := s.provisionRepository(r.Context(), existing)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
 		return
 	}
-	owner, err := s.usernameByID(r.Context(), callerID)
+	owner, err = s.usernameByID(r.Context(), callerID)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
@@ -290,95 +293,95 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) provisionRepository(ctx context.Context, repo *repository) (*repository, error) {
-	if repo.ProvisioningState == "active" && repo.LoreRepositoryID != nil {
-		return repo, nil
+	if repo.ProvisioningState != "provisioning" {
+		return nil, &apiError{status: http.StatusConflict, message: "repository is not provisionable"}
 	}
 
-	switch repo.ProvisioningState {
-	case "failed":
-		if err := s.markProvisioning(ctx, repo.ID, "failed"); err != nil {
-			return nil, err
+	loreID := ""
+	if repo.LoreRepositoryID != nil {
+		loreID = *repo.LoreRepositoryID
+	}
+	if !validLoreRepositoryID(loreID) {
+		generated, err := newLoreRepositoryID()
+		if err != nil {
+			return nil, &apiError{status: http.StatusInternalServerError, message: "failed to allocate repository identity"}
 		}
-	case "provisioning":
-		// Continue from the existing state. The immutable Lore ID was written
-		// to the row before the previous attempt, so a retry is idempotent.
-	default:
-		return nil, &apiError{status: http.StatusConflict, message: "repository is not provisionable"}
+		loreID = generated
+		repo.LoreRepositoryID = &loreID
 	}
 
 	workspace, err := s.workspacePath(repo.StorageID)
 	if err != nil {
-		s.markFailed(ctx, repo.ID)
 		return nil, &apiError{status: http.StatusInternalServerError, message: "invalid repository storage path"}
 	}
+	discard := func() { s.discardProvisionedRepository(ctx, repo, workspace) }
 	if err := os.MkdirAll(workspace, 0o755); err != nil {
-		s.markFailed(ctx, repo.ID)
+		discard()
 		return nil, &apiError{status: http.StatusInternalServerError, message: "failed to create repository workspace"}
 	}
 
-	// Interrupted provisioning may already have initialized the workspace.
 	if id, ok := s.workspaceLoreID(ctx, workspace); ok {
-		if repo.LoreRepositoryID != nil && *repo.LoreRepositoryID != "" && id != *repo.LoreRepositoryID {
-			s.markFailed(ctx, repo.ID)
+		if id != loreID {
+			discard()
 			return nil, &apiError{status: http.StatusConflict, message: "repository workspace holds a different Lore identity"}
 		}
-		if repo.LoreRepositoryID == nil || *repo.LoreRepositoryID == "" {
-			if err := s.setPendingLoreID(ctx, repo.ID, id); err != nil {
-				s.markFailed(ctx, repo.ID)
+		loreID = id
+	} else {
+		if s.remote != "" {
+			if err := s.provisionRemoteRepository(ctx, repo, workspace, loreID); err != nil {
+				discard()
 				return nil, err
 			}
+		} else {
+			created, err := s.lore.Create(ctx, workspace, repo.Slug)
+			if err != nil {
+				discard()
+				return nil, &apiError{status: http.StatusInternalServerError, message: "lore provisioning failed: " + err.Error()}
+			}
+			loreID = created
 		}
-		if err := s.markActive(ctx, repo.ID, id); err != nil {
-			s.markFailed(ctx, repo.ID)
-			return nil, err
-		}
-		return s.findRepository(ctx, repo.ID)
 	}
 
-	loreID, err := s.pendingLoreID(ctx, repo)
-	if err != nil {
-		s.markFailed(ctx, repo.ID)
+	repo.LoreRepositoryID = &loreID
+	repo.ProvisioningState = "active"
+	if err := s.insertRepository(ctx, *repo); err != nil {
+		// The native repository exists, but SourceLab could not record it. Do
+		// not leave a half-created row; return the failure to the caller.
 		return nil, err
 	}
-
-	if s.remote != "" {
-		if err := s.provisionRemoteRepository(ctx, repo, workspace, loreID); err != nil {
-			s.markFailed(ctx, repo.ID)
-			return nil, err
-		}
-	} else {
-		created, err := s.lore.Create(ctx, workspace, repo.Slug)
-		if err != nil {
-			s.markFailed(ctx, repo.ID)
-			return nil, &apiError{status: http.StatusInternalServerError, message: "lore provisioning failed: " + err.Error()}
-		}
-		loreID = created
-	}
-	if err := s.markActive(ctx, repo.ID, loreID); err != nil {
-		s.markFailed(ctx, repo.ID)
-		return nil, err
-	}
-	return s.findRepository(ctx, repo.ID)
+	return repo, nil
 }
 
-// pendingLoreID returns the immutable identifier persisted for the repository,
-// allocating and storing one when the row predates identity-first
-// provisioning. Persisting before the remote call is what makes an interrupted
-// create safe to retry: stock Lore treats create with the same id and name as
-// an idempotent success.
-func (s *Server) pendingLoreID(ctx context.Context, repo *repository) (string, error) {
-	if repo.LoreRepositoryID != nil && validLoreRepositoryID(*repo.LoreRepositoryID) {
-		return *repo.LoreRepositoryID, nil
+// discardFailedRepository reaps a repository row left by an older interrupted
+// provisioning attempt so the same slug can be created again. The native
+// repository is removed only when the workspace proves it was created.
+func (s *Server) discardFailedRepository(ctx context.Context, repo *repository) error {
+	workspace, _ := s.workspacePath(repo.StorageID)
+	if _, initialized := s.workspaceLoreID(ctx, workspace); initialized &&
+		s.remote != "" && s.lore != nil && validLoreRemoteName(repo.LoreRemoteName) {
+		_ = s.deleteRemoteRepository(ctx, repo, true)
 	}
-	loreID, err := newLoreRepositoryID()
-	if err != nil {
-		return "", &apiError{status: http.StatusInternalServerError, message: "failed to allocate repository identity"}
+	if err := s.deleteRepositoryMetadata(ctx, repo.ID); err != nil {
+		return err
 	}
-	if err := s.setPendingLoreID(ctx, repo.ID, loreID); err != nil {
-		return "", err
+	if workspace != "" {
+		_ = os.RemoveAll(workspace)
 	}
-	repo.LoreRepositoryID = &loreID
-	return loreID, nil
+	return nil
+}
+
+// discardProvisionedRepository removes native and workspace artifacts from a
+// failed create. No repository row exists at this point, so there is nothing
+// left to browse or retry.
+func (s *Server) discardProvisionedRepository(ctx context.Context, repo *repository, workspace string) {
+	// Only attempt native cleanup when the workspace proves a Lore instance was
+	// created. A failed connection or validation attempt has no native state to
+	// remove and must not wait on another remote call.
+	if _, initialized := s.workspaceLoreID(ctx, workspace); initialized &&
+		s.remote != "" && s.lore != nil && validLoreRemoteName(repo.LoreRemoteName) {
+		_ = s.deleteRemoteRepository(ctx, repo, true)
+	}
+	_ = os.RemoveAll(workspace)
 }
 
 // provisionRemoteRepository creates the repository on the supervised native
@@ -766,6 +769,9 @@ func (s *Server) getRepositoryByPath(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seen[candidate.ID] = true
+		if !candidate.isUserVisible() {
+			continue
+		}
 		if candidate.isPublic() {
 			writeJSON(w, http.StatusOK, s.repositoryResponseFor(candidate, owner))
 			return
@@ -837,6 +843,9 @@ func (s *Server) listUserRepositories(w http.ResponseWriter, r *http.Request) {
 
 	responses := make([]repositoryResponse, 0, len(repos))
 	for i := range repos {
+		if !repos[i].isUserVisible() {
+			continue
+		}
 		owner, err := s.ownerUsernameForRepository(r.Context(), repos[i].ID)
 		if err != nil {
 			api := normalizeError(err)

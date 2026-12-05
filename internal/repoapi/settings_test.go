@@ -273,6 +273,51 @@ func TestRepositorySettingsReportsNativeRevisionStatistics(t *testing.T) {
 	}
 }
 
+func TestFailedProvisioningRowsAreHiddenAndReclaimed(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	repoID, _ := insertRepositoryWithSlug(t, db, seed, "broken-repo", "public")
+	if _, err := db.Exec(`UPDATE repositories
+		SET provisioning_state = 'failed', lore_repository_id = NULL
+		WHERE id = ?`, repoID); err != nil {
+		t.Fatal(err)
+	}
+	mux := newTestMux(t, db, &fakeCLI{createID: "retry-lore-id"}, t.TempDir())
+
+	// A legacy failed row is retained for cleanup but is not a browsable
+	// repository or a listing entry.
+	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID, seed.OwnerID, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("failed repo get = %d", rec.Code)
+	}
+	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/by-path/owner/broken-repo", seed.OwnerID, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("failed repo by-path = %d", rec.Code)
+	}
+	userRepos := decode[[]repositoryResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/user/repos", seed.OwnerID, nil))
+	if len(userRepos) != 0 {
+		t.Fatalf("failed repo leaked into user repos: %+v", userRepos)
+	}
+	projectRepos := decode[[]repositoryResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID, nil))
+	if len(projectRepos) != 0 {
+		t.Fatalf("failed repo leaked into project repos: %+v", projectRepos)
+	}
+	// Admin settings stay available for recovery and cleanup.
+	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+"/settings", seed.OwnerID, nil); rec.Code != http.StatusOK {
+		t.Fatalf("failed repo settings = %d", rec.Code)
+	}
+
+	// Re-creating the slug reaps the old failed row and creates a fresh one.
+	rec := request(t, mux, http.MethodPost, "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID,
+		map[string]string{"slug": "broken-repo", "visibility": "public"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("re-create = %d, body = %s", rec.Code, rec.Body)
+	}
+	if created := decode[repositoryResponse](t, rec); created.ProvisioningState != "active" {
+		t.Fatalf("re-created state = %q", created.ProvisioningState)
+	}
+}
+
 func TestCollaboratorManagementAndUserSearch(t *testing.T) {
 	db := newTestDB(t)
 	seed := seedBase(t, db)

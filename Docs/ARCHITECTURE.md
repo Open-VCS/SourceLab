@@ -18,7 +18,7 @@ Stock Lore verifies the issuer's asymmetric signing keys and calls SourceLab for
 
 Use SourceLab's database as the authority for grants. Upstream v0.15.0 skips the permission callback when the token carries a `resources` claim, so SourceLab-issued native tokens must omit that claim. Lore asks SourceLab for permission through the official `UrcAuthApi`/`RebacApi` gRPC services; there is no separate private HTTP permission endpoint.
 
-Repository creation and deletion must be recoverable across a process crash. Commit the pending operation before calling Lore: stock Lore calls back into SourceLab synchronously during repository creation, so a database transaction held across that RPC can block the callback. Reconcile interrupted operations by immutable repository ID before retrying. Upstream v0.15.0 returns `UNIMPLEMENTED` for repository rename; changing SourceLab display metadata must not silently change the native repository identity.
+Repository creation is recorded only after native provisioning succeeds, so a failed create leaves no SourceLab repository row or browsable page. Stock Lore calls back into SourceLab synchronously during repository creation, so a database transaction must not be held across that RPC. A crash between the native create and the database insert can leave an unreferenced native repository; reconcile it by immutable Lore ID. Deletion retains a `deleting` row until cleanup completes so it can be retried. Upstream v0.15.0 returns `UNIMPLEMENTED` for repository rename; changing SourceLab display metadata must not silently change the native repository identity.
 
 ## Release gate
 

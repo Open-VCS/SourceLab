@@ -130,7 +130,13 @@ SourceLab records and reports the active Lore version. `SOURCELAB_LORE_EXPECTED_
 
 Backups should record both SourceLab and Lore versions.
 
-Repository creation and deletion must be recoverable across a process crash. Commit the pending operation before calling Lore, because stock Lore calls back into SourceLab synchronously during repository creation; do not hold a database transaction across that RPC. Reconcile interrupted operations by immutable repository ID before retrying.
+Repository creation is recorded only after native provisioning succeeds, so a
+failed create leaves no SourceLab repository row or browsable page. Stock Lore
+calls back into SourceLab synchronously during repository creation, so never
+hold a database transaction across that RPC. A crash after Lore creates the
+repository but before SourceLab inserts the row can leave an unreferenced native
+repository; reconcile it by immutable Lore ID. Deletion keeps a `deleting` row
+until cleanup completes so the operation can be retried.
 
 Upstream Lore v0.15.0 returns `UNIMPLEMENTED` for repository rename. Changing SourceLab display metadata must not silently change the native repository identity.
 

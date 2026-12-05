@@ -188,7 +188,7 @@ Lore identifiers remain opaque to SourceLab unless Lore explicitly defines their
 
 SourceLab does not parse repository files or duplicate Lore algorithms.
 
-Repository creation and deletion must be recoverable across a process crash. Commit the pending operation before calling Lore, because stock Lore calls back into SourceLab synchronously during repository creation; do not hold a database transaction across that RPC. Reconcile interrupted operations by immutable repository ID before retrying.
+Repository creation is recorded only after native provisioning succeeds, so a failed create leaves no SourceLab repository row or browsable page. Stock Lore calls back into SourceLab synchronously during repository creation, so a database transaction must not be held across that RPC. A crash between the native create and the database insert can leave an unreferenced native repository; reconcile it by immutable Lore ID. Deletion retains a `deleting` row until cleanup completes so it can be retried.
 
 ## Application modules
 

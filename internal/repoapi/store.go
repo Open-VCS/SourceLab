@@ -30,6 +30,13 @@ type repository struct {
 
 func (r repository) isPublic() bool { return r.Visibility == "public" }
 
+// isUserVisible reports whether a repository should appear in normal listings
+// and pages. Failed and deleting rows are retained for safe retry/cleanup but
+// are not presented as usable repositories.
+func (r repository) isUserVisible() bool {
+	return r.ProvisioningState != "failed" && r.ProvisioningState != "deleting"
+}
+
 type collaborator struct {
 	ID           string
 	RepositoryID string
@@ -420,58 +427,6 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 		}
 		return nil
 	})
-}
-
-func (s *Server) markProvisioning(ctx context.Context, id, from string) error {
-	result := s.orm.WithContext(ctx).
-		Model(&repositoryRow{}).
-		Where("id = ? AND provisioning_state = ?", id, from).
-		Update("provisioning_state", "provisioning")
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return &apiError{status: http.StatusConflict, message: "stale provisioning state"}
-	}
-	return nil
-}
-
-// setPendingLoreID records the immutable Lore identity before provisioning
-// touches the daemon. Callers retry with this value, which stock Lore treats
-// idempotently.
-func (s *Server) setPendingLoreID(ctx context.Context, id, loreID string) error {
-	result := s.orm.WithContext(ctx).
-		Model(&repositoryRow{}).
-		Where("id = ? AND (lore_repository_id IS NULL OR lore_repository_id = '')", id).
-		Update("lore_repository_id", loreID)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return &apiError{status: http.StatusConflict, message: "repository identity is already set"}
-	}
-	return nil
-}
-
-func (s *Server) markActive(ctx context.Context, id, loreID string) error {
-	result := s.orm.WithContext(ctx).
-		Model(&repositoryRow{}).
-		Where("id = ? AND provisioning_state = ?", id, "provisioning").
-		Updates(map[string]any{"lore_repository_id": loreID, "provisioning_state": "active"})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return &apiError{status: http.StatusConflict, message: "stale provisioning state"}
-	}
-	return nil
-}
-
-func (s *Server) markFailed(ctx context.Context, id string) {
-	_ = s.orm.WithContext(ctx).
-		Model(&repositoryRow{}).
-		Where("id = ? AND provisioning_state = ?", id, "provisioning").
-		Update("provisioning_state", "failed").Error
 }
 
 func (s *Server) insertCollaborator(ctx context.Context, c collaborator) error {
