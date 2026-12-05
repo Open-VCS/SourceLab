@@ -112,18 +112,27 @@ try {
   const apiPort = await findFreePort();
   const webPort = await findFreePort();
   const dbPath = join(tempDir, 'sourcelab.db');
+  const binary = join(tempDir, 'sourcelab');
 
   log(`Isolated environment: ${tempDir}`);
   log(`Dynamic ports: API=${apiPort}, WEB=${webPort}`);
 
+  // Build the backend once so both migrate and serve use the same binary
+  log('Building backend...');
+  const build = spawnDetached('go', ['build', '-o', binary, './cmd/sourcelab']);
+  const [buildCode] = await once(build, 'exit');
+  if (buildCode !== 0) {
+    error('Backend build failed');
+    await cleanup();
+    process.exit(1);
+  }
+
   // Run migrations
   log('Applying database migrations...');
-  const migrate = spawnDetached('cargo', [
-    'run', '-p', 'sourcelab-server', '--', 'migrate',
-  ], {
+  const migrate = spawnDetached(binary, ['migrate'], {
     SOURCELAB_DATABASE_URL: `sqlite://${dbPath}?mode=rwc`,
   });
-  const [, migrateCode] = await once(migrate, 'exit');
+  const [migrateCode] = await once(migrate, 'exit');
   if (migrateCode !== 0) {
     error('Migrations failed');
     await cleanup();
@@ -132,9 +141,7 @@ try {
 
   // Start backend
   log(`Starting server on port ${apiPort}...`);
-  serverProc = spawnDetached('cargo', [
-    'run', '-p', 'sourcelab-server', '--', 'serve',
-  ], {
+  serverProc = spawnDetached(binary, ['serve'], {
     SOURCELAB_API_BIND: `127.0.0.1:${apiPort}`,
     SOURCELAB_DATABASE_URL: `sqlite://${dbPath}?mode=rwc`,
   });

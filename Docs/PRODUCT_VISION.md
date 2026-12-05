@@ -107,7 +107,7 @@ The first useful milestone should support:
 - repository visibility and permissions;
 - basic issues and comments;
 - native and Docker-based self-hosting;
-- SeaORM-backed SQLite for easy development and lightweight single-node installations;
+- GORM-backed SQLite for easy development and lightweight single-node installations;
 - PostgreSQL as the recommended hosted and multi-replica database;
 - MySQL and verified MariaDB versions as supported deployment alternatives;
 - backup and restore;
