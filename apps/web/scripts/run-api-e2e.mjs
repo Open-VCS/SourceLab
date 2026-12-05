@@ -4,9 +4,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const root = new URL('..', import.meta.url);
 const logDir = new URL('../../.omo/evidence/task-f3-sourcelab-dogfooding-mvp/', root);
-const dbPath = new URL('../../.data/actix-e2e.db', root);
+const dbPath = new URL('../../.data/api-e2e.db', root);
 
-export async function waitForActix(baseUrl, timeoutMs = 120_000) {
+export async function waitForAPI(baseUrl, timeoutMs = 120_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -17,7 +17,7 @@ export async function waitForActix(baseUrl, timeoutMs = 120_000) {
     }
     await sleep(500);
   }
-  throw new Error(`Actix did not become ready within ${timeoutMs}ms`);
+  throw new Error(`SourceLab API did not become ready within ${timeoutMs}ms`);
 }
 
 export async function stopProcess(child) {
@@ -31,33 +31,35 @@ export async function stopProcess(child) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   mkdirSync(logDir, { recursive: true });
   rmSync(dbPath, { force: true });
-  // Use isolated Lore data root to avoid port/state conflicts
-  const loreDataRoot = new URL('../../.data/actix-e2e-lore', root).pathname;
+  // Use an isolated Lore data root to avoid port/state conflicts.
+  const loreDataRoot = new URL('../../.data/api-e2e-lore', root).pathname;
   rmSync(loreDataRoot, { force: true, recursive: true });
   mkdirSync(loreDataRoot, { recursive: true });
-  const log = createWriteStream(new URL('actix-e2e.log', logDir));
-  const child = spawn('cargo', ['run', '-p', 'sourcelab-server', '--', 'serve'], {
+  const log = createWriteStream(new URL('api-e2e.log', logDir));
+  const binary = new URL('../../.data/bin/sourcelab', root);
+  const child = spawn(binary.pathname, ['serve'], {
     cwd: new URL('../../', root),
     env: {
       ...process.env,
       SOURCELAB_API_BIND: '127.0.0.1:18080',
       SOURCELAB_PUBLIC_URL: 'http://127.0.0.1:18080',
+      SOURCELAB_DATABASE_URL: `sqlite://${dbPath.pathname}?mode=rwc`,
+      SOURCELAB_REPOSITORY_ROOT: new URL('../../.data/api-e2e-repos', root).pathname,
       SOURCELAB_LORE_DATA_ROOT: loreDataRoot,
       SOURCELAB_LORE_PORT: '41337',
       SOURCELAB_LORE_HEALTH_PORT: '41339',
-      SOURCELAB_LORE_START_TIMEOUT: '60',
       SOURCELAB_STATIC_ASSETS_PATH: new URL('build', root).pathname
     },
   });
   child.stdout.pipe(log);
   child.stderr.pipe(log);
   try {
-    await waitForActix('http://127.0.0.1:18080');
+    await waitForAPI('http://127.0.0.1:18080');
     const vitest = spawn('npx', ['vitest', 'run', '--config', 'vitest.api.config.ts'], { cwd: root, stdio: 'inherit' });
-    if ((await new Promise((resolve) => vitest.on('exit', resolve))) !== 0) throw new Error('Actix Vitest contract failed');
-    // Playwright tests must pass — exit non-zero on failure
-    const playwright = spawn('npx', ['playwright', 'test', '--project=actix', '--reporter=list', 'tests/playwright/actix-browse.spec.ts', 'tests/playwright/smoke.spec.ts'], { cwd: root, stdio: 'inherit' });
-    if ((await new Promise((resolve) => playwright.on('exit', resolve))) !== 0) throw new Error('Actix Playwright project failed');
+    if ((await new Promise((resolve) => vitest.on('exit', resolve))) !== 0) throw new Error('SourceLab API contract suite failed');
+    // Playwright tests must pass — exit non-zero on failure.
+    const playwright = spawn('npx', ['playwright', 'test', '--project=api', '--reporter=list', 'tests/playwright/api-browse.spec.ts', 'tests/playwright/smoke.spec.ts'], { cwd: root, stdio: 'inherit' });
+    if ((await new Promise((resolve) => playwright.on('exit', resolve))) !== 0) throw new Error('SourceLab Playwright project failed');
   } finally {
     await stopProcess(child);
     log.end();
