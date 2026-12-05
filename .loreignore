@@ -11,6 +11,8 @@
 
 # Local data and build output
 .data/
+data/
+postgres-data/
 node_modules/
 build/
 coverage/
