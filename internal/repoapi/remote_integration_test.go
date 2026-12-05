@@ -2,6 +2,7 @@ package repoapi
 
 import (
 	"context"
+	"encoding/hex"
 	"io"
 	"net"
 	"net/http"
@@ -118,8 +119,9 @@ func TestOfficialRemoteProvisioningSharesContentWithNativeClients(t *testing.T) 
 		t.Fatalf("created = %+v", created)
 	}
 
-	var storageID string
-	if err := db.QueryRow(`SELECT storage_id FROM repositories WHERE id = ?`, created.ID).Scan(&storageID); err != nil {
+	var storageID, loreID string
+	if err := db.QueryRow(`SELECT storage_id, lore_repository_id FROM repositories WHERE id = ?`, created.ID).
+		Scan(&storageID, &loreID); err != nil {
 		t.Fatal(err)
 	}
 	workspace := filepath.Join(root, storageID)
@@ -127,8 +129,18 @@ func TestOfficialRemoteProvisioningSharesContentWithNativeClients(t *testing.T) 
 	if err != nil {
 		t.Fatalf("read workspace config: %v", err)
 	}
-	if !strings.Contains(string(configData), "lore://"+supervisor.GRPCAddress()+"/owner/shared-repo") {
-		t.Fatalf("workspace is not bound to the native remote:\n%s", configData)
+	// Stock Lore records only the base endpoint in remote_url; the repository
+	// is identified by .lore/id, which must be the identity SourceLab persisted
+	// before the call so retries and the authorization callback agree.
+	if !strings.Contains(string(configData), `remote_url = "lore://`+supervisor.GRPCAddress()+`"`) {
+		t.Fatalf("workspace is not bound to the native remote endpoint:\n%s", configData)
+	}
+	instanceID, err := os.ReadFile(filepath.Join(workspace, ".lore", "id"))
+	if err != nil {
+		t.Fatalf("read workspace Lore id: %v", err)
+	}
+	if got := hex.EncodeToString(instanceID); got != loreID {
+		t.Fatalf("workspace Lore id = %q, want persisted %q", got, loreID)
 	}
 
 	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("from web\n"), 0o600); err != nil {
@@ -159,8 +171,11 @@ func TestOfficialRemoteProvisioningSharesContentWithNativeClients(t *testing.T) 
 	runOfficialLore(t, loreCLI, home, cloneDir, "--repository", cloneDir, "commit", "native change")
 	runOfficialLore(t, loreCLI, home, cloneDir, "--repository", cloneDir, "push")
 
-	readme := decode[readmeResponse](t, request(t, mux, http.MethodGet,
-		"/api/v1/repos/"+created.ID+"/readme", seed.OwnerID, nil))
+	rec = request(t, mux, http.MethodGet, "/api/v1/repos/"+created.ID+"/readme", seed.OwnerID, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("web readme after native push = %d, body = %s", rec.Code, rec.Body)
+	}
+	readme := decode[readmeResponse](t, rec)
 	if readme.Content != "from native\n" {
 		t.Fatalf("web readme after native push = %q, want native content", readme.Content)
 	}

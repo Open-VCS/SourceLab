@@ -72,11 +72,14 @@ func (s *Server) syncFromRemote(ctx context.Context, workspace, callerID string)
 	if s.remote == "" || s.lore == nil {
 		return
 	}
-	args := make([]string, 0, 3)
+	args := make([]string, 0, 4)
 	if token, err := s.accessToken(ctx, callerID); err == nil && token != "" {
 		args = append(args, "--access-token", token)
 	}
-	args = append(args, "sync")
+	// Cache fetched fragments locally so a subsequent offline file read can
+	// serve the native revision from this workspace instead of failing with a
+	// missing immutable address.
+	args = append(args, "--cache", "sync")
 	_, _ = s.runLore(ctx, workspace, false, args...)
 }
 
