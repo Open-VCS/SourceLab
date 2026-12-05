@@ -74,7 +74,7 @@ Lore owns:
 
 1. SourceLab publishes its signing keys at `/.well-known/jwks.json`.
 2. The supervised `loreserver` is configured with SourceLab as its issuer and JWKS endpoint.
-3. Lore verifies issuer-signed tokens and calls back into SourceLab for repository grants.
+3. Lore verifies issuer-signed tokens and calls SourceLab's official permission services for repository grants. Lore uses the `UrcAuthApi`/`RebacApi` gRPC services; there is no separate private HTTP permission endpoint.
 4. SourceLab's database is the authority for those grants.
 
 Use SourceLab's database as the authority for grants. Upstream Lore v0.15.0 skips the permission callback when the token carries a `resources` claim, so SourceLab-issued native tokens must omit that claim.
