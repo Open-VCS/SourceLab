@@ -62,20 +62,13 @@ async function cleanup() {
   killGroup(webProc);
   killGroup(serverProc);
 
-  // Wait briefly for graceful shutdown
-  await sleep(500);
-
-  // Force kill if still alive
+  // The Go server keeps Lore alive while it drains and flushes (up to ~35s),
+  // so give it time before forcing anything.
+  if (serverProc && serverProc.exitCode === null) {
+    await Promise.race([once(serverProc, 'exit'), sleep(40_000)]);
+  }
   killGroup(webProc);
   killGroup(serverProc);
-
-  // Reap children
-  if (webProc && !webProc.killed) {
-    webProc.kill('SIGKILL');
-  }
-  if (serverProc && !serverProc.killed) {
-    serverProc.kill('SIGKILL');
-  }
 
   log('Cleanup complete');
 }
@@ -207,6 +200,7 @@ const exitPromise = new Promise((resolve) => {
 });
 
 const { who, code } = await exitPromise;
+if (cleaning) process.exit(0);
 error(`${who} process exited with code ${code}`);
 await cleanup();
 process.exit(1);
