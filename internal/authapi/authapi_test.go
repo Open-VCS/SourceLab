@@ -20,6 +20,8 @@ func testConfig() config {
 		publicURL:      testPublicURL,
 		allowedOrigins: []string{testPublicURL},
 		secureCookies:  false,
+		loreJWTSecret:  "test-lore-jwt-secret",
+		lorePort:       41337,
 	}
 }
 
@@ -53,6 +55,19 @@ func newTestServer(t *testing.T) *server {
 			last_rotated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 		)`,
 		`CREATE UNIQUE INDEX idx_sessions_session_token ON sessions (session_token)`,
+		`CREATE TABLE lore_tokens (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+			name TEXT NOT NULL,
+			jti TEXT NOT NULL,
+			scopes TEXT NOT NULL,
+			created_at TIMESTAMP NOT NULL,
+			expires_at TIMESTAMP NOT NULL,
+			revoked_at TIMESTAMP NULL,
+			last_used_at TIMESTAMP NULL
+		)`,
+		`CREATE UNIQUE INDEX idx_lore_tokens_jti ON lore_tokens (jti)`,
+		`CREATE INDEX idx_lore_tokens_user_created ON lore_tokens (user_id, created_at)`,
 	}
 	for _, statement := range schema {
 		if _, err := db.Exec(statement); err != nil {

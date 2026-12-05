@@ -7,11 +7,16 @@
 //	POST /api/v1/auth/login
 //	GET  /api/v1/auth/me
 //	POST /api/v1/auth/logout
+//	GET  /api/v1/auth/lore-tokens
+//	POST /api/v1/auth/lore-tokens
+//	DELETE /api/v1/auth/lore-tokens/{id}
 //
 // Sessions are stored in the existing users/sessions tables, password hashes
 // remain Argon2id PHC strings, and the session/CSRF cookies keep their existing
 // names and security attributes. Other handlers can resolve the authenticated
-// user with UserID.
+// user with UserID. Managed Lore token metadata lives in lore_tokens and raw
+// JWTs are returned only once; LoreTokenVerifier is the revocation-aware seam
+// for transport code that needs to validate them.
 package authapi
 
 import (
@@ -73,6 +78,9 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
 	mux.HandleFunc("GET /api/v1/auth/me", s.me)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
+	mux.HandleFunc("GET /api/v1/auth/lore-tokens", s.listLoreTokens)
+	mux.HandleFunc("POST /api/v1/auth/lore-tokens", s.createLoreToken)
+	mux.HandleFunc("DELETE /api/v1/auth/lore-tokens/{id}", s.revokeLoreToken)
 }
 
 // UserID resolves the authenticated user's ID from the session cookie. For

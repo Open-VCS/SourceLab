@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // errExistingSchemaWithoutLedger is returned when application tables exist but
@@ -72,6 +75,11 @@ var applicationTables = []string{
 // ledger. Applied versions are never re-run, so existing user data is left
 // untouched. Each newly applied migration and its ledger row commit together.
 func Migrate(ctx context.Context, db *sql.DB) error {
+	dialect, _ := DialectOf(db)
+	if dialect != DialectSQLite && dialect != "" {
+		return migratePortable(ctx, db, dialect)
+	}
+
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return fmt.Errorf("store: acquire migration connection: %w", err)
@@ -618,4 +626,168 @@ func createLoreTokens(ctx context.Context, tx *sql.Tx) error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS "idx_lore_tokens_jti" ON "lore_tokens" ("jti")`,
 		`CREATE INDEX IF NOT EXISTS "idx_lore_tokens_user_created" ON "lore_tokens" ("user_id", "created_at")`,
 	)
+}
+
+// migratePortable brings a PostgreSQL, MySQL, or MariaDB database to the final
+// application schema using GORM models while sharing the same
+// `seaql_migrations` version ledger as the SQLite path.
+//
+// Safety rules match the SQLite path: a non-empty application schema without a
+// usable ledger is never touched. When the ledger already records every
+// migration, AutoMigrate is skipped entirely so an existing database is only
+// read, never rewritten. AutoMigrate itself is additive and never drops data.
+func migratePortable(ctx context.Context, db *sql.DB, dialect Dialect) error {
+	ledgerExists, err := tableExistsDB(ctx, db, dialect, "seaql_migrations")
+	if err != nil {
+		return err
+	}
+	if !ledgerExists {
+		hasSchema, err := hasApplicationTablesDB(ctx, db, dialect)
+		if err != nil {
+			return err
+		}
+		if hasSchema {
+			return errExistingSchemaWithoutLedger
+		}
+	}
+
+	if err := ensureLedgerPortable(ctx, db, dialect); err != nil {
+		return err
+	}
+
+	applied, err := loadAppliedMigrationsDB(ctx, db, dialect)
+	if err != nil {
+		return err
+	}
+	if len(applied) == 0 {
+		hasSchema, err := hasApplicationTablesDB(ctx, db, dialect)
+		if err != nil {
+			return err
+		}
+		if hasSchema {
+			return errExistingSchemaWithoutLedger
+		}
+	}
+
+	missing := missingMigrations(applied)
+	if len(missing) == 0 {
+		return nil
+	}
+
+	gormDB, err := gorm.Open(dialectorFor(dialect, db), &gorm.Config{
+		DisableForeignKeyConstraintWhenMigrating: true,
+		Logger:                                   logger.Default.LogMode(logger.Warn),
+	})
+	if err != nil {
+		return fmt.Errorf("store: initialize gorm %s for migration: %w", dialect, err)
+	}
+	if err := gormDB.AutoMigrate(portableModels()...); err != nil {
+		return fmt.Errorf("store: auto-migrate %s schema: %w", dialect, err)
+	}
+
+	for _, m := range missing {
+		if err := recordMigrationPortable(ctx, db, dialect, m.version); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func missingMigrations(applied map[string]struct{}) []migration {
+	missing := make([]migration, 0, len(migrations))
+	for _, m := range migrations {
+		if _, ok := applied[m.version]; !ok {
+			missing = append(missing, m)
+		}
+	}
+	return missing
+}
+
+func ensureLedgerPortable(ctx context.Context, db *sql.DB, dialect Dialect) error {
+	table := quoteIdent(dialect, "seaql_migrations")
+	version := quoteIdent(dialect, "version")
+	appliedAt := quoteIdent(dialect, "applied_at")
+
+	timestampType := "TIMESTAMP WITH TIME ZONE"
+	if dialect == DialectMySQL {
+		timestampType = "DATETIME(6)"
+	}
+	statement := fmt.Sprintf(
+		`CREATE TABLE IF NOT EXISTS %s (%s varchar(255) NOT NULL PRIMARY KEY, %s %s NOT NULL)`,
+		table, version, appliedAt, timestampType,
+	)
+	if _, err := db.ExecContext(ctx, statement); err != nil {
+		return fmt.Errorf("store: create seaql_migrations ledger: %w", err)
+	}
+	return nil
+}
+
+func loadAppliedMigrationsDB(ctx context.Context, db *sql.DB, dialect Dialect) (map[string]struct{}, error) {
+	query := fmt.Sprintf(
+		`SELECT %s FROM %s`,
+		quoteIdent(dialect, "version"),
+		quoteIdent(dialect, "seaql_migrations"),
+	)
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("store: read seaql_migrations ledger: %w", err)
+	}
+	defer rows.Close()
+
+	applied := make(map[string]struct{})
+	for rows.Next() {
+		var version string
+		if err := rows.Scan(&version); err != nil {
+			return nil, fmt.Errorf("store: scan seaql_migrations ledger: %w", err)
+		}
+		applied[version] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate seaql_migrations ledger: %w", err)
+	}
+	return applied, nil
+}
+
+func recordMigrationPortable(ctx context.Context, db *sql.DB, dialect Dialect, version string) error {
+	query := fmt.Sprintf(
+		`INSERT INTO %s (%s, %s) VALUES (?, ?)`,
+		quoteIdent(dialect, "seaql_migrations"),
+		quoteIdent(dialect, "version"),
+		quoteIdent(dialect, "applied_at"),
+	)
+	if _, err := db.ExecContext(ctx, query, version, time.Now().UTC()); err != nil {
+		return fmt.Errorf("store: record migration %s: %w", version, err)
+	}
+	return nil
+}
+
+func tableExistsDB(ctx context.Context, db *sql.DB, dialect Dialect, name string) (bool, error) {
+	var query string
+	switch dialect {
+	case DialectPostgres:
+		query = `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ?`
+	case DialectMySQL:
+		query = `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?`
+	default:
+		query = `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`
+	}
+
+	var count int
+	if err := db.QueryRowContext(ctx, query, name).Scan(&count); err != nil {
+		return false, fmt.Errorf("store: inspect %s schema for %q: %w", dialect, name, err)
+	}
+	return count > 0, nil
+}
+
+func hasApplicationTablesDB(ctx context.Context, db *sql.DB, dialect Dialect) (bool, error) {
+	for _, name := range applicationTables {
+		exists, err := tableExistsDB(ctx, db, dialect, name)
+		if err != nil {
+			return false, err
+		}
+		if exists {
+			return true, nil
+		}
+	}
+	return false, nil
 }

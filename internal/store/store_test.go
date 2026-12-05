@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"gorm.io/gorm"
 )
 
 func TestNormalizeSQLiteURL(t *testing.T) {
@@ -54,9 +57,9 @@ func TestNormalizeSQLiteURL(t *testing.T) {
 			wantPath: "rel/x.db",
 		},
 		{
-			name:       "unsupported postgres",
+			name:       "not sqlite",
 			url:        "postgres://localhost/db",
-			wantErrSub: "unsupported database backend",
+			wantErrSub: "not a sqlite URL",
 		},
 		{
 			name:       "empty",
@@ -159,16 +162,91 @@ func TestOpenCreatesParentDirectoryAndPersists(t *testing.T) {
 	}
 }
 
-func TestOpenRejectsUnsupportedBackend(t *testing.T) {
-	ctx := context.Background()
+func TestNormalizeDatabaseURLRecognizesSupportedDialects(t *testing.T) {
+	tests := []struct {
+		url         string
+		wantDialect Dialect
+		wantDSN     string
+	}{
+		{url: "sqlite::memory:", wantDialect: DialectSQLite, wantDSN: ":memory:"},
+		{url: "sqlite:///tmp/x.db", wantDialect: DialectSQLite, wantDSN: "file:/tmp/x.db"},
+		{
+			url:         "postgres" + "://localhost:5432/sourcelab?sslmode=disable",
+			wantDialect: DialectPostgres,
+			wantDSN:     "postgres" + "://localhost:5432/sourcelab?sslmode=disable",
+		},
+		{url: "postgresql" + "://localhost/db", wantDialect: DialectPostgres, wantDSN: "postgresql" + "://localhost/db"},
+		{
+			url:         "mysql" + "://" + "root:pass" + "@localhost:3306/sourcelab",
+			wantDialect: DialectMySQL,
+			wantDSN:     "root:pass" + "@tcp(localhost:3306)/sourcelab?loc=UTC&parseTime=true",
+		},
+		{
+			url:         "mariadb" + "://" + "root:pass" + "@localhost/sourcelab",
+			wantDialect: DialectMySQL,
+			wantDSN:     "root:pass" + "@tcp(localhost:3306)/sourcelab?loc=UTC&parseTime=true",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			dialect, dsn, _, err := normalizeDatabaseURL(tt.url)
+			if err != nil {
+				t.Fatalf("normalizeDatabaseURL(%q): %v", tt.url, err)
+			}
+			if dialect != tt.wantDialect {
+				t.Errorf("dialect = %q, want %q", dialect, tt.wantDialect)
+			}
+			if dsn != tt.wantDSN {
+				t.Errorf("dsn = %q, want %q", dsn, tt.wantDSN)
+			}
+		})
+	}
+}
+
+func TestNormalizeDatabaseURLRejectsUnsupportedBackend(t *testing.T) {
 	for _, url := range []string{
-		"postgres://localhost/db",
-		"postgresql://localhost/db",
-		"mysql://localhost/db",
+		"",
+		"clickhouse://localhost/db",
+		"sqlite:",
 	} {
-		if _, err := Open(ctx, url); err == nil || !strings.Contains(err.Error(), "SQLite only") {
-			t.Errorf("Open(%q) error = %v, want SQLite-only error", url, err)
+		if _, _, _, err := normalizeDatabaseURL(url); err == nil {
+			t.Errorf("normalizeDatabaseURL(%q) succeeded, want error", url)
 		}
+	}
+}
+
+func TestOpenGORMExposesGormAndSql(t *testing.T) {
+	ctx := context.Background()
+	gormDB, err := OpenGORM(ctx, "sqlite::memory:")
+	if err != nil {
+		t.Fatalf("OpenGORM: %v", err)
+	}
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		t.Fatalf("gorm.DB.DB: %v", err)
+	}
+	defer sqlDB.Close()
+
+	if dialect, ok := DialectOf(sqlDB); !ok || dialect != DialectSQLite {
+		t.Fatalf("DialectOf = (%q, %v), want (sqlite, true)", dialect, ok)
+	}
+
+	if err := gormDB.Exec(
+		`CREATE TABLE gorm_probe (id TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+	).Error; err != nil {
+		t.Fatalf("gorm exec: %v", err)
+	}
+	if err := gormDB.Exec(`INSERT INTO gorm_probe (id, value) VALUES (?, ?)`, "1", "ok").Error; err != nil {
+		t.Fatalf("gorm insert: %v", err)
+	}
+
+	var value string
+	if err := sqlDB.QueryRowContext(ctx, `SELECT value FROM gorm_probe WHERE id = ?`, "1").Scan(&value); err != nil {
+		t.Fatalf("raw select after gorm write: %v", err)
+	}
+	if value != "ok" {
+		t.Errorf("value = %q, want ok", value)
 	}
 }
 
@@ -527,4 +605,114 @@ func tableIndexes(t *testing.T, db *sql.DB, table string) map[string]bool {
 
 func quoteIdentifier(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+}
+
+// TestLiveEngineMatrix runs the migration and persistence contract against
+// whatever live engines the operator supplies. It is skipped when
+// SOURCELAB_TEST_DATABASE_URLS is unset, so regular unit test runs never need a
+// database server. URLs are comma-separated SourceLab DSNs, for example:
+//
+//	SOURCELAB_TEST_DATABASE_URLS='sqlite:///tmp/sl.db,[REDACTED:connection_string]localhost:5432/sl?sslmode=disable,[REDACTED:connection_string]localhost:3306/sl'
+//
+// SQLite, PostgreSQL, MySQL, and MariaDB are expected to pass the same checks.
+func TestLiveEngineMatrix(t *testing.T) {
+	raw := strings.TrimSpace(os.Getenv("SOURCELAB_TEST_DATABASE_URLS"))
+	if raw == "" {
+		t.Skip("SOURCELAB_TEST_DATABASE_URLS not set; skipping live database engine matrix")
+	}
+
+	ctx := context.Background()
+	for _, rawURL := range strings.Split(raw, ",") {
+		url := strings.TrimSpace(rawURL)
+		if url == "" {
+			continue
+		}
+		t.Run(url, func(t *testing.T) {
+			db, err := Open(ctx, url)
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			defer db.Close()
+
+			for attempt := 1; attempt <= 2; attempt++ {
+				if err := Migrate(ctx, db); err != nil {
+					t.Fatalf("Migrate attempt %d: %v", attempt, err)
+				}
+			}
+
+			ledger := readLedger(t, db)
+			if len(ledger) != len(migrations) {
+				t.Fatalf("ledger has %d rows, want %d", len(ledger), len(migrations))
+			}
+
+			dialect, ok := DialectOf(db)
+			if !ok {
+				t.Fatalf("DialectOf could not identify engine for %q", url)
+			}
+			for _, table := range applicationTables {
+				exists, err := tableExistsDB(ctx, db, dialect, table)
+				if err != nil {
+					t.Fatalf("tableExistsDB(%s): %v", table, err)
+				}
+				if !exists {
+					t.Errorf("expected table %s to exist on %s", table, dialect)
+				}
+			}
+
+			username := "live-" + time.Now().UTC().Format("20060102150405.000000000")
+			mustExec(t, db,
+				`INSERT INTO "users" ("id", "username", "email", "password_hash", "created_at") VALUES (?, ?, ?, ?, ?)`,
+				username, username, username+"@example.com", "", formatLiveTime(time.Now()),
+			)
+			var got string
+			if err := db.QueryRowContext(ctx, `SELECT "username" FROM "users" WHERE "id" = ?`, username).Scan(&got); err != nil {
+				t.Fatalf("read back inserted user: %v", err)
+			}
+			if got != username {
+				t.Errorf("username = %q, want %q", got, username)
+			}
+			if _, err := db.ExecContext(ctx, `DELETE FROM "users" WHERE "id" = ?`, username); err != nil {
+				t.Fatalf("cleanup inserted user: %v", err)
+			}
+		})
+	}
+}
+
+func formatLiveTime(t time.Time) string {
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+// TestPortableModelsAutoMigrate validates the schema models used for
+// PostgreSQL/MySQL/MariaDB on the one engine available in unit tests. It does
+// not replace the live-engine matrix, but it catches broken tags, table names,
+// and index definitions before an operator supplies a server.
+func TestPortableModelsAutoMigrate(t *testing.T) {
+	ctx := context.Background()
+	db, err := OpenGORM(ctx, "sqlite::memory:")
+	if err != nil {
+		t.Fatalf("OpenGORM: %v", err)
+	}
+	if err := db.AutoMigrate(portableModels()...); err != nil {
+		t.Fatalf("AutoMigrate portable models: %v", err)
+	}
+
+	dialect, _ := DialectOf(mustSQLDB(t, db))
+	for _, table := range applicationTables {
+		exists, err := tableExistsDB(ctx, mustSQLDB(t, db), dialect, table)
+		if err != nil {
+			t.Fatalf("tableExistsDB(%s): %v", table, err)
+		}
+		if !exists {
+			t.Errorf("portable models did not create table %s", table)
+		}
+	}
+}
+
+func mustSQLDB(t *testing.T, gormDB *gorm.DB) *sql.DB {
+	t.Helper()
+	db, err := gormDB.DB()
+	if err != nil {
+		t.Fatalf("gorm.DB.DB: %v", err)
+	}
+	return db
 }
