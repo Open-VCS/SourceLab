@@ -41,9 +41,12 @@ const settings = {
 
 const deleteMock = vi.fn().mockResolvedValue(undefined);
 const archiveMock = vi.fn().mockResolvedValue(undefined);
+const transferMock = vi.fn().mockResolvedValue(undefined);
+const searchUsersMock = vi.fn().mockResolvedValue([]);
+const gotoMock = vi.fn().mockResolvedValue(undefined);
 
 const loadPage = async () => {
-  vi.doMock('$app/navigation', () => ({ goto: vi.fn() }));
+  vi.doMock('$app/navigation', () => ({ goto: gotoMock }));
   vi.doMock('$app/state', () => ({
     page: { params: { username: 'alice', reponame: 'demo' } },
   }));
@@ -66,13 +69,13 @@ const loadPage = async () => {
   vi.doMock('$lib/api/settings', () => ({
     fetchRepositorySettings: vi.fn().mockResolvedValue(settings),
     updateRepositorySettings: vi.fn().mockResolvedValue(settings),
-    searchUsers: vi.fn().mockResolvedValue([]),
+    searchUsers: searchUsersMock,
     addCollaborator: vi.fn(),
     updateCollaborator: vi.fn(),
     removeCollaborator: vi.fn(),
     archiveRepository: archiveMock,
     unarchiveRepository: vi.fn(),
-    transferRepository: vi.fn(),
+    transferRepository: transferMock,
     deleteRepository: deleteMock,
   }));
   const { default: SettingsPage } = await import(
@@ -130,5 +133,27 @@ describe('repository settings page', () => {
     expect(within(dialog).getByText(/remain readable/i)).toBeTruthy();
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Archive' }));
     expect(archiveMock).toHaveBeenCalledWith(repositoryId);
+  });
+
+  it('transfers ownership to a searched user', async () => {
+    searchUsersMock.mockResolvedValueOnce([
+      { id: '550e8400-e29b-41d4-a716-446655440099', username: 'carol' },
+    ]);
+    const view = await loadPage();
+    await view.findByRole('heading', { name: 'Repository settings' });
+    await fireEvent.click(view.getByRole('button', { name: 'Transfer' }));
+    const dialog = view.getByRole('dialog');
+    await fireEvent.input(within(dialog).getByLabelText('Search users to transfer to'), {
+      target: { value: 'ca' },
+    });
+    await fireEvent.submit(within(dialog).getByRole('button', { name: 'Search' }).closest('form') as HTMLFormElement);
+    await within(dialog).findByText('carol');
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Select' }));
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Transfer to carol' }));
+    expect(transferMock).toHaveBeenCalledWith(
+      repositoryId,
+      '550e8400-e29b-41d4-a716-446655440099',
+    );
+    expect(gotoMock).toHaveBeenCalledWith('/carol/demo');
   });
 });
