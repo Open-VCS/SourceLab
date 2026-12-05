@@ -219,6 +219,55 @@ func TestRemoteCommitPushesAndReadSyncs(t *testing.T) {
 	}
 }
 
+func TestRepositoryResponseLoreRemoteURLUsesPublicEndpoint(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	cli := &remoteCLI{}
+	mux := http.NewServeMux()
+	RegisterWithOptions(mux, db, testUserID, cli, Options{
+		Root:                t.TempDir(),
+		RemoteBaseURL:       "lore://127.0.0.1:41337",
+		PublicRemoteBaseURL: "lore://lore.example.com:41337",
+	})
+
+	rec := request(t, mux, http.MethodPost, "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID,
+		map[string]string{"slug": "public-url-repo", "visibility": "public"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d, body = %s", rec.Code, rec.Body)
+	}
+	created := decode[repositoryResponse](t, rec)
+	if created.LoreRemoteURL == nil || *created.LoreRemoteURL != "lore://lore.example.com:41337/owner/public-url-repo" {
+		t.Fatalf("lore_remote_url = %v, want configured public endpoint", created.LoreRemoteURL)
+	}
+
+	// Pending repositories keep the old null contract.
+	if _, err := db.Exec(`UPDATE repositories SET provisioning_state = 'provisioning' WHERE id = ?`, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	pending := decode[repositoryResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+created.ID, seed.OwnerID, nil))
+	if pending.LoreRemoteURL != nil {
+		t.Fatalf("pending lore_remote_url = %v, want nil", pending.LoreRemoteURL)
+	}
+
+	// Repository creation without a native remote also keeps the old contract.
+	local := &fakeCLI{createID: "local-lore-id"}
+	localMux := http.NewServeMux()
+	RegisterWithOptions(localMux, db, testUserID, local, Options{
+		Root:                t.TempDir(),
+		PublicRemoteBaseURL: "lore://lore.example.com:41337",
+	})
+	rec = request(t, localMux, http.MethodPost, "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID,
+		map[string]string{"slug": "local-repo", "visibility": "public"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("local create = %d, body = %s", rec.Code, rec.Body)
+	}
+	localRepo := decode[repositoryResponse](t, rec)
+	if localRepo.LoreRemoteURL != nil {
+		t.Fatalf("local-only lore_remote_url = %v, want nil", localRepo.LoreRemoteURL)
+	}
+}
+
 func TestRemoteProvisioningRejectsUnsafeRemoteName(t *testing.T) {
 	db := newTestDB(t)
 	seed := seedBase(t, db)
