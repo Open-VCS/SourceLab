@@ -56,6 +56,25 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
+// SchemaStatus reports how many application tables exist out of the total that
+// a fresh installation should have. It backs operator diagnostics.
+func SchemaStatus(ctx context.Context, db *sql.DB) (present, total int, err error) {
+	if db == nil {
+		return 0, 0, errors.New("store: nil database handle")
+	}
+	dialect, _ := DialectOf(db)
+	for _, name := range applicationTables {
+		exists, err := tableExistsDB(ctx, db, dialect, name)
+		if err != nil {
+			return present, len(applicationTables), err
+		}
+		if exists {
+			present++
+		}
+	}
+	return present, len(applicationTables), nil
+}
+
 // tableExistsDB reports whether a table exists on the given backend. It keeps
 // engine-specific catalog queries behind one helper for tests and health checks.
 func tableExistsDB(ctx context.Context, db *sql.DB, dialect Dialect, name string) (bool, error) {

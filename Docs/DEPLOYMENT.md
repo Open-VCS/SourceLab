@@ -11,90 +11,84 @@ Supported modes are:
 3. one SourceLab container with SQLite;
 4. one SourceLab container with an external SQL database service.
 
-The application must not require separate `sourcelab-web`, `sourcelab-server`, or `lore-server` containers.
+The application must not require separate `sourcelab-web`, `sourcelab-server`, or `lore-server` containers. One SourceLab process serves the frontend and API and supervises the official `loreserver` child.
 
 ## Native development
 
 ### Prerequisites
 
-- Rust stable toolchain;
+- Go;
 - Node.js and the repository's selected package manager;
-- build dependencies required by Lore;
+- the [official Lore v0.15.0 CLI](https://github.com/EpicGames/lore/releases/tag/v0.15.0) and the matching `loreserver`;
 - no Docker daemon;
 - no separately installed database server when using SQLite.
 
+Point `SOURCELAB_LORE_BIN` and `SOURCELAB_LORE_SERVER_BINARY` at the binaries if they are not on `PATH`.
+
 ### Development configuration
 
-The default development `.env` should use local paths:
+The default development configuration uses local paths:
 
 ```dotenv
 SOURCELAB_DATABASE_URL=sqlite://./.data/sourcelab.db?mode=rwc
-SOURCELAB_REPOSITORY_ROOT=./.data/repositories
-SOURCELAB_ATTACHMENT_ROOT=./.data/attachments
+SOURCELAB_LORE_DATA_ROOT=./.data/lore
 SOURCELAB_API_BIND=127.0.0.1:8080
-SOURCELAB_PUBLIC_URL=http://localhost:5173
+SOURCELAB_PUBLIC_URL=http://localhost:8080
 ```
 
 The application must create the `.data` directory where appropriate, but must not create missing parent directories outside the configured application data root.
 
+`SOURCELAB_LORE_DATA_ROOT` holds Lore repository data. Keep it on persistent storage.
+
 ### One-command development workflow
 
-Provide a root script:
-
 ```bash
+npm --prefix apps/web ci
 just dev
 ```
 
-It should:
-
-1. validate required tools;
-2. create local data directories;
-3. apply SeaORM migrations to the SQLite database;
-4. start the Actix Web server;
-5. start the SvelteKit development server with API proxying;
-6. forward termination signals and clean up both processes.
-
-The underlying commands should remain independently usable, for example:
-
-```bash
-cargo run -p sourcelab-server -- migrate
-cargo run -p sourcelab-server -- serve
-npm --prefix apps/web run dev
-```
-
-Exact command names may differ, but the repository must document them.
-
-### Native production-style build
-
-Developers must also be able to test the single-process production shape without Docker:
+`just dev` builds the SvelteKit frontend, then runs the Go backend with the build output and public URL configured:
 
 ```bash
 npm --prefix apps/web run build
-cargo run --release -p sourcelab-server -- serve
+SOURCELAB_WEB_DIR=apps/web/build SOURCELAB_PUBLIC_URL=http://localhost:8080 go run ./cmd/sourcelab
 ```
 
-In this mode, Actix Web serves the compiled frontend assets.
+The underlying commands remain independently usable:
 
-## SeaORM configuration
+```bash
+go run ./cmd/sourcelab migrate
+go run ./cmd/sourcelab serve
+npm --prefix apps/web run dev
+```
 
-Use SeaORM `Database::connect` with explicit `ConnectOptions` rather than scattering raw pool construction throughout the application.
+With no argument, `sourcelab` behaves like `sourcelab serve`.
 
-The database crate should configure:
+### Native production-style build
 
-- connection and acquire timeouts;
-- minimum and maximum connections appropriate to the backend;
-- idle and lifetime limits;
-- SQL logging policy with sensitive values excluded;
-- SQLite pragmas and write-concurrency limits;
-- application name where the backend supports it.
+Developers can test the single-process production shape without Docker:
+
+```bash
+npm --prefix apps/web run build
+go build -o .data/bin/sourcelab ./cmd/sourcelab
+SOURCELAB_WEB_DIR=apps/web/build ./.data/bin/sourcelab serve
+```
+
+In this mode the Go backend serves the compiled frontend assets.
+
+## Database configuration
 
 The runtime backend is selected from `SOURCELAB_DATABASE_URL`:
 
 ```text
 sqlite://./.data/sourcelab.db?mode=rwc
-postgres://sourcelab:password@127.0.0.1/sourcelab
-mysql://sourcelab:password@127.0.0.1/sourcelab
+[REDACTED:connection_string]127.0.0.1:5432/sourcelab?sslmode=disable
+[REDACTED:connection_string]127.0.0.1:3306/sourcelab
 ```
+
+The database layer configures connection pooling, backend detection, and dialect-specific behaviour. Sensitive values must not be logged.
+
+GORM's additive `AutoMigrate` builds a fresh schema from the current models. `migrate` is safe to repeat and does not start Lore.
 
 ## SQLite mode
 
@@ -116,12 +110,12 @@ A lightweight Docker deployment may contain only one application container:
 ```text
 Docker
 └── sourcelab
-    ├── SourceLab process
+    ├── SourceLab process and supervised loreserver
     ├── SQLite database file
     └── Lore repository storage
 ```
 
-The database file, repositories, and attachments must live on persistent storage.
+The database file and Lore data must live on persistent storage.
 
 ## PostgreSQL mode
 
@@ -138,22 +132,22 @@ Example Compose topology:
 ```yaml
 services:
   sourcelab:
-    image: ghcr.io/openvcs/sourcelab:latest
+    image: sourcelab:latest
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      SOURCELAB_DATABASE_URL: postgres://sourcelab:change-me@postgres/sourcelab
+      SOURCELAB_DATABASE_URL: [REDACTED:connection_string]postgres:5432/sourcelab?sslmode=disable
       SOURCELAB_PUBLIC_URL: https://source.example.com
-      SOURCELAB_REPOSITORY_ROOT: /var/lib/sourcelab/repositories
-      SOURCELAB_ATTACHMENT_ROOT: /var/lib/sourcelab/attachments
+      SOURCELAB_LORE_DATA_ROOT: /data/lore
+      SOURCELAB_LORE_SERVER_BINARY: /usr/local/bin/loreserver
+      SOURCELAB_LORE_BIN: /usr/local/bin/lore
     volumes:
-      - sourcelab_repositories:/var/lib/sourcelab/repositories
-      - sourcelab_attachments:/var/lib/sourcelab/attachments
+      - sourcelab_data:/data
     ports:
       - "8080:8080"
     healthcheck:
-      test: ["CMD", "sourcelab", "healthcheck"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/ready"]
       interval: 30s
       timeout: 5s
       retries: 5
@@ -173,8 +167,7 @@ services:
       retries: 10
 
 volumes:
-  sourcelab_repositories:
-  sourcelab_attachments:
+  sourcelab_data:
   sourcelab_postgres:
 ```
 
@@ -192,11 +185,41 @@ Docker Compose or native services
 
 Use a `mysql://` database URL and a UTF-8 configuration suitable for full Unicode source, user, issue, and project metadata.
 
-A release may claim MySQL support only after migrations, integration tests, backup, and restore have passed against its declared MySQL version.
+A release may claim MySQL support only after schema creation, integration tests, backup, and restore have passed against its declared MySQL version.
 
 A release may claim MariaDB support only after the same suite has passed against its declared MariaDB version. Driver compatibility alone is not sufficient evidence.
 
 PostgreSQL remains the recommended and first supported backend for multiple SourceLab replicas.
+
+## Lore native ports
+
+The supervised `loreserver` publishes its native gRPC (TCP) and QUIC (UDP) ports. Defaults:
+
+```text
+SOURCELAB_LORE_PORT=41337
+SOURCELAB_LORE_HEALTH_PORT=41339
+```
+
+By default the child binds only to loopback. Exposing native Lore clients requires all of:
+
+- `SOURCELAB_LORE_BIND_HOST=0.0.0.0`;
+- an authenticated configuration through the `SOURCELAB_LORE_AUTH_*` values;
+- a matching published host, such as `SOURCELAB_LORE_PUBLISH_HOST=0.0.0.0`.
+
+Without authentication the supervisor refuses a public bind (fail closed).
+
+SourceLab remains the token issuer and permission authority. Set:
+
+```text
+SOURCELAB_LORE_AUTH_ISSUER
+SOURCELAB_LORE_AUTH_AUDIENCE
+SOURCELAB_LORE_AUTH_JWKS_URL
+SOURCELAB_LORE_AUTH_RESOURCE_CLAIM
+SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID
+SOURCELAB_LORE_AUTH_OIDC_RESOURCE_TEMPLATE
+```
+
+These values are rendered into Lore's `[server.auth]` configuration. See `Docs/LORE_INTEGRATION.md`.
 
 ## Application image
 
@@ -204,52 +227,24 @@ Use a multi-stage build:
 
 1. install frontend dependencies;
 2. build the SvelteKit application;
-3. build the Rust workspace in release mode;
-4. copy the Rust binary and frontend assets into a minimal runtime image;
+3. build the Go binary from `./cmd/sourcelab`;
+4. copy the Go binary, frontend assets, and the official `lore` and `loreserver` binaries into a minimal runtime image;
 5. launch one SourceLab process.
 
-The final image should not include frontend development dependencies, Rust build tools, source code, or a permanent Node.js runtime.
+The final image should not include frontend development dependencies, the Go toolchain, source code, or a permanent Node.js runtime.
 
-## Database migrations
-
-Use one SeaORM migration crate:
-
-```text
-migration/
-├── Cargo.toml
-└── src/
-    ├── lib.rs
-    ├── main.rs
-    └── mYYYYMMDD_HHMMSS_description.rs
-```
-
-Migrations should use SeaQuery schema builders to generate backend-appropriate SQL.
-
-When a backend-specific branch is unavoidable, use the database backend reported by the migration manager and implement every supported branch explicitly. Do not silently skip schema work on an unfamiliar backend.
-
-Migrations must be versioned and tested:
-
-- from an empty database;
-- from the previous supported schema;
-- after an interrupted or failed migration where recovery is expected;
-- against SQLite, PostgreSQL, and MySQL;
-- against each MariaDB release SourceLab claims to support.
-
-Do not assume migration DDL is transactionally rolled back on every backend.
+`docker compose up --build` builds and starts this image.
 
 ## Ports and routing
 
-Production SourceLab exposes one public HTTP endpoint for:
+Production SourceLab exposes:
 
-- frontend assets;
-- REST API routes;
-- authentication;
-- Lore HTTP transport where supported;
-- health and readiness endpoints.
+- one public HTTP endpoint for frontend assets, REST API routes, authentication, health, and readiness;
+- Lore's gRPC and QUIC ports for native clients.
 
-Additional ports should be added only for a real Lore transport requirement such as SSH. They remain endpoints of the same SourceLab application.
+Additional ports should be added only for a real Lore transport requirement. They remain endpoints of the same SourceLab application.
 
-During frontend development, Vite may use a separate local port and proxy API requests to Actix Web.
+During frontend development, Vite may use a separate local port and proxy API requests to the Go server.
 
 ## Persistence
 
@@ -257,7 +252,6 @@ Persistent data includes:
 
 - the SQLite database file or external SQL database data;
 - Lore repositories;
-- attachments and generated artefacts;
 - instance secrets and keys where they are not supplied externally.
 
 Application binaries and images remain disposable.
@@ -266,9 +260,11 @@ Application binaries and images remain disposable.
 
 SourceLab exposes:
 
-- liveness: the process is running;
-- readiness: the selected database, repository storage, and Lore integration are usable;
-- diagnostics: SeaORM backend, migration state, repository storage, and Lore integration status.
+- liveness: `GET /health`, the process is running;
+- readiness: `GET /ready`, the database and the supervised Lore process are usable;
+- diagnostics: database backend, schema status, and Lore process version and gRPC address.
+
+`/ready` reports a database component and a Lore component. It returns unhealthy when the database cannot be pinged, the Lore process is not configured, the process is shutting down, or Lore readiness fails.
 
 ## Backup and restore
 
@@ -289,12 +285,10 @@ Use a database-consistent dump or physical backup method supported by the select
 Every backend backup must also include:
 
 - Lore repository storage;
-- attachments;
 - instance configuration;
 - secrets and signing keys;
 - active SourceLab and Lore versions;
-- active database engine and version;
-- migration state.
+- active database engine and version.
 
 The backup workflow must coordinate metadata and repository state, and restore must be tested in a clean environment for every database family SourceLab claims to support.
 
@@ -302,6 +296,6 @@ The backup workflow must coordinate metadata and repository state, and restore m
 
 SQLite mode is single-instance only.
 
-PostgreSQL is required for the first supported multi-replica SourceLab release. MySQL-family multi-replica support may be added after job claiming, locks, transactions, and consistency are tested under concurrency.
+PostgreSQL is required for the first supported multi-replica SourceLab release. MySQL-family multi-replica support may be added after locking and concurrency behaviour is tested.
 
-Dedicated workers, external object storage, and other services are later operational optimisations and must not turn the initial application into unnecessary microservices.
+Lore's native transport is served by the supervised daemon; a multi-replica deployment must not give independent writable copies of the same repository. Dedicated workers, external object storage, and other services are later operational optimisations and must not turn the initial application into unnecessary microservices.

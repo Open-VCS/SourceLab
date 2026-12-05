@@ -36,7 +36,7 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// Open opens a database using the SeaORM/sqlx URL forms that SourceLab uses
+// Open opens a database using the URL forms that SourceLab accepts
 // and returns its underlying *sql.DB. It is the transitional entry point for
 // packages that have not moved to GORM yet; new code should prefer OpenGORM.
 //
@@ -67,8 +67,8 @@ func Open(ctx context.Context, databaseURL string) (*sql.DB, error) {
 // OpenGORM opens a database through a GORM dialect and returns the GORM handle.
 // The underlying *sql.DB is available through gorm.DB.DB() for transitional
 // callers. GORM itself is configured with the portable `?` placeholder style
-// and, for PostgreSQL, still goes through the rebinding connector so legacy
-// raw-SQL callers keep working.
+// and, for PostgreSQL, goes through the rebinding connector so any remaining
+// database/sql callers keep working.
 func OpenGORM(ctx context.Context, databaseURL string) (*gorm.DB, error) {
 	dialect, dsn, filePath, err := normalizeDatabaseURL(databaseURL)
 	if err != nil {
@@ -237,7 +237,7 @@ func normalizeDatabaseURL(databaseURL string) (Dialect, string, string, error) {
 	}
 }
 
-// normalizeSQLiteURL translates the SeaORM/sqlx URL spelling into a DSN that
+// normalizeSQLiteURL translates the common SQLite URL spelling into a DSN that
 // the pure-Go SQLite driver understands. It returns the path only for file-backed
 // databases so Open can create missing parent directories.
 func normalizeSQLiteURL(databaseURL string) (dsn, filePath string, err error) {

@@ -185,9 +185,9 @@ func formatDBTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
 
-// dbTime scans timestamps written by SeaORM (RFC3339-ish text), SQLite,
-// PostgreSQL, or modernc.org/sqlite into a time.Time. Zone-less values are
-// interpreted as UTC, matching the existing UTC storage convention.
+// dbTime scans RFC3339-ish text timestamps returned by any supported driver
+// into a time.Time. Zone-less values are interpreted as UTC, matching the
+// existing UTC storage convention.
 type dbTime struct {
 	time.Time
 }

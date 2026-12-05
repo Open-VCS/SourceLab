@@ -170,7 +170,7 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState)
 		component := map[string]string{
 			"name":    "database",
 			"status":  "ready",
-			"message": "backend=sqlite",
+			"message": "backend=" + databaseBackend(db),
 		}
 		components := []map[string]string{component}
 		status, code := "healthy", http.StatusOK
@@ -564,7 +564,7 @@ func diagnostics(db *sql.DB, cli lore.CLI) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"version": version,
 			"database": map[string]any{
-				"backend":         "sqlite",
+				"backend":         databaseBackend(db),
 				"migration_state": migrationState(r.Context(), db),
 				"pool_size":       db.Stats().MaxOpenConnections,
 			},
@@ -573,12 +573,20 @@ func diagnostics(db *sql.DB, cli lore.CLI) http.HandlerFunc {
 	}
 }
 
-// migrationState reports the same "<n> applied" value as the baseline's
-// seaql_migrations diagnostics. A missing or unreadable ledger reports zero.
-func migrationState(ctx context.Context, db *sql.DB) string {
-	var applied int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM "seaql_migrations"`).Scan(&applied); err != nil {
-		return "0 applied"
+// databaseBackend names the configured SQL dialect for diagnostics.
+func databaseBackend(db *sql.DB) string {
+	dialect, ok := store.DialectOf(db)
+	if !ok {
+		return "unknown"
 	}
-	return fmt.Sprintf("%d applied", applied)
+	return string(dialect)
+}
+
+// migrationState reports how many application tables the current schema has.
+func migrationState(ctx context.Context, db *sql.DB) string {
+	present, total, err := store.SchemaStatus(ctx, db)
+	if err != nil {
+		return "unknown"
+	}
+	return fmt.Sprintf("%d/%d tables", present, total)
 }

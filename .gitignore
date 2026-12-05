@@ -3,13 +3,11 @@
 /apps/web/.svelte-kit
 /apps/web/build
 /apps/web/node_modules
-/target
 /.data
 .env
 .env.prod
 /apps/web/test-results
 /test-results
-/crates/server/.lore
 /evidence
 /apps/web/coverage
 /target/coverage/

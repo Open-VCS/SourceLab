@@ -1,9 +1,10 @@
 ## OVERVIEW
 
 SvelteKit 2 frontend with Svelte 5 runes. It is built as static assets and
-served by Actix from the same origin. Keep the UI thin: route components render
-state, while `src/lib/` owns contracts and reusable behavior. Read
-`src/lib/api/AGENTS.md` before changing API transport, schemas, or mutations.
+served by the Go backend from the same origin. Keep the UI thin: route
+components render state, while `src/lib/` owns contracts and reusable behavior.
+Read `src/lib/api/AGENTS.md` before changing API transport, schemas, or
+mutations.
 
 ## ROUTES
 

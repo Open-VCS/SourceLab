@@ -1,17 +1,23 @@
 # SourceLab
 
-SourceLab is a Go HTTP backend and SvelteKit frontend for browsing and collaborating on Lore repositories. The backend invokes the official Lore CLI, not a linked Rust library or a Lore fork.
+SourceLab is a Go backend and SvelteKit frontend for browsing and collaborating on Lore repositories. It ships with the official, unmodified Lore CLI and `loreserver`; there is no linked Lore library or Lore fork.
 
 ## Run locally
 
-Install Go, Node.js, and the [official Lore v0.15.0 CLI](https://github.com/EpicGames/lore/releases/tag/v0.15.0). Then run:
+Install Go, Node.js, the [official Lore v0.15.0 CLI](https://github.com/EpicGames/lore/releases/tag/v0.15.0), and the matching `loreserver`. Then run:
 
 ```sh
 npm --prefix apps/web ci
 just dev
 ```
 
-Open `http://localhost:8080`. Set `SOURCELAB_LORE_BIN` if `lore` is not on `PATH`. `docker compose up --build` builds and runs the Go backend with the official CLI and a persistent SQLite volume.
+Open `http://localhost:8080`. Point `SOURCELAB_LORE_BIN` and `SOURCELAB_LORE_SERVER_BINARY` at the binaries if they are not on `PATH`. `docker compose up --build` builds one deployable image with the backend, frontend, and both Lore binaries.
+
+## Deployment
+
+- Persistence uses GORM on SQLite, PostgreSQL, MySQL, or MariaDB via `SOURCELAB_DATABASE_URL`.
+- Lore runs as a supervised child process. Native clients clone and push to the published Lore endpoint, and SourceLab authorizes them against its own users and repository permissions.
+- Set `SOURCELAB_PUBLIC_URL` and `SOURCELAB_LORE_PUBLIC_URL` so the API advertises reachable clone URLs.
 
 ## Verify
 
@@ -20,6 +26,8 @@ just test
 scripts/test-go-lore.sh /absolute/path/to/lore
 ```
 
-## Migration limits
+Set `SOURCELAB_TEST_LORESERVER` and `SOURCELAB_TEST_LORE` to run the native clone, push, and permission integration tests against real binaries.
 
-The Go backend supports SQLite and CLI-managed local Lore repositories. It recognizes the previous SQLite migration ledger, but does not convert the old Lore repository storage. Back up the database and repository data before switching an existing deployment. PostgreSQL, MySQL, native Lore clone/push hosting, and Lore access-token management are not included in this cutover.
+## Known limitation
+
+Stock Lore v0.15.0 checks repository permissions when a native QUIC session or gRPC call starts. Revoking access is enforced for new sessions and calls, but Lore provides no supported way to disconnect an already-open QUIC session. See `Docs/ARCHITECTURE.md`.
