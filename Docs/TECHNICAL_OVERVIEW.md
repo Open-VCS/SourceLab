@@ -213,10 +213,8 @@ Routes are versioned under `/api/v1`:
 
 ```text
 /api/v1/auth
-/api/v1/users
 /api/v1/user
 /api/v1/organisations
-/api/v1/projects
 /api/v1/repos
 /api/v1/issues
 /api/v1/comments

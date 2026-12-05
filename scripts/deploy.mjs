@@ -10,7 +10,7 @@
  * Builds the frontend locally as a preflight check, syncs the Go sources and
  * the existing Dockerfile/Compose files, then builds and starts the image on
  * the remote host. The Dockerfile compiles both the Go backend and the static
- * frontend; no Cargo cache or Rust source is transferred.
+ * frontend; only Go and frontend sources are transferred.
  */
 
 import { spawn } from 'node:child_process';
@@ -75,6 +75,11 @@ async function deploy() {
   await run('rsync', [
     '-avz', '--delete',
     '-e', 'ssh -o StrictHostKeyChecking=accept-new',
+    '--exclude=node_modules/',
+    '--exclude=.svelte-kit/',
+    '--exclude=build/',
+    '--exclude=test-results/',
+    '--exclude=coverage/',
     'go.mod',
     'go.sum',
     'Dockerfile',
