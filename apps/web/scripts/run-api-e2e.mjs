@@ -53,7 +53,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   child.stderr.pipe(log);
   try {
     await waitForActix('http://127.0.0.1:18080');
-    const vitest = spawn('npx', ['vitest', 'run', '--config', 'vitest.actix.config.ts'], { cwd: root, stdio: 'inherit' });
+    const vitest = spawn('npx', ['vitest', 'run', '--config', 'vitest.api.config.ts'], { cwd: root, stdio: 'inherit' });
     if ((await new Promise((resolve) => vitest.on('exit', resolve))) !== 0) throw new Error('Actix Vitest contract failed');
     // Playwright tests must pass — exit non-zero on failure
     const playwright = spawn('npx', ['playwright', 'test', '--project=actix', '--reporter=list', 'tests/playwright/actix-browse.spec.ts', 'tests/playwright/smoke.spec.ts'], { cwd: root, stdio: 'inherit' });
