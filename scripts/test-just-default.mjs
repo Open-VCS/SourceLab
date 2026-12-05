@@ -20,10 +20,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const FORBIDDEN_PATTERNS = [
   'node scripts/dev.mjs',
+  '[dev] Building backend',
   '[dev] Applying database migrations',
   '[dev] Migrations failed',
-  '[dev] Starting Actix',
-  '[dev] Starting Vite',
+  '[dev] Starting SourceLab server',
+  '[dev] Starting frontend development server',
 ];
 
 async function main() {
