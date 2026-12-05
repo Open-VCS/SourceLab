@@ -11,7 +11,7 @@ const previewProject = {
   },
 };
 
-const webServer = process.argv.includes('--project=actix') ? undefined : previewProject.webServer;
+const webServer = process.argv.includes('--project=api') ? undefined : previewProject.webServer;
 
 export default defineConfig({
   testDir: './tests/playwright',
@@ -22,7 +22,7 @@ export default defineConfig({
       ...previewProject,
     },
     {
-      name: 'actix',
+      name: 'api',
       use: { baseURL: 'http://127.0.0.1:18080' },
     },
   ],
