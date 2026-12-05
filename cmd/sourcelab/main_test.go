@@ -1149,6 +1149,218 @@ func TestOfficialRevocationDeniedOnNextSession(t *testing.T) {
 		"(internal/loreserver/REVOCATION.md)")
 }
 
+// TestOfficialReadOnlyTokenCannotMutateRepository is the release gate for token
+// scope enforcement: native Lore permissions must be the intersection of the
+// user's repository permissions and the authenticated token's scopes. The user
+// below owns the repository, so every denial proves the token scope, not the
+// repository grant, is doing the work.
+//
+// A read-only token may clone and read. It must still be refused a native push,
+// any supported remote modification (lock, branch protection, scopes), and
+// repository deletion.
+func TestOfficialReadOnlyTokenCannotMutateRepository(t *testing.T) {
+	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
+	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
+	if loreServer == "" || loreCLI == "" {
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+	}
+
+	const (
+		orgID        = "33333333-3333-3333-3333-333333333333"
+		projectID    = "44444444-4444-4444-4444-444444444444"
+		legacySecret = "scope-integration-secret"
+	)
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "sourcelab.db")
+	seedOrgProject(t, dbPath, orgID, projectID)
+
+	lorePort := freePort(t)
+	healthPort := freePort(t)
+	t.Setenv("SOURCELAB_LORE_SERVER_BINARY", loreServer)
+	t.Setenv("SOURCELAB_LORE_DATA_ROOT", filepath.Join(root, "lore"))
+	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
+	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(lorePort))
+	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(healthPort))
+	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", loreserver.DefaultExpectedVersion)
+	t.Setenv("SOURCELAB_LORE_JWT_SECRET", legacySecret)
+	t.Setenv("SOURCELAB_LORE_AUTH_URL", "")
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseURL := "http://" + listener.Addr().String()
+	t.Setenv("SOURCELAB_PUBLIC_URL", baseURL)
+	cfg := loadConfig()
+	cfg.loreBinary = loreCLI
+	cfg.databaseURL = "sqlite://" + dbPath
+	cfg.bindAddress = listener.Addr().String()
+	cfg.publicURL = baseURL
+	cfg.repoRoot = filepath.Join(root, "workspaces")
+	cfg.loreAudience = []string{"lore"}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		result <- serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: io.Discard, listener: listener})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-result:
+		case <-time.After(60 * time.Second):
+			t.Error("serve did not stop")
+		}
+	})
+	waitHTTPReady(t, baseURL+"/ready")
+
+	owner := newSessionClient(t, baseURL)
+	ownerID := owner.register(t, "owner", "owner@example.com", "strong-test-password")
+	insertMembership(t, dbPath, orgID, ownerID, "owner")
+
+	code, body := owner.request(t, http.MethodPost, "/api/v1/projects/"+projectID+"/repos",
+		map[string]string{"slug": "read-only-scope", "visibility": "private"})
+	if code != http.StatusCreated {
+		t.Fatalf("HTTP create = %d: %s", code, body)
+	}
+	var created struct {
+		ID                string `json:"id"`
+		LoreRemoteName    string `json:"lore_remote_name"`
+		ProvisioningState string `json:"provisioning_state"`
+	}
+	if err := json.Unmarshal(body, &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.ProvisioningState != "active" || created.LoreRemoteName == "" {
+		t.Fatalf("created = %+v", created)
+	}
+
+	workspace := workspaceFor(t, dbPath, cfg.repoRoot, created.ID)
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("scope baseline\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, body = owner.request(t, http.MethodPost, "/api/v1/repos/"+created.ID+"/commit",
+		map[string]any{"message": "baseline", "files": []string{"README.md"}})
+	if code != http.StatusOK {
+		t.Fatalf("HTTP commit = %d: %s", code, body)
+	}
+
+	remote := fmt.Sprintf("lore://127.0.0.1:%d/%s", lorePort, created.LoreRemoteName)
+
+	// Positive control: a write-scoped token owned by the same user can push,
+	// so any later denial is attributable to the read-only scope.
+	writeHome := filepath.Join(root, "write-home")
+	writeToken := owner.createManagedToken(t, "scope-write")
+	loginNativeToken(t, loreCLI, root, writeHome, remote, writeToken)
+	writeClone := filepath.Join(root, "write-clone")
+	mustRunLore(t, loreCLI, root, writeHome, "clone", remote, writeClone)
+	if err := os.WriteFile(filepath.Join(writeClone, "README.md"), []byte("write confirmed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustRunLore(t, loreCLI, writeClone, writeHome, "--repository", writeClone, "stage", "README.md")
+	mustRunLore(t, loreCLI, writeClone, writeHome, "--repository", writeClone, "commit", "write confirmed")
+	mustRunLore(t, loreCLI, writeClone, writeHome, "--repository", writeClone, "push")
+
+	// Leave an unpushed local revision so the read-only push below is a real
+	// remote write attempt rather than a no-op.
+	if err := os.WriteFile(filepath.Join(writeClone, "README.md"), []byte("pending write\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustRunLore(t, loreCLI, writeClone, writeHome, "--repository", writeClone, "stage", "README.md")
+	mustRunLore(t, loreCLI, writeClone, writeHome, "--repository", writeClone, "commit", "pending write")
+
+	branch := "main"
+	if output, listErr := runLoreCommand(loreCLI, writeClone, writeHome,
+		"--repository", writeClone, "branch", "list"); listErr == nil {
+		t.Logf("branch list:\n%s", output)
+	}
+
+	// Probe which remote mutations stock Lore v0.15.0 exposes with the full
+	// write scope. Unsupported probes are skipped rather than asserted.
+	probe := func(name string, args ...string) bool {
+		output, probeErr := runLoreCommand(loreCLI, writeClone, writeHome, args...)
+		if probeErr != nil {
+			t.Logf("write-token %s probe failed; read-only denial not asserted: %v\n%s", name, probeErr, output)
+			return false
+		}
+		t.Logf("write-token %s probe succeeded; read-only denial will be asserted", name)
+		return true
+	}
+
+	lockSupported := probe("lock", "--repository", writeClone, "lock", "acquire", "README.md", "--remote")
+	if lockSupported {
+		if _, releaseErr := runLoreCommand(loreCLI, writeClone, writeHome,
+			"--repository", writeClone, "lock", "release", "README.md", "--remote"); releaseErr != nil {
+			t.Logf("lock release probe failed; read-only denial not asserted")
+			lockSupported = false
+		}
+	}
+	branchSupported := probe("branch protect", "--repository", writeClone, "branch", "protect", branch)
+	if branchSupported {
+		if _, unprotectErr := runLoreCommand(loreCLI, writeClone, writeHome,
+			"--repository", writeClone, "branch", "unprotect", branch); unprotectErr != nil {
+			t.Logf("branch unprotect probe failed; read-only denial not asserted")
+			branchSupported = false
+		}
+	}
+	scopeSupported := probe("scope create", "--repository", writeClone, "scope", "create", "scope-write-probe")
+
+	// Read-only token: same owner, read scope only. Clone must still work.
+	readHome := filepath.Join(root, "read-home")
+	_, readToken := owner.createManagedTokenWithScopes(t, "scope-read", "lore:read")
+	loginNativeToken(t, loreCLI, root, readHome, remote, readToken)
+	readClone := filepath.Join(root, "read-clone")
+	mustRunLore(t, loreCLI, root, readHome, "clone", remote, readClone)
+	content, err := os.ReadFile(filepath.Join(readClone, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != "write confirmed\n" {
+		t.Fatalf("read-only clone content = %q, want the pushed revision", content)
+	}
+
+	denied := func(name, output string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("read-only token unexpectedly completed %s:\n%s", name, output)
+		}
+		t.Logf("read-only token denied %s:\n%s", name, output)
+	}
+
+	// Push: the local revision is ready and the remote is reachable.
+	output, pushErr := runLoreCommand(loreCLI, writeClone, readHome, "--repository", writeClone, "push")
+	denied("push", output, pushErr)
+
+	if lockSupported {
+		output, lockErr := runLoreCommand(loreCLI, readClone, readHome,
+			"--repository", readClone, "lock", "acquire", "README.md", "--remote")
+		denied("lock acquire", output, lockErr)
+	}
+	if branchSupported {
+		output, protectErr := runLoreCommand(loreCLI, readClone, readHome,
+			"--repository", readClone, "branch", "protect", branch)
+		denied("branch protect", output, protectErr)
+	}
+	if scopeSupported {
+		output, scopeErr := runLoreCommand(loreCLI, readClone, readHome,
+			"--repository", readClone, "scope", "create", "scope-read-probe")
+		denied("scope create", output, scopeErr)
+	}
+
+	// Delete: a read-only token must not remove the repository even though its
+	// owner holds obliterate.
+	output, deleteErr := runLoreCommand(loreCLI, readClone, readHome,
+		"--non-interactive", "repository", "delete", remote)
+	denied("repository delete", output, deleteErr)
+
+	// The repository must still exist after every denied mutation.
+	code, body = owner.request(t, http.MethodGet, "/api/v1/repos/"+created.ID+"/readme", nil)
+	if code != http.StatusOK {
+		t.Fatalf("repository disappeared after read-only mutations: %d: %s", code, body)
+	}
+}
+
 type sessionClient struct {
 	t    *testing.T
 	base string
@@ -1203,10 +1415,18 @@ func (c *sessionClient) createManagedToken(t *testing.T, name string) string {
 // value so tests can revoke the exact token through the public API.
 func (c *sessionClient) createManagedTokenWithID(t *testing.T, name string) (string, string) {
 	t.Helper()
+	return c.createManagedTokenWithScopes(t, name, "lore:read lore:write")
+}
+
+// createManagedTokenWithScopes returns the persisted row ID and bearer value
+// for a managed token with an explicit scope set, so tests can exercise
+// read-only enforcement.
+func (c *sessionClient) createManagedTokenWithScopes(t *testing.T, name, scopes string) (string, string) {
+	t.Helper()
 	code, body := c.request(t, http.MethodPost, "/api/v1/auth/lore-tokens",
-		map[string]any{"name": name, "scopes": "lore:read lore:write", "expires_in_days": 30})
+		map[string]any{"name": name, "scopes": scopes, "expires_in_days": 30})
 	if code != http.StatusCreated {
-		t.Fatalf("create managed token = %d: %s", code, body)
+		t.Fatalf("create managed token %q = %d: %s", name, code, body)
 	}
 	var response struct {
 		ID    string `json:"id"`
@@ -1216,7 +1436,7 @@ func (c *sessionClient) createManagedTokenWithID(t *testing.T, name string) (str
 		t.Fatal(err)
 	}
 	if response.ID == "" || response.Token == "" {
-		t.Fatalf("create managed token returned no id or token: %s", body)
+		t.Fatalf("create managed token %q returned no id or token: %s", name, body)
 	}
 	return response.ID, response.Token
 }

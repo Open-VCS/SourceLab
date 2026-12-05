@@ -37,7 +37,9 @@ type Identity struct {
 	// JTI is the token identifier. Rotation preserves it so revoking the
 	// original row also revokes every exchanged token.
 	JTI string
-	// Scopes is the effective, persisted Lore scope set.
+	// Scopes is the canonical, persisted Lore scope set: ScopeRead or
+	// ScopeReadWrite. Repository grants are intersected with it during online
+	// authorization; a scope claim in the JWT itself is never trusted.
 	Scopes string
 	// ExpiresAt is the earlier of the signed expiry and the persisted expiry.
 	ExpiresAt time.Time
@@ -334,12 +336,19 @@ func audienceIntersects(got, want []string) bool {
 	return false
 }
 
+// Canonical persisted Lore scope sets. Authentication accepts exactly one of
+// these spellings and rejects every other persisted value.
+const (
+	ScopeRead      = "lore:read"
+	ScopeReadWrite = "lore:read lore:write"
+)
+
 func canonicalScopes(value string) (string, error) {
 	switch value {
-	case "lore:read":
-		return "lore:read", nil
-	case "lore:read lore:write":
-		return "lore:read lore:write", nil
+	case ScopeRead:
+		return ScopeRead, nil
+	case ScopeReadWrite:
+		return ScopeReadWrite, nil
 	default:
 		return "", errors.New("loreauth: invalid persisted scope set")
 	}
