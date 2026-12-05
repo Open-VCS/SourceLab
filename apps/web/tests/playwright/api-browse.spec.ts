@@ -119,12 +119,13 @@ test('root page shows repository heading and populated tree', async ({ page, con
   await context.tracing.stop({ path: evidenceDir + '/playwright-root.trace.zip' });
 });
 
-test('text file and binary file from flat tree listing', async ({ page, context }) => {
+test('text file and binary file from tree navigation', async ({ page, context }) => {
   await context.tracing.start({ screenshots: true, snapshots: true });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/repos/' + repositoryId, { waitUntil: 'networkidle' });
   await expect(page.getByRole('heading', { level: 1, name: repoSlug })).toBeVisible({ timeout: 25_000 });
-  await page.getByRole('button', { name: 'docs/hello.txt' }).first().click({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'docs' }).first().click({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'hello.txt' }).first().click({ timeout: 10_000 });
   await expect(page.getByText('hello from Lore')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('heading', { name: 'hello.txt' })).toBeVisible();
   await page.getByRole('link', { name: 'root', exact: true }).click({ timeout: 10_000 });

@@ -173,7 +173,7 @@ test('directory navigation exposes the child tree and a breadcrumb location', as
 
   await page.getByRole('button', { name: 'docs' }).click();
   await expect(
-    page.getByRole('button', { name: 'docs/hello.txt' }),
+    page.getByRole('button', { name: 'hello.txt' }),
   ).toBeVisible();
   await capture(page, 'directory-navigation', 375);
   await expect(
@@ -186,7 +186,7 @@ test('text file navigation displays the exact text response', async ({
 }) => {
   await openRepository(page);
   await page.getByRole('button', { name: 'docs' }).click();
-  await page.getByRole('button', { name: 'docs/hello.txt' }).click();
+  await page.getByRole('button', { name: 'hello.txt' }).click();
 
   await expect(page.getByRole('heading', { name: 'hello.txt' })).toBeVisible();
   await expect(page.getByText('hello from Lore')).toBeVisible();
@@ -267,14 +267,14 @@ test('back and breadcrumb navigation recover the root tree after entering docs',
   await openRepository(page);
   await page.getByRole('button', { name: 'docs' }).click();
   await expect(
-    page.getByRole('button', { name: 'docs/hello.txt' }),
+    page.getByRole('button', { name: 'hello.txt' }),
   ).toBeVisible();
 
   await page.getByRole('link', { name: 'root', exact: true }).click();
   await expect(page.getByRole('button', { name: 'image.bin' })).toBeVisible();
   await page.goBack();
   await expect(
-    page.getByRole('button', { name: 'docs/hello.txt' }),
+    page.getByRole('button', { name: 'hello.txt' }),
   ).toBeVisible();
   await capture(page, 'back-breadcrumb-recovery', 1280);
 });
