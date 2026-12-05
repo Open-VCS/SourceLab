@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	slstore "github.com/Open-VCS/SourceLab/internal/store"
+	"gorm.io/gorm"
 )
 
 var (
@@ -25,7 +28,7 @@ const (
 	permAdministerRepository
 )
 
-// store is the persistence seam used by the HTTP handlers. The SQL
+// store is the persistence seam used by the HTTP handlers. The GORM
 // implementation below targets the existing SourceLab schema; tests provide a
 // stub implementation.
 type store interface {
@@ -87,38 +90,92 @@ type pullRequestDTO struct {
 	UpdatedAt    string `json:"updated_at"`
 }
 
+// The GORM row models mirror the legacy tables exactly. Timestamps stay as
+// strings because the SQLite/SeaORM schema stores RFC3339 text and the portable
+// GORM schema declares varchar(64); the DTOs still expose RFC3339 strings.
+
+type issueRow struct {
+	ID           string  `gorm:"column:id;primaryKey"`
+	RepositoryID string  `gorm:"column:repository_id"`
+	AuthorID     string  `gorm:"column:author_id"`
+	Title        string  `gorm:"column:title"`
+	Body         string  `gorm:"column:body"`
+	State        string  `gorm:"column:state"`
+	CreatedAt    string  `gorm:"column:created_at"`
+	ClosedAt     *string `gorm:"column:closed_at"`
+}
+
+func (issueRow) TableName() string { return "issues" }
+
+type commentRow struct {
+	ID        string `gorm:"column:id;primaryKey"`
+	IssueID   string `gorm:"column:issue_id"`
+	AuthorID  string `gorm:"column:author_id"`
+	Body      string `gorm:"column:body"`
+	CreatedAt string `gorm:"column:created_at"`
+}
+
+func (commentRow) TableName() string { return "issue_comments" }
+
+type pullRequestRow struct {
+	ID           string `gorm:"column:id;primaryKey"`
+	RepositoryID string `gorm:"column:repository_id"`
+	AuthorID     string `gorm:"column:author_id"`
+	Title        string `gorm:"column:title"`
+	Description  string `gorm:"column:description"`
+	State        string `gorm:"column:state"`
+	SourceBranch string `gorm:"column:source_branch"`
+	TargetBranch string `gorm:"column:target_branch"`
+	CreatedAt    string `gorm:"column:created_at"`
+	UpdatedAt    string `gorm:"column:updated_at"`
+}
+
+func (pullRequestRow) TableName() string { return "pull_requests" }
+
 var _ store = (*sqlStore)(nil)
 
 type sqlStore struct {
-	db *sql.DB
+	db  *sql.DB
+	orm *gorm.DB
 }
 
 func newSQLStore(db *sql.DB) *sqlStore {
-	return &sqlStore{db: db}
+	if db == nil {
+		// Some focused tests exercise authentication only and never reach the
+		// store, matching the previous *sql.DB construction.
+		return &sqlStore{}
+	}
+	orm, err := slstore.OpenGORMFromDB(db)
+	if err != nil {
+		panic(fmt.Errorf("issueapi: initialize gorm store: %w", err))
+	}
+	return &sqlStore{db: db, orm: orm}
 }
 
 // repositoryRole resolves the caller's organisation role for a repository.
 // A missing repository is reported as not found; a missing membership or an
 // unusable role is reported as forbidden.
 func (s *sqlStore) repositoryRole(ctx context.Context, repositoryID, userID string) (string, error) {
-	var role sql.NullString
-	err := s.db.QueryRowContext(ctx, `
-		SELECT m.role
-		FROM repositories r
-		JOIN projects p ON p.id = r.project_id
-		LEFT JOIN memberships m
-			ON m.organisation_id = p.organisation_id AND m.user_id = ?
-		WHERE r.id = ?`, userID, repositoryID).Scan(&role)
-	if errors.Is(err, sql.ErrNoRows) {
+	var row struct {
+		Role *string `gorm:"column:role"`
+	}
+	err := s.orm.WithContext(ctx).
+		Table("repositories").
+		Select("m.role").
+		Joins("JOIN projects p ON p.id = repositories.project_id").
+		Joins("LEFT JOIN memberships m ON m.organisation_id = p.organisation_id AND m.user_id = ?", userID).
+		Where("repositories.id = ?", repositoryID).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", fmt.Errorf("%w: repository %s", errNotFound, repositoryID)
 	}
 	if err != nil {
 		return "", err
 	}
-	if !role.Valid {
+	if row.Role == nil {
 		return "", fmt.Errorf("%w: repository %s", errForbidden, repositoryID)
 	}
-	return role.String, nil
+	return *row.Role, nil
 }
 
 func (s *sqlStore) authorizeRepositoryPermission(ctx context.Context, repositoryID, userID string, required permission) error {
@@ -133,15 +190,21 @@ func (s *sqlStore) authorizeRepositoryPermission(ctx context.Context, repository
 }
 
 func (s *sqlStore) issueRepository(ctx context.Context, issueID string) (string, error) {
-	var repositoryID string
-	err := s.db.QueryRowContext(ctx, `SELECT repository_id FROM issues WHERE id = ?`, issueID).Scan(&repositoryID)
-	if errors.Is(err, sql.ErrNoRows) {
+	var row struct {
+		RepositoryID string `gorm:"column:repository_id"`
+	}
+	err := s.orm.WithContext(ctx).
+		Table("issues").
+		Select("repository_id").
+		Where("id = ?", issueID).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", fmt.Errorf("%w: issue %s", errNotFound, issueID)
 	}
 	if err != nil {
 		return "", err
 	}
-	return repositoryID, nil
+	return row.RepositoryID, nil
 }
 
 func (s *sqlStore) authorizeIssuePermission(ctx context.Context, issueID, userID string, required permission) error {
@@ -161,60 +224,77 @@ func (s *sqlStore) authorizeIssue(ctx context.Context, issueID, userID string) e
 }
 
 func (s *sqlStore) listRepositoryIssues(ctx context.Context, repositoryID, state string, limit, offset int) ([]issueDTO, int, error) {
-	where := `repository_id = ?`
-	args := []any{repositoryID}
-	if state == "open" || state == "closed" {
-		where += ` AND state = ?`
-		args = append(args, state)
+	base := func() *gorm.DB {
+		q := s.orm.WithContext(ctx).Model(&issueRow{}).Where("repository_id = ?", repositoryID)
+		if state == "open" || state == "closed" {
+			q = q.Where("state = ?", state)
+		}
+		return q
 	}
 
-	total, err := countRows(ctx, s.db, `SELECT COUNT(*) FROM issues WHERE `+where, args...)
-	if err != nil {
+	var total int64
+	if err := base().Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
-	query := `SELECT id, repository_id, author_id, title, body, state, created_at, closed_at
-		FROM issues WHERE ` + where + ` ORDER BY created_at DESC LIMIT ? OFFSET ?`
-	items, err := queryIssues(ctx, s.db, query, append(append([]any{}, args...), limit, offset)...)
-	return items, total, err
+	var rows []issueRow
+	if err := base().Order("created_at DESC").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	items, err := issueDTOsFromRows(rows)
+	return items, int(total), err
 }
 
 func (s *sqlStore) listUserIssues(ctx context.Context, userID string) ([]issueDTO, error) {
-	const query = `
-		SELECT i.id, i.repository_id, i.author_id, i.title, i.body, i.state, i.created_at, i.closed_at
-		FROM issues i
-		JOIN repositories r ON r.id = i.repository_id
-		JOIN projects p ON p.id = r.project_id
-		JOIN memberships m ON m.organisation_id = p.organisation_id
-		WHERE m.user_id = ?
-		ORDER BY i.created_at DESC`
-	return queryIssues(ctx, s.db, query, userID)
+	var rows []issueRow
+	err := s.orm.WithContext(ctx).
+		Model(&issueRow{}).
+		Select("issues.id, issues.repository_id, issues.author_id, issues.title, issues.body, issues.state, issues.created_at, issues.closed_at").
+		Joins("JOIN repositories ON repositories.id = issues.repository_id").
+		Joins("JOIN projects ON projects.id = repositories.project_id").
+		Joins("JOIN memberships ON memberships.organisation_id = projects.organisation_id").
+		Where("memberships.user_id = ?", userID).
+		Order("issues.created_at DESC").
+		Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	return issueDTOsFromRows(rows)
 }
 
 func (s *sqlStore) listIssueComments(ctx context.Context, issueID string, limit, offset int) ([]commentDTO, int, error) {
-	total, err := countRows(ctx, s.db, `SELECT COUNT(*) FROM issue_comments WHERE issue_id = ?`, issueID)
-	if err != nil {
+	base := func() *gorm.DB {
+		return s.orm.WithContext(ctx).Model(&commentRow{}).Where("issue_id = ?", issueID)
+	}
+
+	var total int64
+	if err := base().Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
-	const query = `SELECT id, issue_id, body, created_at
-		FROM issue_comments WHERE issue_id = ?
-		ORDER BY created_at ASC LIMIT ? OFFSET ?`
-	items, err := queryComments(ctx, s.db, query, issueID, limit, offset)
-	return items, total, err
+	var rows []commentRow
+	if err := base().Order("created_at ASC").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	items, err := commentDTOsFromRows(rows)
+	return items, int(total), err
 }
 
 func (s *sqlStore) listUserPullRequests(ctx context.Context, userID string) ([]pullRequestDTO, error) {
-	const query = `
-		SELECT pr.id, pr.repository_id, pr.author_id, pr.title, pr.description, pr.state,
-		       pr.source_branch, pr.target_branch, pr.created_at, pr.updated_at
-		FROM pull_requests pr
-		JOIN repositories r ON r.id = pr.repository_id
-		JOIN projects p ON p.id = r.project_id
-		JOIN memberships m ON m.organisation_id = p.organisation_id
-		WHERE m.user_id = ?
-		ORDER BY pr.updated_at DESC`
-	return queryPullRequests(ctx, s.db, query, userID)
+	var rows []pullRequestRow
+	err := s.orm.WithContext(ctx).
+		Model(&pullRequestRow{}).
+		Select("pull_requests.id, pull_requests.repository_id, pull_requests.author_id, pull_requests.title, pull_requests.description, pull_requests.state, pull_requests.source_branch, pull_requests.target_branch, pull_requests.created_at, pull_requests.updated_at").
+		Joins("JOIN repositories ON repositories.id = pull_requests.repository_id").
+		Joins("JOIN projects ON projects.id = repositories.project_id").
+		Joins("JOIN memberships ON memberships.organisation_id = projects.organisation_id").
+		Where("memberships.user_id = ?", userID).
+		Order("pull_requests.updated_at DESC").
+		Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	return pullRequestDTOsFromRows(rows)
 }
 
 func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, title, body string) (issueDTO, error) {
@@ -226,9 +306,16 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 	if err != nil {
 		return issueDTO{}, err
 	}
-	const query = `INSERT INTO issues (id, repository_id, author_id, title, body, state, created_at, closed_at)
-		VALUES (?, ?, ?, ?, ?, 'open', ?, NULL)`
-	if _, err := s.db.ExecContext(ctx, query, id, repositoryID, authorID, title, body, time.Now().UTC()); err != nil {
+	row := issueRow{
+		ID:           id,
+		RepositoryID: repositoryID,
+		AuthorID:     authorID,
+		Title:        title,
+		Body:         body,
+		State:        "open",
+		CreatedAt:    storedTime(time.Now().UTC()),
+	}
+	if err := s.orm.WithContext(ctx).Create(&row).Error; err != nil {
 		return issueDTO{}, err
 	}
 	return s.queryOneIssue(ctx, id)
@@ -246,15 +333,14 @@ func (s *sqlStore) updateIssue(ctx context.Context, issueID, userID, title, body
 		return issueDTO{}, err
 	}
 
-	var err error
+	updates := map[string]any{"title": title, "body": body, "state": state}
 	if state == "closed" {
-		_, err = s.db.ExecContext(ctx, `UPDATE issues SET title = ?, body = ?, state = ?, closed_at = ? WHERE id = ?`,
-			title, body, state, time.Now().UTC(), issueID)
-	} else {
-		_, err = s.db.ExecContext(ctx, `UPDATE issues SET title = ?, body = ?, state = ? WHERE id = ?`,
-			title, body, state, issueID)
+		updates["closed_at"] = storedTime(time.Now().UTC())
 	}
-	if err != nil {
+	if err := s.orm.WithContext(ctx).
+		Model(&issueRow{}).
+		Where("id = ?", issueID).
+		Updates(updates).Error; err != nil {
 		return issueDTO{}, err
 	}
 	return s.queryOneIssue(ctx, issueID)
@@ -264,8 +350,13 @@ func (s *sqlStore) closeIssue(ctx context.Context, issueID, userID string) (issu
 	if err := s.authorizeIssuePermission(ctx, issueID, userID, permCommentOnIssue); err != nil {
 		return issueDTO{}, err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE issues SET state = 'closed', closed_at = ? WHERE id = ?`,
-		time.Now().UTC(), issueID); err != nil {
+	if err := s.orm.WithContext(ctx).
+		Model(&issueRow{}).
+		Where("id = ?", issueID).
+		Updates(map[string]any{
+			"state":     "closed",
+			"closed_at": storedTime(time.Now().UTC()),
+		}).Error; err != nil {
 		return issueDTO{}, err
 	}
 	return s.queryOneIssue(ctx, issueID)
@@ -275,15 +366,11 @@ func (s *sqlStore) deleteIssue(ctx context.Context, issueID, userID string) erro
 	if err := s.authorizeIssuePermission(ctx, issueID, userID, permAdministerRepository); err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, `DELETE FROM issues WHERE id = ?`, issueID)
-	if err != nil {
-		return err
+	res := s.orm.WithContext(ctx).Where("id = ?", issueID).Delete(&issueRow{})
+	if res.Error != nil {
+		return res.Error
 	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
+	if res.RowsAffected == 0 {
 		return fmt.Errorf("%w: issue %s", errNotFound, issueID)
 	}
 	return nil
@@ -298,9 +385,14 @@ func (s *sqlStore) createComment(ctx context.Context, issueID, authorID, body st
 	if err != nil {
 		return commentDTO{}, err
 	}
-	const query = `INSERT INTO issue_comments (id, issue_id, author_id, body, created_at)
-		VALUES (?, ?, ?, ?, ?)`
-	if _, err := s.db.ExecContext(ctx, query, id, issueID, authorID, body, time.Now().UTC()); err != nil {
+	row := commentRow{
+		ID:        id,
+		IssueID:   issueID,
+		AuthorID:  authorID,
+		Body:      body,
+		CreatedAt: storedTime(time.Now().UTC()),
+	}
+	if err := s.orm.WithContext(ctx).Create(&row).Error; err != nil {
 		return commentDTO{}, err
 	}
 	return s.queryOneComment(ctx, id)
@@ -313,19 +405,28 @@ type commentRecord struct {
 }
 
 func (s *sqlStore) lookupComment(ctx context.Context, commentID string) (commentRecord, error) {
-	var record commentRecord
-	err := s.db.QueryRowContext(ctx, `
-		SELECT c.issue_id, c.author_id, i.repository_id
-		FROM issue_comments c
-		JOIN issues i ON i.id = c.issue_id
-		WHERE c.id = ?`, commentID).Scan(&record.issueID, &record.authorID, &record.repositoryID)
-	if errors.Is(err, sql.ErrNoRows) {
+	var row struct {
+		IssueID      string `gorm:"column:issue_id"`
+		AuthorID     string `gorm:"column:author_id"`
+		RepositoryID string `gorm:"column:repository_id"`
+	}
+	err := s.orm.WithContext(ctx).
+		Table("issue_comments c").
+		Select("c.issue_id, c.author_id, i.repository_id").
+		Joins("JOIN issues i ON i.id = c.issue_id").
+		Where("c.id = ?", commentID).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return commentRecord{}, fmt.Errorf("%w: comment %s", errNotFound, commentID)
 	}
 	if err != nil {
 		return commentRecord{}, err
 	}
-	return record, nil
+	return commentRecord{
+		issueID:      row.IssueID,
+		authorID:     row.AuthorID,
+		repositoryID: row.RepositoryID,
+	}, nil
 }
 
 func (s *sqlStore) getComment(ctx context.Context, commentID, userID string) (commentDTO, error) {
@@ -360,7 +461,10 @@ func (s *sqlStore) updateComment(ctx context.Context, commentID, userID, body st
 	if _, err := s.authorizeCommentChange(ctx, commentID, userID); err != nil {
 		return commentDTO{}, err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE issue_comments SET body = ? WHERE id = ?`, body, commentID); err != nil {
+	if err := s.orm.WithContext(ctx).
+		Model(&commentRow{}).
+		Where("id = ?", commentID).
+		Update("body", body).Error; err != nil {
 		return commentDTO{}, err
 	}
 	return s.queryOneComment(ctx, commentID)
@@ -370,43 +474,36 @@ func (s *sqlStore) deleteComment(ctx context.Context, commentID, userID string) 
 	if _, err := s.authorizeCommentChange(ctx, commentID, userID); err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, `DELETE FROM issue_comments WHERE id = ?`, commentID)
-	if err != nil {
-		return err
+	res := s.orm.WithContext(ctx).Where("id = ?", commentID).Delete(&commentRow{})
+	if res.Error != nil {
+		return res.Error
 	}
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
+	if res.RowsAffected == 0 {
 		return fmt.Errorf("%w: comment %s", errNotFound, commentID)
 	}
 	return nil
 }
 
 func (s *sqlStore) queryOneIssue(ctx context.Context, issueID string) (issueDTO, error) {
-	const query = `SELECT id, repository_id, author_id, title, body, state, created_at, closed_at
-		FROM issues WHERE id = ?`
-	items, err := queryIssues(ctx, s.db, query, issueID)
-	if err != nil {
+	var rows []issueRow
+	if err := s.orm.WithContext(ctx).Where("id = ?", issueID).Find(&rows).Error; err != nil {
 		return issueDTO{}, err
 	}
-	if len(items) == 0 {
+	if len(rows) == 0 {
 		return issueDTO{}, fmt.Errorf("%w: issue %s", errNotFound, issueID)
 	}
-	return items[0], nil
+	return issueDTOFromRow(rows[0])
 }
 
 func (s *sqlStore) queryOneComment(ctx context.Context, commentID string) (commentDTO, error) {
-	const query = `SELECT id, issue_id, body, created_at FROM issue_comments WHERE id = ?`
-	items, err := queryComments(ctx, s.db, query, commentID)
-	if err != nil {
+	var rows []commentRow
+	if err := s.orm.WithContext(ctx).Where("id = ?", commentID).Find(&rows).Error; err != nil {
 		return commentDTO{}, err
 	}
-	if len(items) == 0 {
+	if len(rows) == 0 {
 		return commentDTO{}, fmt.Errorf("%w: comment %s", errNotFound, commentID)
 	}
-	return items[0], nil
+	return commentDTOFromRow(rows[0])
 }
 
 func roleAllows(role string, required permission) bool {
@@ -441,119 +538,90 @@ func newUUID() (string, error) {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", raw[0:4], raw[4:6], raw[6:8], raw[8:10], raw[10:16]), nil
 }
 
-func countRows(ctx context.Context, db *sql.DB, query string, args ...any) (int, error) {
-	var total int
-	if err := db.QueryRowContext(ctx, query, args...).Scan(&total); err != nil {
-		return 0, err
-	}
-	return total, nil
+func storedTime(t time.Time) string {
+	return t.UTC().Format(time.RFC3339Nano)
 }
 
-func queryIssues(ctx context.Context, db *sql.DB, query string, args ...any) ([]issueDTO, error) {
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	items := make([]issueDTO, 0)
-	for rows.Next() {
-		var (
-			id, repositoryID, authorID, title, body, state string
-			createdAt, closedAt                            any
-		)
-		if err := rows.Scan(&id, &repositoryID, &authorID, &title, &body, &state, &createdAt, &closedAt); err != nil {
-			return nil, err
-		}
-		created, err := formatTimestamp(createdAt)
+func issueDTOsFromRows(rows []issueRow) ([]issueDTO, error) {
+	items := make([]issueDTO, 0, len(rows))
+	for _, row := range rows {
+		item, err := issueDTOFromRow(row)
 		if err != nil {
-			return nil, fmt.Errorf("issue %s created_at: %w", id, err)
-		}
-		item := issueDTO{
-			ID:           id,
-			RepositoryID: repositoryID,
-			Title:        title,
-			Body:         body,
-			State:        state,
-			AuthorID:     authorID,
-			CreatedAt:    created,
-			UpdatedAt:    created,
-		}
-		if closedAt != nil {
-			closed, err := formatTimestamp(closedAt)
-			if err != nil {
-				return nil, fmt.Errorf("issue %s closed_at: %w", id, err)
-			}
-			item.ClosedAt = &closed
+			return nil, err
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	return items, nil
 }
 
-func queryComments(ctx context.Context, db *sql.DB, query string, args ...any) ([]commentDTO, error) {
-	rows, err := db.QueryContext(ctx, query, args...)
+func issueDTOFromRow(row issueRow) (issueDTO, error) {
+	created, err := formatTimestamp(row.CreatedAt)
 	if err != nil {
-		return nil, err
+		return issueDTO{}, fmt.Errorf("issue %s created_at: %w", row.ID, err)
 	}
-	defer rows.Close()
-
-	items := make([]commentDTO, 0)
-	for rows.Next() {
-		var (
-			id, issueID, body string
-			createdAt         any
-		)
-		if err := rows.Scan(&id, &issueID, &body, &createdAt); err != nil {
-			return nil, err
-		}
-		created, err := formatTimestamp(createdAt)
+	item := issueDTO{
+		ID:           row.ID,
+		RepositoryID: row.RepositoryID,
+		Title:        row.Title,
+		Body:         row.Body,
+		State:        row.State,
+		AuthorID:     row.AuthorID,
+		CreatedAt:    created,
+		UpdatedAt:    created,
+	}
+	if row.ClosedAt != nil {
+		closed, err := formatTimestamp(*row.ClosedAt)
 		if err != nil {
-			return nil, fmt.Errorf("comment %s created_at: %w", id, err)
+			return issueDTO{}, fmt.Errorf("issue %s closed_at: %w", row.ID, err)
 		}
-		items = append(items, commentDTO{ID: id, IssueID: issueID, Body: body, CreatedAt: created})
+		item.ClosedAt = &closed
 	}
-	return items, rows.Err()
+	return item, nil
 }
 
-func queryPullRequests(ctx context.Context, db *sql.DB, query string, args ...any) ([]pullRequestDTO, error) {
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	items := make([]pullRequestDTO, 0)
-	for rows.Next() {
-		var (
-			id, repositoryID, authorID, title, description, state string
-			sourceBranch, targetBranch                            string
-			createdAt, updatedAt                                  any
-		)
-		if err := rows.Scan(&id, &repositoryID, &authorID, &title, &description, &state,
-			&sourceBranch, &targetBranch, &createdAt, &updatedAt); err != nil {
+func commentDTOsFromRows(rows []commentRow) ([]commentDTO, error) {
+	items := make([]commentDTO, 0, len(rows))
+	for _, row := range rows {
+		item, err := commentDTOFromRow(row)
+		if err != nil {
 			return nil, err
 		}
-		created, err := formatTimestamp(createdAt)
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func commentDTOFromRow(row commentRow) (commentDTO, error) {
+	created, err := formatTimestamp(row.CreatedAt)
+	if err != nil {
+		return commentDTO{}, fmt.Errorf("comment %s created_at: %w", row.ID, err)
+	}
+	return commentDTO{ID: row.ID, IssueID: row.IssueID, Body: row.Body, CreatedAt: created}, nil
+}
+
+func pullRequestDTOsFromRows(rows []pullRequestRow) ([]pullRequestDTO, error) {
+	items := make([]pullRequestDTO, 0, len(rows))
+	for _, row := range rows {
+		created, err := formatTimestamp(row.CreatedAt)
 		if err != nil {
-			return nil, fmt.Errorf("pull request %s created_at: %w", id, err)
+			return nil, fmt.Errorf("pull request %s created_at: %w", row.ID, err)
 		}
-		updated, err := formatTimestamp(updatedAt)
+		updated, err := formatTimestamp(row.UpdatedAt)
 		if err != nil {
-			return nil, fmt.Errorf("pull request %s updated_at: %w", id, err)
+			return nil, fmt.Errorf("pull request %s updated_at: %w", row.ID, err)
 		}
 		items = append(items, pullRequestDTO{
-			ID:           id,
-			RepositoryID: repositoryID,
-			Title:        title,
-			Description:  description,
-			State:        state,
-			AuthorID:     authorID,
-			SourceBranch: sourceBranch,
-			TargetBranch: targetBranch,
+			ID:           row.ID,
+			RepositoryID: row.RepositoryID,
+			Title:        row.Title,
+			Description:  row.Description,
+			State:        row.State,
+			AuthorID:     row.AuthorID,
+			SourceBranch: row.SourceBranch,
+			TargetBranch: row.TargetBranch,
 			CreatedAt:    created,
 			UpdatedAt:    updated,
 		})
 	}
-	return items, rows.Err()
+	return items, nil
 }
