@@ -12,3 +12,4 @@
 /apps/web/coverage
 /target/coverage/
 lcov.info
+/.lore
