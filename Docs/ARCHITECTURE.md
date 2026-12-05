@@ -12,6 +12,8 @@ SourceLab owns accounts, sessions, tokens, repository identities, collaboration 
 
 GORM manages application persistence on SQLite, PostgreSQL, MySQL and MariaDB. The upgrade preserves the Rust migration ledger and repository IDs; it must not assume DDL is transactional on every engine. Back up the application database and Lore stores, and test migration on copies before switching traffic. Never point a migration test at the only copy of a repository.
 
+Treat Rust-era repositories and Go preview repositories as distinct migration sources. The Rust deployment wrote authoritative revisions to shared mutable and immutable stores; its per-repository workspaces are not a substitute for those stores. The Go preview used independent local repositories. A supported upgrade must prove that each source retains its repository IDs, branch heads, revision histories and file contents under stock Lore before switching traffic. Do not create empty replacements for repositories that cannot be opened.
+
 ## Native access and revocation
 
 Stock Lore verifies the issuer's asymmetric signing keys and calls SourceLab for repository grants. Existing symmetric signing secrets must never be published as verification keys. QUIC sessions can retain grants established when they connected. A revoked grant must be denied on the next authorization, but stock v0.15.0 has no supported way to selectively disconnect an already-open session.
@@ -23,3 +25,5 @@ Repository creation and deletion must be recoverable across a process crash. Com
 ## Release gate
 
 This document describes the target architecture, not a claim of completed parity. Establish parity with real native-client authentication, clone, push, denied access, child lifecycle tests, Rust-era data upgrades on all four database engines, and frontend and operator contract checks. Run native tests against the latest official release; offline CLI tests are not a substitute.
+
+Exercise gRPC and QUIC separately against the packaged daemon. Verify that private repositories reject unrelated users, read-only clients cannot advance the remote head, and a revoked but unexpired token is denied on reconnect. A native push must be visible in the web UI, and a web commit must be visible in a fresh native clone. Test an already-open QUIC session separately so its retained grants are not mistaken for a failure to apply revocation on reconnect.
