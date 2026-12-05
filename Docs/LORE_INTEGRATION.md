@@ -86,7 +86,9 @@ the default.
 
 **Native token login:** Generate a Lore token in SourceLab and store it with
 `lore auth login <repository-url> --token-type lore --token <token>` (or
-supply the token through `LORE_TOKEN` for the login command only). Use normal
+supply the token through `LORE_TOKEN` for the login command only). This is
+distinct from `LORE_ACCESS_TOKEN`, which overrides the credential used for a
+repository operation and is not needed here. Use normal
 `lore clone`, `lore push`, and `lore sync @LATEST` commands afterward. Preferred
 OIDC without resource or scope templates lets Lore use the stored login JWT
 directly. The server still checks repository grants and revocation with SourceLab.
@@ -104,7 +106,7 @@ Stock Lore verifies permissions when a native QUIC session or gRPC call starts. 
 
 ## Configuration
 
-The supervisor reads documented SourceLab environment names:
+Managed SourceLab honors these Lore settings:
 
 ```text
 SOURCELAB_LORE_SERVER_BINARY
@@ -116,12 +118,17 @@ SOURCELAB_LORE_HEALTH_PORT
 SOURCELAB_LORE_EXPECTED_VERSION
 SOURCELAB_LORE_AUTH_ISSUER
 SOURCELAB_LORE_AUTH_AUDIENCE
+SOURCELAB_LORE_AUTH_URL
 SOURCELAB_LORE_AUTH_JWKS_URL
-SOURCELAB_LORE_AUTH_RESOURCE_CLAIM
 SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID
-SOURCELAB_LORE_AUTH_OIDC_RESOURCE_TEMPLATE
 SOURCELAB_LORE_SHUTDOWN_GRACE_SECONDS
 ```
+
+Managed mode fixes OIDC preference on and leaves scope and resource templates
+unset. It does not honor claim, template, or OIDC scope overrides from the
+standalone supervisor configuration. Native token recipient domains include
+the configured public Lore host; Lore also matches its subdomains, regardless
+of port. This is a credential recipient restriction, not a repository grant.
 
 By default the child binds only to loopback. A non-loopback bind requires authentication; without it the supervisor fails closed.
 

@@ -71,12 +71,11 @@ type OIDCConfig struct {
 // remains the issuer and permission authority; this package only renders the
 // configuration that makes the stock Lore server verify those decisions.
 type AuthConfig struct {
-	// Issuer is the JWT `iss` value Lore accepts. Required unless Issuers is set.
-	// When both are set, Issuers wins.
-	Issuer string
-	// Issuers is the accepted JWT `iss` list, for an issuer cutover. Lore resolves
-	// OIDC discovery and advertises the OIDC provider from the first entry, so the
-	// first entry must be a reachable issuer URL when OIDC is enabled.
+	// Issuers is the accepted JWT `iss` list. Required. Lore resolves OIDC
+	// discovery and advertises the OIDC provider from the first entry, so the
+	// first entry must be a reachable issuer URL when OIDC is enabled. Multiple
+	// entries exist for an issuer cutover; the signing issuer stays accepted so
+	// tokens already issued under it remain valid.
 	Issuers []string
 	// Audience is the JWT `aud` value Lore accepts. Required.
 	Audience []string
@@ -108,8 +107,7 @@ type AuthConfig struct {
 
 // Configured reports whether any authentication setting was supplied.
 func (a AuthConfig) Configured() bool {
-	return strings.TrimSpace(a.Issuer) != "" ||
-		len(a.Issuers) > 0 ||
+	return len(a.Issuers) > 0 ||
 		len(a.Audience) > 0 ||
 		strings.TrimSpace(a.JWKSEndpoint) != "" ||
 		strings.TrimSpace(a.AuthURL) != "" ||
@@ -117,15 +115,10 @@ func (a AuthConfig) Configured() bool {
 		a.OIDC != nil
 }
 
-// AcceptedIssuers returns the trimmed `jwt_issuer` list Lore should accept. A
-// configured list wins over the single Issuer field.
+// AcceptedIssuers returns the trimmed `jwt_issuer` list Lore should accept.
 func (a AuthConfig) AcceptedIssuers() []string {
-	source := a.Issuers
-	if len(source) == 0 && strings.TrimSpace(a.Issuer) != "" {
-		source = []string{a.Issuer}
-	}
-	issuers := make([]string, 0, len(source))
-	for _, issuer := range source {
+	issuers := make([]string, 0, len(a.Issuers))
+	for _, issuer := range a.Issuers {
 		if issuer = strings.TrimSpace(issuer); issuer != "" {
 			issuers = append(issuers, issuer)
 		}
@@ -381,10 +374,10 @@ func ConfigFromEnv() Config {
 		HealthPort:      uint16(envInt(DefaultHealthPort, "SOURCELAB_LORE_HEALTH_PORT")),
 		ExpectedVersion: firstEnv(DefaultExpectedVersion, "SOURCELAB_LORE_EXPECTED_VERSION"),
 		Auth: AuthConfig{
-			Issuer: firstEnv("",
+			Issuers: splitList(firstEnv("",
 				"SOURCELAB_LORE_AUTH_ISSUER",
 				"SOURCELAB_LORE_JWT_ISSUER",
-			),
+			)),
 			Audience:             audience,
 			JWKSEndpoint:         firstEnv("", "SOURCELAB_LORE_AUTH_JWKS_URL", "SOURCELAB_LORE_JWKS_URL"),
 			JWTType:              firstEnv("", "SOURCELAB_LORE_AUTH_JWT_TYPE"),

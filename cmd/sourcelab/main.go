@@ -345,15 +345,19 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	defer func() { _ = listener.Close() }()
 
 	internalBase := dialableBaseURL(listener.Addr())
-	issuer := firstEnv("", "SOURCELAB_LORE_AUTH_ISSUER")
-	if issuer == "" {
-		issuer = cfg.publicURL
+	signingIssuer := firstEnv("", "SOURCELAB_LORE_AUTH_ISSUER")
+	if signingIssuer == "" {
+		signingIssuer = cfg.publicURL
 	}
-	if issuer == "" {
-		issuer = internalBase
+	if signingIssuer == "" {
+		signingIssuer = internalBase
 	}
-	authURL := firstEnv(internalBase, "SOURCELAB_LORE_AUTH_URL")
-	jwksURL := firstEnv(internalBase+loreauth.JWKSPath, "SOURCELAB_LORE_AUTH_JWKS_URL")
+	endpoints := loreEndpoints{
+		Discovery: internalBase,
+		Signing:   signingIssuer,
+		Auth:      firstEnv(internalBase, "SOURCELAB_LORE_AUTH_URL"),
+		JWKS:      firstEnv(internalBase+loreauth.JWKSPath, "SOURCELAB_LORE_AUTH_JWKS_URL"),
+	}
 
 	signingKeyPEM, err := loadSigningKey(cfg)
 	if err != nil {
@@ -372,18 +376,24 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 			return err
 		}
 	}
-	credentials := newManagedTokenStore(loreauth.SQLTokenStore{DB: db}, issuer, cfg.loreAudience, cfg.publicURL, cfg.lorePublicURL)
+	credentials := newManagedTokenStore(managedTokenStoreOptions{
+		Persistent:    loreauth.SQLTokenStore{DB: db},
+		Issuer:        endpoints.Signing,
+		Audience:      cfg.loreAudience,
+		PublicURL:     cfg.publicURL,
+		LorePublicURL: cfg.lorePublicURL,
+	})
 	authService, err := loreauth.New(loreauth.Options{
-		Issuer:          issuer,
+		Issuer:          endpoints.Signing,
 		Audience:        cfg.loreAudience,
 		SigningKeyPEM:   signingKeyPEM,
 		LegacySecret:    cfg.loreJWTSecret,
 		Tokens:          credentials,
 		Users:           loreauth.SQLUserDirectory{DB: db},
 		Repositories:    loreauth.SQLRepositoryAccess{DB: db},
-		PublicURL:       issuer,
+		PublicURL:       cfg.publicURL,
 		LorePublicURL:   cfg.lorePublicURL,
-		DiscoveryIssuer: internalBase,
+		DiscoveryIssuer: endpoints.Discovery,
 	})
 	if err != nil {
 		return fmt.Errorf("configure Lore auth service: %w", err)
@@ -394,7 +404,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return authService.IssueForUser(userID, username, jti, scopes, expiresAt)
 	})
 
-	loreConfig, err := supervisorConfig(cfg, authService, issuer, authURL, internalBase, jwksURL, opts.stderr)
+	loreConfig, err := supervisorConfig(cfg, authService, endpoints, opts.stderr)
 	if err != nil {
 		return err
 	}
@@ -438,7 +448,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return err
 	}
 	fmt.Fprintf(opts.stderr, "sourcelab: lore %s ready at grpc/quic %s, auth %s\n",
-		supervisor.Status().Version, supervisor.GRPCAddress(), authURL)
+		supervisor.Status().Version, supervisor.GRPCAddress(), endpoints.Auth)
 
 	var runErr error
 	serverStopped := false

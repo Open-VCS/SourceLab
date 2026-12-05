@@ -40,7 +40,7 @@ func TestPublicRequiresExplicitAuthAndProbe(t *testing.T) {
 	}
 
 	base.Auth = AuthConfig{
-		Issuer:   "https://sourcelab.example/oidc",
+		Issuers:  []string{"https://sourcelab.example/oidc"},
 		Audience: []string{"lore"},
 	}
 	if _, err := New(base); !errors.Is(err, ErrPublicAuthRequired) {
@@ -87,7 +87,7 @@ func TestPublicRequiresToolingGrantsWithoutPerRepositoryAuth(t *testing.T) {
 			return nil
 		}),
 		Auth: AuthConfig{
-			Issuer:   "https://sourcelab.example/oidc",
+			Issuers:  []string{"https://sourcelab.example/oidc"},
 			Audience: []string{"lore"},
 			OIDC:     &OIDCConfig{ClientID: "lore"},
 		},
@@ -109,7 +109,7 @@ func TestAuthURLDisablesImplicitActions(t *testing.T) {
 			return nil
 		}),
 		Auth: AuthConfig{
-			Issuer:          "https://sourcelab.example/oidc",
+			Issuers:         []string{"https://sourcelab.example/oidc"},
 			Audience:        []string{"lore"},
 			JWKSEndpoint:    "https://sourcelab.example/jwks",
 			AuthURL:         "https://sourcelab.example/grpc",

@@ -676,7 +676,7 @@ func TestOfficialNativeManagedTokenClonePushAndDeniedAccess(t *testing.T) {
 
 	remote := fmt.Sprintf("lore://127.0.0.1:%d/%s", lorePort, "native-e2e")
 	ownerHome := filepath.Join(root, "owner-home")
-	loginNative(t, loreCLI, root, ownerHome, authURL, remote,
+	loginNativeGrpc(t, loreCLI, root, ownerHome, authURL, remote,
 		managedLegacyToken(legacySecret, ownerID, "owner", "jti-owner"))
 	work := filepath.Join(root, "work")
 	if err := os.Mkdir(work, 0o755); err != nil {
@@ -701,7 +701,7 @@ func TestOfficialNativeManagedTokenClonePushAndDeniedAccess(t *testing.T) {
 	}
 
 	outsiderHome := filepath.Join(root, "outsider-home")
-	loginNative(t, loreCLI, root, outsiderHome, authURL, remote,
+	loginNativeGrpc(t, loreCLI, root, outsiderHome, authURL, remote,
 		managedLegacyToken(legacySecret, outsiderID, "outsider", "jti-outsider"))
 	output, err := runLoreCommand(loreCLI, root, outsiderHome, "--auth-mode", "grpc", "clone", remote, filepath.Join(root, "denied"))
 	if err == nil {
@@ -773,11 +773,21 @@ func managedLegacyToken(secret, userID, username, jti string) string {
 	return signingInput + "." + encode(mac.Sum(nil))
 }
 
-func loginNative(t *testing.T, binary, dir, home, authURL, remote, token string) {
+// loginNativeGrpc logs in through the loopback gRPC auth service. It is used by
+// the managed-token test that deliberately exercises the online auth path.
+func loginNativeGrpc(t *testing.T, binary, dir, home, authURL, remote, token string) {
 	t.Helper()
 	mustRunLore(t, binary, dir, home, "auth", "login", remote,
 		"--token", token, "--token-type", "api-key",
 		"--auth-url", authURL, "--no-browser", "--non-interactive")
+}
+
+// loginNativeToken stores a SourceLab-issued JWT as a Lore token without
+// contacting an exchange endpoint. This is the normal native login path.
+func loginNativeToken(t *testing.T, binary, dir, home, remote, token string) {
+	t.Helper()
+	mustRunLore(t, binary, dir, home, "auth", "login", remote,
+		"--token", token, "--token-type", "lore", "--no-browser", "--non-interactive")
 }
 
 func mustRunLore(t *testing.T, binary, dir, home string, args ...string) {
@@ -790,8 +800,12 @@ func mustRunLore(t *testing.T, binary, dir, home string, args ...string) {
 func runLoreCommand(binary, dir, home string, args ...string) (string, error) {
 	command := exec.Command(binary, args...)
 	command.Dir = dir
+	// Start from the test process environment but clear ambient Lore
+	// credentials so a developer shell can never satisfy a login the test is
+	// meant to prove.
 	command.Env = append(os.Environ(),
 		"LORE_ACCESS_TOKEN=",
+		"LORE_TOKEN=",
 		"HOME="+home,
 		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
 		"XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
@@ -923,8 +937,7 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 
 	remote := fmt.Sprintf("lore://localhost:%d/%s", lorePort, created.LoreRemoteName)
 	ownerHome := filepath.Join(root, "owner-home")
-	mustRunLore(t, loreCLI, root, ownerHome, "auth", "login", remote,
-		"--token", ownerToken, "--token-type", "lore", "--no-browser", "--non-interactive")
+	loginNativeToken(t, loreCLI, root, ownerHome, remote, ownerToken)
 	clone := filepath.Join(root, "native-clone")
 	mustRunLore(t, loreCLI, root, ownerHome, "clone", remote, clone)
 	cloned, err := os.ReadFile(filepath.Join(clone, "README.md"))
@@ -964,8 +977,7 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 	}
 
 	outsiderHome := filepath.Join(root, "outsider-home")
-	mustRunLore(t, loreCLI, root, outsiderHome, "auth", "login", remote,
-		"--token", outsiderToken, "--token-type", "lore", "--no-browser", "--non-interactive")
+	loginNativeToken(t, loreCLI, root, outsiderHome, remote, outsiderToken)
 	if output, err := runLoreCommand(loreCLI, root, outsiderHome, "clone", remote, filepath.Join(root, "denied")); err == nil {
 		t.Fatalf("outsider native clone unexpectedly succeeded:\n%s", output)
 	}
@@ -1088,8 +1100,7 @@ func TestOfficialRevocationDeniedOnNextSession(t *testing.T) {
 	_, collaboratorToken := collaborator.createManagedTokenWithID(t, "collaborator-native")
 	insertRepositoryCollaborator(t, dbPath, created.ID, collaboratorID, "write")
 	collaboratorHome := filepath.Join(root, "collaborator-home")
-	mustRunLore(t, loreCLI, root, collaboratorHome, "auth", "login", remote,
-		"--token", collaboratorToken, "--token-type", "lore", "--no-browser", "--non-interactive")
+	loginNativeToken(t, loreCLI, root, collaboratorHome, remote, collaboratorToken)
 	mustRunLore(t, loreCLI, root, collaboratorHome, "clone", remote, filepath.Join(root, "collaborator-baseline"))
 
 	deleteRepositoryCollaborator(t, dbPath, created.ID, collaboratorID)
@@ -1103,8 +1114,7 @@ func TestOfficialRevocationDeniedOnNextSession(t *testing.T) {
 	// Scenario 2: an owner revokes their managed token mid-flow.
 	ownerTokenID, ownerToken := owner.createManagedTokenWithID(t, "owner-native")
 	ownerHome := filepath.Join(root, "owner-home")
-	mustRunLore(t, loreCLI, root, ownerHome, "auth", "login", remote,
-		"--token", ownerToken, "--token-type", "lore", "--no-browser", "--non-interactive")
+	loginNativeToken(t, loreCLI, root, ownerHome, remote, ownerToken)
 	mustRunLore(t, loreCLI, root, ownerHome, "clone", remote, filepath.Join(root, "owner-baseline"))
 
 	code, body = owner.request(t, http.MethodDelete, "/api/v1/auth/lore-tokens/"+ownerTokenID, nil)

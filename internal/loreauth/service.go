@@ -282,8 +282,30 @@ var errMissingToken = errors.New("loreauth: missing bearer token")
 // audience entries contribute. The bare "lore" audience is intentionally not a
 // domain and contributes nothing.
 func deriveRootDomains(explicit []string, publicURL, issuer string, audience []string) []string {
-	seen := make(map[string]struct{})
-	domains := make([]string, 0, len(explicit)+2)
+	if len(explicit) != 0 {
+		return RootDomains(explicit)
+	}
+	urls := []string{publicURL, issuer}
+	candidates := make([]string, 0, len(audience))
+	for _, value := range audience {
+		if strings.Contains(value, "://") {
+			urls = append(urls, value)
+			continue
+		}
+		if strings.Contains(value, ".") {
+			candidates = append(candidates, value)
+		}
+	}
+	return RootDomains(append(RootDomains(nil, urls...), candidates...))
+}
+
+// RootDomains returns the de-duplicated `root_domains` set for issued tokens.
+// Explicit domains are kept in order after trimming a leading dot; each URL
+// contributes its hostname. It is the single place that turns configuration
+// URLs into the host list official Lore clients accept.
+func RootDomains(explicit []string, urls ...string) []string {
+	seen := make(map[string]struct{}, len(explicit)+len(urls))
+	domains := make([]string, 0, len(explicit)+len(urls))
 	add := func(value string) {
 		value = strings.TrimSpace(strings.TrimPrefix(value, "."))
 		if value == "" {
@@ -295,64 +317,37 @@ func deriveRootDomains(explicit []string, publicURL, issuer string, audience []s
 		seen[value] = struct{}{}
 		domains = append(domains, value)
 	}
-
 	for _, domain := range explicit {
 		add(domain)
 	}
-	if len(domains) == 0 {
-		for _, source := range []string{publicURL, issuer} {
-			if parsed, err := url.Parse(source); err == nil {
-				add(parsed.Hostname())
-			}
-		}
-		for _, value := range audience {
-			if strings.Contains(value, "://") {
-				if parsed, err := url.Parse(value); err == nil {
-					add(parsed.Hostname())
-				}
-				continue
-			}
-			if strings.Contains(value, ".") {
-				add(value)
-			}
+	for _, source := range urls {
+		parsed, err := url.Parse(strings.TrimSpace(source))
+		if err == nil {
+			add(parsed.Hostname())
 		}
 	}
 	return domains
 }
 
-// mergeRootDomainURLs adds the host of each URL to an existing root-domain
-// list. It preserves the derived domains and deduplicates, and a URL without a
-// host contributes nothing.
+// configuredRootDomains combines the explicit override with deployment and
+// audience hosts. An explicit override keeps its existing meaning and is not
+// widened.
 func configuredRootDomains(opts Options) []string {
-	domains := deriveRootDomains(opts.RootDomains, opts.PublicURL, opts.Issuer, opts.Audience)
 	if len(opts.RootDomains) != 0 {
-		return domains
+		return RootDomains(opts.RootDomains)
 	}
-	return mergeRootDomainURLs(domains, opts.LorePublicURL)
-}
-
-func mergeRootDomainURLs(domains []string, urls ...string) []string {
-	seen := make(map[string]struct{}, len(domains)+len(urls))
-	merged := make([]string, 0, len(domains)+len(urls))
-	add := func(value string) {
-		if value == "" {
-			return
+	urls := []string{opts.PublicURL, opts.Issuer, opts.LorePublicURL}
+	candidates := make([]string, 0, len(opts.Audience))
+	for _, value := range opts.Audience {
+		if strings.Contains(value, "://") {
+			urls = append(urls, value)
+			continue
 		}
-		if _, duplicate := seen[value]; duplicate {
-			return
-		}
-		seen[value] = struct{}{}
-		merged = append(merged, value)
-	}
-	for _, domain := range domains {
-		add(domain)
-	}
-	for _, source := range urls {
-		if parsed, err := url.Parse(strings.TrimSpace(source)); err == nil {
-			add(parsed.Hostname())
+		if strings.Contains(value, ".") {
+			candidates = append(candidates, value)
 		}
 	}
-	return merged
+	return RootDomains(append(RootDomains(nil, urls...), candidates...))
 }
 
 func resourcePrefixID(resourceID string) (string, error) {
