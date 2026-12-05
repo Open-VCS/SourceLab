@@ -93,22 +93,30 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # Same version, assets, and digests as the Dockerfile. The runner is
-      # x86_64, so only the x86_64 release assets are required.
-      - name: Download official Lore v0.15.0 binaries
+      # The release version comes from internal/loreserver.DefaultExpectedVersion.
+      # The digests pin that release's assets and must change with the version.
+      # The runner is x86_64, so only the x86_64 assets are required.
+      - name: Resolve official Lore version
+        id: lore
+        run: |
+          set -euo pipefail
+          version="$(scripts/lore-version.sh)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Download official Lore binaries
         env:
-          LORE_VERSION: v0.15.0
-          LORE_CLI_ASSET: lore-v0.15.0-x86_64-unknown-linux-gnu.tar.gz
+          LORE_VERSION: ${{ steps.lore.outputs.version }}
           LORE_CLI_SHA256: 5da5feb601b350b22e70cd3a97f5da27f70528817f363d83b2583386b2904d20
-          LORE_SERVER_ASSET: loreserver-v0.15.0-x86_64-unknown-linux-gnu.tar.gz
           LORE_SERVER_SHA256: 99e5ea68c9b555ab847d77e678faf3e9b4a57415f33547b3fa87393a0ae525ce
         run: |
           set -euo pipefail
           bin="$RUNNER_TEMP/lore-bin"
           mkdir -p "$bin"
-          base="https://github.com/EpicGames/lore/releases/download/${LORE_VERSION}"
-          curl -fsSLo "$RUNNER_TEMP/lore.tar.gz" "$base/${LORE_CLI_ASSET}"
-          curl -fsSLo "$RUNNER_TEMP/loreserver.tar.gz" "$base/${LORE_SERVER_ASSET}"
+          base="https://github.com/EpicGames/lore/releases/download/v${LORE_VERSION}"
+          cli_asset="lore-v${LORE_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          server_asset="loreserver-v${LORE_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/lore.tar.gz" "$base/${cli_asset}"
+          curl -fsSLo "$RUNNER_TEMP/loreserver.tar.gz" "$base/${server_asset}"
           echo "${LORE_CLI_SHA256}  $RUNNER_TEMP/lore.tar.gz" | sha256sum -c -
           echo "${LORE_SERVER_SHA256}  $RUNNER_TEMP/loreserver.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/lore.tar.gz" -C "$bin" ./lore
@@ -117,6 +125,8 @@ jobs:
 
       # Verifies the CLI version and runs the Lore CLI integration tests.
       - name: Lore CLI integration tests
+        env:
+          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
         run: scripts/test-go-lore.sh
 
       - name: Lore server and permission integration tests
@@ -162,7 +172,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Pull requests build both architectures as a Dockerfile cross-compile
-      # check but never push. Pushes to main and v* tags publish the image index.
+      # check but never push. Pushes to the default branch and v* tags publish
+      # the image index.
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
