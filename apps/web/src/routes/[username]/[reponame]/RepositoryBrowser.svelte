@@ -163,7 +163,7 @@ onMount(() => {
           onclick={(event) => entry.kind === 'dir' ? openDirectory(entry.path, event) : openFile(entry.path, event)}
         >
           <span class="file-icon"><Icon name={entry.kind === 'dir' ? 'folder' : 'file-text'} /></span>
-          <span class="file-name">{entry.path}</span>
+          <span class="file-name">{fileName(entry.path)}</span>
         </button>
       {/each}
     </div>
