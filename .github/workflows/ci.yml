@@ -11,8 +11,10 @@ permissions:
   contents: read
 
 concurrency:
+  # The newest run for a ref wins. A second push to Dev cancels the older run
+  # instead of queueing behind it; pull request updates behave the same way.
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   go:
