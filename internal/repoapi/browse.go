@@ -436,6 +436,10 @@ func (s *Server) commitFiles(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
+	if repo.Archived {
+		fail(w, r, http.StatusConflict, "repository is archived; unarchive it to accept changes")
+		return
+	}
 
 	allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, permPushRepository)
 	if err != nil {

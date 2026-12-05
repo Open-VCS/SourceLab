@@ -29,7 +29,7 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 		`CREATE TABLE organisations (id TEXT PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
-		`CREATE TABLE repositories (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE repositories (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, issues_enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)`,
 		`CREATE TABLE issues (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL,
@@ -87,6 +87,29 @@ func TestSQLStoreAuthorization(t *testing.T) {
 	}
 	if err := st.authorizeRepositoryPermission(ctx, seed.repository, "guest-1", permCreateIssue); !errors.Is(err, errForbidden) {
 		t.Fatalf("guest create = %v, want forbidden", err)
+	}
+}
+
+func TestSQLStoreRejectsIssueCreationWhenDisabled(t *testing.T) {
+	ctx := context.Background()
+	st, seed := newIssueTestStore(t)
+
+	if _, err := st.db.Exec(`UPDATE repositories SET issues_enabled = 0 WHERE id = ?`, seed.repository); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body"); !errors.Is(err, errIssuesDisabled) {
+		t.Fatalf("disabled create = %v, want errIssuesDisabled", err)
+	}
+	// Existing issues remain readable.
+	if _, total, err := st.listRepositoryIssues(ctx, seed.repository, "", 10, 0); err != nil || total != 0 {
+		t.Fatalf("list issues total=%d err=%v", total, err)
+	}
+
+	if _, err := st.db.Exec(`UPDATE repositories SET issues_enabled = 1 WHERE id = ?`, seed.repository); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body"); err != nil {
+		t.Fatalf("enabled create = %v", err)
 	}
 }
 

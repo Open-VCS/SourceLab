@@ -517,6 +517,8 @@ func writeStoreError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, errForbidden):
 		writeError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, errIssuesDisabled):
+		writeError(w, http.StatusConflict, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, "internal server error")
 	}

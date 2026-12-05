@@ -15,6 +15,7 @@ func newSQLTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
+	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
 
 	statements := []string{
@@ -25,7 +26,8 @@ func newSQLTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE projects (id text NOT NULL PRIMARY KEY, organisation_id text NOT NULL)`,
 		`CREATE TABLE repositories (
 			id text NOT NULL PRIMARY KEY, project_id text NOT NULL, owner_id text NOT NULL,
-			visibility text NOT NULL, lore_repository_id text, provisioning_state text NOT NULL)`,
+			visibility text NOT NULL, archived integer NOT NULL DEFAULT 0,
+			lore_repository_id text, provisioning_state text NOT NULL)`,
 		`CREATE TABLE repository_collaborators (repository_id text NOT NULL, user_id text NOT NULL, role text NOT NULL)`,
 		`CREATE TABLE memberships (organisation_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at text NOT NULL)`,
 	}
@@ -167,5 +169,56 @@ func TestSQLRepositoryAccessListReadable(t *testing.T) {
 	}
 	if len(grants) != 2 {
 		t.Fatalf("alice grants = %+v", grants)
+	}
+}
+
+func TestSQLRepositoryAccessReflectsVisibilityAndArchiveChanges(t *testing.T) {
+	db := newSQLTestDB(t)
+	setup := []string{
+		`INSERT INTO users (id, username) VALUES ('alice','alice'), ('erin','erin')`,
+		`INSERT INTO projects (id, organisation_id) VALUES ('project-1', 'org-1')`,
+		`INSERT INTO repositories (id, project_id, owner_id, visibility, archived, lore_repository_id, provisioning_state) VALUES
+			('repo-1','project-1','alice','private',0,'abc','active')`,
+	}
+	for _, statement := range setup {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("setup: %v", err)
+		}
+	}
+	access := SQLRepositoryAccess{DB: db}
+	ctx := context.Background()
+
+	// Visibility changes are read live from SourceLab's database.
+	if got, err := access.Permissions(ctx, "erin", "urc-abc"); err != nil || len(got) != 0 {
+		t.Fatalf("private permissions = %v, %v", got, err)
+	}
+	if _, err := db.Exec(`UPDATE repositories SET visibility = 'public' WHERE id = 'repo-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := access.Permissions(ctx, "erin", "urc-abc"); err != nil || len(got) != 1 || got[0] != "read" {
+		t.Fatalf("public permissions = %v, %v", got, err)
+	}
+
+	// Archiving keeps read access but removes every write action, including
+	// for the repository owner.
+	if _, err := db.Exec(`UPDATE repositories SET archived = 1 WHERE id = 'repo-1'`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := access.Permissions(ctx, "alice", "urc-abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "read" {
+		t.Fatalf("archived owner permissions = %v, want read only", got)
+	}
+	if _, err := db.Exec(`UPDATE repositories SET archived = 0 WHERE id = 'repo-1'`); err != nil {
+		t.Fatal(err)
+	}
+	got, err = access.Permissions(ctx, "alice", "urc-abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) <= 2 || got[2] != "owner" {
+		t.Fatalf("unarchived owner permissions = %v", got)
 	}
 }

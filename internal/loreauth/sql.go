@@ -118,6 +118,7 @@ type sqlRepository struct {
 	ProjectID  string
 	OwnerID    string
 	Visibility string
+	Archived   bool
 	LoreID     string
 }
 
@@ -161,7 +162,7 @@ func (a SQLRepositoryAccess) ListReadable(
 	}
 	after := strings.TrimPrefix(pageToken, "urc-")
 	rows, err := a.DB.QueryContext(ctx, `
-		SELECT id, project_id, owner_id, visibility, lore_repository_id
+		SELECT id, project_id, owner_id, visibility, archived, lore_repository_id
 		FROM repositories
 		WHERE lore_repository_id IS NOT NULL
 		  AND lore_repository_id <> ''
@@ -178,7 +179,7 @@ func (a SQLRepositoryAccess) ListReadable(
 	for rows.Next() {
 		var repo sqlRepository
 		var loreID sql.NullString
-		if err := rows.Scan(&repo.ID, &repo.ProjectID, &repo.OwnerID, &repo.Visibility, &loreID); err != nil {
+		if err := rows.Scan(&repo.ID, &repo.ProjectID, &repo.OwnerID, &repo.Visibility, &repo.Archived, &loreID); err != nil {
 			return nil, "", err
 		}
 		if loreID.Valid {
@@ -220,9 +221,9 @@ func (a SQLRepositoryAccess) findRepository(ctx context.Context, loreID string) 
 	}
 	var repo sqlRepository
 	err := a.DB.QueryRowContext(ctx, `
-		SELECT id, project_id, owner_id, visibility
+		SELECT id, project_id, owner_id, visibility, archived
 		FROM repositories WHERE lore_repository_id = ? LIMIT 1`, loreID,
-	).Scan(&repo.ID, &repo.ProjectID, &repo.OwnerID, &repo.Visibility)
+	).Scan(&repo.ID, &repo.ProjectID, &repo.OwnerID, &repo.Visibility, &repo.Archived)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sqlRepository{}, false, nil
 	}
@@ -239,10 +240,10 @@ func (a SQLRepositoryAccess) levelFor(ctx context.Context, repo sqlRepository, u
 		level = levelRead
 	}
 	if userID == "" {
-		return level, nil
+		return capArchivedLevel(repo, level), nil
 	}
 	if repo.OwnerID == userID {
-		return levelOwner, nil
+		return capArchivedLevel(repo, levelOwner), nil
 	}
 
 	var collaboratorRole string
@@ -262,7 +263,7 @@ func (a SQLRepositoryAccess) levelFor(ctx context.Context, repo sqlRepository, u
 	var organisationID string
 	err = a.DB.QueryRowContext(ctx, `SELECT organisation_id FROM projects WHERE id = ?`, repo.ProjectID).Scan(&organisationID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return level, nil
+		return capArchivedLevel(repo, level), nil
 	}
 	if err != nil {
 		return 0, err
@@ -280,7 +281,16 @@ func (a SQLRepositoryAccess) levelFor(ctx context.Context, repo sqlRepository, u
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
 	}
-	return level, nil
+	return capArchivedLevel(repo, level), nil
+}
+
+// capArchivedLevel keeps read access on archived repositories but removes every
+// action that could advance the repository through a native client.
+func capArchivedLevel(repo sqlRepository, level int) int {
+	if repo.Archived && level > levelRead {
+		return levelRead
+	}
+	return level
 }
 
 func collaboratorLevel(role string) int {

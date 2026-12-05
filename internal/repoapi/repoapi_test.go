@@ -48,7 +48,9 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repositories (
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, storage_id TEXT NOT NULL UNIQUE,
-			owner_id TEXT NOT NULL, slug TEXT NOT NULL, visibility TEXT NOT NULL,
+			owner_id TEXT NOT NULL, slug TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+			visibility TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
+			issues_enabled INTEGER NOT NULL DEFAULT 1, pulls_enabled INTEGER NOT NULL DEFAULT 1,
 			lore_repository_id TEXT NULL, lore_remote_name TEXT NOT NULL UNIQUE,
 			provisioning_state TEXT NOT NULL, created_at TEXT NOT NULL,
 			UNIQUE(project_id, slug))`,
@@ -56,6 +58,18 @@ func newTestDB(t *testing.T) *sql.DB {
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, user_id TEXT NOT NULL,
 			role TEXT NOT NULL, created_at TEXT NOT NULL,
 			UNIQUE(repository_id, user_id))`,
+		`CREATE TABLE issues (
+			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
+			title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL,
+			created_at TEXT NOT NULL, closed_at TEXT NULL)`,
+		`CREATE TABLE issue_comments (
+			id TEXT PRIMARY KEY, issue_id TEXT NOT NULL, author_id TEXT NOT NULL,
+			body TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE pull_requests (
+			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
+			title TEXT NOT NULL, description TEXT NOT NULL, state TEXT NOT NULL,
+			source_branch TEXT NOT NULL, target_branch TEXT NOT NULL,
+			created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
 			t.Fatal(err)
@@ -281,8 +295,9 @@ func TestRepositoryLifecycleAndPermissions(t *testing.T) {
 	if rec := request(t, mux, http.MethodDelete, "/api/v1/repos/"+public.ID, seed.OutsiderID, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("outsider delete = %d", rec.Code)
 	}
-	if rec := request(t, mux, http.MethodDelete, "/api/v1/repos/"+public.ID, seed.OwnerID, nil); rec.Code != http.StatusNoContent {
-		t.Fatalf("owner delete = %d", rec.Code)
+	if rec := request(t, mux, http.MethodDelete, "/api/v1/repos/"+public.ID, seed.OwnerID,
+		map[string]string{"confirm": "renamed"}); rec.Code != http.StatusNoContent {
+		t.Fatalf("owner delete = %d, body = %s", rec.Code, rec.Body)
 	}
 }
 

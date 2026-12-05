@@ -1,0 +1,418 @@
+package repoapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// userSummary is the minimal user projection exposed by collaborator and
+// settings responses. It never carries credentials or email addresses.
+type userSummary struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+}
+
+type repositorySettingsDetail struct {
+	ID                string  `json:"id"`
+	ProjectID         string  `json:"project_id"`
+	Slug              string  `json:"slug"`
+	Description       string  `json:"description"`
+	Visibility        string  `json:"visibility"`
+	Archived          bool    `json:"archived"`
+	IssuesEnabled     bool    `json:"issues_enabled"`
+	PullsEnabled      bool    `json:"pulls_enabled"`
+	ProvisioningState string  `json:"provisioning_state"`
+	LoreRemoteName    string  `json:"lore_remote_name"`
+	LoreRemoteURL     *string `json:"lore_remote_url"`
+	CreatedAt         string  `json:"created_at"`
+}
+
+type repositoryStorageResponse struct {
+	StorageBytes   int64  `json:"storage_bytes"`
+	RevisionCount  int    `json:"revision_count"`
+	LatestRevision string `json:"latest_revision"`
+	StatsAvailable bool   `json:"stats_available"`
+}
+
+type repositorySettingsResponse struct {
+	Repository    repositorySettingsDetail   `json:"repository"`
+	Owner         userSummary                `json:"owner"`
+	Collaborators []collaboratorUserResponse `json:"collaborators"`
+	Storage       repositoryStorageResponse  `json:"storage"`
+	// DefaultBranchSupported records the upstream Lore limitation: stock
+	// Lore v0.15.0 exposes no supported API for configuring a repository's
+	// default branch. The field is false so the UI never offers a dead control.
+	DefaultBranchSupported bool `json:"default_branch_supported"`
+}
+
+type repositoryPermissionsResponse struct {
+	CanView       bool `json:"can_view"`
+	CanWrite      bool `json:"can_write"`
+	CanAdmin      bool `json:"can_admin"`
+	Archived      bool `json:"archived"`
+	IssuesEnabled bool `json:"issues_enabled"`
+	PullsEnabled  bool `json:"pulls_enabled"`
+}
+
+type transferRepositoryRequest struct {
+	UserID   string `json:"user_id"`
+	Username string `json:"username"`
+}
+
+// loadAdminRepository resolves the caller and the repository, then requires
+// repository administration rights. Private repositories the caller cannot
+// see stay concealed as 404; visible but unauthorised repositories return 403.
+func (s *Server) loadAdminRepository(w http.ResponseWriter, r *http.Request) (*repository, string, bool) {
+	callerID, ok := s.caller(w, r, true)
+	if !ok {
+		return nil, "", false
+	}
+	repoID := r.PathValue("repo_id")
+	if !isUUID(repoID) {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
+		return nil, "", false
+	}
+	repo, err := s.findRepository(r.Context(), repoID)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return nil, "", false
+	}
+	if repo == nil {
+		fail(w, r, http.StatusNotFound, "repository not found")
+		return nil, "", false
+	}
+	allowed, err := s.canAdmin(r.Context(), repo, callerID)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return nil, "", false
+	}
+	if !allowed {
+		fail(w, r, http.StatusForbidden, "insufficient permissions to administer repository")
+		return nil, "", false
+	}
+	return repo, callerID, true
+}
+
+func (s *Server) getRepositoryPermissions(w http.ResponseWriter, r *http.Request) {
+	callerID, ok := s.caller(w, r, false)
+	if !ok {
+		return
+	}
+	repoID := r.PathValue("repo_id")
+	if !isUUID(repoID) {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
+		return
+	}
+	repo, err := s.repositoryForView(r.Context(), repoID, callerID)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	permissions := repositoryPermissionsResponse{
+		CanView:       true,
+		Archived:      repo.Archived,
+		IssuesEnabled: repo.IssuesEnabled,
+		PullsEnabled:  repo.PullsEnabled,
+	}
+	if callerID != "" {
+		if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, permPushRepository); err == nil {
+			permissions.CanWrite = allowed && !repo.Archived
+		}
+		if allowed, err := s.canAdmin(r.Context(), repo, callerID); err == nil {
+			permissions.CanAdmin = allowed
+		}
+	}
+	writeJSON(w, http.StatusOK, permissions)
+}
+
+func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
+	repo, _, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	owner, err := s.ownerUsernameForRepository(r.Context(), repo.ID)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	collaborators, err := s.listCollaboratorUsers(r.Context(), repo.ID)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	storage := s.repositoryStorage(r.Context(), repo)
+	writeJSON(w, http.StatusOK, repositorySettingsResponse{
+		Repository:             repositorySettingsDetailFrom(repo, s.publicRemoteURL(repo)),
+		Owner:                  userSummary{ID: repo.OwnerID, Username: owner},
+		Collaborators:          collaborators,
+		Storage:                storage,
+		DefaultBranchSupported: false,
+	})
+}
+
+func (s *Server) publicRemoteURL(repo *repository) *string {
+	if s.remote != "" && s.publicRemote != "" && repo.ProvisioningState == "active" &&
+		validLoreRemoteName(repo.LoreRemoteName) {
+		url := s.publicRemote + "/" + repo.LoreRemoteName
+		return &url
+	}
+	return nil
+}
+
+func repositorySettingsDetailFrom(repo *repository, remoteURL *string) repositorySettingsDetail {
+	return repositorySettingsDetail{
+		ID:                repo.ID,
+		ProjectID:         repo.ProjectID,
+		Slug:              repo.Slug,
+		Description:       repo.Description,
+		Visibility:        repo.Visibility,
+		Archived:          repo.Archived,
+		IssuesEnabled:     repo.IssuesEnabled,
+		PullsEnabled:      repo.PullsEnabled,
+		ProvisioningState: repo.ProvisioningState,
+		LoreRemoteName:    repo.LoreRemoteName,
+		LoreRemoteURL:     remoteURL,
+		CreatedAt:         normalizeTimestamp(repo.CreatedAt),
+	}
+}
+
+// repositoryStorage measures the managed workspace and asks Lore for the
+// latest revision number. A failure in the Lore probe degrades the statistics
+// instead of failing the settings page.
+func (s *Server) repositoryStorage(ctx context.Context, repo *repository) repositoryStorageResponse {
+	stats := repositoryStorageResponse{}
+	if workspace, err := s.workspacePath(repo.StorageID); err == nil {
+		if size, sizeErr := directorySize(workspace); sizeErr == nil {
+			stats.StorageBytes = size
+		}
+	}
+	if s.lore == nil || repo.ProvisioningState != "active" {
+		return stats
+	}
+	workspace, err := s.workspacePath(repo.StorageID)
+	if err != nil {
+		return stats
+	}
+	// Bound the statistics probe: settings should stay responsive even when
+	// native storage is slow or unreachable.
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	events, err := s.runLore(probeCtx, workspace, true, "history", "1")
+	if err != nil {
+		return stats
+	}
+	for _, event := range events {
+		if event.TagName != "revisionHistoryEntry" {
+			continue
+		}
+		var entry loreHistoryEntry
+		if err := json.Unmarshal(event.Data, &entry); err != nil || entry.Revision == "" {
+			continue
+		}
+		stats.LatestRevision = entry.Revision
+		stats.RevisionCount = int(entry.RevisionNumber)
+		stats.StatsAvailable = true
+		break
+	}
+	return stats
+}
+
+// directorySize sums regular file sizes beneath root without following
+// symlinks, so storage figures cannot escape the repository workspace.
+func directorySize(root string) (int64, error) {
+	var total int64
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Type()&os.ModeSymlink != 0 || !entry.Type().IsRegular() {
+			return nil
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			return infoErr
+		}
+		total += info.Size()
+		return nil
+	})
+	return total, err
+}
+
+func (s *Server) archiveRepository(w http.ResponseWriter, r *http.Request) {
+	s.setArchived(w, r, true)
+}
+
+func (s *Server) unarchiveRepository(w http.ResponseWriter, r *http.Request) {
+	s.setArchived(w, r, false)
+}
+
+func (s *Server) setArchived(w http.ResponseWriter, r *http.Request, archived bool) {
+	repo, callerID, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	if repo.Archived == archived {
+		s.respondRepository(r.Context(), w, http.StatusOK, repo, "")
+		return
+	}
+	if err := s.updateRepositorySettings(r.Context(), repo.ID, map[string]any{"archived": archived}); err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	action := "archive"
+	if !archived {
+		action = "unarchive"
+	}
+	s.audit(r.Context(), callerID, repo.ID, action)
+	updated, err := s.findRepository(r.Context(), repo.ID)
+	if err != nil || updated == nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	s.respondRepository(r.Context(), w, http.StatusOK, updated, "")
+}
+
+func (s *Server) transferRepository(w http.ResponseWriter, r *http.Request) {
+	repo, callerID, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	var body transferRepositoryRequest
+	if err := decodeJSON(r, &body); err != nil {
+		fail(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	targetID := strings.TrimSpace(body.UserID)
+	if targetID == "" && strings.TrimSpace(body.Username) != "" {
+		resolved, err := s.userIDByUsername(r.Context(), strings.TrimSpace(body.Username))
+		if err != nil {
+			api := normalizeError(err)
+			fail(w, r, api.status, "target user not found")
+			return
+		}
+		targetID = resolved
+	}
+	if !isUUID(targetID) {
+		fail(w, r, http.StatusUnprocessableEntity, "a valid target user is required")
+		return
+	}
+	// Resolving the target also confirms the account exists.
+	if _, err := s.usernameByID(r.Context(), targetID); err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, "target user not found")
+		return
+	}
+	if targetID == repo.OwnerID {
+		fail(w, r, http.StatusUnprocessableEntity, "repository is already owned by this user")
+		return
+	}
+	conflict, err := s.repositorySlugOwnedBy(r.Context(), targetID, repo.Slug, repo.ID)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	if conflict {
+		fail(w, r, http.StatusConflict, "target user already owns a repository named '"+repo.Slug+"'")
+		return
+	}
+	if err := s.updateRepositorySettings(r.Context(), repo.ID, map[string]any{"owner_id": targetID}); err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	s.audit(r.Context(), callerID, repo.ID, "transfer")
+	updated, err := s.findRepository(r.Context(), repo.ID)
+	if err != nil || updated == nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	s.respondRepository(r.Context(), w, http.StatusOK, updated, "")
+}
+
+func (s *Server) searchRegisteredUsers(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.caller(w, r, true); !ok {
+		return
+	}
+	query := strings.TrimSpace(r.URL.Query().Get("query"))
+	if len(query) < 1 {
+		writeJSON(w, http.StatusOK, []userSummary{})
+		return
+	}
+	if len(query) > 100 {
+		query = query[:100]
+	}
+	users, err := s.searchUsers(r.Context(), query, 10)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	writeJSON(w, http.StatusOK, users)
+}
+
+// audit records an administrative change through the process logger. SourceLab
+// has no dedicated audit store yet; the structured line is the available
+// operator record.
+func (s *Server) audit(_ context.Context, actorID, repoID, action string) {
+	log.Printf("sourcelab: repository_audit actor=%s repository=%s action=%s", actorID, repoID, action)
+}
+
+var errEmptyRepositoryName = errors.New("repository name is empty")
+
+// normalizeRepositoryName validates and normalises a user-supplied repository
+// name. Names must stay a single path component; slashes, backslashes, and
+// control characters are rejected before normalisation.
+func normalizeRepositoryName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", errEmptyRepositoryName
+	}
+	if len(name) > 255 {
+		return "", errors.New("repository name must be at most 255 characters")
+	}
+	if strings.ContainsAny(name, "/\\") {
+		return "", errors.New("repository name must not contain path separators")
+	}
+	for _, char := range name {
+		if char < 0x20 || char == 0x7f {
+			return "", errors.New("repository name must not contain control characters")
+		}
+	}
+	lowered := strings.ToLower(name)
+	var builder strings.Builder
+	lastDash := false
+	for _, char := range lowered {
+		switch {
+		case char >= 'a' && char <= 'z', char >= '0' && char <= '9', char == '.', char == '_':
+			builder.WriteRune(char)
+			lastDash = false
+		default:
+			if !lastDash {
+				builder.WriteByte('-')
+				lastDash = true
+			}
+		}
+	}
+	normalized := strings.Trim(builder.String(), "-.")
+	if normalized == "" {
+		return "", errEmptyRepositoryName
+	}
+	return normalized, nil
+}

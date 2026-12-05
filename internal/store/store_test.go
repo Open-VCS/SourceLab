@@ -300,6 +300,7 @@ func TestMigrateRepositoriesFinalSchema(t *testing.T) {
 	columns := tableInfo(t, db, "repositories")
 	wantColumns := []string{
 		"id", "project_id", "storage_id", "owner_id", "slug", "visibility",
+		"description", "archived", "issues_enabled", "pulls_enabled",
 		"lore_repository_id", "lore_remote_name", "provisioning_state", "created_at",
 	}
 	for _, name := range wantColumns {
