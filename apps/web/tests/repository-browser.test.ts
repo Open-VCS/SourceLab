@@ -129,6 +129,23 @@ describe('RepositoryBrowser', () => {
     expect(fetchTree).toHaveBeenLastCalledWith('repo-1', 'src');
   });
 
+  it('shows the entry name only, not the full repository path', async () => {
+    fetchTree
+      .mockResolvedValueOnce(tree([{ path: 'docs', kind: 'dir' }]))
+      .mockResolvedValueOnce(
+        tree([{ path: 'docs/hello.txt', kind: 'file' }]),
+      );
+    const RepositoryBrowser = await importRepositoryBrowser();
+
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 3 });
+    await fireEvent.click(await screen.findByRole('button', { name: 'docs' }));
+
+    expect(
+      await screen.findByRole('button', { name: 'hello.txt' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'docs/hello.txt' })).toBeNull();
+  });
+
   it('keeps the selected location in browser history', async () => {
     fetchTree.mockResolvedValue(tree([{ path: 'README.md', kind: 'file' }]));
     fetchFile.mockResolvedValue(file('content'));
