@@ -1,7 +1,3 @@
-# Skip build artifacts
-target/
-**/target/
-
 # Skip version control
 .git/
 
@@ -9,11 +5,14 @@ target/
 node_modules/
 **/node_modules/
 apps/web/build/
+apps/web/.svelte-kit/
+apps/web/test-results/
 
 # Skip local data
 .data/
 .env
 .env.local
+.env.prod
 
 # Skip OS junk
 .DS_Store
