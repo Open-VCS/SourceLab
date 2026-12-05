@@ -133,6 +133,17 @@ func (c *rebindConn) QueryContext(ctx context.Context, query string, args []driv
 	return queryWithPrepare(ctx, c.Conn, rebindPostgres(query), args)
 }
 
+// CheckNamedValue forwards the underlying driver's argument conversion. This
+// matters for pgx, whose NamedValueChecker preserves typed query options such
+// as pgx.QueryExecMode that the default database/sql converter would silently
+// turn into plain integers.
+func (c *rebindConn) CheckNamedValue(nv *driver.NamedValue) error {
+	if checker, ok := c.Conn.(driver.NamedValueChecker); ok {
+		return checker.CheckNamedValue(nv)
+	}
+	return driver.ErrSkip
+}
+
 func (c *rebindConn) Ping(ctx context.Context) error {
 	if pinger, ok := c.Conn.(driver.Pinger); ok {
 		return pinger.Ping(ctx)
