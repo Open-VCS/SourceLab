@@ -1,7 +1,6 @@
 services:
   sourcelab:
-    build: .
-    image: sourcelab:latest
+    image: ghcr.io/open-vcs/sourcelab:latest
     restart: unless-stopped
     ports:
       - "${SOURCELAB_PORT:-8080}:8080"
@@ -13,19 +12,12 @@ services:
       # supervisor refuses a public bind (fail closed).
       - "${SOURCELAB_LORE_PUBLISH_HOST:-127.0.0.1}:${SOURCELAB_LORE_PORT:-41337}:41337/tcp"
       - "${SOURCELAB_LORE_PUBLISH_HOST:-127.0.0.1}:${SOURCELAB_LORE_PORT:-41337}:41337/udp"
-    # Runtime configuration comes from .env (copy .env.example). Compose reads
-    # it for port interpolation and env_file passes it into the container, so
-    # no variable is repeated as a ${VAR} mapping here.
+    # Optional runtime configuration (public URL, Lore bind/port, auth) lives
+    # in .env; see .env.example in the repository for the supported variables.
+    # Compose also reads .env for the port interpolation above.
     env_file:
       - path: .env
         required: false
-    environment:
-      # Container-internal paths stay fixed: a native-development .env must not
-      # move the database or Lore stores outside the /data volume.
-      SOURCELAB_DATABASE_URL: "sqlite:///data/sourcelab.db?mode=rwc"
-      SOURCELAB_LORE_SERVER_BINARY: /usr/local/bin/loreserver
-      SOURCELAB_LORE_BIN: /usr/local/bin/lore
-      SOURCELAB_LORE_DATA_ROOT: /data/lore
     volumes:
       - sourcelab_data:/data
     healthcheck:

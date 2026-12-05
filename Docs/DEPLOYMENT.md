@@ -132,7 +132,7 @@ Example Compose topology:
 ```yaml
 services:
   sourcelab:
-    image: sourcelab:latest
+    image: ghcr.io/open-vcs/sourcelab:latest
     depends_on:
       postgres:
         condition: service_healthy
@@ -233,7 +233,7 @@ Use a multi-stage build:
 
 The final image should not include frontend development dependencies, the Go toolchain, source code, or a permanent Node.js runtime.
 
-`docker compose up --build` builds and starts this image.
+`docker compose -f docker-compose.yml -f docker-compose.build.yml up --build` builds and starts this image from a source checkout. The base `docker-compose.yml` alone runs the published image, so it also works without the source tree.
 
 CI builds and publishes the same image for `linux/amd64` and `linux/arm64` to `ghcr.io/open-vcs/sourcelab` on pushes to the default branch and on `v*` tags. Pull the published image instead of building it locally:
 

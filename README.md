@@ -11,7 +11,7 @@ npm --prefix apps/web ci
 just dev
 ```
 
-Open `http://localhost:8080`. Point `SOURCELAB_LORE_BIN` and `SOURCELAB_LORE_SERVER_BINARY` at the binaries if they are not on `PATH`. `docker compose up --build` builds one deployable image with the backend, frontend, and both Lore binaries.
+Open `http://localhost:8080`. Point `SOURCELAB_LORE_BIN` and `SOURCELAB_LORE_SERVER_BINARY` at the binaries if they are not on `PATH`. `docker compose -f docker-compose.yml -f docker-compose.build.yml up --build` builds one deployable image with the backend, frontend, and both Lore binaries. To run the published image instead, use `docker compose up` with the base file alone.
 
 ## Deployment
 
