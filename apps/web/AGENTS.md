@@ -39,13 +39,13 @@ mutations.
   `any` or loose JSON shapes.
 - Browser fetches should go through `src/lib/api/`; never call backend
   endpoints directly from components.
-- Keep `kit.paths.relative: true` for Actix serving. Biome 2 owns formatting
+- Keep `kit.paths.relative: true` for Go serving. Biome 2 owns formatting
   and linting: two spaces, single quotes, semicolons.
 
 ## TEST LAYERS
 
 - `npm run check` runs Svelte sync and `svelte-check`; `npm run lint` runs Biome.
 - `npm run test` runs Vitest unit/component/contract tests.
-- `vitest.actix.config.ts` runs the Actix API contract layer; Playwright covers
-  the preview and Actix smoke path. `scripts/run-actix-e2e.mjs` orchestrates
+- `vitest.api.config.ts` runs the Go API contract layer; Playwright covers
+  the preview and API smoke path. `scripts/run-api-e2e.mjs` orchestrates
   those layers.
