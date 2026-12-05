@@ -1,0 +1,142 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/loreauth"
+	"github.com/Open-VCS/SourceLab/internal/loreserver"
+)
+
+// supervisorConfig binds the managed Lore child to SourceLab's auth service.
+// Authentication is always configured, including loopback development, so no
+// unauthenticated Lore fallback is exposed.
+func supervisorConfig(
+	cfg config,
+	authService *loreauth.Service,
+	issuer, authURL, jwksURL string,
+	stderr io.Writer,
+) (loreserver.Config, error) {
+	loreConfig := loreserver.ConfigFromEnv()
+	if cfg.loreServerBinary != "" {
+		loreConfig.Binary = cfg.loreServerBinary
+	}
+	if cfg.loreDataRoot != "" {
+		loreConfig.DataRoot = cfg.loreDataRoot
+	}
+	loreConfig.Auth = loreserver.AuthConfig{
+		Issuer:       issuer,
+		Audience:     append([]string(nil), cfg.loreAudience...),
+		JWKSEndpoint: jwksURL,
+		AuthURL:      authURL,
+	}
+	loreConfig.ReadinessProbe = newAuthenticatedReadinessProbe(authService, issuer, cfg.loreAudience)
+	loreConfig.LogWriter = stderr
+	if loreConfig.LogPrefix == "" {
+		loreConfig.LogPrefix = "lore: "
+	}
+	return loreConfig, nil
+}
+
+// newAuthenticatedReadinessProbe proves the child verifies SourceLab-issued
+// JWTs. The unauthenticated /health_check endpoint alone does not establish
+// that native clients can authenticate.
+func newAuthenticatedReadinessProbe(
+	authService *loreauth.Service,
+	issuer string,
+	audience []string,
+) loreserver.ReadinessProbe {
+	return loreserver.ReadinessProbeFunc(func(ctx context.Context, target loreserver.ReadinessTarget) error {
+		token, err := readinessToken(authService, issuer, audience, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		// No partition metadata is sent. A valid token reaches the handler,
+		// which rejects the empty request; an invalid token is rejected by
+		// Lore's JWT interceptor first.
+		status, message, err := callLoreRPC(ctx, target.GRPCAddress, "/urc.rpc.StorageService/GetObject", token)
+		if err != nil {
+			return err
+		}
+		switch status {
+		case 0, 3, 5: // OK, InvalidArgument, NotFound: JWT accepted.
+			return nil
+		case 7: // PermissionDenied: Lore's JWT interceptor refused the token.
+			return fmt.Errorf("Lore rejected the SourceLab readiness token: %s", message)
+		default:
+			return fmt.Errorf("Lore authenticated readiness RPC returned status %d: %s", status, message)
+		}
+	})
+}
+
+func readinessToken(authService *loreauth.Service, issuer string, audience []string, now time.Time) (string, error) {
+	if authService == nil || authService.Signer() == nil {
+		return "", fmt.Errorf("Lore readiness token: signer unavailable")
+	}
+	claims := loreauth.Claims{
+		Subject:   "sourcelab-readiness",
+		Audience:  append([]string(nil), audience...),
+		Issuer:    issuer,
+		IssuedAt:  now.Unix(),
+		ExpiresAt: now.Add(time.Minute).Unix(),
+		JTI:       fmt.Sprintf("sourcelab-readiness-%d", now.UnixNano()),
+		Scope:     "lore:read",
+	}
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		return "", fmt.Errorf("Lore readiness token claims: %w", err)
+	}
+	token, err := authService.Signer().SignPayload(payload)
+	if err != nil {
+		return "", fmt.Errorf("Lore readiness token signing: %w", err)
+	}
+	return token, nil
+}
+
+// callLoreRPC performs a minimal gRPC-over-h2c unary call. It exists only for
+// the readiness probe, keeping the daemon free of a generated gRPC client.
+func callLoreRPC(ctx context.Context, address, method, token string) (int, string, error) {
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+	client := &http.Client{Transport: &http.Transport{Protocols: protocols}}
+
+	body := []byte{0, 0, 0, 0, 0} // uncompressed empty protobuf message
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+address+method, bytes.NewReader(body))
+	if err != nil {
+		return 0, "", fmt.Errorf("Lore readiness request: %w", err)
+	}
+	request.Header.Set("Content-Type", "application/grpc")
+	request.Header.Set("TE", "trailers")
+	request.Header.Set("Authorization", "Bearer "+token)
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, "", fmt.Errorf("Lore readiness RPC: %w", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64*1024))
+	status := response.Trailer.Get("Grpc-Status")
+	if status == "" {
+		status = response.Header.Get("Grpc-Status")
+	}
+	if status == "" {
+		if response.StatusCode == http.StatusOK {
+			return 0, "", nil
+		}
+		return 0, "", fmt.Errorf("Lore readiness RPC returned HTTP %s without gRPC status", response.Status)
+	}
+	code, err := strconv.Atoi(status)
+	if err != nil {
+		return 0, "", fmt.Errorf("Lore readiness RPC returned malformed gRPC status %q", status)
+	}
+	message := response.Trailer.Get("Grpc-Message")
+	if message == "" {
+		message = response.Header.Get("Grpc-Message")
+	}
+	return code, message, nil
+}
