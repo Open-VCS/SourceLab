@@ -4,8 +4,8 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080"
-      - "127.0.0.1:41337:41337/tcp"
-      - "127.0.0.1:41337:41337/udp"
+      - "41337:41337/tcp"
+      - "41337:41337/udp"
     volumes:
       - ./data:/data
     healthcheck:
