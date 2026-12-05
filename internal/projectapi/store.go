@@ -5,14 +5,16 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/store"
+	"gorm.io/gorm"
 )
 
 // errStoreNotFound is returned by the store when a lookup or mutation affects no row.
 var errStoreNotFound = errors.New("projectapi: not found")
 
 // dataStore is the persistence seam used by the HTTP handlers. Register wires a
-// SQL-backed implementation; focused tests inject an in-memory fake.
+// GORM-backed implementation; focused tests inject an in-memory fake.
 type dataStore interface {
 	ListOrganisationsForUser(ctx context.Context, userID string) ([]organisation, error)
 	GetOrganisation(ctx context.Context, id string) (*organisation, error)
@@ -35,127 +37,170 @@ type dataStore interface {
 	DeleteProject(ctx context.Context, id string) error
 }
 
+// The GORM row models mirror the legacy tables exactly. Timestamps stay as
+// strings because the SQLite/SeaORM schema stores RFC3339 text and the portable
+// GORM schema declares varchar(64); the surrounding record types still expose
+// time.Time to the rest of the package.
+
+type organisationRow struct {
+	ID        string `gorm:"column:id;primaryKey"`
+	Slug      string `gorm:"column:slug"`
+	Name      string `gorm:"column:name"`
+	CreatedAt string `gorm:"column:created_at"`
+}
+
+func (organisationRow) TableName() string { return "organisations" }
+
+type membershipRow struct {
+	ID             string `gorm:"column:id;primaryKey"`
+	OrganisationID string `gorm:"column:organisation_id"`
+	UserID         string `gorm:"column:user_id"`
+	Role           string `gorm:"column:role"`
+	CreatedAt      string `gorm:"column:created_at"`
+}
+
+func (membershipRow) TableName() string { return "memberships" }
+
+type projectRow struct {
+	ID             string `gorm:"column:id;primaryKey"`
+	OrganisationID string `gorm:"column:organisation_id"`
+	Slug           string `gorm:"column:slug"`
+	Name           string `gorm:"column:name"`
+	CreatedAt      string `gorm:"column:created_at"`
+}
+
+func (projectRow) TableName() string { return "projects" }
+
 type sqlStore struct {
-	db *sql.DB
+	db  *sql.DB
+	orm *gorm.DB
 }
 
 func newSQLStore(db *sql.DB) *sqlStore {
-	return &sqlStore{db: db}
+	if db == nil {
+		// Some focused tests exercise authentication only and never reach the
+		// store, matching the previous *sql.DB construction.
+		return &sqlStore{}
+	}
+	orm, err := store.OpenGORMFromDB(db)
+	if err != nil {
+		panic(fmt.Errorf("projectapi: initialize gorm store: %w", err))
+	}
+	return &sqlStore{db: db, orm: orm}
 }
 
 func (s *sqlStore) ListOrganisationsForUser(ctx context.Context, userID string) ([]organisation, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT o.id, o.slug, o.name, o.created_at
-		FROM organisations o
-		INNER JOIN memberships m ON m.organisation_id = o.id
-		WHERE m.user_id = ?
-		ORDER BY o.slug ASC`, userID)
+	var rows []organisationRow
+	err := s.orm.WithContext(ctx).
+		Model(&organisationRow{}).
+		Select("organisations.id, organisations.slug, organisations.name, organisations.created_at").
+		Joins("INNER JOIN memberships ON memberships.organisation_id = organisations.id").
+		Where("memberships.user_id = ?", userID).
+		Order("organisations.slug ASC").
+		Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
-	var out []organisation
-	for rows.Next() {
-		org, err := scanOrganisation(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, org)
+	out := make([]organisation, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, organisationFromRow(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *sqlStore) GetOrganisation(ctx context.Context, id string) (*organisation, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT id, slug, name, created_at FROM organisations WHERE id = ?`, id)
-	org, err := scanOrganisation(row)
-	if errors.Is(err, sql.ErrNoRows) {
+	var row organisationRow
+	err := s.orm.WithContext(ctx).Where("id = ?", id).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errStoreNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
+	org := organisationFromRow(row)
 	return &org, nil
 }
 
 func (s *sqlStore) CreateOrganisation(ctx context.Context, org organisation, ownerID string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, ?, ?, ?)`,
-		org.ID, org.Slug, org.Name, org.CreatedAt); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
-		newUUID(), org.ID, ownerID, string(roleOwner), time.Now().UTC()); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&organisationRow{
+			ID:        org.ID,
+			Slug:      org.Slug,
+			Name:      org.Name,
+			CreatedAt: formatTime(org.CreatedAt),
+		}).Error; err != nil {
+			return err
+		}
+		return tx.Create(&membershipRow{
+			ID:             newUUID(),
+			OrganisationID: org.ID,
+			UserID:         ownerID,
+			Role:           string(roleOwner),
+			CreatedAt:      formatTime(nowUTC()),
+		}).Error
+	})
 }
 
 func (s *sqlStore) UpdateOrganisation(ctx context.Context, id, slug, name string) (*organisation, error) {
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE organisations SET slug = ?, name = ? WHERE id = ?`, slug, name, id)
-	if err != nil {
-		return nil, err
+	res := s.orm.WithContext(ctx).
+		Model(&organisationRow{}).
+		Where("id = ?", id).
+		Updates(map[string]any{"slug": slug, "name": name})
+	if res.Error != nil {
+		return nil, res.Error
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return nil, err
-	} else if n == 0 {
+	if res.RowsAffected == 0 {
 		return nil, errStoreNotFound
 	}
 	return s.GetOrganisation(ctx, id)
 }
 
 func (s *sqlStore) DeleteOrganisation(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM organisations WHERE id = ?`, id)
-	if err != nil {
-		return err
+	res := s.orm.WithContext(ctx).Where("id = ?", id).Delete(&organisationRow{})
+	if res.Error != nil {
+		return res.Error
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
+	if res.RowsAffected == 0 {
 		return errStoreNotFound
 	}
 	return nil
 }
 
-const membershipColumns = `id, organisation_id, user_id, role, created_at`
-
 func (s *sqlStore) ListMembershipsForOrganisation(ctx context.Context, orgID string) ([]membership, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+membershipColumns+` FROM memberships WHERE organisation_id = ? ORDER BY role ASC`, orgID)
-	if err != nil {
+	var rows []membershipRow
+	if err := s.orm.WithContext(ctx).
+		Where("organisation_id = ?", orgID).
+		Order("role ASC").
+		Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	return scanMemberships(rows)
+	return membershipsFromRows(rows)
 }
 
 func (s *sqlStore) ListMembershipsForUser(ctx context.Context, userID string) ([]membership, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+membershipColumns+` FROM memberships WHERE user_id = ? ORDER BY created_at ASC`, userID)
-	if err != nil {
+	var rows []membershipRow
+	if err := s.orm.WithContext(ctx).
+		Where("user_id = ?", userID).
+		Order("created_at ASC").
+		Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	return scanMemberships(rows)
+	return membershipsFromRows(rows)
 }
 
 func (s *sqlStore) FindMembershipByOrgAndUser(ctx context.Context, orgID, userID string) (*membership, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+membershipColumns+` FROM memberships WHERE organisation_id = ? AND user_id = ?`,
-		orgID, userID)
-	m, err := scanMembership(row)
-	if errors.Is(err, sql.ErrNoRows) {
+	var row membershipRow
+	err := s.orm.WithContext(ctx).
+		Where("organisation_id = ? AND user_id = ?", orgID, userID).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errStoreNotFound
 	}
+	if err != nil {
+		return nil, err
+	}
+	m, err := membershipFromRow(row)
 	if err != nil {
 		return nil, err
 	}
@@ -163,12 +208,15 @@ func (s *sqlStore) FindMembershipByOrgAndUser(ctx context.Context, orgID, userID
 }
 
 func (s *sqlStore) FindMembershipByID(ctx context.Context, id string) (*membership, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+membershipColumns+` FROM memberships WHERE id = ?`, id)
-	m, err := scanMembership(row)
-	if errors.Is(err, sql.ErrNoRows) {
+	var row membershipRow
+	err := s.orm.WithContext(ctx).Where("id = ?", id).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errStoreNotFound
 	}
+	if err != nil {
+		return nil, err
+	}
+	m, err := membershipFromRow(row)
 	if err != nil {
 		return nil, err
 	}
@@ -176,154 +224,144 @@ func (s *sqlStore) FindMembershipByID(ctx context.Context, id string) (*membersh
 }
 
 func (s *sqlStore) CreateMembership(ctx context.Context, m membership) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
-		m.ID, m.OrganisationID, m.UserID, string(m.Role), m.CreatedAt)
-	return err
+	return s.orm.WithContext(ctx).Create(&membershipRow{
+		ID:             m.ID,
+		OrganisationID: m.OrganisationID,
+		UserID:         m.UserID,
+		Role:           string(m.Role),
+		CreatedAt:      formatTime(m.CreatedAt),
+	}).Error
 }
 
 func (s *sqlStore) UpdateMembershipRole(ctx context.Context, id string, r role) (*membership, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE memberships SET role = ? WHERE id = ?`, string(r), id)
-	if err != nil {
-		return nil, err
+	res := s.orm.WithContext(ctx).
+		Model(&membershipRow{}).
+		Where("id = ?", id).
+		Update("role", string(r))
+	if res.Error != nil {
+		return nil, res.Error
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return nil, err
-	} else if n == 0 {
+	if res.RowsAffected == 0 {
 		return nil, errStoreNotFound
 	}
 	return s.FindMembershipByID(ctx, id)
 }
 
 func (s *sqlStore) DeleteMembership(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM memberships WHERE id = ?`, id)
-	if err != nil {
-		return err
+	res := s.orm.WithContext(ctx).Where("id = ?", id).Delete(&membershipRow{})
+	if res.Error != nil {
+		return res.Error
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
+	if res.RowsAffected == 0 {
 		return errStoreNotFound
 	}
 	return nil
 }
 
-const projectColumns = `id, organisation_id, slug, name, created_at`
-
 func (s *sqlStore) GetProject(ctx context.Context, id string) (*project, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+projectColumns+` FROM projects WHERE id = ?`, id)
-	p, err := scanProject(row)
-	if errors.Is(err, sql.ErrNoRows) {
+	var row projectRow
+	err := s.orm.WithContext(ctx).Where("id = ?", id).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errStoreNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
+	p := projectFromRow(row)
 	return &p, nil
 }
 
 func (s *sqlStore) ListProjectsForOrganisation(ctx context.Context, orgID string) ([]project, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+projectColumns+` FROM projects WHERE organisation_id = ? ORDER BY slug ASC`, orgID)
-	if err != nil {
+	var rows []projectRow
+	if err := s.orm.WithContext(ctx).
+		Where("organisation_id = ?", orgID).
+		Order("slug ASC").
+		Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	var out []project
-	for rows.Next() {
-		p, err := scanProject(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
+	out := make([]project, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, projectFromRow(row))
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *sqlStore) CreateProject(ctx context.Context, p project) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`,
-		p.ID, p.OrganisationID, p.Slug, p.Name, p.CreatedAt)
-	return err
+	return s.orm.WithContext(ctx).Create(&projectRow{
+		ID:             p.ID,
+		OrganisationID: p.OrganisationID,
+		Slug:           p.Slug,
+		Name:           p.Name,
+		CreatedAt:      formatTime(p.CreatedAt),
+	}).Error
 }
 
 func (s *sqlStore) UpdateProject(ctx context.Context, id, slug, name string) (*project, error) {
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE projects SET slug = ?, name = ? WHERE id = ?`, slug, name, id)
-	if err != nil {
-		return nil, err
+	res := s.orm.WithContext(ctx).
+		Model(&projectRow{}).
+		Where("id = ?", id).
+		Updates(map[string]any{"slug": slug, "name": name})
+	if res.Error != nil {
+		return nil, res.Error
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return nil, err
-	} else if n == 0 {
+	if res.RowsAffected == 0 {
 		return nil, errStoreNotFound
 	}
 	return s.GetProject(ctx, id)
 }
 
 func (s *sqlStore) DeleteProject(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id)
-	if err != nil {
-		return err
+	res := s.orm.WithContext(ctx).Where("id = ?", id).Delete(&projectRow{})
+	if res.Error != nil {
+		return res.Error
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
+	if res.RowsAffected == 0 {
 		return errStoreNotFound
 	}
 	return nil
 }
 
-type scanner interface {
-	Scan(dest ...any) error
+func organisationFromRow(row organisationRow) organisation {
+	return organisation{
+		ID:        row.ID,
+		Slug:      row.Slug,
+		Name:      row.Name,
+		CreatedAt: parseTimeValue(row.CreatedAt),
+	}
 }
 
-func scanOrganisation(s scanner) (organisation, error) {
-	var o organisation
-	var createdAt any
-	if err := s.Scan(&o.ID, &o.Slug, &o.Name, &createdAt); err != nil {
-		return o, err
-	}
-	o.CreatedAt = parseTimeValue(createdAt)
-	return o, nil
-}
-
-func scanMembership(s scanner) (membership, error) {
-	var m membership
-	var roleValue string
-	var createdAt any
-	if err := s.Scan(&m.ID, &m.OrganisationID, &m.UserID, &roleValue, &createdAt); err != nil {
-		return m, err
-	}
-	r, ok := parseRole(roleValue)
+func membershipFromRow(row membershipRow) (membership, error) {
+	r, ok := parseRole(row.Role)
 	if !ok {
-		return m, fmt.Errorf("unknown membership role %q", roleValue)
+		return membership{}, fmt.Errorf("unknown membership role %q", row.Role)
 	}
-	m.Role = r
-	m.CreatedAt = parseTimeValue(createdAt)
-	return m, nil
+	return membership{
+		ID:             row.ID,
+		OrganisationID: row.OrganisationID,
+		UserID:         row.UserID,
+		Role:           r,
+		CreatedAt:      parseTimeValue(row.CreatedAt),
+	}, nil
 }
 
-func scanProject(s scanner) (project, error) {
-	var p project
-	var createdAt any
-	if err := s.Scan(&p.ID, &p.OrganisationID, &p.Slug, &p.Name, &createdAt); err != nil {
-		return p, err
-	}
-	p.CreatedAt = parseTimeValue(createdAt)
-	return p, nil
-}
-
-func scanMemberships(rows *sql.Rows) ([]membership, error) {
-	var out []membership
-	for rows.Next() {
-		m, err := scanMembership(rows)
+func membershipsFromRows(rows []membershipRow) ([]membership, error) {
+	out := make([]membership, 0, len(rows))
+	for _, row := range rows {
+		m, err := membershipFromRow(row)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	return out, nil
+}
+
+func projectFromRow(row projectRow) project {
+	return project{
+		ID:             row.ID,
+		OrganisationID: row.OrganisationID,
+		Slug:           row.Slug,
+		Name:           row.Name,
+		CreatedAt:      parseTimeValue(row.CreatedAt),
+	}
 }

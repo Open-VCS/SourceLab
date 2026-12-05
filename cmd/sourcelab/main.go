@@ -327,12 +327,13 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 			return err
 		}
 	}
+	credentials := newManagedTokenStore(loreauth.SQLTokenStore{DB: db}, issuer, cfg.loreAudience)
 	authService, err := loreauth.New(loreauth.Options{
 		Issuer:        issuer,
 		Audience:      cfg.loreAudience,
 		SigningKeyPEM: signingKeyPEM,
 		LegacySecret:  cfg.loreJWTSecret,
-		Tokens:        loreauth.SQLTokenStore{DB: db},
+		Tokens:        credentials,
 		Users:         loreauth.SQLUserDirectory{DB: db},
 		Repositories:  loreauth.SQLRepositoryAccess{DB: db},
 		PublicURL:     issuer,
@@ -340,6 +341,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err != nil {
 		return fmt.Errorf("configure Lore auth service: %w", err)
 	}
+	credentials.setSigner(authService.Signer())
 
 	loreConfig, err := supervisorConfig(cfg, authService, issuer, authURL, jwksURL, opts.stderr)
 	if err != nil {
@@ -350,7 +352,11 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return err
 	}
 	state := &serviceState{process: supervisor}
-	app := applicationWithState(cli, db, cfg.webDir, cfg.repoRoot, state)
+	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
+		Root:          cfg.repoRoot,
+		RemoteBaseURL: "lore://" + supervisor.GRPCAddress(),
+		Tokens:        credentials,
+	})
 	mux := http.NewServeMux()
 	mux.Handle("/", app)
 	mountLoreAuth(mux, authService)
@@ -498,6 +504,20 @@ func application(cli lore.CLI, db *sql.DB, webDir, repoRoot string) http.Handler
 }
 
 func applicationWithState(cli lore.CLI, db *sql.DB, webDir, repoRoot string, state *serviceState) http.Handler {
+	root := repoRoot
+	if root == "" {
+		root = defaultRepoRoot
+	}
+	return applicationWithRepoOptions(cli, db, webDir, root, state, repoapi.Options{Root: root})
+}
+
+func applicationWithRepoOptions(
+	cli lore.CLI,
+	db *sql.DB,
+	webDir, repoRoot string,
+	state *serviceState,
+	repoOptions repoapi.Options,
+) http.Handler {
 	mux := routesWithState(cli, db, webDir, state)
 	mux.HandleFunc("GET /api/v1/diagnostics", diagnostics(db, cli))
 	userID := func(r *http.Request) (string, error) { return authapi.UserID(r, db) }
@@ -508,7 +528,10 @@ func applicationWithState(cli lore.CLI, db *sql.DB, webDir, repoRoot string, sta
 	if repoRoot == "" {
 		repoRoot = defaultRepoRoot
 	}
-	repoapi.Register(mux, db, userID, cli, repoRoot)
+	if repoOptions.Root == "" {
+		repoOptions.Root = repoRoot
+	}
+	repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
 	// The literal by-path route takes precedence over repository ID routes.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/v1/repos/by-path/") {

@@ -12,7 +12,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -761,4 +763,326 @@ func waitHTTPReady(t *testing.T, endpoint string) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T) {
+	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
+	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
+	if loreServer == "" || loreCLI == "" {
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+	}
+
+	const (
+		orgID        = "33333333-3333-3333-3333-333333333333"
+		projectID    = "44444444-4444-4444-4444-444444444444"
+		legacySecret = "http-native-integration-secret"
+	)
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "sourcelab.db")
+	seedOrgProject(t, dbPath, orgID, projectID)
+
+	lorePort := freePort(t)
+	healthPort := freePort(t)
+	t.Setenv("SOURCELAB_LORE_SERVER_BINARY", loreServer)
+	t.Setenv("SOURCELAB_LORE_DATA_ROOT", filepath.Join(root, "lore"))
+	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
+	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(lorePort))
+	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(healthPort))
+	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", "0.15.0")
+	t.Setenv("SOURCELAB_LORE_JWT_SECRET", legacySecret)
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseURL := "http://" + listener.Addr().String()
+	t.Setenv("SOURCELAB_PUBLIC_URL", baseURL)
+	cfg := loadConfig()
+	cfg.loreBinary = loreCLI
+	cfg.databaseURL = "sqlite://" + dbPath
+	cfg.bindAddress = listener.Addr().String()
+	cfg.publicURL = baseURL
+	cfg.repoRoot = filepath.Join(root, "workspaces")
+	cfg.loreAudience = []string{"lore"}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		result <- serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: io.Discard, listener: listener})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-result:
+		case <-time.After(60 * time.Second):
+			t.Error("serve did not stop")
+		}
+	})
+	waitHTTPReady(t, baseURL+"/ready")
+
+	owner := newSessionClient(t, baseURL)
+	ownerID := owner.register(t, "owner", "owner@example.com", "strong-test-password")
+	outsider := newSessionClient(t, baseURL)
+	outsider.register(t, "outsider", "outsider@example.com", "strong-test-password")
+	insertMembership(t, dbPath, orgID, ownerID, "owner")
+
+	ownerToken := owner.createManagedToken(t, "native-owner")
+	outsiderToken := outsider.createManagedToken(t, "native-outsider")
+	tokensBefore := countLoreTokens(t, dbPath)
+
+	code, body := owner.request(t, http.MethodPost, "/api/v1/projects/"+projectID+"/repos",
+		map[string]string{"slug": "http-native", "visibility": "private"})
+	if code != http.StatusCreated {
+		t.Fatalf("HTTP create = %d: %s", code, body)
+	}
+	var created struct {
+		ID                string `json:"id"`
+		LoreRemoteName    string `json:"lore_remote_name"`
+		ProvisioningState string `json:"provisioning_state"`
+	}
+	if err := json.Unmarshal(body, &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.ProvisioningState != "active" || created.LoreRemoteName == "" {
+		t.Fatalf("created = %+v", created)
+	}
+
+	// HTTP create and commit may mint process-local credentials, but must not
+	// add permanent managed-token rows.
+	if got := countLoreTokens(t, dbPath); got != tokensBefore {
+		t.Fatalf("lore_tokens grew from %d to %d during managed HTTP operations", tokensBefore, got)
+	}
+
+	workspace := workspaceFor(t, dbPath, cfg.repoRoot, created.ID)
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("from web\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, body = owner.request(t, http.MethodPost, "/api/v1/repos/"+created.ID+"/commit",
+		map[string]any{"message": "web change", "files": []string{"README.md"}})
+	if code != http.StatusOK {
+		t.Fatalf("HTTP commit = %d: %s", code, body)
+	}
+	if got := countLoreTokens(t, dbPath); got != tokensBefore {
+		t.Fatalf("lore_tokens grew during web commit: %d -> %d", tokensBefore, got)
+	}
+
+	remote := fmt.Sprintf("lore://127.0.0.1:%d/%s", lorePort, created.LoreRemoteName)
+	ownerHome := filepath.Join(root, "owner-home")
+	loginNative(t, loreCLI, root, ownerHome, baseURL, remote, ownerToken)
+	clone := filepath.Join(root, "native-clone")
+	mustRunLore(t, loreCLI, root, ownerHome, "clone", remote, clone)
+	cloned, err := os.ReadFile(filepath.Join(clone, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(cloned) != "from web\n" {
+		t.Fatalf("native clone content = %q", cloned)
+	}
+
+	if err := os.WriteFile(filepath.Join(clone, "README.md"), []byte("from native\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustRunLore(t, loreCLI, clone, ownerHome, "--repository", clone, "stage", "README.md")
+	mustRunLore(t, loreCLI, clone, ownerHome, "--repository", clone, "commit", "native change")
+	mustRunLore(t, loreCLI, clone, ownerHome, "--repository", clone, "push")
+
+	code, body = owner.request(t, http.MethodGet, "/api/v1/repos/"+created.ID+"/readme", nil)
+	if code != http.StatusOK {
+		t.Fatalf("web read after native push = %d: %s", code, body)
+	}
+	var readme struct {
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(body, &readme); err != nil {
+		t.Fatal(err)
+	}
+	if readme.Content != "from native\n" {
+		t.Fatalf("web read after native push = %q", readme.Content)
+	}
+
+	outsiderHome := filepath.Join(root, "outsider-home")
+	loginNative(t, loreCLI, root, outsiderHome, baseURL, remote, outsiderToken)
+	if output, err := runLoreCommand(loreCLI, root, outsiderHome, "clone", remote, filepath.Join(root, "denied")); err == nil {
+		t.Fatalf("outsider native clone unexpectedly succeeded:\n%s", output)
+	}
+	code, body = outsider.request(t, http.MethodPost, "/api/v1/repos/"+created.ID+"/commit",
+		map[string]any{"message": "outsider", "files": []string{"README.md"}})
+	if code == http.StatusOK {
+		t.Fatalf("outsider HTTP commit unexpectedly succeeded: %s", body)
+	}
+}
+
+type sessionClient struct {
+	t    *testing.T
+	base string
+	url  *url.URL
+	jar  http.CookieJar
+	http *http.Client
+	csrf string
+}
+
+func newSessionClient(t *testing.T, base string) *sessionClient {
+	t.Helper()
+	parsed, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &sessionClient{t: t, base: base, url: parsed, jar: jar, http: &http.Client{Jar: jar}}
+}
+
+func (c *sessionClient) register(t *testing.T, username, email, password string) string {
+	t.Helper()
+	code, body := c.request(t, http.MethodPost, "/api/v1/auth/register",
+		map[string]string{"username": username, "email": email, "password": password})
+	if code != http.StatusCreated {
+		t.Fatalf("register %s = %d: %s", username, code, body)
+	}
+	var response struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		t.Fatal(err)
+	}
+	c.csrf = c.cookie("sourcelab_csrf")
+	if response.User.ID == "" || c.csrf == "" {
+		t.Fatalf("register %s missing user or CSRF: %s", username, body)
+	}
+	return response.User.ID
+}
+
+func (c *sessionClient) createManagedToken(t *testing.T, name string) string {
+	t.Helper()
+	code, body := c.request(t, http.MethodPost, "/api/v1/auth/lore-tokens",
+		map[string]any{"name": name, "scopes": "lore:read lore:write", "expires_in_days": 30})
+	if code != http.StatusCreated {
+		t.Fatalf("create managed token = %d: %s", code, body)
+	}
+	var response struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Token == "" {
+		t.Fatalf("create managed token returned no token: %s", body)
+	}
+	return response.Token
+}
+
+func (c *sessionClient) request(t *testing.T, method, path string, body any) (int, []byte) {
+	t.Helper()
+	var reader io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader = bytes.NewReader(encoded)
+	}
+	request, err := http.NewRequest(method, c.base+path, reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	request.Header.Set("Origin", c.base)
+	if c.csrf != "" && method != http.MethodGet {
+		request.Header.Set("X-CSRF-Token", c.csrf)
+	}
+	response, err := c.http.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.StatusCode, data
+}
+
+func (c *sessionClient) cookie(name string) string {
+	for _, cookie := range c.jar.Cookies(c.url) {
+		if cookie.Name == name {
+			return cookie.Value
+		}
+	}
+	return ""
+}
+
+func seedOrgProject(t *testing.T, databasePath, orgID, projectID string) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := store.Open(ctx, "sqlite://"+databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := store.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, 'org', 'Org', ?)`, orgID, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, 'project', 'Project', ?)`,
+		projectID, orgID, stamp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func insertMembership(t *testing.T, databasePath, orgID, userID, role string) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := store.Open(ctx, "sqlite://"+databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+		"77777777-7777-7777-7777-777777777777", orgID, userID, role,
+		time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func countLoreTokens(t *testing.T, databasePath string) int {
+	t.Helper()
+	ctx := context.Background()
+	db, err := store.Open(ctx, "sqlite://"+databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM lore_tokens`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	return count
+}
+
+func workspaceFor(t *testing.T, databasePath, root, repositoryID string) string {
+	t.Helper()
+	ctx := context.Background()
+	db, err := store.Open(ctx, "sqlite://"+databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	var storageID string
+	if err := db.QueryRowContext(ctx, `SELECT storage_id FROM repositories WHERE id = ?`, repositoryID).Scan(&storageID); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(root, storageID)
 }
