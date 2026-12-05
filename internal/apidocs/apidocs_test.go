@@ -59,7 +59,7 @@ func documentedPatterns(t *testing.T) map[string]string {
 		"../projectapi",
 		"../issueapi",
 		"../repoapi",
-		"../cmd/sourcelab",
+		"../../cmd/sourcelab",
 	}
 	patterns := make(map[string]string)
 	for _, dir := range dirs {

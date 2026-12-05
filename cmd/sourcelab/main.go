@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/apidocs"
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/issueapi"
 	"github.com/Open-VCS/SourceLab/internal/lore"
@@ -141,27 +142,43 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version})
 	})
+	web := http.Dir(webDir)
 	if webDir != "" {
-		web := os.DirFS(webDir)
-		files := http.FileServerFS(web)
-		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-			name := strings.TrimPrefix(r.URL.Path, "/")
-			if name == "api" || strings.HasPrefix(name, "api/") {
-				http.NotFound(w, r)
-				return
-			}
-			if f, err := web.Open(name); err == nil {
-				_ = f.Close()
-				files.ServeHTTP(w, r)
-				return
-			}
-			if strings.HasPrefix(name, "_app/") || strings.Contains(r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:], ".") {
-				http.NotFound(w, r)
-				return
-			}
-			http.ServeFileFS(w, r, web, "index.html")
-		})
+		web = os.DirFS(webDir)
 	}
+	files := http.FileServerFS(web)
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name == "api" || strings.HasPrefix(name, "api/") || strings.HasPrefix(name, "api-docs") {
+			http.NotFound(w, r)
+			return
+		}
+		if webDir == "" {
+			// API-only mode: send browsers to the configured UI instead of a
+			// bare 404. A same-origin public URL would loop, so only redirect
+			// when the host actually differs.
+			if target := uiRedirectTarget(r); target != "" {
+				http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+				return
+			}
+			http.Error(w, "frontend assets not configured", http.StatusNotFound)
+			return
+		}
+		if f, err := web.Open(name); err == nil {
+			_ = f.Close()
+			files.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(name, "_app/") || strings.Contains(r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:], ".") {
+			http.NotFound(w, r)
+			return
+		}
+		if _, err := web.Open("index.html"); err != nil {
+			http.Error(w, "frontend is not built; run npm --prefix apps/web run build", http.StatusServiceUnavailable)
+			return
+		}
+		http.ServeFileFS(w, r, web, "index.html")
+	})
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
@@ -533,6 +550,7 @@ func applicationWithRepoOptions(
 		repoOptions.Root = repoRoot
 	}
 	repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
+	apidocs.Register(mux)
 	// The literal by-path route takes precedence over repository ID routes.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/v1/repos/by-path/") {
