@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseHealthResponse, parseReadinessResponse } from '../src/lib/api/health';
 
-const baseUrl = process.env.SOURCELAB_ACTIX_URL ?? 'http://127.0.0.1:18080';
+const baseUrl = process.env.SOURCELAB_API_URL ?? 'http://127.0.0.1:18080';
 
 async function getJson(path: string): Promise<unknown> {
   const response = await fetch(`${baseUrl}${path}`);
@@ -9,7 +9,7 @@ async function getJson(path: string): Promise<unknown> {
   return response.json();
 }
 
-describe('Actix API contract', () => {
+describe('SourceLab API contract', () => {
   it('serves the health payload as JSON', async () => {
     parseHealthResponse(await getJson('/health'));
   });
