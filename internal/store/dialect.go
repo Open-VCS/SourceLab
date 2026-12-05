@@ -12,9 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
-// Dialect identifies a supported SQL backend. The values mirror the SeaORM
-// DatabaseBackend names used by the Rust implementation so the migration
-// ledger and behaviour stay aligned.
+// Dialect identifies a supported SQL backend. The values are also reported by
+// health diagnostics, so they stay short and stable.
 type Dialect string
 
 const (

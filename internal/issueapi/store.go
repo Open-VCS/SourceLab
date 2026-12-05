@@ -90,9 +90,9 @@ type pullRequestDTO struct {
 	UpdatedAt    string `json:"updated_at"`
 }
 
-// The GORM row models mirror the legacy tables exactly. Timestamps stay as
-// strings because the SQLite/SeaORM schema stores RFC3339 text and the portable
-// GORM schema declares varchar(64); the DTOs still expose RFC3339 strings.
+// The GORM row models use the shared table names. Timestamps stay as text
+// because the portable schema stores RFC3339 strings; the DTOs expose the same
+// representation.
 
 type issueRow struct {
 	ID           string  `gorm:"column:id;primaryKey"`

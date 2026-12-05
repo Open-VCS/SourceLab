@@ -37,10 +37,10 @@ type dataStore interface {
 	DeleteProject(ctx context.Context, id string) error
 }
 
-// The GORM row models mirror the legacy tables exactly. Timestamps stay as
-// strings because the SQLite/SeaORM schema stores RFC3339 text and the portable
-// GORM schema declares varchar(64); the surrounding record types still expose
-// time.Time to the rest of the package.
+// The GORM row models use the shared table names. Timestamps stay as text
+// because the portable schema stores RFC3339 strings, which keeps the same
+// representation across SQLite, PostgreSQL, MySQL, and MariaDB. The
+// surrounding record types still expose time.Time to the rest of the package.
 
 type organisationRow struct {
 	ID        string `gorm:"column:id;primaryKey"`

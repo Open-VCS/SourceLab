@@ -197,12 +197,12 @@ func TestMigrateCommand(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	var applied int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM "seaql_migrations"`).Scan(&applied); err != nil {
+	present, total, err := store.SchemaStatus(context.Background(), db)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if applied == 0 {
-		t.Fatal("expected migration ledger rows after migrate")
+	if total == 0 || present != total {
+		t.Fatalf("schema tables = %d/%d after migrate", present, total)
 	}
 }
 
@@ -306,8 +306,8 @@ func TestReadyAndDiagnosticsShapeWithOfficialLore(t *testing.T) {
 	if diagnostics.Database.Backend != "sqlite" {
 		t.Errorf("backend = %q", diagnostics.Database.Backend)
 	}
-	if !strings.HasSuffix(diagnostics.Database.MigrationState, " applied") {
-		t.Errorf("migration_state = %q, want \"<n> applied\"", diagnostics.Database.MigrationState)
+	if !strings.HasSuffix(diagnostics.Database.MigrationState, " tables") {
+		t.Errorf("migration_state = %q, want \"<n>/<total> tables\"", diagnostics.Database.MigrationState)
 	}
 	if diagnostics.Database.PoolSize != 1 {
 		t.Errorf("pool_size = %d, want 1", diagnostics.Database.PoolSize)
@@ -913,6 +913,163 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 	}
 }
 
+// TestOfficialRevocationDeniedOnNextSession is the release-gate coverage for
+// token revocation and collaborator removal against the unmodified official
+// loreserver v0.15.0 and Lore CLI.
+//
+// Stock Lore authenticates a QUIC session when it is established and exposes no
+// API to terminate an already-open session (internal/loreserver/REVOCATION.md).
+// This test asserts only the supported contract: SourceLab's online
+// authorization denies a revoked token and a removed collaborator on the next
+// new gRPC call and the next new QUIC session. It deliberately makes no
+// assertion about a session that was already open when access changed; that
+// window is recorded in public internal/loreserver/REVOCATION.md, not asserted
+// here.
+func TestOfficialRevocationDeniedOnNextSession(t *testing.T) {
+	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
+	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
+	if loreServer == "" || loreCLI == "" {
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+	}
+
+	const (
+		orgID        = "33333333-3333-3333-3333-333333333333"
+		projectID    = "44444444-4444-4444-4444-444444444444"
+		legacySecret = "revocation-integration-secret"
+	)
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "sourcelab.db")
+	seedOrgProject(t, dbPath, orgID, projectID)
+
+	lorePort := freePort(t)
+	healthPort := freePort(t)
+	t.Setenv("SOURCELAB_LORE_SERVER_BINARY", loreServer)
+	t.Setenv("SOURCELAB_LORE_DATA_ROOT", filepath.Join(root, "lore"))
+	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
+	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(lorePort))
+	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(healthPort))
+	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", "0.15.0")
+	t.Setenv("SOURCELAB_LORE_JWT_SECRET", legacySecret)
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseURL := "http://" + listener.Addr().String()
+	t.Setenv("SOURCELAB_PUBLIC_URL", baseURL)
+	cfg := loadConfig()
+	cfg.loreBinary = loreCLI
+	cfg.databaseURL = "sqlite://" + dbPath
+	cfg.bindAddress = listener.Addr().String()
+	cfg.publicURL = baseURL
+	cfg.repoRoot = filepath.Join(root, "workspaces")
+	cfg.loreAudience = []string{"lore"}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		result <- serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: io.Discard, listener: listener})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-result:
+		case <-time.After(60 * time.Second):
+			t.Error("serve did not stop")
+		}
+	})
+	waitHTTPReady(t, baseURL+"/ready")
+
+	owner := newSessionClient(t, baseURL)
+	ownerID := owner.register(t, "owner", "owner@example.com", "strong-test-password")
+	insertMembership(t, dbPath, orgID, ownerID, "owner")
+
+	collaborator := newSessionClient(t, baseURL)
+	collaboratorID := collaborator.register(t, "collaborator", "collaborator@example.com", "strong-test-password")
+
+	code, body := owner.request(t, http.MethodPost, "/api/v1/projects/"+projectID+"/repos",
+		map[string]string{"slug": "revocation", "visibility": "private"})
+	if code != http.StatusCreated {
+		t.Fatalf("HTTP create = %d: %s", code, body)
+	}
+	var created struct {
+		ID                string `json:"id"`
+		LoreRemoteName    string `json:"lore_remote_name"`
+		ProvisioningState string `json:"provisioning_state"`
+	}
+	if err := json.Unmarshal(body, &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.ProvisioningState != "active" || created.LoreRemoteName == "" {
+		t.Fatalf("created = %+v", created)
+	}
+
+	// Seed content through the HTTP path so native clients have something to
+	// clone before access changes.
+	workspace := workspaceFor(t, dbPath, cfg.repoRoot, created.ID)
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("revocation baseline\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, body = owner.request(t, http.MethodPost, "/api/v1/repos/"+created.ID+"/commit",
+		map[string]any{"message": "baseline", "files": []string{"README.md"}})
+	if code != http.StatusOK {
+		t.Fatalf("HTTP commit = %d: %s", code, body)
+	}
+
+	remote := fmt.Sprintf("lore://127.0.0.1:%d/%s", lorePort, created.LoreRemoteName)
+
+	// Scenario 1: a collaborator loses repository access mid-flow. Their token
+	// stays valid, so any denial proves the grant is re-checked with SourceLab
+	// rather than cached in the JWT.
+	_, collaboratorToken := collaborator.createManagedTokenWithID(t, "collaborator-native")
+	insertRepositoryCollaborator(t, dbPath, created.ID, collaboratorID, "write")
+	collaboratorHome := filepath.Join(root, "collaborator-home")
+	loginNative(t, loreCLI, root, collaboratorHome, baseURL, remote, collaboratorToken)
+	mustRunLore(t, loreCLI, root, collaboratorHome, "clone", remote, filepath.Join(root, "collaborator-baseline"))
+
+	deleteRepositoryCollaborator(t, dbPath, created.ID, collaboratorID)
+	collaboratorOutput, collaboratorErr := runLoreCommand(loreCLI, root, collaboratorHome,
+		"clone", remote, filepath.Join(root, "collaborator-revoked"))
+	if collaboratorErr == nil {
+		t.Fatalf("clone after collaborator removal unexpectedly succeeded:\n%s", collaboratorOutput)
+	}
+	t.Logf("removed collaborator denied on next QUIC session:\n%s", collaboratorOutput)
+
+	// Scenario 2: an owner revokes their managed token mid-flow.
+	ownerTokenID, ownerToken := owner.createManagedTokenWithID(t, "owner-native")
+	ownerHome := filepath.Join(root, "owner-home")
+	loginNative(t, loreCLI, root, ownerHome, baseURL, remote, ownerToken)
+	mustRunLore(t, loreCLI, root, ownerHome, "clone", remote, filepath.Join(root, "owner-baseline"))
+
+	code, body = owner.request(t, http.MethodDelete, "/api/v1/auth/lore-tokens/"+ownerTokenID, nil)
+	if code != http.StatusNoContent {
+		t.Fatalf("revoke token = %d: %s", code, body)
+	}
+
+	// Next new gRPC call: a fresh login exchanges the token with SourceLab and
+	// must be refused by the revocation-aware authenticator.
+	revokedHome := filepath.Join(root, "revoked-home")
+	loginOutput, loginErr := runLoreCommand(loreCLI, root, revokedHome,
+		"auth", "login", remote,
+		"--token", ownerToken, "--token-type", "api-key",
+		"--auth-url", baseURL, "--no-browser", "--non-interactive")
+	if loginErr == nil {
+		t.Fatalf("auth login with revoked token unexpectedly succeeded:\n%s", loginOutput)
+	}
+	t.Logf("revoked token denied on next gRPC auth call:\n%s", loginOutput)
+
+	// Next new QUIC session: the already-exchanged token is still
+	// signature-valid, but SourceLab's online grant check refuses the revoked
+	// JTI on the new session.
+	revokedCloneOutput, revokedCloneErr := runLoreCommand(loreCLI, root, ownerHome,
+		"clone", remote, filepath.Join(root, "owner-revoked"))
+	if revokedCloneErr == nil {
+		t.Fatalf("clone with revoked token unexpectedly succeeded:\n%s", revokedCloneOutput)
+	}
+	t.Logf("revoked token denied on next QUIC session:\n%s", revokedCloneOutput)
+}
+
 type sessionClient struct {
 	t    *testing.T
 	base string
@@ -959,21 +1116,30 @@ func (c *sessionClient) register(t *testing.T, username, email, password string)
 
 func (c *sessionClient) createManagedToken(t *testing.T, name string) string {
 	t.Helper()
+	_, token := c.createManagedTokenWithID(t, name)
+	return token
+}
+
+// createManagedTokenWithID returns the persisted row ID alongside the bearer
+// value so tests can revoke the exact token through the public API.
+func (c *sessionClient) createManagedTokenWithID(t *testing.T, name string) (string, string) {
+	t.Helper()
 	code, body := c.request(t, http.MethodPost, "/api/v1/auth/lore-tokens",
 		map[string]any{"name": name, "scopes": "lore:read lore:write", "expires_in_days": 30})
 	if code != http.StatusCreated {
 		t.Fatalf("create managed token = %d: %s", code, body)
 	}
 	var response struct {
+		ID    string `json:"id"`
 		Token string `json:"token"`
 	}
 	if err := json.Unmarshal(body, &response); err != nil {
 		t.Fatal(err)
 	}
-	if response.Token == "" {
-		t.Fatalf("create managed token returned no token: %s", body)
+	if response.ID == "" || response.Token == "" {
+		t.Fatalf("create managed token returned no id or token: %s", body)
 	}
-	return response.Token
+	return response.ID, response.Token
 }
 
 func (c *sessionClient) request(t *testing.T, method, path string, body any) (int, []byte) {
@@ -1053,6 +1219,37 @@ func insertMembership(t *testing.T, databasePath, orgID, userID, role string) {
 		`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
 		"77777777-7777-7777-7777-777777777777", orgID, userID, role,
 		time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func insertRepositoryCollaborator(t *testing.T, databasePath, repositoryID, userID, role string) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := store.Open(ctx, "sqlite://"+databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO repository_collaborators (id, repository_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+		"88888888-8888-8888-8888-888888888888", repositoryID, userID, role,
+		time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func deleteRepositoryCollaborator(t *testing.T, databasePath, repositoryID, userID string) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := store.Open(ctx, "sqlite://"+databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(ctx,
+		`DELETE FROM repository_collaborators WHERE repository_id = ? AND user_id = ?`,
+		repositoryID, userID); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -14,11 +14,10 @@ import (
 // paths such as UserID, which builds a short-lived server per request.
 var gormCache sync.Map // map[*sql.DB]*gorm.DB
 
-// The GORM row models below mirror the legacy tables exactly. Timestamps stay
-// as strings because the SQLite/SeaORM schema stores RFC3339 text and the
-// portable GORM schema declares varchar(64); this keeps both representations
-// readable and writable without a schema change. The surrounding record types
-// still expose time.Time to the rest of the package.
+// The GORM row models below use the shared table names. Timestamps stay as
+// strings because the portable schema stores RFC3339 text; this keeps the
+// representation readable and writable on every engine. The surrounding record
+// types still expose time.Time to the rest of the package.
 
 type userRow struct {
 	ID           string `gorm:"column:id;primaryKey"`

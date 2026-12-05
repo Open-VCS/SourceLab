@@ -33,7 +33,7 @@ type collaborator struct {
 	CreatedAt    string
 }
 
-// The row models mirror the legacy table shape exactly. Timestamps stay as
+// The row models mirror the shared table shape exactly. Timestamps stay as
 // strings because SQLite keeps RFC3339 text and the portable schema declares
 // varchar(64); the surrounding domain types normalize them at the DTO edge.
 
