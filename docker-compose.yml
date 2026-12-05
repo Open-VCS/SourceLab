@@ -5,9 +5,34 @@ services:
     restart: unless-stopped
     ports:
       - "${SOURCELAB_PORT:-8080}:8080"
+      # Native Lore clients need the gRPC (TCP) and QUIC (UDP) port. These
+      # mappings are intentionally loopback-only on the host. To serve native
+      # clients, set SOURCELAB_LORE_BIND_HOST=0.0.0.0, provide every required
+      # SOURCELAB_LORE_AUTH_* value below, and set
+      # SOURCELAB_LORE_PUBLISH_HOST=0.0.0.0. Without authentication the
+      # supervisor refuses a public bind (fail closed).
+      - "${SOURCELAB_LORE_PUBLISH_HOST:-127.0.0.1}:${SOURCELAB_LORE_PORT:-41337}:41337/tcp"
+      - "${SOURCELAB_LORE_PUBLISH_HOST:-127.0.0.1}:${SOURCELAB_LORE_PORT:-41337}:41337/udp"
     environment:
       SOURCELAB_PUBLIC_URL: ${SOURCELAB_PUBLIC_URL:-http://localhost:8080}
       SOURCELAB_DATABASE_URL: "sqlite:///data/sourcelab.db?mode=rwc"
+      SOURCELAB_LORE_SERVER_BINARY: /usr/local/bin/loreserver
+      SOURCELAB_LORE_BIN: /usr/local/bin/lore
+      SOURCELAB_LORE_DATA_ROOT: /data/lore
+      SOURCELAB_LORE_EXPECTED_VERSION: 0.15.0
+      # Secure default: the child listens only on the container loopback.
+      SOURCELAB_LORE_BIND_HOST: ${SOURCELAB_LORE_BIND_HOST:-127.0.0.1}
+      SOURCELAB_LORE_PORT: ${SOURCELAB_LORE_PORT:-41337}
+      SOURCELAB_LORE_HEALTH_PORT: ${SOURCELAB_LORE_HEALTH_PORT:-41339}
+      # Required for a non-loopback bind. SourceLab stays the token issuer and
+      # permission authority; these values are rendered into Lore's
+      # [server.auth] configuration.
+      SOURCELAB_LORE_AUTH_ISSUER: ${SOURCELAB_LORE_AUTH_ISSUER:-}
+      SOURCELAB_LORE_AUTH_AUDIENCE: ${SOURCELAB_LORE_AUTH_AUDIENCE:-}
+      SOURCELAB_LORE_AUTH_JWKS_URL: ${SOURCELAB_LORE_AUTH_JWKS_URL:-}
+      SOURCELAB_LORE_AUTH_RESOURCE_CLAIM: ${SOURCELAB_LORE_AUTH_RESOURCE_CLAIM:-}
+      SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID: ${SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID:-}
+      SOURCELAB_LORE_AUTH_OIDC_RESOURCE_TEMPLATE: ${SOURCELAB_LORE_AUTH_OIDC_RESOURCE_TEMPLATE:-}
     volumes:
       - sourcelab_data:/data
     healthcheck:
