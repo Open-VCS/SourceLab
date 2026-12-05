@@ -119,7 +119,12 @@ func renderConfig(cfg Config) string {
 
 func renderAuth(b *strings.Builder, auth AuthConfig) {
 	fmt.Fprintf(b, "[server.auth]\n")
-	fmt.Fprintf(b, "jwt_issuer = %s\n", tomlString(auth.Issuer))
+	issuers := auth.AcceptedIssuers()
+	if len(issuers) == 1 {
+		fmt.Fprintf(b, "jwt_issuer = %s\n", tomlString(issuers[0]))
+	} else {
+		fmt.Fprintf(b, "jwt_issuer = %s\n", tomlStringArray(issuers))
+	}
 	fmt.Fprintf(b, "jwt_audience = %s\n", tomlStringArray(auth.Audience))
 	if auth.JWTType != "" {
 		fmt.Fprintf(b, "jwt_typ = %s\n", tomlString(auth.JWTType))

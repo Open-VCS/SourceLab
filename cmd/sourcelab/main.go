@@ -67,6 +67,8 @@ type config struct {
 	publicURL          string
 	loreServerBinary   string
 	loreDataRoot       string
+	lorePublicURL      string
+	loreOIDCClientID   string
 	loreSigningKeyFile string
 	loreSigningKeyPEM  string
 	loreJWTSecret      string
@@ -90,6 +92,8 @@ func loadConfig() config {
 		publicURL:        firstEnv("", "SOURCELAB_PUBLIC_URL"),
 		loreServerBinary: firstEnv("", "SOURCELAB_LORE_SERVER_BINARY", "SOURCELAB_LORE_SERVER_BIN"),
 		loreDataRoot:     firstEnv("", "SOURCELAB_LORE_DATA_ROOT"),
+		lorePublicURL:    firstEnv("", "SOURCELAB_LORE_PUBLIC_URL"),
+		loreOIDCClientID: firstEnv("sourcelab", "SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID"),
 		loreSigningKeyFile: firstEnv(
 			filepath.Join(firstEnv(".data", "SOURCELAB_DATA_DIR"), "lore-signing-key.pem"),
 			"SOURCELAB_LORE_SIGNING_KEY_FILE",
@@ -368,16 +372,18 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 			return err
 		}
 	}
-	credentials := newManagedTokenStore(loreauth.SQLTokenStore{DB: db}, issuer, cfg.loreAudience)
+	credentials := newManagedTokenStore(loreauth.SQLTokenStore{DB: db}, issuer, cfg.loreAudience, cfg.publicURL, cfg.lorePublicURL)
 	authService, err := loreauth.New(loreauth.Options{
-		Issuer:        issuer,
-		Audience:      cfg.loreAudience,
-		SigningKeyPEM: signingKeyPEM,
-		LegacySecret:  cfg.loreJWTSecret,
-		Tokens:        credentials,
-		Users:         loreauth.SQLUserDirectory{DB: db},
-		Repositories:  loreauth.SQLRepositoryAccess{DB: db},
-		PublicURL:     issuer,
+		Issuer:          issuer,
+		Audience:        cfg.loreAudience,
+		SigningKeyPEM:   signingKeyPEM,
+		LegacySecret:    cfg.loreJWTSecret,
+		Tokens:          credentials,
+		Users:           loreauth.SQLUserDirectory{DB: db},
+		Repositories:    loreauth.SQLRepositoryAccess{DB: db},
+		PublicURL:       issuer,
+		LorePublicURL:   cfg.lorePublicURL,
+		DiscoveryIssuer: internalBase,
 	})
 	if err != nil {
 		return fmt.Errorf("configure Lore auth service: %w", err)
@@ -388,7 +394,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return authService.IssueForUser(userID, username, jti, scopes, expiresAt)
 	})
 
-	loreConfig, err := supervisorConfig(cfg, authService, issuer, authURL, jwksURL, opts.stderr)
+	loreConfig, err := supervisorConfig(cfg, authService, issuer, authURL, internalBase, jwksURL, opts.stderr)
 	if err != nil {
 		return err
 	}
@@ -400,7 +406,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
 		Root:                cfg.repoRoot,
 		RemoteBaseURL:       "lore://" + supervisor.GRPCAddress(),
-		PublicRemoteBaseURL: firstEnv("", "SOURCELAB_LORE_PUBLIC_URL"),
+		PublicRemoteBaseURL: cfg.lorePublicURL,
 		Tokens:              credentials,
 	})
 	mux := http.NewServeMux()

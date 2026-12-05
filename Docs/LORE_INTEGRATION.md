@@ -84,12 +84,19 @@ keeps repository and permission callbacks off the reverse proxy without changing
 the public URL or JWT issuer. `SOURCELAB_LORE_AUTH_URL` can explicitly override
 the default.
 
-**Interactive authentication:** Lore v0.15.0 also advertises this auth URL to
-clients. Interactive login flows that contact the advertised URL need a
-client-reachable override when the default is loopback. The native `lore`
-token path in upstream `lore-revision/src/auth/login.rs` resolves the server
-environment and validates and stores the supplied token without an exchange.
-This does not establish Lore Desktop interactive login compatibility.
+**Native token login:** Generate a Lore token in SourceLab and store it with
+`lore auth login <repository-url> --token-type lore --token <token>` (or
+supply the token through `LORE_TOKEN` for the login command only). Use normal
+`lore clone`, `lore push`, and `lore sync @LATEST` commands afterward. Preferred
+OIDC without resource or scope templates lets Lore use the stored login JWT
+directly. The server still checks repository grants and revocation with SourceLab.
+
+**Interactive authentication and existing tokens:** The discovery document is
+not a browser sign-in provider. Interactive OIDC login is not supported by
+this setup. A token stored under the old gRPC auth URL must be saved again
+under the advertised OIDC entry using the login command above. Reissue the
+token if it is expired, revoked, or does not include the repository hostname
+in its allowed domains.
 
 ### Revocation
 

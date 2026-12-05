@@ -77,6 +77,16 @@ type Options struct {
 	// `root_domains` claim when RootDomains is empty, so official Lore clients
 	// accept the token for the deployment domain.
 	PublicURL string
+	// LorePublicURL is the externally reachable native Lore endpoint. Its host is
+	// added to `root_domains` so clients may present the token to the advertised
+	// repository remote, which can differ from the SourceLab origin.
+	LorePublicURL string
+	// DiscoveryIssuer fixes the issuer the discovery document reports. It must
+	// equal the URL Lore fetches discovery from (the first `jwt_issuer`), and is
+	// used instead of the request Host so a forwarded or spoofed Host header
+	// cannot change the advertised issuer. Empty falls back to PublicURL and
+	// then the request.
+	DiscoveryIssuer string
 	// RootDomains overrides the domains a client may send issued tokens to.
 	RootDomains []string
 }
@@ -85,14 +95,15 @@ type Options struct {
 // and OIDC discovery documents. It is an http.Handler so the daemon can mount
 // it directly on an unencrypted HTTP/2 listener.
 type Service struct {
-	signer    *Signer
-	tokens    *TokenAuthenticator
-	users     UserDirectory
-	repos     RepositoryAccess
-	issuer    string
-	audience  []string
-	now       func() time.Time
-	publicURL string
+	signer          *Signer
+	tokens          *TokenAuthenticator
+	users           UserDirectory
+	repos           RepositoryAccess
+	issuer          string
+	audience        []string
+	now             func() time.Time
+	publicURL       string
+	discoveryIssuer string
 }
 
 // New builds the Lore auth service.
@@ -131,17 +142,18 @@ func New(opts Options) (*Service, error) {
 		opts.Now,
 		opts.Issuer,
 		opts.Audience,
-		deriveRootDomains(opts.RootDomains, opts.PublicURL, opts.Issuer, opts.Audience),
+		configuredRootDomains(opts),
 	)
 	return &Service{
-		signer:    signer,
-		tokens:    authenticator,
-		users:     opts.Users,
-		repos:     opts.Repositories,
-		issuer:    opts.Issuer,
-		audience:  append([]string(nil), opts.Audience...),
-		now:       opts.Now,
-		publicURL: opts.PublicURL,
+		signer:          signer,
+		tokens:          authenticator,
+		users:           opts.Users,
+		repos:           opts.Repositories,
+		issuer:          opts.Issuer,
+		audience:        append([]string(nil), opts.Audience...),
+		now:             opts.Now,
+		publicURL:       opts.PublicURL,
+		discoveryIssuer: opts.DiscoveryIssuer,
 	}, nil
 }
 
@@ -306,6 +318,41 @@ func deriveRootDomains(explicit []string, publicURL, issuer string, audience []s
 		}
 	}
 	return domains
+}
+
+// mergeRootDomainURLs adds the host of each URL to an existing root-domain
+// list. It preserves the derived domains and deduplicates, and a URL without a
+// host contributes nothing.
+func configuredRootDomains(opts Options) []string {
+	domains := deriveRootDomains(opts.RootDomains, opts.PublicURL, opts.Issuer, opts.Audience)
+	if len(opts.RootDomains) != 0 {
+		return domains
+	}
+	return mergeRootDomainURLs(domains, opts.LorePublicURL)
+}
+
+func mergeRootDomainURLs(domains []string, urls ...string) []string {
+	seen := make(map[string]struct{}, len(domains)+len(urls))
+	merged := make([]string, 0, len(domains)+len(urls))
+	add := func(value string) {
+		if value == "" {
+			return
+		}
+		if _, duplicate := seen[value]; duplicate {
+			return
+		}
+		seen[value] = struct{}{}
+		merged = append(merged, value)
+	}
+	for _, domain := range domains {
+		add(domain)
+	}
+	for _, source := range urls {
+		if parsed, err := url.Parse(strings.TrimSpace(source)); err == nil {
+			add(parsed.Hostname())
+		}
+	}
+	return merged
 }
 
 func resourcePrefixID(resourceID string) (string, error) {

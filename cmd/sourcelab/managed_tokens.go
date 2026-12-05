@@ -38,13 +38,13 @@ type managedToken struct {
 	record loreauth.PersistedToken
 }
 
-func newManagedTokenStore(persistent loreauth.TokenStore, issuer string, audience []string) *managedTokenStore {
+func newManagedTokenStore(persistent loreauth.TokenStore, issuer string, audience []string, extraURLs ...string) *managedTokenStore {
 	return &managedTokenStore{
 		entries:     make(map[string]managedToken),
 		persistent:  persistent,
 		issuer:      issuer,
 		audience:    append([]string(nil), audience...),
-		rootDomains: tokenRootDomains(issuer),
+		rootDomains: tokenRootDomains(issuer, extraURLs...),
 		now:         time.Now,
 		lifetime:    2 * time.Minute,
 	}
@@ -139,12 +139,26 @@ func randomID() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-func tokenRootDomains(issuer string) []string {
-	parsed, err := url.Parse(issuer)
-	if err != nil || parsed.Hostname() == "" {
-		return nil
+func tokenRootDomains(issuer string, extraURLs ...string) []string {
+	seen := make(map[string]struct{}, 1+len(extraURLs))
+	domains := make([]string, 0, 1+len(extraURLs))
+	add := func(value string) {
+		parsed, err := url.Parse(strings.TrimSpace(value))
+		if err != nil || parsed.Hostname() == "" {
+			return
+		}
+		host := parsed.Hostname()
+		if _, duplicate := seen[host]; duplicate {
+			return
+		}
+		seen[host] = struct{}{}
+		domains = append(domains, host)
 	}
-	return []string{parsed.Hostname()}
+	add(issuer)
+	for _, extra := range extraURLs {
+		add(extra)
+	}
+	return domains
 }
 
 var (
