@@ -167,7 +167,11 @@ describe('repository page', () => {
     expect(view.getByText('# Demo repository')).toBeTruthy();
     expect(await view.findByText('README.md')).toBeTruthy();
     expect(await view.findByText('12 commits')).toBeTruthy();
-    expect(view.getByRole('heading', { name: 'Recent History' })).toBeTruthy();
+    expect(view.getByText('Initial commit')).toBeTruthy();
+    expect(
+      view.getByRole('link', { name: '12 commits' }).getAttribute('href'),
+    ).toBe('/alice/demo-repository/commits');
+    expect(view.queryByRole('heading', { name: 'Recent History' })).toBeNull();
   });
 
   it('shows a provisioning message for a pending repository', async () => {
