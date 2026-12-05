@@ -72,6 +72,17 @@ func Register(mux *http.ServeMux, db *sql.DB) {
 	newServer(db, loadConfig()).routes(mux)
 }
 
+// LoreTokenIssuer mints the JWT handed to a native Lore client. cmd wires the
+// asymmetric issuer after startup so stock Lore can verify the token against
+// the published JWKS; without it tokens fall back to the legacy HS256 format.
+type LoreTokenIssuer func(userID, username, jti, scopes string, expiresAt time.Time) (string, error)
+
+var loreTokenIssuer LoreTokenIssuer
+
+// SetLoreTokenIssuer installs the process-wide Lore token signer. It must be
+// called before serving requests.
+func SetLoreTokenIssuer(issuer LoreTokenIssuer) { loreTokenIssuer = issuer }
+
 func newServer(db *sql.DB, cfg config) *server {
 	return &server{db: db, orm: mustGormDB(db), cfg: cfg}
 }

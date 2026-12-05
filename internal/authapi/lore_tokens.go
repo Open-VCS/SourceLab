@@ -108,16 +108,7 @@ func (s *server) createLoreToken(w http.ResponseWriter, r *http.Request) {
 	jti := uuid.NewString()
 	hostname := loreHostname(s.cfg.publicURL)
 
-	token, err := mintManagedLoreToken(
-		s.cfg.loreJWTSecret,
-		user.id,
-		user.username,
-		jti,
-		scopes.String(),
-		now,
-		expiresAt,
-		hostname,
-	)
+	token, err := mintLoreTokenForClient(s.cfg.loreJWTSecret, user.id, user.username, jti, scopes.String(), now, expiresAt, hostname)
 	if err != nil {
 		WriteError(w, errInternal(err))
 		return

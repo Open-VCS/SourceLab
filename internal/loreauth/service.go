@@ -149,6 +149,17 @@ func New(opts Options) (*Service, error) {
 // diagnostics. Callers must not mutate it.
 func (s *Service) Signer() *Signer { return s.signer }
 
+// IssueForUser mints the asymmetric, resource-free token a native Lore client
+// presents after authenticating with a SourceLab-issued credential.
+func (s *Service) IssueForUser(userID, username, jti, scopes string, expiresAt time.Time) (string, error) {
+	return s.tokens.Issue(Identity{
+		UserID:    userID,
+		JTI:       jti,
+		Scopes:    scopes,
+		ExpiresAt: expiresAt,
+	}, username)
+}
+
 func (s *Service) displayName(ctx context.Context, resourceID, userID string) string {
 	if s.users == nil {
 		return userID
