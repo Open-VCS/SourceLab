@@ -5,20 +5,13 @@ services:
     restart: unless-stopped
     ports:
       - "${SOURCELAB_PORT:-8080}:8080"
-      - "${SOURCELAB_LORE_PORT:-41337}:${SOURCELAB_LORE_PORT:-41337}"
-      - "${SOURCELAB_LORE_PORT:-41337}:${SOURCELAB_LORE_PORT:-41337}/udp"
     environment:
-      SOURCELAB_API_BIND: 0.0.0.0:8080
-      SOURCELAB_PUBLIC_URL: ${SOURCELAB_PUBLIC_URL}
-      SOURCELAB_DATABASE_URL: ${SOURCELAB_DATABASE_URL}
-      SOURCELAB_LORE_BIND_HOST: ${SOURCELAB_LORE_BIND_HOST:-127.0.0.1}
-      SOURCELAB_LORE_PORT: ${SOURCELAB_LORE_PORT:-41337}
-      SOURCELAB_LORE_INSECURE_DEVELOPMENT: ${SOURCELAB_LORE_INSECURE_DEVELOPMENT:-false}
-      RUST_LOG: ${RUST_LOG:-info}
+      SOURCELAB_PUBLIC_URL: ${SOURCELAB_PUBLIC_URL:-http://localhost:8080}
+      SOURCELAB_DATABASE_URL: "sqlite:///data/sourcelab.db?mode=rwc"
     volumes:
-      - sourcelab_data:/opt/sourcelab/.data
+      - sourcelab_data:/data
     healthcheck:
-      test: ["CMD", "sourcelab", "healthcheck"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/ready"]
       interval: 30s
       timeout: 5s
       retries: 5
