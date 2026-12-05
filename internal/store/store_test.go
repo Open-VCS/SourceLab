@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -286,7 +287,7 @@ func TestMigrateFreshAndIdempotent(t *testing.T) {
 	}
 	for version, appliedAt := range first {
 		if second[version] != appliedAt {
-			t.Errorf("second Migrate rewrote applied_at for %s: %d -> %d", version, appliedAt, second[version])
+			t.Errorf("second Migrate rewrote applied_at for %s: %v -> %v", version, appliedAt, second[version])
 		}
 	}
 }
@@ -506,18 +507,31 @@ func mustExec(t *testing.T, db *sql.DB, query string, args ...any) {
 	}
 }
 
-func readLedger(t *testing.T, db *sql.DB) map[string]int64 {
+// readLedger reads the shared seaql_migrations ledger in a dialect-neutral
+// way. SQLite stores applied_at as an integer epoch while PostgreSQL and
+// MySQL/MariaDB store it as a timestamp, and MySQL quotes identifiers with
+// backticks, so both the statement and the scan target adapt to the engine.
+func readLedger(t *testing.T, db *sql.DB) map[string]any {
 	t.Helper()
-	rows, err := db.Query(`SELECT "version", "applied_at" FROM "seaql_migrations"`)
+	dialect, _ := DialectOf(db)
+	query := fmt.Sprintf(
+		`SELECT %s, %s FROM %s`,
+		quoteIdent(dialect, "version"),
+		quoteIdent(dialect, "applied_at"),
+		quoteIdent(dialect, "seaql_migrations"),
+	)
+	rows, err := db.Query(query)
 	if err != nil {
 		t.Fatalf("read ledger: %v", err)
 	}
 	defer rows.Close()
 
-	ledger := make(map[string]int64)
+	ledger := make(map[string]any)
 	for rows.Next() {
-		var version string
-		var appliedAt int64
+		var (
+			version   string
+			appliedAt any
+		)
 		if err := rows.Scan(&version, &appliedAt); err != nil {
 			t.Fatalf("scan ledger: %v", err)
 		}
@@ -527,6 +541,31 @@ func readLedger(t *testing.T, db *sql.DB) map[string]int64 {
 		t.Fatalf("iterate ledger: %v", err)
 	}
 	return ledger
+}
+
+// columnIsNotNull reports whether a column rejects NULL on any supported
+// engine. SQLite needs PRAGMA while the server engines read information_schema.
+func columnIsNotNull(t *testing.T, db *sql.DB, dialect Dialect, table, column string) bool {
+	t.Helper()
+	if dialect == DialectSQLite {
+		return tableInfo(t, db, table)[column].notNull
+	}
+
+	var query string
+	switch dialect {
+	case DialectPostgres:
+		query = `SELECT is_nullable FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?`
+	case DialectMySQL:
+		query = `SELECT is_nullable FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?`
+	default:
+		t.Fatalf("columnIsNotNull: unsupported dialect %q", dialect)
+	}
+
+	var nullable string
+	if err := db.QueryRow(query, table, column).Scan(&nullable); err != nil {
+		t.Fatalf("inspect %s.%s nullability on %s: %v", table, column, dialect, err)
+	}
+	return strings.EqualFold(nullable, "NO")
 }
 
 func tableExistsForTest(t *testing.T, db *sql.DB, name string) bool {
@@ -634,21 +673,25 @@ func TestLiveEngineMatrix(t *testing.T) {
 			}
 			defer db.Close()
 
-			for attempt := 1; attempt <= 2; attempt++ {
-				if err := Migrate(ctx, db); err != nil {
-					t.Fatalf("Migrate attempt %d: %v", attempt, err)
-				}
+			dialect, ok := DialectOf(db)
+			if !ok {
+				t.Fatalf("DialectOf could not identify engine for %q", url)
+			}
+
+			if err := Migrate(ctx, db); err != nil {
+				t.Fatalf("first Migrate: %v", err)
 			}
 
 			ledger := readLedger(t, db)
 			if len(ledger) != len(migrations) {
 				t.Fatalf("ledger has %d rows, want %d", len(ledger), len(migrations))
 			}
-
-			dialect, ok := DialectOf(db)
-			if !ok {
-				t.Fatalf("DialectOf could not identify engine for %q", url)
+			for _, m := range migrations {
+				if _, ok := ledger[m.version]; !ok {
+					t.Errorf("ledger missing migration %s on %s", m.version, dialect)
+				}
 			}
+
 			for _, table := range applicationTables {
 				exists, err := tableExistsDB(ctx, db, dialect, table)
 				if err != nil {
@@ -659,19 +702,54 @@ func TestLiveEngineMatrix(t *testing.T) {
 				}
 			}
 
+			// The portable path must produce the final repositories shape, not
+			// only the tables: owner_id is NOT NULL in the completed schema.
+			if !columnIsNotNull(t, db, dialect, "repositories", "owner_id") {
+				t.Errorf("repositories.owner_id must be NOT NULL on %s", dialect)
+			}
+
 			username := "live-" + time.Now().UTC().Format("20060102150405.000000000")
-			mustExec(t, db,
-				`INSERT INTO "users" ("id", "username", "email", "password_hash", "created_at") VALUES (?, ?, ?, ?, ?)`,
-				username, username, username+"@example.com", "", formatLiveTime(time.Now()),
+			insert := fmt.Sprintf(
+				`INSERT INTO %s (%s, %s, %s, %s, %s) VALUES (?, ?, ?, ?, ?)`,
+				quoteIdent(dialect, "users"),
+				quoteIdent(dialect, "id"),
+				quoteIdent(dialect, "username"),
+				quoteIdent(dialect, "email"),
+				quoteIdent(dialect, "password_hash"),
+				quoteIdent(dialect, "created_at"),
+			)
+			mustExec(t, db, insert, username, username, username+"@example.com", "", formatLiveTime(time.Now()))
+
+			// A second Migrate must not rewrite the ledger or lose the row.
+			if err := Migrate(ctx, db); err != nil {
+				t.Fatalf("second Migrate: %v", err)
+			}
+			again := readLedger(t, db)
+			if len(again) != len(ledger) {
+				t.Fatalf("second Migrate changed ledger size: %d -> %d", len(ledger), len(again))
+			}
+			for version, appliedAt := range ledger {
+				if again[version] != appliedAt {
+					t.Errorf("second Migrate rewrote applied_at for %s on %s", version, dialect)
+				}
+			}
+
+			selectUser := fmt.Sprintf(
+				`SELECT %s FROM %s WHERE %s = ?`,
+				quoteIdent(dialect, "username"),
+				quoteIdent(dialect, "users"),
+				quoteIdent(dialect, "id"),
 			)
 			var got string
-			if err := db.QueryRowContext(ctx, `SELECT "username" FROM "users" WHERE "id" = ?`, username).Scan(&got); err != nil {
-				t.Fatalf("read back inserted user: %v", err)
+			if err := db.QueryRowContext(ctx, selectUser, username).Scan(&got); err != nil {
+				t.Fatalf("read back inserted user after re-migrate: %v", err)
 			}
 			if got != username {
 				t.Errorf("username = %q, want %q", got, username)
 			}
-			if _, err := db.ExecContext(ctx, `DELETE FROM "users" WHERE "id" = ?`, username); err != nil {
+
+			remove := fmt.Sprintf(`DELETE FROM %s WHERE %s = ?`, quoteIdent(dialect, "users"), quoteIdent(dialect, "id"))
+			if _, err := db.ExecContext(ctx, remove, username); err != nil {
 				t.Fatalf("cleanup inserted user: %v", err)
 			}
 		})
