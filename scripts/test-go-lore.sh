@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the Go integration tests against the official Lore CLI pinned by
-# internal/loreserver.DefaultExpectedVersion.
+# config/lore.version.
 #
 # Usage:
 #   scripts/test-go-lore.sh [path-to-lore]

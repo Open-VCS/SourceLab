@@ -13,6 +13,7 @@ WORKDIR /src
 ENV CGO_ENABLED=0
 COPY go.mod go.sum ./
 RUN go mod download
+COPY config ./config
 COPY cmd ./cmd
 COPY internal ./internal
 ARG TARGETARCH=amd64
@@ -28,26 +29,29 @@ COPY apps/web/svelte.config.js apps/web/vite.config.ts apps/web/tsconfig.json ./
 COPY apps/web/src ./src
 RUN npm run build
 
-# ---- Official Lore CLI and server v0.15.0 --------------------------------
-# Downloaded from EpicGames/lore and pinned by the SHA-256 digest of each
-# GitHub release asset for every supported target architecture.
+# ---- Official Lore CLI and server ----------------------------------------
+# Version pinned in config/lore.version; downloaded from EpicGames/lore and
+# verified by the SHA-256 digest of each GitHub release asset for every
+# supported target architecture.
 FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS lore-bin
 ARG TARGETARCH=amd64
+COPY config/lore.version /tmp/lore.version
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl tar \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eux; \
+    version="$(tr -d '[:space:]' < /tmp/lore.version)"; \
     case "${TARGETARCH}" in \
         amd64) \
-            cli_asset="lore-v0.15.0-x86_64-unknown-linux-gnu.tar.gz"; \
+            cli_asset="lore-v${version}-x86_64-unknown-linux-gnu.tar.gz"; \
             cli_digest="5da5feb601b350b22e70cd3a97f5da27f70528817f363d83b2583386b2904d20"; \
-            server_asset="loreserver-v0.15.0-x86_64-unknown-linux-gnu.tar.gz"; \
+            server_asset="loreserver-v${version}-x86_64-unknown-linux-gnu.tar.gz"; \
             server_digest="99e5ea68c9b555ab847d77e678faf3e9b4a57415f33547b3fa87393a0ae525ce"; \
             ;; \
         arm64) \
-            cli_asset="lore-v0.15.0-aarch64-unknown-linux-gnu.tar.gz"; \
+            cli_asset="lore-v${version}-aarch64-unknown-linux-gnu.tar.gz"; \
             cli_digest="8b5bce73462951e9648fc10f22a2de874ba0ec4cce6ef70d92ca7c9696ac7644"; \
-            server_asset="loreserver-v0.15.0-aarch64-unknown-linux-gnu.tar.gz"; \
+            server_asset="loreserver-v${version}-aarch64-unknown-linux-gnu.tar.gz"; \
             server_digest="d7220026bdc10df26e7bfa4fced60fb566913114b46d4da595d5f4ce6c3aabc4"; \
             ;; \
         *) \
@@ -56,12 +60,12 @@ RUN set -eux; \
             ;; \
     esac; \
     curl -fsSLo /tmp/lore.tar.gz \
-        "https://github.com/EpicGames/lore/releases/download/v0.15.0/${cli_asset}"; \
+        "https://github.com/EpicGames/lore/releases/download/v${version}/${cli_asset}"; \
     echo "${cli_digest}  /tmp/lore.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/lore.tar.gz -C /tmp ./lore; \
     install -D -m 0755 /tmp/lore /out/lore; \
     curl -fsSLo /tmp/loreserver.tar.gz \
-        "https://github.com/EpicGames/lore/releases/download/v0.15.0/${server_asset}"; \
+        "https://github.com/EpicGames/lore/releases/download/v${version}/${server_asset}"; \
     echo "${server_digest}  /tmp/loreserver.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/loreserver.tar.gz -C /tmp ./loreserver; \
     install -D -m 0755 /tmp/loreserver /out/loreserver
@@ -85,7 +89,6 @@ COPY --from=lore-bin /out/loreserver /usr/local/bin/loreserver
 ENV SOURCELAB_GO_ADDR=0.0.0.0:8080 \
     SOURCELAB_LORE_BIN=/usr/local/bin/lore \
     SOURCELAB_LORE_SERVER_BINARY=/usr/local/bin/loreserver \
-    SOURCELAB_LORE_EXPECTED_VERSION=0.15.0 \
     SOURCELAB_DATABASE_URL="sqlite:///data/sourcelab.db?mode=rwc" \
     SOURCELAB_LORE_REPO_ROOT=/data/repos \
     SOURCELAB_LORE_DATA_ROOT=/data/lore \

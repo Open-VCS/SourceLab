@@ -23,6 +23,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/config"
 )
 
 const (
@@ -35,11 +37,11 @@ const (
 	// DefaultEnvironment selects the generated Lore environment overlay.
 	DefaultEnvironment = "sourcelab"
 
-	// DefaultExpectedVersion pins the official release SourceLab is built against.
-	DefaultExpectedVersion = "0.15.0"
-
 	defaultBindHost = "127.0.0.1"
 )
+
+// DefaultExpectedVersion pins the official release SourceLab is built against.
+var DefaultExpectedVersion = config.LoreVersion()
 
 var (
 	// ErrAlreadyRunning is returned when Start is called on a live supervisor.

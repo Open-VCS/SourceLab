@@ -35,7 +35,7 @@ func testConfig(t *testing.T) Config {
 		BindHost:               "127.0.0.1",
 		PublicPort:             freeTCPPort(t),
 		HealthPort:             freeTCPPort(t),
-		ExpectedVersion:        "0.15.0",
+		ExpectedVersion:        DefaultExpectedVersion,
 		ConnectionCloseTimeout: 5 * time.Second,
 		RuntimeShutdownTimeout: 25 * time.Second,
 		StartTimeout:           30 * time.Second,
@@ -66,7 +66,7 @@ func TestOfficialLoreserverLifecycle(t *testing.T) {
 		t.Fatalf("ready: %v\n%s", err, strings.Join(s.Logs(40), "\n"))
 	}
 	status := s.Status()
-	if status.State != StateReady || status.Version != "0.15.0" || status.PID <= 0 {
+	if status.State != StateReady || status.Version != DefaultExpectedVersion || status.PID <= 0 {
 		t.Fatalf("status = %+v", status)
 	}
 	if s.ShutdownTimeout() <= 30*time.Second {

@@ -126,7 +126,7 @@ Do not expose physical paths or sensitive internal diagnostics to users.
 
 ## Compatibility
 
-SourceLab records and reports the active Lore version. `SOURCELAB_LORE_EXPECTED_VERSION` defaults to `0.15.0`; startup and readiness checks reject an incompatible version rather than failing during repository requests.
+SourceLab records and reports the active Lore version. `SOURCELAB_LORE_EXPECTED_VERSION` defaults to the version pinned in `config/lore.version`; startup and readiness checks reject an incompatible version rather than failing during repository requests.
 
 Backups should record both SourceLab and Lore versions.
 

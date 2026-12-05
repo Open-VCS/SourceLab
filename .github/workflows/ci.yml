@@ -93,7 +93,7 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # The release version comes from internal/loreserver.DefaultExpectedVersion.
+      # The release version comes from config/lore.version via scripts/lore-version.sh.
       # The digests pin that release's assets and must change with the version.
       # The runner is x86_64, so only the x86_64 assets are required.
       - name: Resolve official Lore version

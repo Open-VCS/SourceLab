@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/loreserver"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -337,7 +338,7 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
 	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(publicPort))
 	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(healthPort))
-	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", "0.15.0")
+	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", loreserver.DefaultExpectedVersion)
 	t.Setenv("SOURCELAB_LORE_AUTH_ISSUER", "")
 	t.Setenv("SOURCELAB_LORE_AUTH_URL", "")
 	t.Setenv("SOURCELAB_LORE_AUTH_JWKS_URL", "")
@@ -411,7 +412,7 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 		t.Fatalf("readiness = %s", body)
 	}
 	if readiness.Components[1].Name != "lore" || readiness.Components[1].Status != "ready" ||
-		!strings.Contains(readiness.Components[1].Message, "version=0.15.0") {
+		!strings.Contains(readiness.Components[1].Message, "version="+loreserver.DefaultExpectedVersion) {
 		t.Fatalf("lore component = %+v", readiness.Components[1])
 	}
 
@@ -466,7 +467,7 @@ func TestOfficialServeUnexpectedChildExit(t *testing.T) {
 	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
 	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(freePort(t)))
 	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(freePort(t)))
-	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", "0.15.0")
+	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", loreserver.DefaultExpectedVersion)
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -642,7 +643,7 @@ func TestOfficialNativeManagedTokenClonePushAndDeniedAccess(t *testing.T) {
 	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
 	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(lorePort))
 	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(healthPort))
-	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", "0.15.0")
+	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", loreserver.DefaultExpectedVersion)
 	t.Setenv("SOURCELAB_LORE_JWT_SECRET", legacySecret)
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -839,7 +840,7 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
 	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(lorePort))
 	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(healthPort))
-	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", "0.15.0")
+	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", loreserver.DefaultExpectedVersion)
 	t.Setenv("SOURCELAB_LORE_JWT_SECRET", legacySecret)
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -998,7 +999,7 @@ func TestOfficialRevocationDeniedOnNextSession(t *testing.T) {
 	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
 	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(lorePort))
 	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(healthPort))
-	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", "0.15.0")
+	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", loreserver.DefaultExpectedVersion)
 	t.Setenv("SOURCELAB_LORE_JWT_SECRET", legacySecret)
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
