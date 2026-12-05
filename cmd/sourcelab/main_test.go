@@ -5,12 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/store"
@@ -307,4 +312,135 @@ func TestReadyAndDiagnosticsShapeWithOfficialLore(t *testing.T) {
 	if !strings.Contains(diagnostics.LoreIntegration.Message, "Lore CLI available") {
 		t.Errorf("lore message = %q", diagnostics.LoreIntegration.Message)
 	}
+}
+
+func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
+	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
+	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
+	if loreServer == "" || loreCLI == "" {
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+	}
+
+	root := t.TempDir()
+	publicPort := freePort(t)
+	healthPort := freePort(t)
+	t.Setenv("SOURCELAB_LORE_SERVER_BINARY", loreServer)
+	t.Setenv("SOURCELAB_LORE_DATA_ROOT", filepath.Join(root, "lore"))
+	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
+	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(publicPort))
+	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(healthPort))
+	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", "0.15.0")
+	t.Setenv("SOURCELAB_LORE_AUTH_ISSUER", "")
+	t.Setenv("SOURCELAB_LORE_AUTH_URL", "")
+	t.Setenv("SOURCELAB_LORE_AUTH_JWKS_URL", "")
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadConfig()
+	cfg.loreBinary = loreCLI
+	cfg.databaseURL = "sqlite://" + filepath.Join(root, "sourcelab.db")
+	cfg.bindAddress = listener.Addr().String()
+	cfg.publicURL = "http://" + listener.Addr().String()
+	cfg.loreAudience = []string{"lore"}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var waitOnce sync.Once
+	var serveErr error
+	result := make(chan error, 1)
+	go func() {
+		result <- serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: io.Discard, listener: listener})
+	}()
+	waitServe := func() error {
+		cancel()
+		waitOnce.Do(func() {
+			select {
+			case serveErr = <-result:
+			case <-time.After(60 * time.Second):
+				serveErr = errors.New("serve did not stop within 60s")
+			}
+		})
+		return serveErr
+	}
+	t.Cleanup(func() {
+		if err := waitServe(); err != nil {
+			t.Errorf("serve cleanup: %v", err)
+		}
+	})
+
+	baseURL := "http://" + listener.Addr().String()
+	deadline := time.Now().Add(60 * time.Second)
+	var body string
+	for {
+		response, err := http.Get(baseURL + "/ready")
+		if err == nil {
+			data, _ := io.ReadAll(response.Body)
+			_ = response.Body.Close()
+			body = string(data)
+			if response.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("readiness never became healthy: %s", body)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	var readiness struct {
+		Status     string `json:"status"`
+		Components []struct {
+			Name    string `json:"name"`
+			Status  string `json:"status"`
+			Message string `json:"message"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal([]byte(body), &readiness); err != nil {
+		t.Fatal(err)
+	}
+	if readiness.Status != "healthy" || len(readiness.Components) != 2 {
+		t.Fatalf("readiness = %s", body)
+	}
+	if readiness.Components[1].Name != "lore" || readiness.Components[1].Status != "ready" ||
+		!strings.Contains(readiness.Components[1].Message, "version=0.15.0") {
+		t.Fatalf("lore component = %+v", readiness.Components[1])
+	}
+
+	jwks, err := http.Get(baseURL + "/.well-known/jwks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwksBody, _ := io.ReadAll(jwks.Body)
+	_ = jwks.Body.Close()
+	if jwks.StatusCode != http.StatusOK || !strings.Contains(string(jwksBody), `"kty":"RSA"`) {
+		t.Fatalf("JWKS status=%d body=%s", jwks.StatusCode, jwksBody)
+	}
+
+	// No unauthenticated fallback: a tokenless RPC to a partition-scoped
+	// service must be refused. Without [server.auth] Lore would reach the
+	// handler and answer InvalidArgument instead.
+	status, message, err := callLoreRPC(context.Background(), fmt.Sprintf("127.0.0.1:%d", publicPort), "/urc.rpc.StorageService/GetObject", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status == 3 {
+		t.Fatalf("Lore accepted a tokenless RPC (status %d %s); auth is not enforced", status, message)
+	}
+	if status != 7 && status != 16 {
+		t.Fatalf("tokenless RPC status = %d %s, want PermissionDenied/Unauthenticated", status, message)
+	}
+
+	if err := waitServe(); err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	return listener.Addr().(*net.TCPAddr).Port
 }
