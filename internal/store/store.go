@@ -1,10 +1,9 @@
 // Package store owns the database persistence boundary for the Go rewrite.
 //
 // SQLite, PostgreSQL, MySQL, and MariaDB are reached through GORM dialects.
-// SQLite is the default and keeps the single-writer pragmas used by the
-// original service. PostgreSQL and the MySQL/MariaDB family accept the same URL
-// spellings as the Rust/sqlx implementation and share the legacy
-// `seaql_migrations` ledger.
+// SQLite is the default and keeps single-writer pragmas. PostgreSQL and the
+// MySQL/MariaDB family accept URL-style DSNs and build their schema from the
+// same GORM models as SQLite.
 //
 // Other packages are still being moved to GORM incrementally, so Open keeps
 // returning the underlying *sql.DB of the GORM connection. Queries written by
