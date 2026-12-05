@@ -1,0 +1,435 @@
+// Package loreserver supervises the unmodified upstream Lore server executable.
+//
+// SourceLab ships as one deployable application but does not fork Lore. This
+// package owns the child process boundary: it generates a managed Lore
+// configuration, starts the stock `loreserver` binary, waits for the official
+// HTTP health endpoint, forwards and retains logs, reports unexpected exits,
+// and performs a coordinated graceful shutdown.
+//
+// The package deliberately does not implement SourceLab authentication or
+// authorization. Callers that expose Lore beyond loopback must supply an
+// explicit AuthConfig; Start refuses a public configuration without one.
+package loreserver
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	// DefaultBinary is the stock upstream executable name resolved through PATH.
+	DefaultBinary = "loreserver"
+	// DefaultPort is the upstream gRPC/TCP and QUIC/UDP port.
+	DefaultPort = 41337
+	// DefaultHealthPort is the upstream HTTP health port.
+	DefaultHealthPort = 41339
+	// DefaultEnvironment selects the generated Lore environment overlay.
+	DefaultEnvironment = "sourcelab"
+
+	// DefaultExpectedVersion pins the official release SourceLab is built against.
+	DefaultExpectedVersion = "0.15.0"
+
+	defaultBindHost = "127.0.0.1"
+)
+
+var (
+	// ErrAlreadyRunning is returned when Start is called on a live supervisor.
+	ErrAlreadyRunning = errors.New("loreserver: already running")
+	// ErrNotRunning is returned when an operation needs a live child process.
+	ErrNotRunning = errors.New("loreserver: not running")
+	// ErrPublicAuthRequired is returned when a public endpoint is requested
+	// without explicit authentication and per-repository authorization.
+	ErrPublicAuthRequired = errors.New("loreserver: public endpoints require explicit auth configuration")
+	// ErrInsecureIdentity is returned when unsigned identity trust is requested.
+	ErrInsecureIdentity = errors.New("loreserver: trust_unsigned_identity is not permitted")
+	// ErrShutdownTimeout is returned when the child required a forced kill.
+	ErrShutdownTimeout = errors.New("loreserver: graceful shutdown timed out")
+)
+
+// OIDCConfig advertises an OIDC provider to native Lore clients.
+type OIDCConfig struct {
+	ClientID                string
+	Scopes                  []string
+	ClientCredentialsScopes []string
+	Preferred               bool
+	ResourceTemplate        string
+	ScopeTemplate           string
+}
+
+// AuthConfig maps the upstream [server.auth] surface SourceLab needs. SourceLab
+// remains the issuer and permission authority; this package only renders the
+// configuration that makes the stock Lore server verify those decisions.
+type AuthConfig struct {
+	// Issuer is the JWT `iss` value Lore accepts. Required.
+	Issuer string
+	// Audience is the JWT `aud` value Lore accepts. Required.
+	Audience []string
+	// JWKSEndpoint overrides OIDC discovery for the signing keys.
+	JWKSEndpoint string
+	// JWTType pins the JWT `typ` header, for example "at+jwt".
+	JWTType string
+	// AuthURL is Lore's UrcAuthApi endpoint when authorization is delegated.
+	AuthURL string
+	// UserURL is Lore's user directory endpoint.
+	UserURL string
+	// ResourceClaim selects per-repository JWT grants (ResourceGrantsAuthorizer).
+	ResourceClaim string
+	// PermissionClaim is the claim carrying allowed actions.
+	PermissionClaim string
+	// ResourceIDClaim and ResourceIDTemplate describe per-resource entries.
+	ResourceIDClaim      string
+	ResourceIDTemplate   string
+	ResourceWildcard     string
+	BaselineAccess       string
+	RepositoryCatalog    string
+	RepositoryCatalogURL string
+	// ImplicitActions, when non-nil, is rendered explicitly. Leave nil to use
+	// the upstream default unless a per-repository authorizer is selected.
+	ImplicitActions []string
+	// OIDC advertises the interactive/client-credentials login flow.
+	OIDC *OIDCConfig
+}
+
+// Configured reports whether any authentication setting was supplied.
+func (a AuthConfig) Configured() bool {
+	return strings.TrimSpace(a.Issuer) != "" ||
+		len(a.Audience) > 0 ||
+		strings.TrimSpace(a.JWKSEndpoint) != "" ||
+		strings.TrimSpace(a.AuthURL) != "" ||
+		strings.TrimSpace(a.ResourceClaim) != "" ||
+		a.OIDC != nil
+}
+
+func (a AuthConfig) validate() error {
+	if !a.Configured() {
+		return ErrPublicAuthRequired
+	}
+	a.Issuer = strings.TrimSpace(a.Issuer)
+	if a.Issuer == "" {
+		return fmt.Errorf("%w: jwt_issuer is required", ErrPublicAuthRequired)
+	}
+	if len(a.Audience) == 0 {
+		return fmt.Errorf("%w: jwt_audience is required", ErrPublicAuthRequired)
+	}
+	for _, audience := range a.Audience {
+		if strings.TrimSpace(audience) == "" {
+			return fmt.Errorf("%w: jwt_audience entries must not be empty", ErrPublicAuthRequired)
+		}
+	}
+	if strings.TrimSpace(a.JWKSEndpoint) == "" {
+		parsed, err := url.Parse(a.Issuer)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return fmt.Errorf("%w: jwt_issuer must be an http(s) URL when no JWKS endpoint is set", ErrPublicAuthRequired)
+		}
+	}
+	if a.OIDC != nil && strings.TrimSpace(a.OIDC.ClientID) == "" {
+		return fmt.Errorf("%w: OIDC client_id is required when OIDC is enabled", ErrPublicAuthRequired)
+	}
+	if a.ResourceClaim != "" {
+		if a.OIDC == nil {
+			return fmt.Errorf("%w: per-repository JWT grants require OIDC advertisement", ErrPublicAuthRequired)
+		}
+		if a.OIDC.ResourceTemplate != "" && a.OIDC.ScopeTemplate != "" {
+			return fmt.Errorf("%w: OIDC resource_template and scope_template are mutually exclusive", ErrPublicAuthRequired)
+		}
+		if a.OIDC.ResourceTemplate == "" && a.OIDC.ScopeTemplate == "" {
+			return fmt.Errorf("%w: per-repository JWT grants require an OIDC resource or scope template", ErrPublicAuthRequired)
+		}
+	}
+	if a.AuthURL != "" && a.OIDC == nil {
+		// auth_url alone is enough for clients to log in, but Lore requires a
+		// server auth table either way, which validate already enforces.
+		return nil
+	}
+	if a.ResourceClaim == "" && a.AuthURL == "" && a.OIDC == nil {
+		return fmt.Errorf("%w: a login path (auth_url or OIDC) is required", ErrPublicAuthRequired)
+	}
+	return nil
+}
+
+func (a AuthConfig) perRepository() bool {
+	return strings.TrimSpace(a.ResourceClaim) != "" || strings.TrimSpace(a.AuthURL) != ""
+}
+
+// Config is the complete supervisor configuration. Zero values select the
+// documented defaults; use ConfigFromEnv to apply SourceLab environment names.
+type Config struct {
+	// Binary is the path or PATH-resolved name of the stock loreserver.
+	Binary string
+	// DataRoot is the persistent directory for generated config and stores.
+	DataRoot string
+	// Environment selects the generated TOML overlay name.
+	Environment string
+	// BindHost is the address all public Lore listeners bind. Defaults to
+	// loopback; non-loopback values require Auth.
+	BindHost string
+	// PublicPort is the TCP gRPC and UDP QUIC port.
+	PublicPort uint16
+	// HealthPort is the TCP HTTP health port.
+	HealthPort uint16
+	// AllowUnscopedPublicGrants explicitly opts out of the per-repository
+	// authorization requirement. It is intended only for tests/migration.
+	AllowUnscopedPublicGrants bool
+	// Auth makes Lore verify SourceLab-issued tokens.
+	Auth AuthConfig
+
+	// ExpectedVersion rejects a stock binary whose reported version differs.
+	// Empty disables the exact check; the binary is still required to answer.
+	ExpectedVersion string
+	// ConnectionCloseTimeout maps to server.connection_close_timeout_seconds.
+	ConnectionCloseTimeout time.Duration
+	// RuntimeShutdownTimeout maps to server.runtime_shutdown_timeout_seconds.
+	RuntimeShutdownTimeout time.Duration
+	// StartTimeout bounds startup plus the first successful readiness check.
+	StartTimeout time.Duration
+	// StopGrace overrides the coordinated shutdown budget. Zero derives it
+	// from the two upstream shutdown timeouts plus a margin (35s by default).
+	StopGrace time.Duration
+	// LogWriter receives forwarded child output. Defaults to os.Stderr.
+	LogWriter io.Writer
+	// LogPrefix prefixes each forwarded line. Defaults to "lore: ".
+	LogPrefix string
+	// ReadinessProbe adds an authenticated check after the official HTTP
+	// health endpoint passes. It is required when any listener is public:
+	// unauthenticated health alone does not prove native clients can operate.
+	ReadinessProbe ReadinessProbe
+	// ProbeTimeout bounds one authenticated readiness probe. Defaults to 5s.
+	ProbeTimeout time.Duration
+
+	// RefreshInterval is how often WaitReady polls the health endpoint.
+	RefreshInterval time.Duration
+}
+
+func (c Config) normalized() (Config, error) {
+	if strings.TrimSpace(c.Binary) == "" {
+		c.Binary = DefaultBinary
+	}
+	if strings.TrimSpace(c.Environment) == "" {
+		c.Environment = DefaultEnvironment
+	}
+	if !validEnvironment.MatchString(c.Environment) {
+		return Config{}, fmt.Errorf("loreserver: invalid environment name %q", c.Environment)
+	}
+	if strings.TrimSpace(c.BindHost) == "" {
+		c.BindHost = defaultBindHost
+	}
+	if c.PublicPort == 0 {
+		c.PublicPort = DefaultPort
+	}
+	if c.HealthPort == 0 {
+		c.HealthPort = DefaultHealthPort
+	}
+	if c.DataRoot == "" {
+		c.DataRoot = filepath.Join(".data", "lore")
+	}
+	dataRoot, err := filepath.Abs(c.DataRoot)
+	if err != nil {
+		return Config{}, fmt.Errorf("loreserver: resolve data root: %w", err)
+	}
+	c.DataRoot = dataRoot
+	if c.ConnectionCloseTimeout <= 0 {
+		c.ConnectionCloseTimeout = 5 * time.Second
+	}
+	if c.RuntimeShutdownTimeout <= 0 {
+		c.RuntimeShutdownTimeout = 25 * time.Second
+	}
+	if c.StartTimeout <= 0 {
+		c.StartTimeout = 30 * time.Second
+	}
+	if c.RefreshInterval <= 0 {
+		c.RefreshInterval = 200 * time.Millisecond
+	}
+	if c.ProbeTimeout <= 0 {
+		c.ProbeTimeout = 5 * time.Second
+	}
+	if c.StopGrace <= 0 {
+		c.StopGrace = c.ConnectionCloseTimeout + c.RuntimeShutdownTimeout + 5*time.Second
+	}
+	if c.LogWriter == nil {
+		c.LogWriter = os.Stderr
+	}
+	if c.LogPrefix == "" {
+		c.LogPrefix = "lore: "
+	}
+	if c.ExpectedVersion == "" {
+		c.ExpectedVersion = DefaultExpectedVersion
+	}
+
+	if c.Auth.Configured() {
+		if err := c.Auth.validate(); err != nil {
+			return Config{}, err
+		}
+	}
+	if c.Public() {
+		if !c.Auth.Configured() {
+			return Config{}, ErrPublicAuthRequired
+		}
+		if !c.Auth.perRepository() && !c.AllowUnscopedPublicGrants {
+			return Config{}, fmt.Errorf("%w: configure ResourceClaim or AuthURL for per-repository authorization", ErrPublicAuthRequired)
+		}
+		if c.Auth.ImplicitActions != nil && len(c.Auth.ImplicitActions) != 0 && c.Auth.perRepository() {
+			return Config{}, fmt.Errorf("%w: implicit_actions cannot be set with per-repository authorization", ErrPublicAuthRequired)
+		}
+		if c.ReadinessProbe == nil {
+			return Config{}, fmt.Errorf("%w: set ReadinessProbe to prove authenticated native-client access", ErrPublicAuthRequired)
+		}
+	}
+	return c, nil
+}
+
+// Public reports whether any Lore listener binds beyond loopback.
+func (c Config) Public() bool {
+	host := strings.TrimSpace(c.BindHost)
+	if host == "" || host == "0.0.0.0" || host == "::" || host == "[::]" {
+		return true
+	}
+	if strings.EqualFold(host, "localhost") {
+		return false
+	}
+	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
+		return !ip.IsLoopback()
+	}
+	// A non-literal hostname is treated as externally reachable.
+	return true
+}
+
+// ClientHost is the address another process on this machine should dial.
+func (c Config) ClientHost() string {
+	switch strings.TrimSpace(c.BindHost) {
+	case "", "0.0.0.0":
+		return "127.0.0.1"
+	case "::", "[::]":
+		return "::1"
+	default:
+		return strings.Trim(strings.TrimSpace(c.BindHost), "[]")
+	}
+}
+
+// GRPCAddress returns host:port for the public gRPC listener.
+func (c Config) GRPCAddress() string {
+	return net.JoinHostPort(c.ClientHost(), strconv.Itoa(int(c.PublicPort)))
+}
+
+// QUICAddress returns host:port for the public QUIC listener.
+func (c Config) QUICAddress() string {
+	return net.JoinHostPort(c.ClientHost(), strconv.Itoa(int(c.PublicPort)))
+}
+
+// HealthURL is the official upstream health endpoint used for readiness.
+func (c Config) HealthURL() string {
+	return "http://" + net.JoinHostPort(c.ClientHost(), strconv.Itoa(int(c.HealthPort))) + "/health_check"
+}
+
+var validEnvironment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// ConfigFromEnv builds a Config from SourceLab's documented environment names.
+// Legacy names from the Rust baseline are honoured where they still make sense.
+func ConfigFromEnv() Config {
+	audience := splitList(firstEnv("", "SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"))
+	cfg := Config{
+		Binary: firstEnv(DefaultBinary,
+			"SOURCELAB_LORE_SERVER_BINARY",
+			"SOURCELAB_LORE_SERVER_BIN",
+		),
+		DataRoot: firstEnv(filepath.Join(".data", "lore"),
+			"SOURCELAB_LORE_DATA_ROOT",
+			"SOURCELAB_LORE_SERVER_DATA_ROOT",
+		),
+		Environment:     firstEnv(DefaultEnvironment, "SOURCELAB_LORE_ENV"),
+		BindHost:        firstEnv(defaultBindHost, "SOURCELAB_LORE_BIND_HOST"),
+		PublicPort:      uint16(envInt(DefaultPort, "SOURCELAB_LORE_PORT")),
+		HealthPort:      uint16(envInt(DefaultHealthPort, "SOURCELAB_LORE_HEALTH_PORT")),
+		ExpectedVersion: firstEnv(DefaultExpectedVersion, "SOURCELAB_LORE_EXPECTED_VERSION"),
+		Auth: AuthConfig{
+			Issuer: firstEnv("",
+				"SOURCELAB_LORE_AUTH_ISSUER",
+				"SOURCELAB_LORE_JWT_ISSUER",
+			),
+			Audience:             audience,
+			JWKSEndpoint:         firstEnv("", "SOURCELAB_LORE_AUTH_JWKS_URL", "SOURCELAB_LORE_JWKS_URL"),
+			JWTType:              firstEnv("", "SOURCELAB_LORE_AUTH_JWT_TYPE"),
+			AuthURL:              firstEnv("", "SOURCELAB_LORE_AUTH_URL"),
+			UserURL:              firstEnv("", "SOURCELAB_LORE_USER_URL"),
+			ResourceClaim:        firstEnv("", "SOURCELAB_LORE_AUTH_RESOURCE_CLAIM"),
+			PermissionClaim:      firstEnv("", "SOURCELAB_LORE_AUTH_PERMISSION_CLAIM"),
+			ResourceIDClaim:      firstEnv("", "SOURCELAB_LORE_AUTH_RESOURCE_ID_CLAIM"),
+			ResourceIDTemplate:   firstEnv("", "SOURCELAB_LORE_AUTH_RESOURCE_ID_TEMPLATE"),
+			ResourceWildcard:     firstEnv("", "SOURCELAB_LORE_AUTH_RESOURCE_WILDCARD"),
+			BaselineAccess:       firstEnv("", "SOURCELAB_LORE_AUTH_BASELINE_ACCESS"),
+			RepositoryCatalog:    firstEnv("", "SOURCELAB_LORE_AUTH_REPOSITORY_CATALOG"),
+			RepositoryCatalogURL: firstEnv("", "SOURCELAB_LORE_AUTH_REPOSITORY_CATALOG_URL"),
+		},
+		AllowUnscopedPublicGrants: envBool("SOURCELAB_LORE_ALLOW_UNSCOPED_PUBLIC_GRANTS"),
+	}
+	if raw := os.Getenv("SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID"); raw != "" {
+		cfg.Auth.OIDC = &OIDCConfig{
+			ClientID:                raw,
+			Scopes:                  splitList(os.Getenv("SOURCELAB_LORE_AUTH_OIDC_SCOPES")),
+			ClientCredentialsScopes: splitList(os.Getenv("SOURCELAB_LORE_AUTH_OIDC_CLIENT_CREDENTIALS_SCOPES")),
+			Preferred:               envBool("SOURCELAB_LORE_AUTH_OIDC_PREFERRED"),
+			ResourceTemplate:        os.Getenv("SOURCELAB_LORE_AUTH_OIDC_RESOURCE_TEMPLATE"),
+			ScopeTemplate:           os.Getenv("SOURCELAB_LORE_AUTH_OIDC_SCOPE_TEMPLATE"),
+		}
+	}
+	if raw := os.Getenv("SOURCELAB_LORE_AUTH_IMPLICIT_ACTIONS"); raw != "" {
+		cfg.Auth.ImplicitActions = splitList(raw)
+	}
+	if raw := os.Getenv("SOURCELAB_LORE_SHUTDOWN_GRACE_SECONDS"); raw != "" {
+		if seconds, err := strconv.Atoi(raw); err == nil && seconds > 0 {
+			cfg.StopGrace = time.Duration(seconds) * time.Second
+		}
+	}
+	return cfg
+}
+
+func firstEnv(fallback string, names ...string) string {
+	for _, name := range names {
+		if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+			return value
+		}
+	}
+	return fallback
+}
+
+func envInt(fallback int, name string) int {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value <= 0 || value > 65535 {
+		return fallback
+	}
+	return value
+}
+
+func envBool(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func splitList(value string) []string {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	var items []string
+	for _, item := range strings.Split(value, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	return items
+}

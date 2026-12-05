@@ -37,6 +37,14 @@ func errCSRF() *Error {
 	return newError(http.StatusForbidden, "permission denied: CSRF token validation failed")
 }
 
+func errInvalidOperation(message string) *Error {
+	return newError(http.StatusUnprocessableEntity, "invalid operation: "+message)
+}
+
+func errNotFound(message string) *Error {
+	return newError(http.StatusNotFound, "not found: "+message)
+}
+
 func errOrigin(message string) *Error {
 	return newError(http.StatusForbidden, "permission denied: "+message)
 }

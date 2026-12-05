@@ -1,0 +1,83 @@
+package loreauth
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+)
+
+const (
+	// JWKSPath is the path official Lore fetches for [server.auth.jwk].endpoint.
+	JWKSPath = "/.well-known/jwks.json"
+	// DiscoveryPath is the OIDC discovery document a `jwt_issuer` URL points at.
+	DiscoveryPath = "/.well-known/openid-configuration"
+)
+
+// ServeJWKS serves the public signing key set. The doc is cacheable; key
+// rotation under the same kid is handled by Lore's unknown-key refresh rather
+// than by disabling caches.
+func (s *Service) ServeJWKS(w http.ResponseWriter, _ *http.Request) {
+	body, err := json.Marshal(s.signer.JWKS())
+	if err != nil {
+		http.Error(w, "could not encode JWKS", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
+}
+
+// ServeDiscovery serves the OIDC discovery document so `jwt_issuer` may be an
+// issuer URL. Deployments that configure [server.auth.jwk].endpoint directly do
+// not need this document.
+func (s *Service) ServeDiscovery(w http.ResponseWriter, r *http.Request) {
+	issuer := strings.TrimRight(s.issuerURL(r), "/")
+	document := map[string]any{
+		"issuer":                                issuer,
+		"jwks_uri":                              issuer + JWKSPath,
+		"response_types_supported":              []string{"id_token"},
+		"subject_types_supported":               []string{"public"},
+		"id_token_signing_alg_values_supported": []string{AlgorithmRS256},
+	}
+	body, err := json.Marshal(document)
+	if err != nil {
+		http.Error(w, "could not encode discovery document", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
+}
+
+func (s *Service) issuerURL(r *http.Request) string {
+	if s.publicURL != "" {
+		return s.publicURL
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	host := r.Host
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	return scheme + "://" + host
+}
+
+// NewHTTPServer returns a server that speaks HTTP/1 and unencrypted HTTP/2 on
+// the same listener. Official Lore connects to a loopback `http://` auth_url
+// with h2c, so this is the listener shape the daemon must use.
+func NewHTTPServer(addr string, handler http.Handler) *http.Server {
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		Protocols:         protocols,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+}
