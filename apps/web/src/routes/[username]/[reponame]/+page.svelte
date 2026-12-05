@@ -31,7 +31,7 @@ let repository = $state<{
   created_at: string;
 } | null>(null);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-let history = $state<HistoryEntry[]>([]);
+let latestCommit = $state<HistoryEntry | null>(null);
 let historyTotal = $state(0);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let readme = $state<string | null>(null);
@@ -51,6 +51,7 @@ $effect(() => {
   loading = true;
   error = null;
   contentWarning = null;
+  latestCommit = null;
   historyTotal = 0;
 
   // Fetch repository metadata by owner and slug
@@ -61,10 +62,10 @@ $effect(() => {
 
       const repoId = data.id;
 
-      // Load page-level history and README in parallel; the browser owns its tree state.
+      // Load the latest commit and README in parallel; the browser owns its tree state.
       const [historyResult, readmeResult] = await Promise.allSettled([
-        fetchHistory(repoId, 10).then((r) => {
-          history = r.entries;
+        fetchHistory(repoId, 1).then((r) => {
+          latestCommit = r.entries[0] ?? null;
           historyTotal = r.total ?? r.entries.length;
         }),
         fetchReadme(repoId).then((r) => {
@@ -93,12 +94,6 @@ $effect(() => {
 
 const isExpectedReadmeAbsence = (cause: unknown): boolean =>
   cause instanceof Error && /\b404\b|not found/i.test(cause.message);
-
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-const formatDate = (revision: string): string => {
-  // Lore revisions don't have timestamps, show a short hash
-  return revision.slice(0, 8);
-};
 </script>
 
 <svelte:head>
@@ -157,26 +152,17 @@ const formatDate = (revision: string): string => {
           <div class="repo-content-warning" role="alert">{contentWarning}</div>
         {/if}
         {#if repository.provisioning_state === 'active'}
-          <RepositoryBrowser repoId={repository.id ?? ''} commitCount={commitCount} />
+          <RepositoryBrowser
+            repoId={repository.id ?? ''}
+            commitCount={commitCount}
+            commitsHref={`/${username}/${reponame}/commits`}
+            latestCommit={latestCommit}
+          />
 
           {#if readme}
             <section class="readme" aria-labelledby="readme-heading">
               <h2 id="readme-heading"><Icon name="file-text" /> README</h2>
               <div class="readme__content"><pre>{readme}</pre></div>
-            </section>
-          {/if}
-
-          {#if history.length > 0}
-            <section class="history" aria-labelledby="history-heading">
-              <h2 id="history-heading"><Icon name="file-text" /> Recent History</h2>
-              <div class="history-list">
-                {#each history as entry}
-                  <div class="history-entry">
-                    <span class="history-revision">{formatDate(entry.revision)}</span>
-                    <span class="history-summary">{entry.summary}</span>
-                  </div>
-                {/each}
-              </div>
             </section>
           {/if}
         {:else}
@@ -223,7 +209,7 @@ const formatDate = (revision: string): string => {
   .repo-error a, .repo-owner { color: var(--color-signal-1); }
   .repo-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-8) auto var(--space-16); }
   .repo-header { padding-bottom: var(--space-5); border-bottom: 1px solid var(--color-line-1); }
-  .repo-header__main, .repo-title, .repo-actions, .repo-tab, .file-browser__header, .readme h2, .history h2 { display: flex; align-items: center; }
+  .repo-header__main, .repo-title, .repo-actions, .repo-tab, .file-browser__header, .readme h2 { display: flex; align-items: center; }
   .repo-header__main { justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
   .repo-title { gap: var(--space-2); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .repo-title h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
@@ -247,9 +233,9 @@ const formatDate = (revision: string): string => {
   .repo-availability { padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); }
   .repo-availability h2 { margin: 0 0 var(--space-3); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
   .repo-availability p { margin: 0; font: var(--type-body) var(--font-ui); }
-  .file-browser, .readme, .history { overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .file-browser, .readme { overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
   .file-browser__header { justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
-  .file-list, .readme__content, .history-list { background: var(--color-surface-2); }
+  .file-list, .readme__content { background: var(--color-surface-2); }
   .file-empty { padding: var(--space-8); text-align: center; color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
   .file-row { display: grid; grid-template-columns: 24px minmax(120px, 1fr); gap: var(--space-3); align-items: center; min-height: 40px; padding: var(--space-2) var(--space-4); border: none; border-bottom: 1px solid var(--color-line-1); font: var(--type-meta) var(--font-ui); background: transparent; cursor: pointer; width: 100%; text-align: left; }
   .file-row:last-child { border-bottom: 0; }
@@ -257,14 +243,9 @@ const formatDate = (revision: string): string => {
   .file-icon { color: var(--color-signal-1); }
   .file-name { color: var(--color-ink-1); font-family: var(--font-mono); }
   .readme { margin-top: var(--space-6); }
-  .readme h2, .history h2 { gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-1); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); }
+  .readme h2 { gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-1); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); }
   .readme__content { padding: var(--space-6); }
   .readme pre { max-width: var(--layout-reading); margin: 0; white-space: pre-wrap; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); line-height: 1.6; }
-  .history { margin-top: var(--space-6); }
-  .history-entry { display: flex; gap: var(--space-4); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); }
-  .history-entry:last-child { border-bottom: 0; }
-  .history-revision { font-family: var(--font-mono); color: var(--color-signal-1); font: var(--type-caption) var(--font-mono); }
-  .history-summary { color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .repo-sidebar { display: grid; align-self: start; gap: var(--space-6); }
   .sidebar-section h2 { margin: 0 0 var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); }
   .sidebar-description, .sidebar-empty { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }

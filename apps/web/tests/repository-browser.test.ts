@@ -68,11 +68,32 @@ describe('RepositoryBrowser', () => {
     );
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 2 });
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 2, commitsHref: '/alice/demo/commits', latestCommit: null });
 
     expect(await screen.findByRole('button', { name: /docs/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /README\.md/i })).toBeTruthy();
     expect(fetchTree).toHaveBeenCalledWith('repo-1', undefined);
+  });
+
+  it('shows the latest commit and links the commit count', async () => {
+    fetchTree.mockResolvedValue(tree([{ path: 'README.md', kind: 'file' }]));
+    const RepositoryBrowser = await importRepositoryBrowser();
+
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 9,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: {
+        revision: 'abcdef1234567890',
+        summary: 'Latest commit message',
+      },
+    });
+
+    expect(await screen.findByText('Latest commit message')).toBeTruthy();
+    expect(screen.getByText('abcdef12')).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: '9 commits' }).getAttribute('href'),
+    ).toBe('/alice/demo/commits');
   });
 
   it('loads and displays a selected file', async () => {
@@ -80,7 +101,7 @@ describe('RepositoryBrowser', () => {
     fetchFile.mockResolvedValue(file('# SourceLab', 'README.md'));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1 });
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
     await fireEvent.click(
       await screen.findByRole('button', { name: /README\.md/i }),
     );
@@ -94,7 +115,7 @@ describe('RepositoryBrowser', () => {
     fetchTree.mockRejectedValue(new Error('network unavailable'));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 0 });
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 0, commitsHref: '/alice/demo/commits', latestCommit: null });
 
     expect((await screen.findByRole('alert')).textContent).toContain(
       'Failed to load repository content',
@@ -105,7 +126,7 @@ describe('RepositoryBrowser', () => {
     fetchTree.mockResolvedValue(tree([]));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 0 });
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 0, commitsHref: '/alice/demo/commits', latestCommit: null });
 
     expect(
       await screen.findByText('This managed Lore directory contains no files.'),
@@ -118,7 +139,7 @@ describe('RepositoryBrowser', () => {
       .mockResolvedValueOnce(tree([{ path: 'components', kind: 'dir' }]));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 3 });
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 3, commitsHref: '/alice/demo/commits', latestCommit: null });
     await fireEvent.click(await screen.findByRole('button', { name: 'src' }));
 
     expect(
@@ -137,7 +158,7 @@ describe('RepositoryBrowser', () => {
       );
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 3 });
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 3, commitsHref: '/alice/demo/commits', latestCommit: null });
     await fireEvent.click(await screen.findByRole('button', { name: 'docs' }));
 
     expect(
@@ -151,7 +172,7 @@ describe('RepositoryBrowser', () => {
     fetchFile.mockResolvedValue(file('content'));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1 });
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
     await fireEvent.click(
       await screen.findByRole('button', { name: /README\.md/i }),
     );
@@ -165,7 +186,7 @@ describe('RepositoryBrowser', () => {
     fetchFile.mockResolvedValue(file('# Restored', 'README.md'));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1 });
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
 
     expect(fetchFile).toHaveBeenCalledWith('repo-1', 'README.md');
     expect(await screen.findByText('# Restored')).toBeTruthy();
@@ -176,7 +197,7 @@ describe('RepositoryBrowser', () => {
     fetchTree.mockResolvedValue(tree([{ path: 'README.md', kind: 'file' }]));
     fetchFile.mockRejectedValue('offline');
     const RepositoryBrowser = await importRepositoryBrowser();
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1 });
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
     await fireEvent.click(
       await screen.findByRole('button', { name: /README\.md/i }),
     );
@@ -189,7 +210,7 @@ describe('RepositoryBrowser', () => {
     fetchTree.mockResolvedValue(tree([{ path: 'image.bin', kind: 'file' }]));
     fetchFile.mockResolvedValue({ ...file('', 'image.bin'), is_binary: true });
     const RepositoryBrowser = await importRepositoryBrowser();
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1 });
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
     await fireEvent.click(
       await screen.findByRole('button', { name: /image\.bin/i }),
     );

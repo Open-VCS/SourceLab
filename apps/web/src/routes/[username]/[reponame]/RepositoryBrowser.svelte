@@ -5,13 +5,20 @@ import { fetchFile, fetchTree } from '$lib/api/lore';
 // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import Icon from '$lib/components/Icon.svelte';
 
+type LatestCommit = {
+  readonly revision: string;
+  readonly summary: string;
+};
+
 type Props = {
   readonly repoId: string;
   readonly commitCount: number;
+  readonly commitsHref: string;
+  readonly latestCommit: LatestCommit | null;
 };
 
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-let { repoId, commitCount }: Props = $props();
+let { repoId, commitCount, commitsHref, latestCommit }: Props = $props();
 let currentPath = $state('');
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let entries = $state<readonly TreeEntry[]>([]);
@@ -128,8 +135,16 @@ onMount(() => {
         {/each}
       </nav>
     </div>
-    <span>{commitCount} commit{commitCount !== 1 ? 's' : ''}</span>
+    <a class="commit-count" href={commitsHref}>{commitCount} commit{commitCount !== 1 ? 's' : ''}</a>
   </div>
+
+  {#if latestCommit}
+    <div class="latest-commit">
+      <span class="latest-commit__label">Latest commit</span>
+      <span class="latest-commit__summary">{latestCommit.summary}</span>
+      <span class="latest-commit__hash">{latestCommit.revision.slice(0, 8)}</span>
+    </div>
+  {/if}
 
   {#if status === 'loading'}
     <div class="file-status" role="status">Loading repository content…</div>
@@ -175,11 +190,17 @@ onMount(() => {
   :global(.file-browser__header), :global(.file-content__header) { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
   :global(.file-browser__header h2), :global(.file-content__header h3) { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 500 var(--type-body) var(--font-ui); }
   :global(.repo-breadcrumbs) { display: flex; gap: var(--space-2); margin-top: var(--space-2); font: var(--type-caption) var(--font-mono); }
-  :global(.repo-breadcrumbs a), :global(.file-content__header a), :global(.file-status a) { color: var(--color-signal-1); }
+  :global(.repo-breadcrumbs a), :global(.file-content__header a), :global(.file-status a), :global(.commit-count) { color: var(--color-signal-1); }
+  :global(.commit-count) { flex: 0 0 auto; font: var(--type-caption) var(--font-ui); text-decoration: none; }
+  :global(.commit-count:hover) { text-decoration: underline; text-underline-offset: var(--space-1); }
+  :global(.latest-commit) { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
+  :global(.latest-commit__label) { flex: 0 0 auto; color: var(--color-ink-3); }
+  :global(.latest-commit__summary) { overflow: hidden; color: var(--color-ink-1); font: var(--type-meta) var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+  :global(.latest-commit__hash) { flex: 0 0 auto; color: var(--color-signal-1); font: var(--type-caption) var(--font-mono); }
   :global(.file-list), :global(.file-content), :global(.file-status), :global(.file-empty) { background: var(--color-surface-2); }
   :global(.file-row) { display: grid; grid-template-columns: 24px minmax(120px, 1fr); gap: var(--space-3); align-items: center; min-height: 40px; width: 100%; padding: var(--space-2) var(--space-4); border: 0; border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-1); background: transparent; font: var(--type-meta) var(--font-ui); text-align: left; cursor: pointer; }
   :global(.file-row:hover) { background: var(--color-surface-1); }
-  :global(.file-row:focus-visible), :global(.repo-breadcrumbs a:focus-visible), :global(.file-content__header a:focus-visible), :global(.file-status a:focus-visible) { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
+  :global(.file-row:focus-visible), :global(.repo-breadcrumbs a:focus-visible), :global(.file-content__header a:focus-visible), :global(.file-status a:focus-visible), :global(.commit-count:focus-visible) { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
   :global(.file-icon) { color: var(--color-signal-1); }
   :global(.file-name) { font-family: var(--font-mono); }
   :global(.file-status), :global(.file-empty) { padding: var(--space-8); color: var(--color-ink-2); }

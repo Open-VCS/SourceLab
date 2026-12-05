@@ -160,6 +160,8 @@ test('baseline: authenticated repository metadata and root tree render', async (
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'docs' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'image.bin' })).toBeVisible();
+  await expect(page.getByText('baseline repository state')).toBeVisible();
+  await expect(page.getByRole('link', { name: '1 commit' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'README' })).toBeVisible();
   await expect(page.getByText('# Dogfooding MVP')).toBeVisible();
   await capture(page, 'baseline-root', 375);
