@@ -20,7 +20,8 @@ type loreDumpNode struct {
 }
 
 type loreHistoryEntry struct {
-	Revision string `json:"revision"`
+	Revision       string `json:"revision"`
+	RevisionNumber uint64 `json:"revisionNumber"`
 }
 
 type loreMetadata struct {

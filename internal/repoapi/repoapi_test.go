@@ -361,7 +361,7 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 	history := decode[historyResponse](t, request(t, mux, http.MethodGet,
 		"/api/v1/repos/"+repoID+"/history?limit=2", seed.OwnerID, nil))
 	if len(history.Entries) != 2 || history.Entries[0].Summary != "second commit" ||
-		history.Entries[1].Summary != "first commit" || !history.HasMore {
+		history.Entries[1].Summary != "first commit" || !history.HasMore || history.Total != 2 {
 		t.Fatalf("history = %+v", history)
 	}
 
@@ -396,6 +396,34 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 	if rec := request(t, mux, http.MethodPost, "/api/v1/repos/"+repoID+"/commit", seed.OutsiderID,
 		map[string]any{"message": "denied", "files": []string{"README.md"}}); rec.Code != http.StatusForbidden {
 		t.Fatalf("guest commit = %d", rec.Code)
+	}
+}
+
+func TestHistoryFallsBackToLatestRevision(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	repoID, _ := insertActiveRepository(t, db, seed, "public")
+	cli := &fakeCLI{run: func(_ context.Context, _ string, _ bool, args []string) (string, error) {
+		joined := strings.Join(args, " ")
+		switch {
+		case strings.Contains(joined, "history 1"):
+			return strings.Join([]string{
+				`{"tagName":"revisionHistoryEntry","data":{"revision":"rev-9","revisionNumber":9}}`,
+				`{"tagName":"metadata","data":{"key":"message","value":{"tagName":"string","data":"ninth commit"}}}`,
+				`{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`,
+			}, "\n"), nil
+		case strings.Contains(joined, "history"):
+			return "", errors.New("older revision state is not local")
+		default:
+			return "", fmt.Errorf("unexpected lore args: %v", args)
+		}
+	}}
+	mux := newTestMux(t, db, cli, t.TempDir())
+
+	history := decode[historyResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/history?limit=10", seed.OwnerID, nil))
+	if history.Total != 9 || len(history.Entries) != 1 || history.Entries[0].Summary != "ninth commit" {
+		t.Fatalf("history = %+v", history)
 	}
 }
 

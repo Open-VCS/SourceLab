@@ -35,6 +35,7 @@ type historyEntryResponse struct {
 type historyResponse struct {
 	Entries []historyEntryResponse `json:"entries"`
 	HasMore bool                   `json:"has_more"`
+	Total   int                    `json:"total"`
 }
 
 type readmeResponse struct {
@@ -310,7 +311,7 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 		limit = 200
 	}
 
-	events, err := s.runLore(r.Context(), workspace, true, "history", strconv.Itoa(limit))
+	events, err := s.historyEvents(r.Context(), workspace, callerID, limit)
 	if err != nil {
 		api := loreFailure(err)
 		fail(w, r, api.status, api.message)
@@ -318,6 +319,7 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	entries := make([]historyEntryResponse, 0)
+	total := 0
 	for _, event := range events {
 		switch event.TagName {
 		case "revisionHistoryEntry":
@@ -325,7 +327,13 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 			if err := json.Unmarshal(event.Data, &entry); err != nil || entry.Revision == "" {
 				continue
 			}
-			entries = append(entries, historyEntryResponse{Revision: entry.Revision, Summary: "No message"})
+			if total == 0 {
+				total = int(entry.RevisionNumber)
+			}
+			entries = append(entries, historyEntryResponse{
+				Revision: entry.Revision,
+				Summary:  "No message",
+			})
 		case "metadata":
 			var metadata loreMetadata
 			if err := json.Unmarshal(event.Data, &metadata); err != nil || metadata.Key != "message" {
@@ -340,7 +348,32 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, historyResponse{
 		Entries: entries,
 		HasMore: len(entries) >= limit,
+		Total:   total,
 	})
+}
+
+// historyEvents lists revisions, tolerating the sparse local workspaces Lore
+// creates: older revision state fragments may not be cached, so a local read
+// can fail part-way through the chain. Retry through the managed remote, then
+// fall back to the latest revision so callers still learn the revision number.
+func (s *Server) historyEvents(ctx context.Context, workspace, callerID string, limit int) ([]loreEvent, error) {
+	events, err := s.runLore(ctx, workspace, true, "history", strconv.Itoa(limit))
+	if err == nil {
+		return events, nil
+	}
+	if s.remote != "" {
+		args := []string{"history", strconv.Itoa(limit)}
+		if token, tokenErr := s.accessToken(ctx, callerID); tokenErr == nil && token != "" {
+			args = append([]string{"--access-token", token}, args...)
+		}
+		if remoteEvents, remoteErr := s.runLore(ctx, workspace, false, args...); remoteErr == nil {
+			return remoteEvents, nil
+		}
+	}
+	if latest, latestErr := s.runLore(ctx, workspace, true, "history", "1"); latestErr == nil {
+		return latest, nil
+	}
+	return nil, err
 }
 
 func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
