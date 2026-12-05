@@ -150,8 +150,8 @@ func renderAuth(b *strings.Builder, auth AuthConfig) {
 	}
 	switch {
 	case auth.perRepository():
-		// Upstream rejects implicit_actions beside auth_url or resource_claim.
-		fmt.Fprintf(b, "implicit_actions = []\n")
+		// Upstream rejects implicit_actions entirely beside auth_url or
+		// resource_claim; Tier 2 authorization supplies the grants.
 	case auth.ImplicitActions != nil:
 		fmt.Fprintf(b, "implicit_actions = %s\n", tomlStringArray(auth.ImplicitActions))
 	}

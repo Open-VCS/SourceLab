@@ -348,9 +348,10 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var waitOnce sync.Once
 	var serveErr error
+	var serveLog bytes.Buffer
 	result := make(chan error, 1)
 	go func() {
-		result <- serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: io.Discard, listener: listener})
+		result <- serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: &serveLog, listener: listener})
 	}()
 	waitServe := func() error {
 		cancel()
@@ -383,7 +384,7 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("readiness never became healthy: %s", body)
+			t.Fatalf("readiness never became healthy: %s\nloreserver output:\n%s", body, serveLog.String())
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

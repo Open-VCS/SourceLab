@@ -69,7 +69,6 @@ func TestPublicRequiresExplicitAuthAndProbe(t *testing.T) {
 		`jwt_issuer = "https://sourcelab.example/oidc"`,
 		`jwt_audience = ["lore"]`,
 		`resource_claim = "resources"`,
-		`implicit_actions = []`,
 		"[server.auth.oidc]",
 		`resource_template = "https://sourcelab.example/partitions/{id}"`,
 		`host = "0.0.0.0"`,
@@ -125,8 +124,8 @@ func TestAuthURLDisablesImplicitActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if body := renderConfig(s.Config()); !strings.Contains(body, "implicit_actions = []") {
-		t.Fatalf("auth_url config must disable implicit actions:\n%s", body)
+	if body := renderConfig(s.Config()); strings.Contains(body, "implicit_actions") {
+		t.Fatalf("auth_url config must omit implicit_actions:\n%s", body)
 	}
 }
 
