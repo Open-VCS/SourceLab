@@ -9,7 +9,7 @@ apps/web/.svelte-kit/
 apps/web/test-results/
 
 # Skip local data
-.data/
+**/.data/
 .env
 .env.local
 .env.prod
