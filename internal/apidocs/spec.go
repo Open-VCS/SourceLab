@@ -1030,7 +1030,7 @@ const openAPISpecJSON = `{
           "201": { "description": "Repository provisioned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Repository" } } } },
           "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Repository slug already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -1426,4 +1426,4 @@ const openAPISpecJSON = `{
       }
     }
   }
-}` 
+}`
