@@ -8,23 +8,23 @@ Build an excellent Lore repository-hosting platform before expanding into a broa
 
 ### Goals
 
-- Inspect the current Lore and `loreserver` implementation.
-- Choose and version the SourceLab-to-Lore integration boundary.
-- Establish SeaORM as a clean persistence boundary.
+- Inspect the current official Lore and `loreserver` behaviour.
+- Establish the supervised official-`loreserver` boundary and verify its gRPC and CLI surfaces.
+- Establish GORM as a clean persistence boundary.
 - Prove real repository creation and read operations.
 - Establish safe repository storage ownership.
 
 ### Deliverables
 
 - Architecture Decision Records.
-- Minimal Actix Web backend.
-- Minimal SvelteKit frontend compiled to static assets and served by Actix Web.
-- Single SourceLab application image containing the frontend, backend, jobs, Lore transport, and Lore integration.
-- SeaORM entities and repository implementations.
-- One SeaORM migration crate using portable SeaQuery definitions.
-- SQLite, PostgreSQL, and MySQL migration and integration suites.
+- Minimal Go backend using the standard `net/http` router.
+- Minimal SvelteKit frontend compiled to static assets and served by the Go backend.
+- Single SourceLab application image containing the frontend, Go backend, and supervised official `loreserver`.
+- GORM models and persistence stores with explicit mapping to domain types.
+- Additive GORM schema creation for fresh installations.
+- SQLite, PostgreSQL, and MySQL schema and integration suites.
 - MariaDB compatibility suite before claiming MariaDB support.
-- Real Lore integration spike.
+- Real Lore integration through official gRPC and CLI surfaces.
 - Basic page that opens a Lore repository and lists its root tree.
 - Native SQLite development environment with a one-command startup script.
 - Optional Docker Compose deployment environment.
@@ -33,7 +33,7 @@ Build an excellent Lore repository-hosting platform before expanding into a broa
 
 A real Lore repository can be created, reopened, browsed, queried for history, and inspected through SourceLab without SourceLab editing repository internals directly.
 
-The same metadata workflows pass against SQLite, PostgreSQL, and MySQL through SeaORM.
+The same metadata workflows pass against SQLite, PostgreSQL, and MySQL through GORM.
 
 ## Phase 1 — Usable self-hosted Lore forge
 
@@ -123,14 +123,13 @@ These should not delay the core Lore forge.
 
 ## Immediate implementation order
 
-1. Audit Lore and `loreserver`.
-2. Create ADRs for Lore integration, SeaORM, and the single-process deployment model.
-3. Bootstrap the Cargo workspace and SvelteKit frontend.
-4. Add SeaORM entities, repository traits, and the migration crate.
+1. Audit the official Lore and `loreserver` release and pin the expected version.
+2. Create ADRs for Lore supervision, the persistence boundary, and the single-application deployment model.
+3. Bootstrap the Go module, `cmd/sourcelab`, the SvelteKit frontend, and the GORM persistence layer.
+4. Add authentication, organisations, projects, and repository metadata.
 5. Make native SQLite development work without Docker.
 6. Run equivalent persistence tests against PostgreSQL and MySQL.
 7. Add and publish MariaDB compatibility only after its dedicated suite passes.
-8. Add authentication, organisations, projects, and repository metadata.
-9. Integrate real Lore repository operations.
-10. Add repository browsing, history, comparison, issues, and permissions.
-11. Add backup, restore, health, and optional container packaging.
+8. Integrate real Lore repository operations through gRPC and the official CLI.
+9. Add repository browsing, history, comparison, issues, and permissions.
+10. Add backup, restore, health, and optional container packaging.

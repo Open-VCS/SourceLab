@@ -61,7 +61,7 @@ describe('userPullsResponseSchema', () => {
     ];
     const result = userPullsResponseSchema.parse(payload);
     expect(result).toHaveLength(2);
-    expect(result[0].title).toBe('Fix login bug');
+    expect(result[0]?.title).toBe('Fix login bug');
   });
 
   it('rejects an array with an invalid pull request', () => {
@@ -87,7 +87,7 @@ describe('fetchUserPulls', () => {
 
     const result = await fetchUserPulls();
     expect(result).toHaveLength(1);
-    expect(result[0].title).toBe('Fix login bug');
+    expect(result[0]?.title).toBe('Fix login bug');
     expect(fetch).toHaveBeenCalledWith(
       '/api/v1/user/pulls',
       expect.objectContaining({ credentials: 'same-origin' }),

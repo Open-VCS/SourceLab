@@ -1,71 +1,44 @@
-# Show available recipes (default when no recipe specified)
-default:
-	@just --list
-
-# SourceLab development orchestration
-#
-# Canonical commands:
-#   just dev       - Start migrations, Actix, and Vite
-#   just smoke     - Isolated smoke test (health, readiness, UI)
-#   just build     - Build backend and frontend
-#   just test      - Run Rust, frontend, and orchestration tests
-#   just check     - Run cargo check and svelte-check
-#   just lint      - Run cargo clippy and biome check
-
 set dotenv-load
 
-# Start full dev environment
-dev:
-    node scripts/dev.mjs
+default:
+    @just --list
 
-# Run isolated smoke test (health, readiness, UI)
-smoke:
-    node scripts/smoke.mjs
-
-# Build backend and frontend
+# Build the frontend assets and the Go backend binary.
 build:
     node scripts/build.mjs
 
-# Deploy to server via SSH and Docker Compose (ARM64)
-deploy:
-    node scripts/deploy.mjs
+# Run the Go server and the Vite dev server with lifecycle supervision.
+dev:
+    node scripts/dev.mjs
 
-# Run all tests
+# Run an isolated end-to-end smoke test against a temporary database.
+smoke:
+    node scripts/smoke.mjs
+
+# Run the Go, frontend, and preview test suites.
 test:
     node scripts/test.mjs
 
-# Run type checks
+# Run the Go integration suite against an official Lore v0.15.0 CLI.
+test-lore:
+    bash scripts/test-go-lore.sh
+
+# Type-check the Go and Svelte sources.
 check:
     node scripts/check.mjs
 
-# Run linting
+# Lint the Go and frontend sources.
 lint:
     node scripts/lint.mjs
 
-# Format code
+# Format Go sources.
 fmt:
-    cargo fmt --all
-    npm --prefix apps/web run lint -- --write
+    gofmt -w cmd internal
 
-# Check formatting
+# Fail when Go sources are not gofmt-clean.
 fmt-check:
-    cargo fmt --all --check
-    just _biome-check
+    @files="$(gofmt -l cmd internal)"; if [ -n "$files" ]; then printf 'unformatted Go files:\n%s\n' "$files"; exit 1; fi
 
-# Private: biome format check
-_biome-check:
-    npm --prefix apps/web run lint
-
-# Run cargo-llvm-cov coverage analysis
-coverage:
-	cargo llvm-cov --package sourcelab-domain --package sourcelab-database --package sourcelab-migration --package sourcelab-server --package sourcelab-auth --package sourcelab-lore-integration --package sourcelab-lore-lib --no-cfg-coverage --ignore-run-fail --ignore-filename-regex 'ThirdParty|entities|/main\.rs$|/migrator/m2026|/database/src/auth\.rs$'
-
-# Generate HTML coverage report from existing data
-coverage-report:
-	cargo llvm-cov report --html --output-dir target/coverage
-	cargo llvm-cov report --lcov --output-path target/coverage/lcov.info
-	@echo "Coverage report: target/coverage/html/index.html"
-
-# Remove stale build artifacts from a target directory (not cargo clean)
-reclaim *args="":
-	node scripts/reclaim.mjs {{args}}
+# Build the image remotely and (re)start it with Docker Compose.
+deploy:
+    node scripts/deploy.mjs

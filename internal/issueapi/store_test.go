@@ -1,0 +1,211 @@
+package issueapi
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"testing"
+	"time"
+
+	_ "github.com/glebarez/go-sqlite"
+)
+
+type issueTestSeed struct {
+	orgID      string
+	projectID  string
+	repository string
+}
+
+func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
+	t.Helper()
+	db, err := sql.Open("sqlite", t.TempDir()+"/issueapi.db")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+
+	for _, statement := range []string{
+		`CREATE TABLE organisations (id TEXT PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE repositories (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE issues (
+			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
+			title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL,
+			created_at TEXT NOT NULL, closed_at TEXT NULL)`,
+		`CREATE TABLE issue_comments (
+			id TEXT PRIMARY KEY, issue_id TEXT NOT NULL, author_id TEXT NOT NULL,
+			body TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE pull_requests (
+			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
+			title TEXT NOT NULL, description TEXT NOT NULL, state TEXT NOT NULL,
+			source_branch TEXT NOT NULL, target_branch TEXT NOT NULL,
+			created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("create schema: %v", err)
+		}
+	}
+
+	seed := issueTestSeed{
+		orgID:      "00000000-0000-4000-8000-000000000010",
+		projectID:  "00000000-0000-4000-8000-000000000020",
+		repository: "00000000-0000-4000-8000-000000000030",
+	}
+	now := storedTime(time.Now().UTC())
+	statements := []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, ?, ?, ?)`, []any{seed.orgID, "acme", "Acme", now}},
+		{`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`, []any{seed.projectID, seed.orgID, "core", "Core", now}},
+		{`INSERT INTO repositories (id, project_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`, []any{seed.repository, seed.projectID, "repo", "Repo", now}},
+		{`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"m-owner", seed.orgID, "owner-1", "owner", now}},
+		{`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"m-guest", seed.orgID, "guest-1", "guest", now}},
+	}
+	for _, statement := range statements {
+		if _, err := db.Exec(statement.query, statement.args...); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	return newSQLStore(db), seed
+}
+
+func TestSQLStoreAuthorization(t *testing.T) {
+	ctx := context.Background()
+	st, seed := newIssueTestStore(t)
+
+	if err := st.authorizeRepository(ctx, seed.repository, "owner-1"); err != nil {
+		t.Fatalf("authorizeRepository owner: %v", err)
+	}
+	if err := st.authorizeRepository(ctx, seed.repository, "outsider"); !errors.Is(err, errForbidden) {
+		t.Fatalf("authorizeRepository outsider = %v, want forbidden", err)
+	}
+	if err := st.authorizeRepository(ctx, "missing", "owner-1"); !errors.Is(err, errNotFound) {
+		t.Fatalf("authorizeRepository missing = %v, want not found", err)
+	}
+	if err := st.authorizeRepositoryPermission(ctx, seed.repository, "guest-1", permCreateIssue); !errors.Is(err, errForbidden) {
+		t.Fatalf("guest create = %v, want forbidden", err)
+	}
+}
+
+func TestSQLStoreIssueLifecycle(t *testing.T) {
+	ctx := context.Background()
+	st, seed := newIssueTestStore(t)
+
+	issue, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body")
+	if err != nil {
+		t.Fatalf("createIssue: %v", err)
+	}
+	if issue.State != "open" || issue.CreatedAt == "" || issue.UpdatedAt != issue.CreatedAt || issue.ClosedAt != nil {
+		t.Fatalf("created issue = %+v", issue)
+	}
+
+	items, total, err := st.listRepositoryIssues(ctx, seed.repository, "open", 10, 0)
+	if err != nil {
+		t.Fatalf("listRepositoryIssues: %v", err)
+	}
+	if total != 1 || len(items) != 1 || items[0].ID != issue.ID {
+		t.Fatalf("open issues = %+v total=%d", items, total)
+	}
+	if _, total, err := st.listRepositoryIssues(ctx, seed.repository, "closed", 10, 0); err != nil || total != 0 {
+		t.Fatalf("closed issues total=%d err=%v", total, err)
+	}
+
+	if _, err := st.getIssue(ctx, issue.ID, "outsider"); !errors.Is(err, errForbidden) {
+		t.Fatalf("getIssue outsider = %v, want forbidden", err)
+	}
+
+	closed, err := st.updateIssue(ctx, issue.ID, "owner-1", "Title", "Body", "closed")
+	if err != nil {
+		t.Fatalf("updateIssue: %v", err)
+	}
+	if closed.State != "closed" || closed.ClosedAt == nil {
+		t.Fatalf("closed issue = %+v", closed)
+	}
+
+	userIssues, err := st.listUserIssues(ctx, "owner-1")
+	if err != nil {
+		t.Fatalf("listUserIssues: %v", err)
+	}
+	if len(userIssues) != 1 || userIssues[0].ID != issue.ID {
+		t.Fatalf("user issues = %+v", userIssues)
+	}
+
+	if err := st.deleteIssue(ctx, issue.ID, "owner-1"); err != nil {
+		t.Fatalf("deleteIssue: %v", err)
+	}
+	if _, err := st.getIssue(ctx, issue.ID, "owner-1"); !errors.Is(err, errNotFound) {
+		t.Fatalf("getIssue after delete = %v, want not found", err)
+	}
+}
+
+func TestSQLStoreCommentLifecycle(t *testing.T) {
+	ctx := context.Background()
+	st, seed := newIssueTestStore(t)
+
+	issue, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body")
+	if err != nil {
+		t.Fatalf("createIssue: %v", err)
+	}
+
+	comment, err := st.createComment(ctx, issue.ID, "owner-1", "hello")
+	if err != nil {
+		t.Fatalf("createComment: %v", err)
+	}
+	if comment.Body != "hello" || comment.IssueID != issue.ID || comment.CreatedAt == "" {
+		t.Fatalf("comment = %+v", comment)
+	}
+
+	comments, total, err := st.listIssueComments(ctx, issue.ID, 10, 0)
+	if err != nil || total != 1 || len(comments) != 1 {
+		t.Fatalf("listIssueComments total=%d items=%+v err=%v", total, comments, err)
+	}
+
+	if _, err := st.getComment(ctx, comment.ID, "outsider"); !errors.Is(err, errForbidden) {
+		t.Fatalf("getComment outsider = %v, want forbidden", err)
+	}
+	updated, err := st.updateComment(ctx, comment.ID, "owner-1", "edited")
+	if err != nil || updated.Body != "edited" {
+		t.Fatalf("updateComment = %+v err=%v", updated, err)
+	}
+	if err := st.deleteComment(ctx, comment.ID, "owner-1"); err != nil {
+		t.Fatalf("deleteComment: %v", err)
+	}
+	if _, err := st.getComment(ctx, comment.ID, "owner-1"); !errors.Is(err, errNotFound) {
+		t.Fatalf("getComment after delete = %v, want not found", err)
+	}
+}
+
+func TestSQLStoreListUserPullRequests(t *testing.T) {
+	ctx := context.Background()
+	st, seed := newIssueTestStore(t)
+	now := storedTime(time.Now().UTC())
+
+	if err := st.orm.Create(&pullRequestRow{
+		ID:           "pr-1",
+		RepositoryID: seed.repository,
+		AuthorID:     "owner-1",
+		Title:        "PR",
+		Description:  "desc",
+		State:        "open",
+		SourceBranch: "feature",
+		TargetBranch: "main",
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}).Error; err != nil {
+		t.Fatalf("seed pull request: %v", err)
+	}
+
+	items, err := st.listUserPullRequests(ctx, "owner-1")
+	if err != nil {
+		t.Fatalf("listUserPullRequests: %v", err)
+	}
+	if len(items) != 1 || items[0].ID != "pr-1" {
+		t.Fatalf("pull requests = %+v", items)
+	}
+	if items, err := st.listUserPullRequests(ctx, "outsider"); err != nil || len(items) != 0 {
+		t.Fatalf("outsider pull requests = %+v err=%v", items, err)
+	}
+}

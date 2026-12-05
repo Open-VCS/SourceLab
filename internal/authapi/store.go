@@ -1,0 +1,234 @@
+package authapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+type userRecord struct {
+	id           string
+	username     string
+	email        string
+	passwordHash string
+	createdAt    time.Time
+}
+
+type sessionRecord struct {
+	id            string
+	userID        string
+	sessionToken  string
+	csrfToken     string
+	createdAt     time.Time
+	expiresAt     time.Time
+	lastRotatedAt time.Time
+}
+
+func (s *server) emailExists(ctx context.Context, email string) (bool, error) {
+	return s.rowExists(ctx, "email = ?", email)
+}
+
+func (s *server) usernameExists(ctx context.Context, username string) (bool, error) {
+	return s.rowExists(ctx, "username = ?", username)
+}
+
+func (s *server) rowExists(ctx context.Context, predicate string, arg any) (bool, error) {
+	err := s.orm.WithContext(ctx).Select("id").Where(predicate, arg).Take(&userRow{}).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *server) createUser(ctx context.Context, username, email, passwordHash string) (userRecord, error) {
+	record := userRecord{
+		id:           uuid.NewString(),
+		username:     username,
+		email:        email,
+		passwordHash: passwordHash,
+		createdAt:    time.Now().UTC(),
+	}
+	row := userRow{
+		ID:           record.id,
+		Username:     record.username,
+		Email:        record.email,
+		PasswordHash: record.passwordHash,
+		CreatedAt:    formatDBTime(record.createdAt),
+	}
+	if err := s.orm.WithContext(ctx).Create(&row).Error; err != nil {
+		if isUniqueViolation(err) {
+			return userRecord{}, errUserAlreadyExists()
+		}
+		return userRecord{}, errInternal(err)
+	}
+	return record, nil
+}
+
+func (s *server) findUserByEmail(ctx context.Context, email string) (userRecord, error) {
+	return s.findUser(ctx, "email = ?", email)
+}
+
+func (s *server) findUserByID(ctx context.Context, id string) (userRecord, error) {
+	return s.findUser(ctx, "id = ?", id)
+}
+
+func (s *server) findUser(ctx context.Context, predicate string, arg any) (userRecord, error) {
+	var row userRow
+	err := s.orm.WithContext(ctx).Where(predicate, arg).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return userRecord{}, errInvalidCredentials()
+	}
+	if err != nil {
+		return userRecord{}, errInternal(err)
+	}
+	createdAt, err := parseStoredTime(row.CreatedAt)
+	if err != nil {
+		return userRecord{}, errInternal(err)
+	}
+	return userRecord{
+		id:           row.ID,
+		username:     row.Username,
+		email:        row.Email,
+		passwordHash: row.PasswordHash,
+		createdAt:    createdAt,
+	}, nil
+}
+
+func (s *server) createSession(ctx context.Context, userID, session, csrf string, now time.Time) error {
+	row := sessionRow{
+		ID:            uuid.NewString(),
+		UserID:        userID,
+		SessionToken:  session,
+		CSRFToken:     csrf,
+		CreatedAt:     formatDBTime(now),
+		ExpiresAt:     formatDBTime(now.Add(sessionDuration)),
+		LastRotatedAt: formatDBTime(now),
+	}
+	if err := s.orm.WithContext(ctx).Create(&row).Error; err != nil {
+		return errInternal(err)
+	}
+	return nil
+}
+
+func (s *server) findSessionByToken(ctx context.Context, token string) (sessionRecord, error) {
+	var row sessionRow
+	err := s.orm.WithContext(ctx).Where("session_token = ?", token).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return sessionRecord{}, errAuthenticationRequired()
+	}
+	if err != nil {
+		return sessionRecord{}, errInternal(err)
+	}
+	createdAt, err := parseStoredTime(row.CreatedAt)
+	if err != nil {
+		return sessionRecord{}, errInternal(err)
+	}
+	expiresAt, err := parseStoredTime(row.ExpiresAt)
+	if err != nil {
+		return sessionRecord{}, errInternal(err)
+	}
+	lastRotatedAt, err := parseStoredTime(row.LastRotatedAt)
+	if err != nil {
+		return sessionRecord{}, errInternal(err)
+	}
+	return sessionRecord{
+		id:            row.ID,
+		userID:        row.UserID,
+		sessionToken:  row.SessionToken,
+		csrfToken:     row.CSRFToken,
+		createdAt:     createdAt,
+		expiresAt:     expiresAt,
+		lastRotatedAt: lastRotatedAt,
+	}, nil
+}
+
+func (s *server) updateSessionTokens(ctx context.Context, id, session, csrf string, now time.Time) error {
+	err := s.orm.WithContext(ctx).Model(&sessionRow{}).Where("id = ?", id).Updates(map[string]any{
+		"session_token":   session,
+		"csrf_token":      csrf,
+		"expires_at":      formatDBTime(now.Add(sessionDuration)),
+		"last_rotated_at": formatDBTime(now),
+	}).Error
+	if err != nil {
+		return errInternal(err)
+	}
+	return nil
+}
+
+func (s *server) deleteSession(ctx context.Context, id string) error {
+	if err := s.orm.WithContext(ctx).Where("id = ?", id).Delete(&sessionRow{}).Error; err != nil {
+		return errInternal(err)
+	}
+	return nil
+}
+
+func isUniqueViolation(err error) bool {
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return true
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "unique constraint") ||
+		strings.Contains(message, "unique violation") ||
+		strings.Contains(message, "duplicate entry") ||
+		strings.Contains(message, "duplicate key")
+}
+
+func formatDBTime(t time.Time) string {
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+// dbTime scans RFC3339-ish text timestamps returned by any supported driver
+// into a time.Time. Zone-less values are interpreted as UTC, matching the
+// existing UTC storage convention.
+type dbTime struct {
+	time.Time
+}
+
+func (d *dbTime) Scan(value any) error {
+	switch v := value.(type) {
+	case time.Time:
+		d.Time = v.UTC()
+		return nil
+	case int64:
+		d.Time = time.Unix(v, 0).UTC()
+		return nil
+	case string:
+		return d.parse(v)
+	case []byte:
+		return d.parse(string(v))
+	case nil:
+		return fmt.Errorf("scan time: NULL timestamp")
+	default:
+		return fmt.Errorf("scan time: unsupported type %T", value)
+	}
+}
+
+func (d *dbTime) parse(value string) error {
+	layouts := []string{
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02 15:04:05.999999999-07:00",
+		"2006-01-02 15:04:05.999999999 -07:00",
+		"2006-01-02 15:04:05.999999999 -0700 MST",
+		"2006-01-02T15:04:05.999999999",
+		"2006-01-02 15:04:05.999999999",
+		"2006-01-02 15:04:05",
+		"2006-01-02",
+	}
+	for _, layout := range layouts {
+		parsed, err := time.Parse(layout, value)
+		if err == nil {
+			d.Time = parsed.UTC()
+			return nil
+		}
+	}
+	return fmt.Errorf("scan time: unrecognized timestamp %q", value)
+}

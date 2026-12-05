@@ -1,9 +1,10 @@
 ## OVERVIEW
 
 SvelteKit 2 frontend with Svelte 5 runes. It is built as static assets and
-served by Actix from the same origin. Keep the UI thin: route components render
-state, while `src/lib/` owns contracts and reusable behavior. Read
-`src/lib/api/AGENTS.md` before changing API transport, schemas, or mutations.
+served by the Go backend from the same origin. Keep the UI thin: route
+components render state, while `src/lib/` owns contracts and reusable behavior.
+Read `src/lib/api/AGENTS.md` before changing API transport, schemas, or
+mutations.
 
 ## ROUTES
 
@@ -38,13 +39,13 @@ state, while `src/lib/` owns contracts and reusable behavior. Read
   `any` or loose JSON shapes.
 - Browser fetches should go through `src/lib/api/`; never call backend
   endpoints directly from components.
-- Keep `kit.paths.relative: true` for Actix serving. Biome 2 owns formatting
+- Keep `kit.paths.relative: true` for Go serving. Biome 2 owns formatting
   and linting: two spaces, single quotes, semicolons.
 
 ## TEST LAYERS
 
 - `npm run check` runs Svelte sync and `svelte-check`; `npm run lint` runs Biome.
 - `npm run test` runs Vitest unit/component/contract tests.
-- `vitest.actix.config.ts` runs the Actix API contract layer; Playwright covers
-  the preview and Actix smoke path. `scripts/run-actix-e2e.mjs` orchestrates
+- `vitest.api.config.ts` runs the Go API contract layer; Playwright covers
+  the preview and API smoke path. `scripts/run-api-e2e.mjs` orchestrates
   those layers.

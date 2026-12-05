@@ -1,0 +1,259 @@
+// Package repoapi ports SourceLab's repository, collaborator, and Lore
+// browsing/commit HTTP endpoints to the Go backend.
+//
+// Access control mirrors the Rust service layer: repository owners,
+// repository collaborators, and organisation memberships with the required
+// permission all grant access. Public repositories remain readable without a
+// session. Repository workspaces are always addressed by the generated UUID
+// storage ID beneath the configured root; user-controlled names never become
+// filesystem paths.
+package repoapi
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/store"
+	"gorm.io/gorm"
+)
+
+// LoreCLI is the minimal Lore process boundary repoapi needs. The concrete
+// lore.CLI is adapted to this interface by Register.
+type LoreCLI interface {
+	Create(ctx context.Context, dir, name string) (string, error)
+	ID(ctx context.Context, dir string) (string, error)
+	Run(ctx context.Context, dir string, offline bool, args ...string) (string, error)
+}
+
+// TokenProvider supplies a native Lore authorization token for an
+// authenticated SourceLab user. repoapi passes the token to the official CLI
+// as --access-token; it never logs or persists it. Implementations are
+// expected to mint a short-lived, resource-free token bound to the caller so
+// Lore's per-repository authorization callback applies the same ACL as the web
+// surface.
+type TokenProvider interface {
+	LoreAccessToken(ctx context.Context, userID string) (string, error)
+}
+
+// TokenProviderFunc adapts a function to TokenProvider.
+type TokenProviderFunc func(ctx context.Context, userID string) (string, error)
+
+// LoreAccessToken implements TokenProvider.
+func (f TokenProviderFunc) LoreAccessToken(ctx context.Context, userID string) (string, error) {
+	return f(ctx, userID)
+}
+
+// Options configures the repository HTTP surface.
+type Options struct {
+	// Root is the directory holding per-repository workspaces. Each workspace is
+	// named by the repository's generated storage UUID.
+	Root string
+	// RemoteBaseURL is the native Lore remote prefix, for example
+	// "lore://127.0.0.1:41337" or "lores://lore.example.com:41337". When set,
+	// repository creation provisions the repository on that server through the
+	// official native transport and keeps web content on the same remote. Empty
+	// preserves standalone local repository behavior.
+	RemoteBaseURL string
+	// Tokens supplies the caller's native credential when RemoteBaseURL is set.
+	// A loopback daemon without authentication may leave it nil; production
+	// deployments must supply it so Lore enforces the same permissions as the
+	// web API.
+	Tokens TokenProvider
+	// PublicRemoteBaseURL is the externally reachable native Lore endpoint
+	// advertised in repository responses, for example
+	// "lore://lore.example.com:41337" or "lores://lore.example.com:41337".
+	// RemoteBaseURL remains the local dial target, which is usually the
+	// supervisor's loopback address and must not leak to clients. Empty leaves
+	// lore_remote_url null, preserving the contract for local-only and
+	// provisioning repositories.
+	PublicRemoteBaseURL string
+}
+
+// Server carries the dependencies for the repository HTTP surface.
+type Server struct {
+	orm          *gorm.DB
+	userID       func(*http.Request) (string, error)
+	lore         LoreCLI
+	root         string
+	remote       string
+	publicRemote string
+	tokens       TokenProvider
+}
+
+// Register attaches repository, collaborator, and Lore browse/commit routes to
+// mux.
+//
+// cli is the concrete Lore CLI owned by internal/lore. It is adapted at
+// runtime so repoapi keeps compiling while the CLI surface gains Run.
+func Register(
+	mux *http.ServeMux,
+	db *sql.DB,
+	userID func(*http.Request) (string, error),
+	cli lore.CLI,
+	root string,
+) {
+	var boundary LoreCLI
+	if candidate, ok := any(cli).(LoreCLI); ok {
+		boundary = candidate
+	}
+	RegisterWithCLI(mux, db, userID, boundary, root)
+}
+
+// RegisterWithCLI is the explicit seam used by tests and by callers that
+// already have a LoreCLI implementation. It keeps standalone local
+// repositories; use RegisterWithOptions to attach a native Lore remote.
+func RegisterWithCLI(
+	mux *http.ServeMux,
+	db *sql.DB,
+	userID func(*http.Request) (string, error),
+	cli LoreCLI,
+	root string,
+) {
+	RegisterWithOptions(mux, db, userID, cli, Options{Root: root})
+}
+
+// RegisterWithOptions attaches the repository surface with an explicit
+// configuration. Production callers that supervise loreserver should set
+// RemoteBaseURL to the daemon's native gRPC/QUIC address and Tokens to a
+// per-caller credential source.
+func RegisterWithOptions(
+	mux *http.ServeMux,
+	db *sql.DB,
+	userID func(*http.Request) (string, error),
+	cli LoreCLI,
+	opts Options,
+) {
+	server := &Server{
+		userID:       userID,
+		lore:         cli,
+		root:         opts.Root,
+		remote:       strings.TrimRight(strings.TrimSpace(opts.RemoteBaseURL), "/"),
+		publicRemote: strings.TrimRight(strings.TrimSpace(opts.PublicRemoteBaseURL), "/"),
+		tokens:       opts.Tokens,
+	}
+	if db != nil {
+		orm, err := store.OpenGORMFromDB(db)
+		if err != nil {
+			panic(fmt.Errorf("repoapi: initialize gorm store: %w", err))
+		}
+		server.orm = orm
+	}
+
+	mux.HandleFunc("GET /api/v1/projects/{project_id}/repos", server.listProjectRepositories)
+	mux.HandleFunc("POST /api/v1/projects/{project_id}/repos", server.createRepository)
+	mux.HandleFunc("GET /api/v1/repos/by-path/{owner}/{slug}", server.getRepositoryByPath)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}", server.getRepository)
+	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}", server.updateRepository)
+	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}", server.deleteRepository)
+	mux.HandleFunc("GET /api/v1/user/repos", server.listUserRepositories)
+
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/collaborators", server.listCollaborators)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/collaborators", server.addCollaborator)
+	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/collaborators/{user_id}", server.removeCollaborator)
+
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/tree", server.getTree)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/file", server.getFile)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/history", server.getHistory)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/readme", server.getReadme)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/commit", server.commitFiles)
+}
+
+// caller resolves the authenticated user. Optional callers receive an empty
+// user ID and no error when no session is present.
+func (s *Server) caller(w http.ResponseWriter, r *http.Request, required bool) (string, bool) {
+	id, err := s.userID(r)
+	if err == nil && id != "" {
+		return id, true
+	}
+	if required {
+		writeError(w, r, http.StatusUnauthorized, "authentication required")
+		return "", false
+	}
+	return "", true
+}
+
+type apiError struct {
+	status  int
+	message string
+}
+
+func (e *apiError) Error() string { return e.message }
+
+func fail(w http.ResponseWriter, r *http.Request, status int, message string) {
+	writeError(w, r, status, message)
+}
+
+func writeError(w http.ResponseWriter, _ *http.Request, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func decodeJSON(r *http.Request, target any) error {
+	decoder := json.NewDecoder(r.Body)
+	return decoder.Decode(target)
+}
+
+func isUUID(value string) bool {
+	parts := strings.Split(value, "-")
+	if len(parts) != 5 {
+		return false
+	}
+	lengths := []int{8, 4, 4, 4, 12}
+	for i, part := range parts {
+		if len(part) != lengths[i] {
+			return false
+		}
+		for _, char := range part {
+			if !strings.ContainsRune("0123456789abcdefABCDEF", char) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validVisibility(value string) bool {
+	return value == "public" || value == "private"
+}
+
+func validCollaboratorRole(value string) bool {
+	return value == "read" || value == "write" || value == "admin"
+}
+
+// validRepositoryPath mirrors the domain RepositoryPath invariant: relative,
+// forward-slash separated, with no empty, "." or ".." components.
+func validRepositoryPath(path string) bool {
+	if path == "" || strings.HasPrefix(path, "/") || strings.HasPrefix(path, "\\") || strings.Contains(path, "\\") {
+		return false
+	}
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizeError(err error) *apiError {
+	var api *apiError
+	if errors.As(err, &api) {
+		return api
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return &apiError{status: http.StatusNotFound, message: "not found"}
+	}
+	return &apiError{status: http.StatusInternalServerError, message: "internal error"}
+}

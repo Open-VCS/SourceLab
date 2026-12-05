@@ -1,0 +1,481 @@
+package repoapi
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/google/uuid"
+)
+
+type testSeed struct {
+	OwnerID    string
+	OutsiderID string
+	OrgID      string
+	ProjectID  string
+}
+
+func testUserID(r *http.Request) (string, error) {
+	id := r.Header.Get("X-Test-User")
+	if id == "" {
+		return "", errors.New("no session")
+	}
+	return id, nil
+}
+
+func newTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "repoapi.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+	for _, statement := range []string{
+		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE organisations (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE repositories (
+			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, storage_id TEXT NOT NULL UNIQUE,
+			owner_id TEXT NOT NULL, slug TEXT NOT NULL, visibility TEXT NOT NULL,
+			lore_repository_id TEXT NULL, lore_remote_name TEXT NOT NULL UNIQUE,
+			provisioning_state TEXT NOT NULL, created_at TEXT NOT NULL,
+			UNIQUE(project_id, slug))`,
+		`CREATE TABLE repository_collaborators (
+			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, user_id TEXT NOT NULL,
+			role TEXT NOT NULL, created_at TEXT NOT NULL,
+			UNIQUE(repository_id, user_id))`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return db
+}
+
+func seedBase(t *testing.T, db *sql.DB) testSeed {
+	t.Helper()
+	now := nowTimestamp()
+	seed := testSeed{
+		OwnerID:    uuid.NewString(),
+		OutsiderID: uuid.NewString(),
+		OrgID:      uuid.NewString(),
+		ProjectID:  uuid.NewString(),
+	}
+	insert := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(`INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)`,
+		seed.OwnerID, "owner", "owner@example.com", "hash", now)
+	insert(`INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)`,
+		seed.OutsiderID, "outsider", "outsider@example.com", "hash", now)
+	insert(`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, ?, ?, ?)`,
+		seed.OrgID, "test-org", "Test Org", now)
+	insert(`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+		uuid.NewString(), seed.OrgID, seed.OwnerID, "owner", now)
+	insert(`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`,
+		seed.ProjectID, seed.OrgID, "test-project", "Test Project", now)
+	return seed
+}
+
+func insertActiveRepository(t *testing.T, db *sql.DB, seed testSeed, visibility string) (string, string) {
+	t.Helper()
+	id := uuid.NewString()
+	storageID := uuid.NewString()
+	loreID := "lore-" + uuid.NewString()
+	if _, err := db.Exec(`
+		INSERT INTO repositories
+			(id, project_id, storage_id, owner_id, slug, visibility, lore_repository_id,
+			 lore_remote_name, provisioning_state, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+		id, seed.ProjectID, storageID, seed.OwnerID, "repo-"+id[:8], visibility,
+		loreID, "owner/repo-"+id[:8], nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	return id, storageID
+}
+
+type fakeCLI struct {
+	mu        sync.Mutex
+	createID  string
+	createErr error
+	run       func(ctx context.Context, dir string, offline bool, args []string) (string, error)
+	calls     []string
+}
+
+func (f *fakeCLI) Create(_ context.Context, dir, name string) (string, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, "create "+dir+" "+name)
+	f.mu.Unlock()
+	if f.createErr != nil {
+		return "", f.createErr
+	}
+	if f.createID == "" {
+		return "fake-lore-id", nil
+	}
+	return f.createID, nil
+}
+
+func (f *fakeCLI) ID(_ context.Context, _ string) (string, error) {
+	if f.createID == "" {
+		return "fake-lore-id", nil
+	}
+	return f.createID, nil
+}
+
+func (f *fakeCLI) Run(ctx context.Context, dir string, offline bool, args ...string) (string, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, strings.Join(args, " "))
+	f.mu.Unlock()
+	if f.run != nil {
+		return f.run(ctx, dir, offline, args)
+	}
+	return `{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`, nil
+}
+
+func newTestMux(t *testing.T, db *sql.DB, cli LoreCLI, root string) *http.ServeMux {
+	t.Helper()
+	mux := http.NewServeMux()
+	RegisterWithCLI(mux, db, testUserID, cli, root)
+	return mux
+}
+
+func request(t *testing.T, mux http.Handler, method, path, userID string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	var payload *strings.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload = strings.NewReader(string(encoded))
+	} else {
+		payload = strings.NewReader("")
+	}
+	req := httptest.NewRequest(method, path, payload)
+	if userID != "" {
+		req.Header.Set("X-Test-User", userID)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+	t.Helper()
+	var value T
+	if err := json.Unmarshal(rec.Body.Bytes(), &value); err != nil {
+		t.Fatalf("decode %s: %v", rec.Body.String(), err)
+	}
+	return value
+}
+
+func TestRepositoryLifecycleAndPermissions(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	root := t.TempDir()
+	cli := &fakeCLI{createID: "official-shaped-id"}
+	mux := newTestMux(t, db, cli, root)
+
+	// Private repository creation provisions through the CLI.
+	rec := request(t, mux, http.MethodPost, "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID,
+		map[string]string{"slug": "private-repo", "visibility": "private"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, body = %s", rec.Code, rec.Body)
+	}
+	created := decode[repositoryResponse](t, rec)
+	if created.ProvisioningState != "active" || created.LoreRemoteURL != nil {
+		t.Fatalf("unexpected provisioning response: %+v", created)
+	}
+	if created.Owner != "owner" || created.LoreRemoteName != "owner/private-repo" {
+		t.Fatalf("unexpected identity: %+v", created)
+	}
+	var storageID string
+	if err := db.QueryRow(`SELECT storage_id, provisioning_state, lore_repository_id FROM repositories WHERE id = ?`,
+		created.ID).Scan(&storageID, new(string), new(string)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, storageID)); err != nil {
+		t.Fatalf("workspace was not created: %v", err)
+	}
+
+	// Private repo is hidden from anonymous and non-member callers.
+	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+created.ID, "", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("anonymous private get = %d", rec.Code)
+	}
+	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+created.ID, seed.OutsiderID, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("outsider private get = %d", rec.Code)
+	}
+	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+created.ID, seed.OwnerID, nil); rec.Code != http.StatusOK {
+		t.Fatalf("owner private get = %d", rec.Code)
+	}
+
+	// Add outsider as a reader; that grants private read but not admin.
+	rec = request(t, mux, http.MethodPost, "/api/v1/repos/"+created.ID+"/collaborators", seed.OwnerID,
+		map[string]string{"user_id": seed.OutsiderID, "role": "read"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("add collaborator = %d, body = %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+created.ID, seed.OutsiderID, nil); rec.Code != http.StatusOK {
+		t.Fatalf("collaborator private get = %d", rec.Code)
+	}
+	if rec := request(t, mux, http.MethodPatch, "/api/v1/repos/"+created.ID, seed.OutsiderID,
+		map[string]string{"slug": "hijacked", "visibility": "public"}); rec.Code != http.StatusForbidden {
+		t.Fatalf("collaborator update = %d", rec.Code)
+	}
+	if rec := request(t, mux, http.MethodDelete, "/api/v1/repos/"+created.ID+"/collaborators/"+seed.OutsiderID,
+		seed.OwnerID, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("remove collaborator = %d", rec.Code)
+	}
+	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+created.ID, seed.OutsiderID, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("removed collaborator private get = %d", rec.Code)
+	}
+
+	// Public repo remains visible anonymously.
+	rec = request(t, mux, http.MethodPost, "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID,
+		map[string]string{"slug": "public-repo", "visibility": "public"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("public create = %d, body = %s", rec.Code, rec.Body)
+	}
+	public := decode[repositoryResponse](t, rec)
+	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+public.ID, "", nil); rec.Code != http.StatusOK {
+		t.Fatalf("anonymous public get = %d", rec.Code)
+	}
+	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/by-path/owner/public-repo", "", nil); rec.Code != http.StatusOK {
+		t.Fatalf("anonymous by-path public get = %d", rec.Code)
+	}
+
+	// Project list filters by visibility for non-members.
+	list := decode[[]repositoryResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/projects/"+seed.ProjectID+"/repos", seed.OutsiderID, nil))
+	if len(list) != 1 || list[0].ID != public.ID {
+		t.Fatalf("non-member project list = %+v", list)
+	}
+	list = decode[[]repositoryResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID, nil))
+	if len(list) != 2 {
+		t.Fatalf("member project list = %+v", list)
+	}
+
+	// Owner can update and delete.
+	rec = request(t, mux, http.MethodPatch, "/api/v1/repos/"+public.ID, seed.OwnerID,
+		map[string]string{"slug": "renamed", "visibility": "private"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("owner update = %d, body = %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodDelete, "/api/v1/repos/"+public.ID, seed.OutsiderID, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("outsider delete = %d", rec.Code)
+	}
+	if rec := request(t, mux, http.MethodDelete, "/api/v1/repos/"+public.ID, seed.OwnerID, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("owner delete = %d", rec.Code)
+	}
+}
+
+func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	repoID, storageID := insertActiveRepository(t, db, seed, "public")
+	root := t.TempDir()
+	workspace := filepath.Join(root, storageID)
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	fileContent := "hello readme\n"
+	cli := &fakeCLI{run: func(_ context.Context, dir string, _ bool, args []string) (string, error) {
+		joined := strings.Join(args, " ")
+		switch {
+		case strings.Contains(joined, "repository dump"):
+			return strings.Join([]string{
+				`{"tagName":"repositoryStateDumpNode","data":{"name":"README.md","mode":0,"flags":89,"typeData":"addr abc"}}`,
+				`{"tagName":"repositoryStateDumpNode","data":{"name":"sub/","mode":0,"flags":88,"typeData":"child 2"}}`,
+				`{"tagName":"repositoryStateDumpNode","data":{"name":"sub/nested.txt","mode":0,"flags":89,"typeData":"addr def"}}`,
+				`{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`,
+			}, "\n"), nil
+		case strings.Contains(joined, "history"):
+			return strings.Join([]string{
+				`{"tagName":"revisionHistoryEntry","data":{"revision":"rev-2","revisionNumber":2}}`,
+				`{"tagName":"metadata","data":{"key":"message","value":{"tagName":"string","data":"second commit"}}}`,
+				`{"tagName":"revisionHistoryEntry","data":{"revision":"rev-1","revisionNumber":1}}`,
+				`{"tagName":"metadata","data":{"key":"message","value":{"tagName":"string","data":"first commit"}}}`,
+				`{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`,
+			}, "\n"), nil
+		case strings.Contains(joined, "file write"):
+			output := ""
+			for i, arg := range args {
+				if arg == "--output" && i+1 < len(args) {
+					output = args[i+1]
+				}
+			}
+			if output == "" {
+				return "", errors.New("missing output")
+			}
+			if err := os.WriteFile(output, []byte(fileContent), 0o600); err != nil {
+				return "", err
+			}
+			return `{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`, nil
+		case strings.Contains(joined, "stage"):
+			return `{"tagName":"fileStageEnd","data":{"count":{"totalCount":1}}}` + "\n" +
+				`{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`, nil
+		case strings.Contains(joined, "commit"):
+			return strings.Join([]string{
+				`{"tagName":"revisionCommitRevision","data":{"revision":"committed-revision"}}`,
+				`{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`,
+			}, "\n"), nil
+		default:
+			return "", fmt.Errorf("unexpected lore args: %v", args)
+		}
+	}}
+	mux := newTestMux(t, db, cli, root)
+
+	tree := decode[treeResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/tree", seed.OwnerID, nil))
+	if len(tree.Entries) != 3 || tree.Entries[0].Path != "README.md" || tree.Entries[0].Kind != "file" ||
+		tree.Entries[1].Path != "sub" || tree.Entries[1].Kind != "dir" {
+		t.Fatalf("tree = %+v", tree)
+	}
+	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+"/tree?path=../escape", seed.OwnerID, nil); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("traversal tree = %d", rec.Code)
+	}
+
+	history := decode[historyResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/history?limit=2", seed.OwnerID, nil))
+	if len(history.Entries) != 2 || history.Entries[0].Summary != "second commit" ||
+		history.Entries[1].Summary != "first commit" || !history.HasMore {
+		t.Fatalf("history = %+v", history)
+	}
+
+	file := decode[fileResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/file?path=README.md", seed.OwnerID, nil))
+	if file.Content != fileContent || file.IsBinary || file.Path != "README.md" {
+		t.Fatalf("file = %+v", file)
+	}
+
+	readme := decode[readmeResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/readme", seed.OwnerID, nil))
+	if readme.Content != fileContent || readme.Path != "README.md" {
+		t.Fatalf("readme = %+v", readme)
+	}
+
+	commit := decode[commitResponse](t, request(t, mux, http.MethodPost,
+		"/api/v1/repos/"+repoID+"/commit", seed.OwnerID,
+		map[string]any{"message": "change readme", "files": []string{"README.md"}}))
+	if commit.Revision != "committed-revision" || commit.Message != "change readme" {
+		t.Fatalf("commit = %+v", commit)
+	}
+	if rec := request(t, mux, http.MethodPost, "/api/v1/repos/"+repoID+"/commit", seed.OwnerID,
+		map[string]any{"message": "bad", "files": []string{"../escape"}}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("traversal commit = %d", rec.Code)
+	}
+
+	// A guest has view access but not push access.
+	if _, err := db.Exec(`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, 'guest', ?)`,
+		uuid.NewString(), seed.OrgID, seed.OutsiderID, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(t, mux, http.MethodPost, "/api/v1/repos/"+repoID+"/commit", seed.OutsiderID,
+		map[string]any{"message": "denied", "files": []string{"README.md"}}); rec.Code != http.StatusForbidden {
+		t.Fatalf("guest commit = %d", rec.Code)
+	}
+}
+
+func TestBrowseRequiresLore(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	repoID, _ := insertActiveRepository(t, db, seed, "public")
+	mux := newTestMux(t, db, nil, t.TempDir())
+
+	for _, path := range []string{"/tree", "/file?path=README.md", "/history", "/readme"} {
+		rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+path, seed.OwnerID, nil)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s without lore = %d", path, rec.Code)
+		}
+	}
+}
+
+func TestOfficialLoreCLI(t *testing.T) {
+	binary := os.Getenv("SOURCELAB_TEST_LORE")
+	if binary == "" {
+		t.Skip("set SOURCELAB_TEST_LORE to the official Lore executable")
+	}
+	cli, err := lore.Open(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	root := t.TempDir()
+	mux := http.NewServeMux()
+	Register(mux, db, testUserID, cli, root)
+
+	rec := request(t, mux, http.MethodPost, "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID,
+		map[string]string{"slug": "integration-repo", "visibility": "public"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d, body = %s", rec.Code, rec.Body)
+	}
+	created := decode[repositoryResponse](t, rec)
+	if created.ProvisioningState != "active" {
+		t.Fatalf("official create response = %+v", created)
+	}
+
+	var storageID string
+	var loreID sql.NullString
+	if err := db.QueryRow(`SELECT storage_id, lore_repository_id FROM repositories WHERE id = ?`,
+		created.ID).Scan(&storageID, &loreID); err != nil {
+		t.Fatal(err)
+	}
+	if !loreID.Valid || loreID.String == "" {
+		t.Fatal("official create did not persist a Lore repository ID")
+	}
+	workspace := filepath.Join(root, storageID)
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("# Integration\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	rec = request(t, mux, http.MethodPost, "/api/v1/repos/"+created.ID+"/commit", seed.OwnerID,
+		map[string]any{"message": "initial commit", "files": []string{"README.md"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("official commit = %d, body = %s", rec.Code, rec.Body)
+	}
+	commit := decode[commitResponse](t, rec)
+	if commit.Revision == "" {
+		t.Fatalf("official commit did not return a revision: %+v", commit)
+	}
+
+	readme := decode[readmeResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+created.ID+"/readme", seed.OwnerID, nil))
+	if readme.Content != "# Integration\n" {
+		t.Fatalf("official readme = %+v", readme)
+	}
+	tree := decode[treeResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+created.ID+"/tree", seed.OwnerID, nil))
+	found := false
+	for _, entry := range tree.Entries {
+		if entry.Path == "README.md" && entry.Kind == "file" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("official tree = %+v", tree)
+	}
+	history := decode[historyResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+created.ID+"/history", seed.OwnerID, nil))
+	if len(history.Entries) == 0 || history.Entries[0].Summary != "initial commit" {
+		t.Fatalf("official history = %+v", history)
+	}
+}

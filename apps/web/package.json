@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite dev",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "lint": "biome check --formatter-enabled=false --assist-enabled=false src tests scripts vite.config.ts vitest.config.ts vitest.actix.config.ts playwright.config.ts svelte.config.js biome.json",
+    "lint": "biome check --formatter-enabled=false --assist-enabled=false src tests scripts vite.config.ts vitest.config.ts vitest.api.config.ts playwright.config.ts svelte.config.js biome.json",
     "test": "vitest run",
     "build": "vite build",
     "preview": "vite preview"

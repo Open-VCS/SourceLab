@@ -7,20 +7,13 @@
  *   SOURCELAB_DEPLOY_HOST   — SSH target (e.g. user@hostname)
  *   SOURCELAB_DEPLOY_PATH   — path on the server (e.g. /opt/sourcelab)
  *
- * Optional .env variables:
- *   SOURCELAB_DEPLOY_PROFILE   — "release" (default) or "debug"
- *   SOURCELAB_DEPLOY_RUSTFLAGS — extra flags passed to RUSTFLAGS (e.g. "-C target-cpu=neoverse-n1")
- * Builds the backend inside a Docker rust container (consistent
- * toolchain, avoids host Rust version issues), builds the frontend
- * locally, then packages everything into a minimal Docker image.
+ * Builds the frontend locally as a preflight check, syncs the Go sources and
+ * the existing Dockerfile/Compose files, then builds and starts the image on
+ * the remote host. The Dockerfile compiles both the Go backend and the static
+ * frontend; only Go and frontend sources are transferred.
  */
 
 import { spawn } from 'node:child_process';
-
-const PROFILE = process.env.SOURCELAB_DEPLOY_PROFILE || 'release';
-const IS_RELEASE = PROFILE === 'release';
-
-const CARGO_CACHE_VOL = 'sourcelab-cargo-cache';
 
 function log(msg) {
   process.stdout.write('[deploy] ' + msg + '\n');
@@ -68,12 +61,12 @@ async function deploy() {
     ]);
   }
 
-  // ---- Build frontend locally -----------------------------------
+  // ---- Build frontend locally as a preflight check ----------------
 
   log('Building frontend...');
   await run('npm', ['--prefix', 'apps/web', 'run', 'build']);
 
-  // ---- Rsync source + frontend build to server ------------------
+  // ---- Rsync Docker build context to server -----------------------
 
   log('Creating remote directory if needed...');
   await ssh('mkdir -p ' + remotePath);
@@ -82,56 +75,23 @@ async function deploy() {
   await run('rsync', [
     '-avz', '--delete',
     '-e', 'ssh -o StrictHostKeyChecking=accept-new',
-    "--exclude=ThirdParty/lore-rust-library/target/",
-    'Cargo.toml',
-    'Cargo.lock',
+    '--exclude=node_modules/',
+    '--exclude=.svelte-kit/',
+    '--exclude=build/',
+    '--exclude=test-results/',
+    '--exclude=coverage/',
+    'go.mod',
+    'go.sum',
     'Dockerfile',
     'docker-compose.yml',
     '.env.prod',
-    'crates',
-    'ThirdParty',
+    'cmd',
+    'internal',
+    'apps',
     host + ':' + remotePath + '/'
   ]);
 
-  log('Syncing frontend build...');
-  await run('rsync', [
-    '-avz', '--delete',
-    '-e', 'ssh -o StrictHostKeyChecking=accept-new',
-    'apps/web/build/',
-    host + ':' + remotePath + '/web/'
-  ]);
-
-  // ---- Build backend in Docker container ------------------------
-
-  log('Setting up cargo cache volume...');
-  await ssh('docker volume create ' + CARGO_CACHE_VOL + ' 2>/dev/null; true');
-
-  const profileFlag = IS_RELEASE ? '--release' : '';
-  const binaryDir = IS_RELEASE ? 'release' : 'debug';
-  const extraRustFlags = process.env.SOURCELAB_DEPLOY_RUSTFLAGS || '';
-  const rustFlags = ['--cfg uuid_unstable', '--cfg tokio_unstable', extraRustFlags].filter(Boolean).join(' ');
-  const cflags = process.env.SOURCELAB_DEPLOY_CFLAGS || '';
-  log('Building backend (' + PROFILE + ') in Docker container...');
-
-  // Build env vars, omitting empty ones
-  const envVars = [
-    '-e RUSTFLAGS="' + rustFlags + '"',
-    cflags ? '-e CFLAGS="' + cflags + '"' : '',
-  ].filter(Boolean).join(' ');
-
-  const buildCmd = [
-    'docker run --rm',
-    '-v ' + CARGO_CACHE_VOL + ':/usr/local/cargo/registry',
-    '-v ' + remotePath + ':/app',
-    '-w /app',
-    envVars,
-    'rust:slim-bookworm',
-    'sh -c "apt-get update -qq && apt-get install -y -qq pkg-config libssl-dev ca-certificates g++ curl && rm -rf /var/lib/apt/lists/* && cargo build ' + profileFlag + ' -p sourcelab-server && cp target/' + binaryDir + '/sourcelab /app/sourcelab"',
-  ].join(' ');
-
-  await ssh(buildCmd);
-
-  // ---- Package and start ----------------------------------------
+  // ---- Package and start -----------------------------------------
 
   log('Applying production configuration...');
   await ssh('cd ' + remotePath + ' && cp .env.prod .env');

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SourceLab API</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 1.5rem; max-width: 1100px; }
+  header { margin-bottom: 1.5rem; }
+  h1 { margin: 0 0 .25rem; font-size: 1.6rem; }
+  .muted { opacity: .7; }
+  .op { border: 1px solid rgba(127,127,127,.35); border-radius: 8px; margin: .6rem 0; padding: .7rem .9rem; }
+  .op summary { cursor: pointer; display: flex; gap: .6rem; align-items: center; }
+  .method { font-weight: 700; font-size: .75rem; text-transform: uppercase; padding: .15rem .45rem; border-radius: 4px; color: #fff; min-width: 3.6rem; text-align: center; }
+  .get { background: #2b7de9; } .post { background: #2e9e5b; } .put { background: #b7791f; }
+  .patch { background: #8e44ad; } .delete { background: #c0392b; }
+  .path { font-family: ui-monospace, monospace; word-break: break-all; }
+  .summary { margin-left: auto; opacity: .75; font-size: .9rem; }
+  pre { background: rgba(127,127,127,.12); padding: .6rem; border-radius: 6px; overflow: auto; }
+  code { font-family: ui-monospace, monospace; }
+  .tag { display: inline-block; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; opacity: .65; margin-right: .3rem; }
+  section > h2 { font-size: 1.1rem; margin-top: 1.6rem; border-bottom: 1px solid rgba(127,127,127,.3); padding-bottom: .3rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">SourceLab API</h1>
+  <div class="muted" id="meta">Loading specification…</div>
+  <p><a id="speclink" href="/api-docs/openapi.json">OpenAPI 3 JSON</a></p>
+</header>
+<main id="content"></main>
+<script>
+(function () {
+  "use strict";
+  var root = document.getElementById("content");
+  var methods = ["get", "post", "put", "patch", "delete", "head", "options"];
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function shortSummary(op) {
+    return op.summary || op.operationId || "";
+  }
+
+  function renderOperation(path, method, op) {
+    var details = el("details", "op");
+    var summary = el("summary");
+    summary.appendChild(el("span", "method " + method, method.toUpperCase()));
+    summary.appendChild(el("span", "path", path));
+    var s = shortSummary(op);
+    if (s) summary.appendChild(el("span", "summary", s));
+    details.appendChild(summary);
+
+    if (op.description) details.appendChild(el("p", "muted", op.description));
+    if (op.tags && op.tags.length) {
+      var tags = el("div");
+      op.tags.forEach(function (t) { tags.appendChild(el("span", "tag", t)); });
+      details.appendChild(tags);
+    }
+
+    if (op.parameters && op.parameters.length) {
+      details.appendChild(el("h3", null, "Parameters"));
+      var list = el("ul");
+      op.parameters.forEach(function (p) {
+        var ref = p.$ref ? p.$ref.split("/").pop() : "";
+        var name = p.name || ref;
+        var where = p.in ? " (" + p.in + ")" : "";
+        var req = p.required ? " — required" : "";
+        list.appendChild(el("li", null, name + where + req + (p.description ? ": " + p.description : "")));
+      });
+      details.appendChild(list);
+    }
+
+    if (op.requestBody) {
+      details.appendChild(el("h3", null, "Request body"));
+      var rb = op.requestBody;
+      var schema = rb.content && rb.content["application/json"] && rb.content["application/json"].schema;
+      var pre = el("pre");
+      pre.textContent = JSON.stringify(schema || rb, null, 2);
+      details.appendChild(pre);
+    }
+
+    if (op.responses) {
+      details.appendChild(el("h3", null, "Responses"));
+      var resp = el("ul");
+      Object.keys(op.responses).sort().forEach(function (code) {
+        var r = op.responses[code];
+        var schema = r.content && r.content["application/json"] && r.content["application/json"].schema;
+        var text = code + (r.description ? " — " + r.description : "");
+        var li = el("li", null, text);
+        if (schema) {
+          var pre = el("pre");
+          pre.textContent = JSON.stringify(schema, null, 2);
+          li.appendChild(pre);
+        }
+        resp.appendChild(li);
+      });
+      details.appendChild(resp);
+    }
+
+    return details;
+  }
+
+  function render(spec) {
+    document.getElementById("title").textContent = (spec.info && spec.info.title) || "API";
+    var version = spec.info && spec.info.version ? " v" + spec.info.version : "";
+    document.getElementById("meta").textContent = (spec.info && spec.info.description ? spec.info.description + " " : "") + "OpenAPI " + (spec.openapi || "") + version;
+
+    var paths = spec.paths || {};
+    var groups = {};
+    Object.keys(paths).sort().forEach(function (path) {
+      var ops = paths[path];
+      methods.forEach(function (method) {
+        if (!ops[method]) return;
+        var op = ops[method];
+        var tag = (op.tags && op.tags[0]) || "default";
+        (groups[tag] = groups[tag] || []).push({ path: path, method: method, op: op });
+      });
+    });
+
+    Object.keys(groups).sort().forEach(function (tag) {
+      var section = el("section");
+      var heading = el("h2", null, tag);
+      section.appendChild(heading);
+      groups[tag].forEach(function (item) {
+        section.appendChild(renderOperation(item.path, item.method, item.op));
+      });
+      root.appendChild(section);
+    });
+
+    var schemes = spec.components && spec.components.securitySchemes;
+    if (schemes) {
+      var section = el("section");
+      section.appendChild(el("h2", null, "Authentication"));
+      var list = el("ul");
+      Object.keys(schemes).forEach(function (name) {
+        var sc = schemes[name];
+        var text = name + ": " + sc.type + (sc.in ? " in " + sc.in : "") + (sc.name ? " (" + sc.name + ")" : "");
+        if (sc.description) text += " — " + sc.description;
+        list.appendChild(el("li", null, text));
+      });
+      section.appendChild(list);
+      root.appendChild(section);
+    }
+  }
+
+  fetch("/api-docs/openapi.json", { headers: { Accept: "application/json" } })
+    .then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    })
+    .then(function (spec) {
+      document.getElementById("speclink").href = "/api-docs/openapi.json";
+      render(spec);
+    })
+    .catch(function (err) {
+      root.textContent = "Failed to load specification: " + err.message + ". ";
+      var a = el("a", null, "Open the raw OpenAPI JSON");
+      a.href = "/api-docs/openapi.json";
+      root.appendChild(a);
+    });
+})();
+</script>
+</body>
+</html>

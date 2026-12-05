@@ -1,0 +1,1429 @@
+package apidocs
+
+// openAPISpecJSON is the OpenAPI 3 description of the routes actually
+// registered by internal/{authapi,projectapi,issueapi,repoapi} plus the health
+// and diagnostics handlers owned by cmd/sourcelab. It is kept as a checked-in
+// JSON document so the served description can be inspected and diffed.
+const openAPISpecJSON = `{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "SourceLab API",
+    "version": "0.1.0",
+    "description": "SourceLab web API. Authentication uses the HttpOnly sourcelab_session cookie. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the sourcelab_csrf cookie, and an Origin header in SOURCELAB_ALLOWED_ORIGINS."
+  },
+  "servers": [
+    { "url": "/" }
+  ],
+  "security": [
+    { "sessionCookie": [] }
+  ],
+  "tags": [
+    { "name": "auth", "description": "Registration, login, session, and managed Lore tokens." },
+    { "name": "organisations", "description": "Organisations and memberships." },
+    { "name": "projects", "description": "Projects inside organisations." },
+    { "name": "repositories", "description": "Repository metadata and collaborators." },
+    { "name": "issues", "description": "Issues, comments, and pull requests." },
+    { "name": "browse", "description": "Repository tree, file, history, README, and commit." },
+    { "name": "system", "description": "Health, readiness, and diagnostics." },
+    { "name": "docs", "description": "This API description." }
+  ],
+  "components": {
+    "securitySchemes": {
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "sourcelab_session",
+        "description": "HttpOnly session cookie issued by /api/v1/auth/register and /api/v1/auth/login. Unsafe requests additionally require the X-CSRF-Token header and an allowed Origin."
+      },
+      "csrfToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-CSRF-Token",
+        "description": "Synchronizer token from the sourcelab_csrf cookie. Required for POST, PUT, PATCH, and DELETE requests authenticated with the session cookie."
+      }
+    },
+    "parameters": {
+      "CSRFToken": {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "description": "CSRF token matching the sourcelab_csrf cookie.",
+        "schema": { "type": "string" }
+      },
+      "OrgID": {
+        "name": "org_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "MembershipID": {
+        "name": "membership_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "ProjectID": {
+        "name": "project_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "RepoID": {
+        "name": "repo_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "UserID": {
+        "name": "user_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "IssueID": {
+        "name": "issue_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "CommentID": {
+        "name": "comment_id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "LoreTokenID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "Owner": {
+        "name": "owner",
+        "in": "path",
+        "required": true,
+        "description": "Username of the repository owner.",
+        "schema": { "type": "string" }
+      },
+      "Slug": {
+        "name": "slug",
+        "in": "path",
+        "required": true,
+        "description": "Repository slug.",
+        "schema": { "type": "string" }
+      },
+      "Page": {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "integer", "minimum": 1, "default": 1 }
+      },
+      "PerPage": {
+        "name": "per_page",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
+      },
+      "IssueState": {
+        "name": "state",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "enum": ["open", "closed"] }
+      },
+      "BrowsePath": {
+        "name": "path",
+        "in": "query",
+        "required": false,
+        "description": "Repository-relative forward-slash path.",
+        "schema": { "type": "string" }
+      },
+      "Revision": {
+        "name": "revision",
+        "in": "query",
+        "required": false,
+        "description": "Revision hash; HEAD is used when omitted.",
+        "schema": { "type": "string" }
+      },
+      "HistoryLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string" }
+        }
+      },
+      "User": {
+        "type": "object",
+        "required": ["id", "username", "email", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "username": { "type": "string" },
+          "email": { "type": "string", "format": "email" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "AuthResponse": {
+        "type": "object",
+        "required": ["user"],
+        "properties": {
+          "user": { "$ref": "#/components/schemas/User" }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "required": ["username", "email", "password"],
+        "properties": {
+          "username": { "type": "string" },
+          "email": { "type": "string", "format": "email" },
+          "password": { "type": "string", "format": "password" }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": ["email", "password"],
+        "properties": {
+          "email": { "type": "string", "format": "email" },
+          "password": { "type": "string", "format": "password" }
+        }
+      },
+      "LoreToken": {
+        "type": "object",
+        "required": ["id", "name", "scopes", "created_at", "expires_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "scopes": { "type": "string", "example": "lore:read lore:write" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "expires_at": { "type": "string", "format": "date-time" },
+          "last_used_at": { "type": "string", "format": "date-time", "nullable": true },
+          "revoked_at": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "CreateLoreTokenRequest": {
+        "type": "object",
+        "required": ["name", "scopes", "expires_in_days"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "scopes": { "type": "string", "example": "lore:read lore:write" },
+          "expires_in_days": { "type": "integer", "enum": [30, 90, 365] }
+        }
+      },
+      "CreateLoreTokenResponse": {
+        "type": "object",
+        "required": ["id", "name", "token", "scopes", "expires_at", "remote_url"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "token": { "type": "string", "description": "Raw JWT, returned only once." },
+          "scopes": { "type": "string" },
+          "expires_at": { "type": "string", "format": "date-time" },
+          "remote_url": { "type": "string" }
+        }
+      },
+      "Organisation": {
+        "type": "object",
+        "required": ["id", "slug", "name", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "slug": { "type": "string" },
+          "name": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "OrganisationWrite": {
+        "type": "object",
+        "required": ["slug", "name"],
+        "properties": {
+          "slug": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 255 }
+        }
+      },
+      "Membership": {
+        "type": "object",
+        "required": ["id", "organisation_id", "user_id", "role", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "organisation_id": { "type": "string", "format": "uuid" },
+          "user_id": { "type": "string", "format": "uuid" },
+          "role": { "type": "string", "enum": ["guest", "reporter", "developer", "maintainer", "owner"] },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "MembershipCreate": {
+        "type": "object",
+        "required": ["user_id", "role"],
+        "properties": {
+          "user_id": { "type": "string", "format": "uuid" },
+          "role": { "type": "string", "enum": ["guest", "reporter", "developer", "maintainer", "owner"] }
+        }
+      },
+      "MembershipUpdate": {
+        "type": "object",
+        "required": ["role"],
+        "properties": {
+          "role": { "type": "string", "enum": ["guest", "reporter", "developer", "maintainer", "owner"] }
+        }
+      },
+      "Project": {
+        "type": "object",
+        "required": ["id", "organisation_id", "slug", "name", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "organisation_id": { "type": "string", "format": "uuid" },
+          "slug": { "type": "string" },
+          "name": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ProjectWrite": {
+        "type": "object",
+        "required": ["slug", "name"],
+        "properties": {
+          "slug": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 255 }
+        }
+      },
+      "Repository": {
+        "type": "object",
+        "required": ["id", "project_id", "slug", "visibility", "provisioning_state", "lore_remote_name", "created_at", "owner"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "project_id": { "type": "string", "format": "uuid" },
+          "slug": { "type": "string" },
+          "visibility": { "type": "string", "enum": ["public", "private"] },
+          "provisioning_state": { "type": "string", "enum": ["provisioning", "active", "failed"] },
+          "lore_remote_name": { "type": "string" },
+          "lore_remote_url": { "type": "string", "nullable": true },
+          "created_at": { "type": "string", "format": "date-time" },
+          "owner": { "type": "string" }
+        }
+      },
+      "RepositoryCreate": {
+        "type": "object",
+        "required": ["slug", "visibility"],
+        "properties": {
+          "slug": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "visibility": { "type": "string", "enum": ["public", "private"] }
+        }
+      },
+      "RepositoryUpdate": {
+        "type": "object",
+        "required": ["slug", "visibility"],
+        "properties": {
+          "slug": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "visibility": { "type": "string", "enum": ["public", "private"] }
+        }
+      },
+      "Collaborator": {
+        "type": "object",
+        "required": ["id", "repository_id", "user_id", "role", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "repository_id": { "type": "string", "format": "uuid" },
+          "user_id": { "type": "string", "format": "uuid" },
+          "role": { "type": "string", "enum": ["read", "write", "admin"] },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "CollaboratorCreate": {
+        "type": "object",
+        "required": ["user_id", "role"],
+        "properties": {
+          "user_id": { "type": "string", "format": "uuid" },
+          "role": { "type": "string", "enum": ["read", "write", "admin"] }
+        }
+      },
+      "TreeEntry": {
+        "type": "object",
+        "required": ["path", "kind"],
+        "properties": {
+          "path": { "type": "string" },
+          "kind": { "type": "string", "enum": ["file", "dir"] }
+        }
+      },
+      "TreeResponse": {
+        "type": "object",
+        "required": ["entries", "revision"],
+        "properties": {
+          "entries": { "type": "array", "items": { "$ref": "#/components/schemas/TreeEntry" } },
+          "revision": { "type": "string" }
+        }
+      },
+      "FileResponse": {
+        "type": "object",
+        "required": ["content", "is_binary", "path", "revision"],
+        "properties": {
+          "content": { "type": "string" },
+          "is_binary": { "type": "boolean" },
+          "path": { "type": "string" },
+          "revision": { "type": "string" }
+        }
+      },
+      "HistoryEntry": {
+        "type": "object",
+        "required": ["revision", "summary"],
+        "properties": {
+          "revision": { "type": "string" },
+          "summary": { "type": "string" }
+        }
+      },
+      "HistoryResponse": {
+        "type": "object",
+        "required": ["entries", "has_more"],
+        "properties": {
+          "entries": { "type": "array", "items": { "$ref": "#/components/schemas/HistoryEntry" } },
+          "has_more": { "type": "boolean" }
+        }
+      },
+      "ReadmeResponse": {
+        "type": "object",
+        "required": ["content", "path"],
+        "properties": {
+          "content": { "type": "string" },
+          "path": { "type": "string" }
+        }
+      },
+      "CommitRequest": {
+        "type": "object",
+        "required": ["message", "files"],
+        "properties": {
+          "message": { "type": "string", "minLength": 1 },
+          "files": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "CommitResponse": {
+        "type": "object",
+        "required": ["revision", "message"],
+        "properties": {
+          "revision": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      },
+      "Issue": {
+        "type": "object",
+        "required": ["id", "repository_id", "title", "body", "state", "author_id", "created_at", "updated_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "repository_id": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "body": { "type": "string" },
+          "state": { "type": "string", "enum": ["open", "closed"] },
+          "author_id": { "type": "string", "format": "uuid" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" },
+          "closed_at": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "IssueCreate": {
+        "type": "object",
+        "required": ["title", "body"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "body": { "type": "string" }
+        }
+      },
+      "IssueUpdate": {
+        "type": "object",
+        "required": ["title", "body", "state"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "body": { "type": "string" },
+          "state": { "type": "string", "enum": ["open", "closed"] }
+        }
+      },
+      "Comment": {
+        "type": "object",
+        "required": ["id", "issue_id", "body", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "issue_id": { "type": "string", "format": "uuid" },
+          "body": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "CommentCreate": {
+        "type": "object",
+        "required": ["body"],
+        "properties": {
+          "body": { "type": "string", "minLength": 1 }
+        }
+      },
+      "CommentUpdate": {
+        "type": "object",
+        "required": ["body"],
+        "properties": {
+          "body": { "type": "string", "minLength": 1 }
+        }
+      },
+      "PullRequest": {
+        "type": "object",
+        "required": ["id", "repository_id", "title", "description", "state", "author_id", "source_branch", "target_branch", "created_at", "updated_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "repository_id": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "state": { "type": "string" },
+          "author_id": { "type": "string", "format": "uuid" },
+          "source_branch": { "type": "string" },
+          "target_branch": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "IssuePage": {
+        "type": "object",
+        "required": ["items", "total", "page", "per_page", "total_pages"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Issue" } },
+          "total": { "type": "integer" },
+          "page": { "type": "integer" },
+          "per_page": { "type": "integer" },
+          "total_pages": { "type": "integer" }
+        }
+      },
+      "CommentPage": {
+        "type": "object",
+        "required": ["items", "total", "page", "per_page", "total_pages"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Comment" } },
+          "total": { "type": "integer" },
+          "page": { "type": "integer" },
+          "per_page": { "type": "integer" },
+          "total_pages": { "type": "integer" }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": ["status", "version"],
+        "properties": {
+          "status": { "type": "string", "example": "healthy" },
+          "version": { "type": "string" }
+        }
+      },
+      "ReadyComponent": {
+        "type": "object",
+        "required": ["name", "status"],
+        "properties": {
+          "name": { "type": "string" },
+          "status": { "type": "string", "enum": ["ready", "not_ready"] },
+          "message": { "type": "string" }
+        }
+      },
+      "ReadyResponse": {
+        "type": "object",
+        "required": ["status", "version", "components"],
+        "properties": {
+          "status": { "type": "string", "enum": ["healthy", "unhealthy"] },
+          "version": { "type": "string" },
+          "components": { "type": "array", "items": { "$ref": "#/components/schemas/ReadyComponent" } }
+        }
+      },
+      "DiagnosticsResponse": {
+        "type": "object",
+        "required": ["version", "database", "lore_integration"],
+        "properties": {
+          "version": { "type": "string" },
+          "database": {
+            "type": "object",
+            "properties": {
+              "backend": { "type": "string" },
+              "migration_state": { "type": "string" },
+              "pool_size": { "type": "integer" }
+            }
+          },
+          "lore_integration": {
+            "type": "object",
+            "properties": {
+              "status": { "type": "string", "enum": ["available", "not_configured"] },
+              "message": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["system"],
+        "summary": "Liveness probe",
+        "operationId": "getHealth",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The process is running.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HealthResponse" } } }
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "tags": ["system"],
+        "summary": "Readiness probe",
+        "operationId": "getReady",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Database and Lore are ready.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReadyResponse" } } }
+          },
+          "503": {
+            "description": "A component is not ready.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReadyResponse" } } }
+          }
+        }
+      }
+    },
+    "/api/v1/diagnostics": {
+      "get": {
+        "tags": ["system"],
+        "summary": "Build, database, and Lore integration diagnostics",
+        "operationId": "getDiagnostics",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Diagnostics snapshot.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiagnosticsResponse" } } }
+          },
+          "500": {
+            "description": "The database is unavailable.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    },
+    "/api-docs/openapi.json": {
+      "get": {
+        "tags": ["docs"],
+        "summary": "OpenAPI 3 document",
+        "operationId": "getOpenAPIDocument",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OpenAPI document.",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          }
+        }
+      }
+    },
+    "/api-docs/ui": {
+      "get": {
+        "tags": ["docs"],
+        "summary": "Redirect to the API browser",
+        "operationId": "getApiDocsUIRedirect",
+        "security": [],
+        "responses": {
+          "301": { "description": "Redirects to /api-docs/ui/." }
+        }
+      }
+    },
+    "/api-docs/ui/": {
+      "get": {
+        "tags": ["docs"],
+        "summary": "Self-contained API browser",
+        "operationId": "getApiDocsUI",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Embedded HTML/JS page that renders the OpenAPI document.",
+            "content": { "text/html": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Register a user and start a session",
+        "operationId": "register",
+        "description": "The request must carry an allowed Origin header. On success the sourcelab_session and sourcelab_csrf cookies are set.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegisterRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "User created and session started.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthResponse" } } }
+          },
+          "400": { "description": "Malformed body or missing fields.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Invalid credentials.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Username or email already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Log in and start a session",
+        "operationId": "login",
+        "description": "The request must carry an allowed Origin header. On success the sourcelab_session and sourcelab_csrf cookies are set.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Authenticated.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthResponse" } } }
+          },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Invalid credentials.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": ["auth"],
+        "summary": "Current user",
+        "operationId": "getCurrentUser",
+        "responses": {
+          "200": {
+            "description": "Authenticated user.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthResponse" } } }
+          },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Log out and clear the session",
+        "operationId": "logout",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "204": { "description": "Session deleted and cookies cleared." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "CSRF or Origin validation failed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/auth/lore-tokens": {
+      "get": {
+        "tags": ["auth"],
+        "summary": "List managed Lore tokens",
+        "operationId": "listLoreTokens",
+        "responses": {
+          "200": {
+            "description": "Token metadata (never raw tokens).",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/LoreToken" } } } }
+          },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["auth"],
+        "summary": "Create a managed Lore token",
+        "operationId": "createLoreToken",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateLoreTokenRequest" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Token created. The raw token is returned only once.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateLoreTokenResponse" } } }
+          },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "CSRF validation failed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid token parameters.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/auth/lore-tokens/{id}": {
+      "delete": {
+        "tags": ["auth"],
+        "summary": "Revoke a managed Lore token",
+        "operationId": "revokeLoreToken",
+        "parameters": [
+          { "$ref": "#/components/parameters/LoreTokenID" },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "responses": {
+          "204": { "description": "Token revoked." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Token not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid token ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/organisations": {
+      "get": {
+        "tags": ["organisations"],
+        "summary": "List the caller's organisations",
+        "operationId": "listOrganisations",
+        "responses": {
+          "200": {
+            "description": "Organisations the caller belongs to.",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Organisation" } } } }
+          },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["organisations"],
+        "summary": "Create an organisation",
+        "operationId": "createOrganisation",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrganisationWrite" } } }
+        },
+        "responses": {
+          "201": { "description": "Organisation created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Organisation" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid slug or name.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/organisations/{org_id}": {
+      "get": {
+        "tags": ["organisations"],
+        "summary": "Get an organisation",
+        "operationId": "getOrganisation",
+        "parameters": [ { "$ref": "#/components/parameters/OrgID" } ],
+        "responses": {
+          "200": { "description": "Organisation.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Organisation" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Not a member.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Organisation not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid organisation ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "put": {
+        "tags": ["organisations"],
+        "summary": "Update an organisation",
+        "operationId": "updateOrganisation",
+        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrganisationWrite" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated organisation.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Organisation" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Organisation not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["organisations"],
+        "summary": "Delete an organisation",
+        "operationId": "deleteOrganisation",
+        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "204": { "description": "Organisation deleted." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Organisation not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/organisations/{org_id}/members": {
+      "get": {
+        "tags": ["organisations"],
+        "summary": "List memberships",
+        "operationId": "listMemberships",
+        "parameters": [ { "$ref": "#/components/parameters/OrgID" } ],
+        "responses": {
+          "200": { "description": "Memberships.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Membership" } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["organisations"],
+        "summary": "Add a membership",
+        "operationId": "addMembership",
+        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MembershipCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Membership created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Membership" } } } },
+          "400": { "description": "Malformed body or unknown role.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "User is already a member.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/organisations/{org_id}/members/{membership_id}": {
+      "put": {
+        "tags": ["organisations"],
+        "summary": "Update a membership role",
+        "operationId": "updateMembershipRole",
+        "parameters": [
+          { "$ref": "#/components/parameters/OrgID" },
+          { "$ref": "#/components/parameters/MembershipID" },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MembershipUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated membership.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Membership" } } } },
+          "400": { "description": "Malformed body or unknown role.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Membership not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["organisations"],
+        "summary": "Remove a membership",
+        "operationId": "removeMembership",
+        "parameters": [
+          { "$ref": "#/components/parameters/OrgID" },
+          { "$ref": "#/components/parameters/MembershipID" },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "responses": {
+          "204": { "description": "Membership removed." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Membership not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/organisations/{org_id}/projects": {
+      "get": {
+        "tags": ["projects"],
+        "summary": "List projects in an organisation",
+        "operationId": "listProjects",
+        "parameters": [ { "$ref": "#/components/parameters/OrgID" } ],
+        "responses": {
+          "200": { "description": "Projects.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Project" } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["projects"],
+        "summary": "Create a project",
+        "operationId": "createProject",
+        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectWrite" } } }
+        },
+        "responses": {
+          "201": { "description": "Project created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Project" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid slug or name.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/organisations/{org_id}/projects/{project_id}": {
+      "get": {
+        "tags": ["projects"],
+        "summary": "Get a project",
+        "operationId": "getProject",
+        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/ProjectID" } ],
+        "responses": {
+          "200": { "description": "Project.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Project" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Project not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "put": {
+        "tags": ["projects"],
+        "summary": "Update a project",
+        "operationId": "updateProject",
+        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/ProjectID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectWrite" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated project.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Project" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Project not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["projects"],
+        "summary": "Delete a project",
+        "operationId": "deleteProject",
+        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/ProjectID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "204": { "description": "Project deleted." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Project not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/user/projects": {
+      "get": {
+        "tags": ["projects"],
+        "summary": "List the caller's projects across organisations",
+        "operationId": "listUserProjects",
+        "responses": {
+          "200": { "description": "Projects.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Project" } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/user/default-project": {
+      "get": {
+        "tags": ["projects"],
+        "summary": "Get or create the caller's default project",
+        "operationId": "getOrCreateDefaultProject",
+        "responses": {
+          "200": { "description": "Existing or newly created default project.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Project" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/repos": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "List repositories in a project",
+        "operationId": "listProjectRepositories",
+        "security": [ {}, { "sessionCookie": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/ProjectID" } ],
+        "responses": {
+          "200": { "description": "Public repositories, plus private ones the caller may view.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Repository" } } } } },
+          "422": { "description": "Invalid project ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["repositories"],
+        "summary": "Create a repository",
+        "operationId": "createRepository",
+        "parameters": [ { "$ref": "#/components/parameters/ProjectID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Repository provisioned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Repository" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Repository slug already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/by-path/{owner}/{slug}": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Get a repository by owner and slug",
+        "operationId": "getRepositoryByPath",
+        "security": [ {}, { "sessionCookie": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/Owner" }, { "$ref": "#/components/parameters/Slug" } ],
+        "responses": {
+          "200": { "description": "Repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Repository" } } } },
+          "404": { "description": "Repository not found or not visible.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Get a repository",
+        "operationId": "getRepository",
+        "security": [ {}, { "sessionCookie": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "responses": {
+          "200": { "description": "Repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Repository" } } } },
+          "404": { "description": "Repository not found or not visible.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "patch": {
+        "tags": ["repositories"],
+        "summary": "Update a repository",
+        "operationId": "updateRepository",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Repository" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid slug or visibility.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["repositories"],
+        "summary": "Delete a repository",
+        "operationId": "deleteRepository",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "204": { "description": "Repository deleted." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/user/repos": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "List repositories across the caller's organisations",
+        "operationId": "listUserRepositories",
+        "responses": {
+          "200": { "description": "Repositories.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Repository" } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/collaborators": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "List repository collaborators",
+        "operationId": "listCollaborators",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "responses": {
+          "200": { "description": "Collaborators.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Collaborator" } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["repositories"],
+        "summary": "Add a repository collaborator",
+        "operationId": "addCollaborator",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CollaboratorCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Collaborator added.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Collaborator" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "User is already a collaborator.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid user ID or role.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/collaborators/{user_id}": {
+      "delete": {
+        "tags": ["repositories"],
+        "summary": "Remove a repository collaborator",
+        "operationId": "removeCollaborator",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/UserID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "204": { "description": "Collaborator removed." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository or user ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/tree": {
+      "get": {
+        "tags": ["browse"],
+        "summary": "List a repository tree",
+        "operationId": "getTree",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" } ],
+        "responses": {
+          "200": { "description": "Tree entries.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TreeResponse" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID or path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/file": {
+      "get": {
+        "tags": ["browse"],
+        "summary": "Read a repository file",
+        "operationId": "getFile",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" } ],
+        "responses": {
+          "200": { "description": "File contents (binary files are abbreviated, text over 1MB is truncated).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FileResponse" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID or file path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/history": {
+      "get": {
+        "tags": ["browse"],
+        "summary": "List repository history",
+        "operationId": "getHistory",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/HistoryLimit" } ],
+        "responses": {
+          "200": { "description": "History entries.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HistoryResponse" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID or limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/readme": {
+      "get": {
+        "tags": ["browse"],
+        "summary": "Read the repository README",
+        "operationId": "getReadme",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "responses": {
+          "200": { "description": "README contents.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReadmeResponse" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "README not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/commit": {
+      "post": {
+        "tags": ["browse"],
+        "summary": "Commit files through the web surface",
+        "operationId": "commitFiles",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CommitRequest" } } }
+        },
+        "responses": {
+          "200": { "description": "Commit recorded and pushed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CommitResponse" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions to push.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID, message, or file path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Lore integration or credential unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "List repository issues",
+        "operationId": "listRepositoryIssues",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueState" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
+        "responses": {
+          "200": { "description": "Paginated issues.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssuePage" } } } },
+          "400": { "description": "Invalid pagination.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["issues"],
+        "summary": "Create an issue",
+        "operationId": "createIssue",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Issue created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issue" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID or title.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "Get an issue",
+        "operationId": "getIssue",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" } ],
+        "responses": {
+          "200": { "description": "Issue.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issue" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "patch": {
+        "tags": ["issues"],
+        "summary": "Update an issue",
+        "operationId": "updateIssue",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated issue.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issue" } } } },
+          "400": { "description": "Malformed body, missing field, or invalid state.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue ID or title.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["issues"],
+        "summary": "Delete an issue",
+        "operationId": "deleteIssue",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "204": { "description": "Issue deleted." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/close": {
+      "post": {
+        "tags": ["issues"],
+        "summary": "Close an issue",
+        "operationId": "closeIssue",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "200": { "description": "Closed issue.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issue" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/user/issues": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "List issues authored by the caller",
+        "operationId": "listUserIssues",
+        "responses": {
+          "200": { "description": "Issues.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Issue" } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/issues/{issue_id}/comments": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "List comments on an issue",
+        "operationId": "listIssueComments",
+        "parameters": [ { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
+        "responses": {
+          "200": { "description": "Paginated comments.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CommentPage" } } } },
+          "400": { "description": "Invalid pagination.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["issues"],
+        "summary": "Create a comment",
+        "operationId": "createComment",
+        "parameters": [ { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CommentCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Comment created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Comment" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue ID or empty body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/comments/{comment_id}": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "Get a comment",
+        "operationId": "getComment",
+        "parameters": [ { "$ref": "#/components/parameters/CommentID" } ],
+        "responses": {
+          "200": { "description": "Comment.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Comment" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Comment not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid comment ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "patch": {
+        "tags": ["issues"],
+        "summary": "Update a comment",
+        "operationId": "updateComment",
+        "parameters": [ { "$ref": "#/components/parameters/CommentID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CommentUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated comment.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Comment" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Comment not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid comment ID or empty body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["issues"],
+        "summary": "Delete a comment",
+        "operationId": "deleteComment",
+        "parameters": [ { "$ref": "#/components/parameters/CommentID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "204": { "description": "Comment deleted." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Comment not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid comment ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/user/pulls": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "List pull requests authored by the caller",
+        "operationId": "listUserPullRequests",
+        "responses": {
+          "200": { "description": "Pull requests.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/PullRequest" } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    }
+  }
+}`

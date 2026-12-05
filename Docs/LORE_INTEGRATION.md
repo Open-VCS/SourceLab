@@ -2,26 +2,39 @@
 
 ## Goal
 
-SourceLab uses Lore as its repository engine through a direct, typed integration inside the SourceLab process.
+SourceLab uses Lore as its repository engine through the official, unmodified Lore implementation.
 
-The target is not a network connection from SourceLab to a separately deployed Lore service.
+It does not link Lore libraries, does not maintain a Lore fork, and does not call into Lore internals. SourceLab supervises the official `loreserver` executable as a child process, uses official Lore gRPC APIs where they exist, and falls back to the official `lore` CLI only for operations that have no suitable RPC.
 
-## Preferred integration order
+The target is one deployable SourceLab application. A separately deployed Lore service and a separate `lore-server` container are not part of the architecture.
 
-1. Link existing reusable Lore Rust crates directly into SourceLab.
-2. Extract reusable repository and transport crates from `loreserver` and share them between `loreserver` and SourceLab.
-3. Add a typed adapter over stable Lore library APIs.
-4. Temporarily supervise a `loreserver` child process inside the SourceLab container only when direct integration cannot yet be completed.
+## Integration order
 
-The fourth option is transitional. It must not become the documented default and must not require a separate `lore-server` container.
+1. Use official Lore gRPC APIs for repository and collaboration operations that they expose.
+2. Use the official `lore` CLI for operations that lack a suitable RPC.
+3. Keep the Lore binaries pinned to a declared official release and verify the version at startup.
+
+SourceLab must not extract, copy, or embed Lore source.
+
+## Process supervision
+
+`internal/loreserver` owns the child process lifecycle:
+
+- validates the configured binary and expected version;
+- renders Lore's server configuration, including `[server.auth]`;
+- starts the daemon after SourceLab's auth and key endpoints are available;
+- probes Lore's upstream health endpoint for readiness;
+- stops the child with a bounded grace period during shutdown;
+- treats unexpected termination as a deployment failure rather than falling back to an unauthenticated mode.
+
+`internal/lore` is the CLI adapter used for repository creation, identity lookup, history, and other operations without a suitable RPC.
 
 ## Required operations
 
-The integration should expose typed operations for:
+The integration exposes operations for:
 
 - create repository;
-- open repository;
-- validate repository;
+- open and validate repository;
 - delete repository safely;
 - list history;
 - retrieve a revision;
@@ -29,62 +42,22 @@ The integration should expose typed operations for:
 - read a file;
 - compare repository states;
 - run integrity checks;
+- commit changes;
 - expose supported Lore remote operations.
 
-## Example boundary
-
-```rust
-pub trait LoreRepositoryService {
-    async fn create_repository(
-        &self,
-        location: &RepositoryLocation,
-    ) -> Result<RepositoryInfo, LoreIntegrationError>;
-
-    async fn history(
-        &self,
-        repository: &RepositoryHandle,
-        query: HistoryQuery,
-    ) -> Result<HistoryPage, LoreIntegrationError>;
-
-    async fn revision(
-        &self,
-        repository: &RepositoryHandle,
-        selector: RevisionSelector,
-    ) -> Result<Revision, LoreIntegrationError>;
-
-    async fn tree(
-        &self,
-        repository: &RepositoryHandle,
-        selector: RevisionSelector,
-        path: RepositoryPath,
-    ) -> Result<TreeListing, LoreIntegrationError>;
-
-    async fn file(
-        &self,
-        repository: &RepositoryHandle,
-        selector: RevisionSelector,
-        path: RepositoryPath,
-    ) -> Result<FileContent, LoreIntegrationError>;
-
-    async fn compare(
-        &self,
-        repository: &RepositoryHandle,
-        base: RevisionSelector,
-        head: RevisionSelector,
-    ) -> Result<ChangeSet, LoreIntegrationError>;
-}
-```
-
-The exact API should follow Lore’s real domain rather than forcing this sketch unchanged.
+Lore identifiers remain opaque to SourceLab unless Lore explicitly defines their structure.
 
 ## Transport integration
 
-Lore clients must connect to endpoints authenticated and authorised by SourceLab.
+Lore clients connect directly to the supervised daemon:
+
+- gRPC over TCP;
+- QUIC over UDP.
 
 SourceLab owns:
 
 - account authentication;
-- tokens and keys;
+- token issuance and signing keys;
 - repository lookup;
 - read and write permission checks;
 - audit records;
@@ -97,11 +70,45 @@ Lore owns:
 - update application;
 - repository integrity.
 
-Where possible, expose Lore transport handlers as reusable Rust components called by the SourceLab process.
+### Authorization flow
+
+1. SourceLab publishes its signing keys at `/.well-known/jwks.json`.
+2. The supervised `loreserver` is configured with SourceLab as its issuer and JWKS endpoint.
+3. Lore verifies issuer-signed tokens and calls SourceLab's official permission services for repository grants. Lore uses the `UrcAuthApi`/`RebacApi` gRPC services; there is no separate private HTTP permission endpoint.
+4. SourceLab's database is the authority for those grants.
+
+Use SourceLab's database as the authority for grants. Upstream Lore v0.15.0 skips the permission callback when the token carries a `resources` claim, so SourceLab-issued native tokens must omit that claim.
+
+### Revocation
+
+Stock Lore verifies permissions when a native QUIC session or gRPC call starts. Revoking access is enforced for new sessions and calls, but stock Lore v0.15.0 has no supported way to selectively disconnect an already-open QUIC session. A revoked but unexpired token is denied on reconnect; an already-open session can retain the grants it established when it connected. Record this limit rather than claiming prompt disconnection.
+
+## Configuration
+
+The supervisor reads documented SourceLab environment names:
+
+```text
+SOURCELAB_LORE_SERVER_BINARY
+SOURCELAB_LORE_BIN
+SOURCELAB_LORE_DATA_ROOT
+SOURCELAB_LORE_BIND_HOST
+SOURCELAB_LORE_PORT
+SOURCELAB_LORE_HEALTH_PORT
+SOURCELAB_LORE_EXPECTED_VERSION
+SOURCELAB_LORE_AUTH_ISSUER
+SOURCELAB_LORE_AUTH_AUDIENCE
+SOURCELAB_LORE_AUTH_JWKS_URL
+SOURCELAB_LORE_AUTH_RESOURCE_CLAIM
+SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID
+SOURCELAB_LORE_AUTH_OIDC_RESOURCE_TEMPLATE
+SOURCELAB_LORE_SHUTDOWN_GRACE_SECONDS
+```
+
+By default the child binds only to loopback. A non-loopback bind requires authentication; without it the supervisor fails closed.
 
 ## Error model
 
-Return typed errors for at least:
+Handle and report at least:
 
 - repository not found;
 - invalid repository state;
@@ -119,15 +126,17 @@ Do not expose physical paths or sensitive internal diagnostics to users.
 
 ## Compatibility
 
-SourceLab should record and report the active Lore integration version.
-
-Startup and readiness checks should reject incompatible versions rather than failing during repository requests.
+SourceLab records and reports the active Lore version. `SOURCELAB_LORE_EXPECTED_VERSION` defaults to `0.15.0`; startup and readiness checks reject an incompatible version rather than failing during repository requests.
 
 Backups should record both SourceLab and Lore versions.
 
+Repository creation and deletion must be recoverable across a process crash. Commit the pending operation before calling Lore, because stock Lore calls back into SourceLab synchronously during repository creation; do not hold a database transaction across that RPC. Reconcile interrupted operations by immutable repository ID before retrying.
+
+Upstream Lore v0.15.0 returns `UNIMPLEMENTED` for repository rename. Changing SourceLab display metadata must not silently change the native repository identity.
+
 ## Testing
 
-Integration tests must use real Lore repositories and cover:
+Integration tests must use real Lore repositories and the official binaries, covering:
 
 - creation and reopening;
 - representative repository changes;
@@ -143,4 +152,10 @@ Integration tests must use real Lore repositories and cover:
 - cleanup after failed creation;
 - backup and restore.
 
-Mocks are useful for SourceLab unit tests but do not prove the Lore integration works.
+Run the native suite with:
+
+```sh
+scripts/test-go-lore.sh /absolute/path/to/lore
+```
+
+Set `SOURCELAB_TEST_LORESERVER` and `SOURCELAB_TEST_LORE` to exercise authentication, clone, push, and denied operations against the real binaries. Mocks are useful for unit tests but do not prove the Lore integration works.
