@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Open-VCS/SourceLab/config"
 )
 
 func TestUpstreamCLI(t *testing.T) {
@@ -19,8 +21,9 @@ func TestUpstreamCLI(t *testing.T) {
 	}
 	ctx := context.Background()
 	version, err := cli.Version(ctx)
-	if err != nil || (version != "lore 0.15.0" && !strings.HasPrefix(version, "lore 0.15.0+")) {
-		t.Fatalf("expected Lore v0.15.0, got %q (%v)", version, err)
+	expected := "lore " + config.LoreVersion()
+	if err != nil || (version != expected && !strings.HasPrefix(version, expected+"+")) {
+		t.Fatalf("expected Lore v%s, got %q (%v)", config.LoreVersion(), version, err)
 	}
 	t.Log(version)
 	dir := t.TempDir()

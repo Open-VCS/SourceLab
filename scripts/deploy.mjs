@@ -82,6 +82,7 @@ async function deploy() {
     '--exclude=coverage/',
     'go.mod',
     'go.sum',
+    'config',
     'Dockerfile',
     'docker-compose.yml',
     '.env.prod',

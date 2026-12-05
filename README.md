@@ -4,7 +4,7 @@ SourceLab is a Go backend and SvelteKit frontend for browsing and collaborating 
 
 ## Run locally
 
-Install Go, Node.js, the [official Lore v0.15.0 CLI](https://github.com/EpicGames/lore/releases/tag/v0.15.0), and the matching `loreserver`. Then run:
+Install Go, Node.js, the [official Lore CLI](https://github.com/EpicGames/lore/releases) at the version pinned in `config/lore.version`, and the matching `loreserver`. Then run:
 
 ```sh
 npm --prefix apps/web ci

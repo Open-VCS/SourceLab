@@ -19,7 +19,6 @@ services:
       SOURCELAB_LORE_SERVER_BINARY: /usr/local/bin/loreserver
       SOURCELAB_LORE_BIN: /usr/local/bin/lore
       SOURCELAB_LORE_DATA_ROOT: /data/lore
-      SOURCELAB_LORE_EXPECTED_VERSION: 0.15.0
       # Secure default: the child listens only on the container loopback.
       SOURCELAB_LORE_BIND_HOST: ${SOURCELAB_LORE_BIND_HOST:-127.0.0.1}
       SOURCELAB_LORE_PORT: ${SOURCELAB_LORE_PORT:-41337}

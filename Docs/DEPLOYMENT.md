@@ -19,7 +19,7 @@ The application must not require separate `sourcelab-web`, `sourcelab-server`, o
 
 - Go;
 - Node.js and the repository's selected package manager;
-- the [official Lore v0.15.0 CLI](https://github.com/EpicGames/lore/releases/tag/v0.15.0) and the matching `loreserver`;
+- the [official Lore CLI](https://github.com/EpicGames/lore/releases) at the version pinned in `config/lore.version` and the matching `loreserver`;
 - no Docker daemon;
 - no separately installed database server when using SQLite.
 
