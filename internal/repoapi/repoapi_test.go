@@ -345,9 +345,14 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 
 	tree := decode[treeResponse](t, request(t, mux, http.MethodGet,
 		"/api/v1/repos/"+repoID+"/tree", seed.OwnerID, nil))
-	if len(tree.Entries) != 3 || tree.Entries[0].Path != "README.md" || tree.Entries[0].Kind != "file" ||
+	if len(tree.Entries) != 2 || tree.Entries[0].Path != "README.md" || tree.Entries[0].Kind != "file" ||
 		tree.Entries[1].Path != "sub" || tree.Entries[1].Kind != "dir" {
 		t.Fatalf("tree = %+v", tree)
+	}
+	nested := decode[treeResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/tree?path=sub", seed.OwnerID, nil))
+	if len(nested.Entries) != 1 || nested.Entries[0].Path != "sub/nested.txt" || nested.Entries[0].Kind != "file" {
+		t.Fatalf("nested tree = %+v", nested)
 	}
 	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+"/tree?path=../escape", seed.OwnerID, nil); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("traversal tree = %d", rec.Code)

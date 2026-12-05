@@ -168,12 +168,27 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 			kind = "dir"
 		}
 		name := strings.TrimSuffix(node.Name, "/")
-		if !validRepositoryPath(name) {
+		if !validRepositoryPath(name) || !isDirectChild(path, name) {
 			continue
 		}
 		entries = append(entries, treeEntryResponse{Path: name, Kind: kind})
 	}
 	writeJSON(w, http.StatusOK, treeResponse{Entries: entries, Revision: "HEAD"})
+}
+
+// isDirectChild reports whether a dumped node name is an immediate child of the
+// requested directory. Lore's dump is recursive and emits full repository
+// paths, so browsing a directory must hide deeper descendants to keep the
+// listing scoped to one level.
+func isDirectChild(parent, name string) bool {
+	if parent == "" {
+		return !strings.Contains(name, "/")
+	}
+	prefix := parent + "/"
+	if !strings.HasPrefix(name, prefix) {
+		return false
+	}
+	return !strings.Contains(strings.TrimPrefix(name, prefix), "/")
 }
 
 func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
