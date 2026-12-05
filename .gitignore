@@ -1,5 +1,7 @@
 
 /.omo
+/.codegraph
+/.envsitter
 /apps/web/.svelte-kit
 /apps/web/build
 /apps/web/node_modules
