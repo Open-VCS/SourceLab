@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +15,14 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
 )
+
+func newLegacySecret() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("generate Lore legacy token secret: %w", err)
+	}
+	return hex.EncodeToString(raw), nil
+}
 
 // supervisorConfig binds the managed Lore child to SourceLab's auth service.
 // Authentication is always configured, including loopback development, so no
@@ -60,7 +70,7 @@ func newAuthenticatedReadinessProbe(
 		// No partition metadata is sent. A valid token reaches the handler,
 		// which rejects the empty request; an invalid token is rejected by
 		// Lore's JWT interceptor first.
-		status, message, err := callLoreRPC(ctx, target.GRPCAddress, "/urc.rpc.StorageService/GetObject", token)
+		status, message, err := callLoreRPC(ctx, target.GRPCAddress, "/urc.rpc.StorageService/Ping", token)
 		if err != nil {
 			return err
 		}

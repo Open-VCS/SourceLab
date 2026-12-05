@@ -348,7 +348,7 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var waitOnce sync.Once
 	var serveErr error
-	var serveLog bytes.Buffer
+	var serveLog lockedBuffer
 	result := make(chan error, 1)
 	go func() {
 		result <- serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: &serveLog, listener: listener})
@@ -420,7 +420,7 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 	// No unauthenticated fallback: a tokenless RPC to a partition-scoped
 	// service must be refused. Without [server.auth] Lore would reach the
 	// handler and answer InvalidArgument instead.
-	status, message, err := callLoreRPC(context.Background(), fmt.Sprintf("127.0.0.1:%d", publicPort), "/urc.rpc.StorageService/GetObject", "")
+	status, message, err := callLoreRPC(context.Background(), fmt.Sprintf("127.0.0.1:%d", publicPort), "/urc.rpc.StorageService/Ping", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,4 +444,119 @@ func freePort(t *testing.T) int {
 	}
 	defer func() { _ = listener.Close() }()
 	return listener.Addr().(*net.TCPAddr).Port
+}
+
+func TestOfficialServeUnexpectedChildExit(t *testing.T) {
+	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
+	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
+	if loreServer == "" || loreCLI == "" {
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+	}
+	root := t.TempDir()
+	t.Setenv("SOURCELAB_LORE_SERVER_BINARY", loreServer)
+	t.Setenv("SOURCELAB_LORE_DATA_ROOT", filepath.Join(root, "lore"))
+	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
+	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(freePort(t)))
+	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(freePort(t)))
+	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", "0.15.0")
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadConfig()
+	cfg.loreBinary = loreCLI
+	cfg.databaseURL = "sqlite://" + filepath.Join(root, "sourcelab.db")
+	cfg.bindAddress = listener.Addr().String()
+	cfg.publicURL = "http://" + listener.Addr().String()
+	cfg.loreAudience = []string{"lore"}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		result <- serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: io.Discard, listener: listener})
+	}()
+	baseURL := "http://" + listener.Addr().String()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		response, err := http.Get(baseURL + "/ready")
+		if err == nil {
+			_ = response.Body.Close()
+			if response.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("readiness never became healthy")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	// Start returns just after its own readiness loop agrees with /ready.
+	time.Sleep(200 * time.Millisecond)
+
+	pid := findLorePID(t, root)
+	process, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-result:
+		if err == nil || !strings.Contains(err.Error(), "Lore child exited unexpectedly") {
+			t.Fatalf("serve error = %v, want unexpected child exit", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("serve did not notice the child exit")
+	}
+}
+
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func findLorePID(t *testing.T, marker string) int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "cmdline"))
+		if err != nil {
+			continue
+		}
+		args := strings.Split(string(data), "\x00")
+		if len(args) == 0 || !strings.Contains(args[0], "loreserver") {
+			continue
+		}
+		for _, arg := range args {
+			if strings.Contains(arg, marker) {
+				var pid int
+				if _, err := fmt.Sscan(entry.Name(), &pid); err == nil {
+					return pid
+				}
+			}
+		}
+	}
+	t.Fatalf("could not find loreserver child for %s", marker)
+	return 0
 }

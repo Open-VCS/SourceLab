@@ -243,7 +243,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	cfg := loadConfig()
 	switch command {
 	case "serve":
-		return cmdServe(ctx, cfg)
+		return serve(ctx, cfg, serveOptions{stdout: stdout, stderr: stderr})
 	case "migrate":
 		return cmdMigrate(ctx, cfg)
 	case "healthcheck":
@@ -294,13 +294,38 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	defer func() { _ = listener.Close() }()
 
 	internalBase := dialableBaseURL(listener.Addr())
-	issuer := firstEnv(firstEnv(internalBase, cfg.publicURL), "SOURCELAB_LORE_AUTH_ISSUER")
-	authURL := firstEnv(firstEnv(internalBase, cfg.publicURL), "SOURCELAB_LORE_AUTH_URL")
+	issuer := firstEnv("", "SOURCELAB_LORE_AUTH_ISSUER")
+	if issuer == "" {
+		issuer = cfg.publicURL
+	}
+	if issuer == "" {
+		issuer = internalBase
+	}
+	authURL := firstEnv("", "SOURCELAB_LORE_AUTH_URL")
+	if authURL == "" {
+		authURL = cfg.publicURL
+	}
+	if authURL == "" {
+		authURL = internalBase
+	}
 	jwksURL := firstEnv(internalBase+loreauth.JWKSPath, "SOURCELAB_LORE_AUTH_JWKS_URL")
 
 	signingKeyPEM, err := loadSigningKey(cfg)
 	if err != nil {
 		return err
+	}
+	if cfg.loreJWTSecret == "" {
+		// Share one process-lifetime legacy secret between authapi's managed
+		// HS256 tokens and the Lore auth exchange. Tokens still do not survive
+		// a restart unless SOURCELAB_LORE_JWT_SECRET is set explicitly.
+		secret, err := newLegacySecret()
+		if err != nil {
+			return err
+		}
+		cfg.loreJWTSecret = secret
+		if err := os.Setenv("SOURCELAB_LORE_JWT_SECRET", secret); err != nil {
+			return err
+		}
 	}
 	authService, err := loreauth.New(loreauth.Options{
 		Issuer:        issuer,
@@ -352,8 +377,10 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		supervisor.Status().Version, supervisor.GRPCAddress(), authURL)
 
 	var runErr error
+	serverStopped := false
 	select {
 	case err := <-serveErr:
+		serverStopped = true
 		if err != nil {
 			runErr = fmt.Errorf("serve HTTP: %w", err)
 		}
@@ -371,7 +398,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err := shutdownHTTP(server); err != nil && runErr == nil {
 		runErr = err
 	}
-	<-serveErr
+	if !serverStopped {
+		<-serveErr
+	}
 	if stopErr != nil {
 		return errors.Join(runErr, stopErr)
 	}
