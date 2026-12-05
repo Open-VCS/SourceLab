@@ -5,16 +5,20 @@
 .git/
 .lore/
 .urc/
+.codegraph/
+.envsitter/
+.omo/
 
 # Local data and build output
 .data/
 node_modules/
+build/
 coverage/
 lcov.info
-apps/web/build/
-apps/web/.svelte-kit/
-apps/web/test-results/
-apps/web/playwright-report/
+.svelte-kit/
+test-results/
+playwright-report/
+evidence/
 
 # Local environment and secrets
 .env
