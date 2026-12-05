@@ -14,10 +14,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/store"
+	"gorm.io/gorm"
 )
 
 // LoreCLI is the minimal Lore process boundary repoapi needs. The concrete
@@ -62,16 +65,25 @@ type Options struct {
 	// deployments must supply it so Lore enforces the same permissions as the
 	// web API.
 	Tokens TokenProvider
+	// PublicRemoteBaseURL is the externally reachable native Lore endpoint
+	// advertised in repository responses, for example
+	// "lore://lore.example.com:41337" or "lores://lore.example.com:41337".
+	// RemoteBaseURL remains the local dial target, which is usually the
+	// supervisor's loopback address and must not leak to clients. Empty leaves
+	// lore_remote_url null, preserving the contract for local-only and
+	// provisioning repositories.
+	PublicRemoteBaseURL string
 }
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
-	db     *sql.DB
-	userID func(*http.Request) (string, error)
-	lore   LoreCLI
-	root   string
-	remote string
-	tokens TokenProvider
+	orm          *gorm.DB
+	userID       func(*http.Request) (string, error)
+	lore         LoreCLI
+	root         string
+	remote       string
+	publicRemote string
+	tokens       TokenProvider
 }
 
 // Register attaches repository, collaborator, and Lore browse/commit routes to
@@ -118,12 +130,19 @@ func RegisterWithOptions(
 	opts Options,
 ) {
 	server := &Server{
-		db:     db,
-		userID: userID,
-		lore:   cli,
-		root:   opts.Root,
-		remote: strings.TrimRight(strings.TrimSpace(opts.RemoteBaseURL), "/"),
-		tokens: opts.Tokens,
+		userID:       userID,
+		lore:         cli,
+		root:         opts.Root,
+		remote:       strings.TrimRight(strings.TrimSpace(opts.RemoteBaseURL), "/"),
+		publicRemote: strings.TrimRight(strings.TrimSpace(opts.PublicRemoteBaseURL), "/"),
+		tokens:       opts.Tokens,
+	}
+	if db != nil {
+		orm, err := store.OpenGORMFromDB(db)
+		if err != nil {
+			panic(fmt.Errorf("repoapi: initialize gorm store: %w", err))
+		}
+		server.orm = orm
 	}
 
 	mux.HandleFunc("GET /api/v1/projects/{project_id}/repos", server.listProjectRepositories)

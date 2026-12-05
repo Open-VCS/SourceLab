@@ -63,8 +63,8 @@ type repositoryResponse struct {
 	Owner             string  `json:"owner"`
 }
 
-func repositoryResponseFor(repo *repository, owner string) repositoryResponse {
-	return repositoryResponse{
+func (s *Server) repositoryResponseFor(repo *repository, owner string) repositoryResponse {
+	response := repositoryResponse{
 		ID:                repo.ID,
 		ProjectID:         repo.ProjectID,
 		Slug:              repo.Slug,
@@ -75,6 +75,15 @@ func repositoryResponseFor(repo *repository, owner string) repositoryResponse {
 		CreatedAt:         normalizeTimestamp(repo.CreatedAt),
 		Owner:             owner,
 	}
+	// Only an active repository bound to the configured native remote exposes a
+	// clone URL. Pending/failed and standalone local repositories keep the old
+	// null contract, and the dial-time loopback address never leaks here.
+	if s.remote != "" && s.publicRemote != "" &&
+		repo.ProvisioningState == "active" && validLoreRemoteName(repo.LoreRemoteName) {
+		url := s.publicRemote + "/" + repo.LoreRemoteName
+		response.LoreRemoteURL = &url
+	}
+	return response
 }
 
 func (s *Server) respondRepository(ctx context.Context, w http.ResponseWriter, status int, repo *repository, owner string) {
@@ -86,7 +95,7 @@ func (s *Server) respondRepository(ctx context.Context, w http.ResponseWriter, s
 		}
 		owner = resolved
 	}
-	writeJSON(w, status, repositoryResponseFor(repo, owner))
+	writeJSON(w, status, s.repositoryResponseFor(repo, owner))
 }
 
 func (s *Server) listProjectRepositories(w http.ResponseWriter, r *http.Request) {
@@ -135,7 +144,7 @@ func (s *Server) listProjectRepositories(w http.ResponseWriter, r *http.Request)
 			fail(w, r, api.status, api.message)
 			return
 		}
-		responses = append(responses, repositoryResponseFor(&repos[i], owner))
+		responses = append(responses, s.repositoryResponseFor(&repos[i], owner))
 	}
 	writeJSON(w, http.StatusOK, responses)
 }
@@ -243,7 +252,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
-	writeJSON(w, http.StatusCreated, repositoryResponseFor(provisioned, owner))
+	writeJSON(w, http.StatusCreated, s.repositoryResponseFor(provisioned, owner))
 }
 
 func (s *Server) provisionRepository(ctx context.Context, repo *repository) (*repository, error) {
@@ -565,7 +574,7 @@ func (s *Server) getRepositoryByPath(w http.ResponseWriter, r *http.Request) {
 		}
 		seen[candidate.ID] = true
 		if candidate.isPublic() {
-			writeJSON(w, http.StatusOK, repositoryResponseFor(candidate, owner))
+			writeJSON(w, http.StatusOK, s.repositoryResponseFor(candidate, owner))
 			return
 		}
 		allowed, err := s.canView(r.Context(), candidate, callerID)
@@ -575,7 +584,7 @@ func (s *Server) getRepositoryByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if allowed {
-			writeJSON(w, http.StatusOK, repositoryResponseFor(candidate, owner))
+			writeJSON(w, http.StatusOK, s.repositoryResponseFor(candidate, owner))
 			return
 		}
 	}
@@ -621,7 +630,7 @@ func (s *Server) listUserRepositories(w http.ResponseWriter, r *http.Request) {
 			fail(w, r, api.status, api.message)
 			return
 		}
-		responses = append(responses, repositoryResponseFor(&repos[i], owner))
+		responses = append(responses, s.repositoryResponseFor(&repos[i], owner))
 	}
 	writeJSON(w, http.StatusOK, responses)
 }
