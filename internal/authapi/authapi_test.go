@@ -1,0 +1,322 @@
+package authapi
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const testPublicURL = "http://localhost:8080"
+
+func testConfig() config {
+	return config{
+		publicURL:      testPublicURL,
+		allowedOrigins: []string{testPublicURL},
+		secureCookies:  false,
+	}
+}
+
+func newTestServer(t *testing.T) *server {
+	t.Helper()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+
+	schema := []string{
+		`CREATE TABLE users (
+			id TEXT PRIMARY KEY,
+			username TEXT NOT NULL,
+			email TEXT NOT NULL,
+			password_hash TEXT NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL
+		)`,
+		`CREATE UNIQUE INDEX idx_users_username ON users (username)`,
+		`CREATE UNIQUE INDEX idx_users_email ON users (email)`,
+		`CREATE TABLE sessions (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+			session_token TEXT NOT NULL DEFAULT '',
+			csrf_token TEXT NOT NULL DEFAULT '',
+			created_at TIMESTAMP NOT NULL,
+			expires_at TIMESTAMP NOT NULL,
+			last_rotated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE UNIQUE INDEX idx_sessions_session_token ON sessions (session_token)`,
+	}
+	for _, statement := range schema {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("create schema: %v", err)
+		}
+	}
+	return newServer(db, testConfig())
+}
+
+func newTestMux(s *server) *http.ServeMux {
+	mux := http.NewServeMux()
+	s.routes(mux)
+	return mux
+}
+
+func postJSON(t *testing.T, mux *http.ServeMux, path string, body any, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(encoded))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", testPublicURL)
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func cookieValue(t *testing.T, rec *httptest.ResponseRecorder, name string) string {
+	t.Helper()
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == name {
+			return cookie.Value
+		}
+	}
+	t.Fatalf("cookie %q not set", name)
+	return ""
+}
+
+func decodeAuthUser(t *testing.T, rec *httptest.ResponseRecorder) authResponse {
+	t.Helper()
+	var body authResponse
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	return body
+}
+
+func TestAuthFlow(t *testing.T) {
+	s := newTestServer(t)
+	mux := newTestMux(s)
+
+	registerBody := map[string]string{
+		"username": "alice",
+		"email":    "alice@example.com",
+		"password": "securepassword123",
+	}
+	rec := postJSON(t, mux, "/api/v1/auth/register", registerBody)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+	user := decodeAuthUser(t, rec)
+	if user.User.Username != "alice" || user.User.Email != "alice@example.com" || user.User.ID == "" {
+		t.Fatalf("unexpected register body: %+v", user.User)
+	}
+	session := cookieValue(t, rec, sessionCookieName)
+	csrf := cookieValue(t, rec, csrfCookieName)
+
+	// Duplicate email and username are conflicts.
+	if rec := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
+		"username": "alice2", "email": "alice@example.com", "password": "anotherpassword",
+	}); rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate email status = %d, want 409", rec.Code)
+	}
+	if rec := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
+		"username": "alice", "email": "other@example.com", "password": "anotherpassword",
+	}); rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate username status = %d, want 409", rec.Code)
+	}
+
+	// Empty fields match the old InvalidCredentials -> 401 behavior.
+	if rec := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
+		"username": "", "email": "x@example.com", "password": "password",
+	}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("empty username status = %d, want 401", rec.Code)
+	}
+
+	// Login failures must not distinguish unknown email from bad password.
+	if rec := postJSON(t, mux, "/api/v1/auth/login", map[string]string{
+		"email": "alice@example.com", "password": "wrongpassword",
+	}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong password status = %d, want 401", rec.Code)
+	}
+	if rec := postJSON(t, mux, "/api/v1/auth/login", map[string]string{
+		"email": "nobody@example.com", "password": "securepassword123",
+	}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown email status = %d, want 401", rec.Code)
+	}
+
+	login := postJSON(t, mux, "/api/v1/auth/login", map[string]string{
+		"email": "alice@example.com", "password": "securepassword123",
+	})
+	if login.Code != http.StatusOK {
+		t.Fatalf("login status = %d, want 200: %s", login.Code, login.Body.String())
+	}
+	if got := decodeAuthUser(t, login).User; got.ID != user.User.ID {
+		t.Fatalf("login user id = %q, want %q", got.ID, user.User.ID)
+	}
+
+	// GET /me is a safe method: session cookie alone is enough.
+	meReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	meReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session})
+	meRec := httptest.NewRecorder()
+	mux.ServeHTTP(meRec, meReq)
+	if meRec.Code != http.StatusOK {
+		t.Fatalf("me status = %d, want 200: %s", meRec.Code, meRec.Body.String())
+	}
+	if got := decodeAuthUser(t, meRec).User.Email; got != "alice@example.com" {
+		t.Fatalf("me email = %q", got)
+	}
+
+	// Logout requires the synchronizer CSRF token.
+	if rec := postJSON(t, mux, "/api/v1/auth/logout", nil,
+		&http.Cookie{Name: sessionCookieName, Value: session}); rec.Code != http.StatusForbidden {
+		t.Fatalf("logout without csrf status = %d, want 403", rec.Code)
+	}
+	wrongCSRF := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	wrongCSRF.Header.Set("Origin", testPublicURL)
+	wrongCSRF.Header.Set("X-CSRF-Token", "wrong")
+	wrongCSRF.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session})
+	wrongRec := httptest.NewRecorder()
+	mux.ServeHTTP(wrongRec, wrongCSRF)
+	if wrongRec.Code != http.StatusForbidden {
+		t.Fatalf("logout wrong csrf status = %d, want 403", wrongRec.Code)
+	}
+
+	logout := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	logout.Header.Set("Origin", testPublicURL)
+	logout.Header.Set("X-CSRF-Token", csrf)
+	logout.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session})
+	logoutRec := httptest.NewRecorder()
+	mux.ServeHTTP(logoutRec, logout)
+	if logoutRec.Code != http.StatusNoContent {
+		t.Fatalf("logout status = %d, want 204: %s", logoutRec.Code, logoutRec.Body.String())
+	}
+	if cleared := logoutRec.Result().Cookies(); len(cleared) != 2 {
+		t.Fatalf("logout cookies = %d, want 2", len(cleared))
+	}
+
+	// The deleted session is no longer usable.
+	meAfter := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	meAfter.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session})
+	meAfterRec := httptest.NewRecorder()
+	mux.ServeHTTP(meAfterRec, meAfter)
+	if meAfterRec.Code != http.StatusUnauthorized {
+		t.Fatalf("me after logout status = %d, want 401", meAfterRec.Code)
+	}
+}
+
+func TestMeRotatesStaleSession(t *testing.T) {
+	s := newTestServer(t)
+	mux := newTestMux(s)
+
+	rec := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
+		"username": "rotator", "email": "rotator@example.com", "password": "password123",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register status = %d", rec.Code)
+	}
+	oldSession := cookieValue(t, rec, sessionCookieName)
+
+	if _, err := s.db.Exec(
+		`UPDATE sessions SET last_rotated_at = ?`,
+		formatDBTime(time.Now().UTC().Add(-8*24*time.Hour)),
+	); err != nil {
+		t.Fatalf("age session: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: oldSession})
+	meRec := httptest.NewRecorder()
+	mux.ServeHTTP(meRec, req)
+	if meRec.Code != http.StatusOK {
+		t.Fatalf("me status = %d, want 200", meRec.Code)
+	}
+	newSession := cookieValue(t, meRec, sessionCookieName)
+	if newSession == oldSession {
+		t.Fatal("stale session was not rotated")
+	}
+
+	// The old token must no longer resolve.
+	oldReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	oldReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: oldSession})
+	oldRec := httptest.NewRecorder()
+	mux.ServeHTTP(oldRec, oldReq)
+	if oldRec.Code != http.StatusUnauthorized {
+		t.Fatalf("old session status = %d, want 401", oldRec.Code)
+	}
+}
+
+func TestOriginValidation(t *testing.T) {
+	s := newTestServer(t)
+	mux := newTestMux(s)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register",
+		strings.NewReader(`{"username":"a","email":"a@example.com","password":"password"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "https://evil.example")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("mismatched origin status = %d, want 403", rec.Code)
+	}
+
+	missing := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register",
+		strings.NewReader(`{"username":"a","email":"a@example.com","password":"password"}`))
+	missing.Header.Set("Content-Type", "application/json")
+	missingRec := httptest.NewRecorder()
+	mux.ServeHTTP(missingRec, missing)
+	if missingRec.Code != http.StatusForbidden {
+		t.Fatalf("missing origin status = %d, want 403", missingRec.Code)
+	}
+}
+
+func TestUserID(t *testing.T) {
+	t.Setenv("SOURCELAB_PUBLIC_URL", testPublicURL)
+	t.Setenv("SOURCELAB_ALLOWED_ORIGINS", testPublicURL)
+
+	s := newTestServer(t)
+	mux := newTestMux(s)
+	rec := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
+		"username": "principal", "email": "principal@example.com", "password": "password123",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register status = %d", rec.Code)
+	}
+	user := decodeAuthUser(t, rec)
+	session := cookieValue(t, rec, sessionCookieName)
+	csrf := cookieValue(t, rec, csrfCookieName)
+
+	get := httptest.NewRequest(http.MethodGet, "/", nil)
+	get.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session})
+	id, err := UserID(get, s.db)
+	if err != nil {
+		t.Fatalf("UserID GET: %v", err)
+	}
+	if id != user.User.ID {
+		t.Fatalf("UserID = %q, want %q", id, user.User.ID)
+	}
+
+	// Unsafe requests require CSRF and Origin, like authorize_request did.
+	post := httptest.NewRequest(http.MethodPost, "/", nil)
+	post.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session})
+	if _, err := UserID(post, s.db); err == nil {
+		t.Fatal("UserID POST without CSRF should fail")
+	}
+
+	post.Header.Set("Origin", testPublicURL)
+	post.Header.Set("X-CSRF-Token", csrf)
+	if id, err := UserID(post, s.db); err != nil || id != user.User.ID {
+		t.Fatalf("UserID POST with CSRF = %q, %v", id, err)
+	}
+}

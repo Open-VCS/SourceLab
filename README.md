@@ -1,75 +1,25 @@
 # SourceLab
 
-SourceLab is a hosted and self-managed web platform for creating, hosting, browsing, and collaborating on Lore repositories.
+SourceLab is a Go HTTP backend and SvelteKit frontend for browsing and collaborating on Lore repositories. The backend invokes the official Lore CLI, not a linked Rust library or a Lore fork.
 
-SourceLab is designed as one deployable application. The frontend, web API, background jobs, Lore transport endpoints, and Lore repository integration are built and shipped together as one `sourcelab` application.
+## Run locally
 
-Docker is optional. Developers can run SourceLab natively with SQLite and no external database service.
+Install Go, Node.js, and the [official Lore v0.15.0 CLI](https://github.com/EpicGames/lore/releases/tag/v0.15.0). Then run:
 
-## Database support
-
-SourceLab uses **SeaORM** for application persistence.
-
-Supported database families are:
-
-- SQLite for native development and lightweight single-node hosting;
-- PostgreSQL for hosted, larger, and multi-replica deployments;
-- MySQL for installations that standardise on the MySQL ecosystem;
-- MariaDB through the MySQL-compatible SeaORM driver, once the release has passed the MariaDB compatibility suite.
-
-The selected backend is determined by `SOURCELAB_DATABASE_URL`. SourceLab domain code must not depend on a particular database dialect.
-
-## Supported runtime modes
-
-### Native development
-
-```text
-SvelteKit development server
-SourceLab Actix Web server
-SeaORM
-SQLite database file
-Local Lore repository storage
-```
-
-A root development script should start the frontend and backend together with one command:
-
-```bash
+```sh
+npm --prefix apps/web ci
 just dev
 ```
 
-### Lightweight self-hosting
+Open `http://localhost:8080`. Set `SOURCELAB_LORE_BIN` if `lore` is not on `PATH`. `docker compose up --build` builds and runs the Go backend with the official CLI and a persistent SQLite volume.
 
-```text
-sourcelab process or container
-├── compiled web interface
-├── Actix Web API
-├── background jobs
-├── Lore transport endpoints
-├── embedded Lore integration
-├── SeaORM persistence layer
-└── SQLite database file
+## Verify
+
+```sh
+just test
+scripts/test-go-lore.sh /absolute/path/to/lore
 ```
 
-This mode is intended for a single SourceLab instance serving an individual or small team.
+## Migration limits
 
-### Hosted and larger deployments
-
-```text
-Native services or Docker Compose
-├── sourcelab
-└── PostgreSQL, MySQL, or MariaDB
-```
-
-PostgreSQL is the recommended default for SourceLab Cloud, larger installations, and multi-replica operation.
-
-A normal deployment must not require separate `sourcelab-web`, `sourcelab-server`, or `lore-server` services.
-
-## Documentation
-
-- [Product vision](Docs/PRODUCT_VISION.md)
-- [Technical overview](Docs/TECHNICAL_OVERVIEW.md)
-- [Architecture](Docs/ARCHITECTURE.md)
-- [Lore integration](Docs/LORE_INTEGRATION.md)
-- [Deployment and development](Docs/DEPLOYMENT.md)
-- [Roadmap](Docs/ROADMAP.md)
-- [Implementation prompt](AGENT_PROMPT.md)
+The Go backend supports SQLite and CLI-managed local Lore repositories. It recognizes the previous SQLite migration ledger, but does not convert the old Lore repository storage. Back up the database and repository data before switching an existing deployment. PostgreSQL, MySQL, native Lore clone/push hosting, and Lore access-token management are not included in this cutover.
