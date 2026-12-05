@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	errNotFound  = errors.New("not found")
-	errForbidden = errors.New("insufficient permissions")
+	errNotFound       = errors.New("not found")
+	errForbidden      = errors.New("insufficient permissions")
+	errIssuesDisabled = errors.New("issues are disabled")
 )
 
 // permission models the organisation-role permissions that gate issue and
@@ -219,6 +220,26 @@ func (s *sqlStore) authorizeRepository(ctx context.Context, repositoryID, userID
 	return s.authorizeRepositoryPermission(ctx, repositoryID, userID, permViewRepository)
 }
 
+// issuesEnabled reports the repository-level issue switch. Disabled issues are
+// enforced here so a client cannot bypass the settings page.
+func (s *sqlStore) issuesEnabled(ctx context.Context, repositoryID string) (bool, error) {
+	var row struct {
+		Enabled bool `gorm:"column:issues_enabled"`
+	}
+	err := s.orm.WithContext(ctx).
+		Table("repositories").
+		Select("issues_enabled").
+		Where("id = ?", repositoryID).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, fmt.Errorf("%w: repository %s", errNotFound, repositoryID)
+	}
+	if err != nil {
+		return false, err
+	}
+	return row.Enabled, nil
+}
+
 func (s *sqlStore) authorizeIssue(ctx context.Context, issueID, userID string) error {
 	return s.authorizeIssuePermission(ctx, issueID, userID, permViewRepository)
 }
@@ -300,6 +321,13 @@ func (s *sqlStore) listUserPullRequests(ctx context.Context, userID string) ([]p
 func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, title, body string) (issueDTO, error) {
 	if err := s.authorizeRepositoryPermission(ctx, repositoryID, authorID, permCreateIssue); err != nil {
 		return issueDTO{}, err
+	}
+	enabled, err := s.issuesEnabled(ctx, repositoryID)
+	if err != nil {
+		return issueDTO{}, err
+	}
+	if !enabled {
+		return issueDTO{}, fmt.Errorf("%w: repository %s", errIssuesDisabled, repositoryID)
 	}
 
 	id, err := newUUID()

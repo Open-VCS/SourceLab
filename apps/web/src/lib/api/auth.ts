@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { readCsrfToken } from './csrf';
+
 // ---------------------------------------------------------------------------
 // Response schemas – validated at the API boundary, never trusted raw
 // ---------------------------------------------------------------------------
@@ -75,20 +77,7 @@ export const parseLoreTokenList = (payload: unknown): LoreTokenMetadata[] =>
 // CSRF cookie reader
 // ---------------------------------------------------------------------------
 
-const CSRF_COOKIE_NAME = 'sourcelab_csrf';
-
-/**
- * Read the CSRF synchronizer token from the non-HttpOnly cookie.
- * Returns `undefined` when the cookie is absent (e.g. not yet authenticated).
- */
-export const readCsrfToken = (): string | undefined => {
-  if (typeof document === 'undefined') return undefined;
-  const match = document.cookie
-    .split('; ')
-    .find((pair) => pair.startsWith(`${CSRF_COOKIE_NAME}=`));
-  return match?.split('=').slice(1).join('=');
-};
-
+export { readCsrfToken } from './csrf';
 /**
  * Auth backend paths live at `/api/v1/auth/*`.
  *

@@ -151,10 +151,17 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}", server.getRepository)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}", server.updateRepository)
 	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}", server.deleteRepository)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/permissions", server.getRepositoryPermissions)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/settings", server.getRepositorySettings)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/archive", server.archiveRepository)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/unarchive", server.unarchiveRepository)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/transfer", server.transferRepository)
 	mux.HandleFunc("GET /api/v1/user/repos", server.listUserRepositories)
+	mux.HandleFunc("GET /api/v1/users/search", server.searchRegisteredUsers)
 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/collaborators", server.listCollaborators)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/collaborators", server.addCollaborator)
+	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/collaborators/{user_id}", server.updateCollaborator)
 	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/collaborators/{user_id}", server.removeCollaborator)
 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/tree", server.getTree)

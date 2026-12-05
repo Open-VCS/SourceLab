@@ -292,13 +292,17 @@ const openAPISpecJSON = `{
       },
       "Repository": {
         "type": "object",
-        "required": ["id", "project_id", "slug", "visibility", "provisioning_state", "lore_remote_name", "created_at", "owner"],
+        "required": ["id", "project_id", "slug", "description", "visibility", "archived", "issues_enabled", "pulls_enabled", "provisioning_state", "lore_remote_name", "created_at", "owner"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "project_id": { "type": "string", "format": "uuid" },
           "slug": { "type": "string" },
+          "description": { "type": "string" },
           "visibility": { "type": "string", "enum": ["public", "private"] },
-          "provisioning_state": { "type": "string", "enum": ["provisioning", "active", "failed"] },
+          "archived": { "type": "boolean" },
+          "issues_enabled": { "type": "boolean" },
+          "pulls_enabled": { "type": "boolean" },
+          "provisioning_state": { "type": "string", "enum": ["provisioning", "active", "failed", "deleting"] },
           "lore_remote_name": { "type": "string" },
           "lore_remote_url": { "type": "string", "nullable": true },
           "created_at": { "type": "string", "format": "date-time" },
@@ -315,19 +319,98 @@ const openAPISpecJSON = `{
       },
       "RepositoryUpdate": {
         "type": "object",
-        "required": ["slug", "visibility"],
         "properties": {
           "slug": { "type": "string", "minLength": 1, "maxLength": 255 },
-          "visibility": { "type": "string", "enum": ["public", "private"] }
+          "description": { "type": "string", "maxLength": 350 },
+          "visibility": { "type": "string", "enum": ["public", "private"] },
+          "archived": { "type": "boolean" },
+          "issues_enabled": { "type": "boolean" },
+          "pulls_enabled": { "type": "boolean" }
+        }
+      },
+      "RepositoryPermissions": {
+        "type": "object",
+        "required": ["can_view", "can_write", "can_admin", "archived", "issues_enabled", "pulls_enabled"],
+        "properties": {
+          "can_view": { "type": "boolean" },
+          "can_write": { "type": "boolean" },
+          "can_admin": { "type": "boolean" },
+          "archived": { "type": "boolean" },
+          "issues_enabled": { "type": "boolean" },
+          "pulls_enabled": { "type": "boolean" }
+        }
+      },
+      "RepositorySettings": {
+        "type": "object",
+        "required": ["repository", "owner", "collaborators", "storage", "default_branch_supported"],
+        "properties": {
+          "repository": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "format": "uuid" },
+              "project_id": { "type": "string", "format": "uuid" },
+              "slug": { "type": "string" },
+              "description": { "type": "string" },
+              "visibility": { "type": "string", "enum": ["public", "private"] },
+              "archived": { "type": "boolean" },
+              "issues_enabled": { "type": "boolean" },
+              "pulls_enabled": { "type": "boolean" },
+              "provisioning_state": { "type": "string" },
+              "lore_remote_name": { "type": "string" },
+              "lore_remote_url": { "type": "string", "nullable": true },
+              "created_at": { "type": "string", "format": "date-time" }
+            }
+          },
+          "owner": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "format": "uuid" },
+              "username": { "type": "string" }
+            }
+          },
+          "collaborators": { "type": "array", "items": { "$ref": "#/components/schemas/Collaborator" } },
+          "storage": {
+            "type": "object",
+            "properties": {
+              "storage_bytes": { "type": "integer", "minimum": 0 },
+              "revision_count": { "type": "integer", "minimum": 0 },
+              "latest_revision": { "type": "string" },
+              "stats_available": { "type": "boolean" }
+            }
+          },
+          "default_branch_supported": { "type": "boolean", "description": "False because stock Lore v0.15.0 exposes no supported default-branch API." }
+        }
+      },
+      "RepositoryTransfer": {
+        "type": "object",
+        "properties": {
+          "user_id": { "type": "string", "format": "uuid" },
+          "username": { "type": "string" }
+        }
+      },
+      "RepositoryDelete": {
+        "type": "object",
+        "required": ["confirm"],
+        "properties": {
+          "confirm": { "type": "string", "description": "The full repository name." }
+        }
+      },
+      "UserSummary": {
+        "type": "object",
+        "required": ["id", "username"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "username": { "type": "string" }
         }
       },
       "Collaborator": {
         "type": "object",
-        "required": ["id", "repository_id", "user_id", "role", "created_at"],
+        "required": ["id", "repository_id", "user_id", "username", "role", "created_at"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "repository_id": { "type": "string", "format": "uuid" },
           "user_id": { "type": "string", "format": "uuid" },
+          "username": { "type": "string" },
           "role": { "type": "string", "enum": ["read", "write", "admin"] },
           "created_at": { "type": "string", "format": "date-time" }
         }
@@ -337,6 +420,13 @@ const openAPISpecJSON = `{
         "required": ["user_id", "role"],
         "properties": {
           "user_id": { "type": "string", "format": "uuid" },
+          "role": { "type": "string", "enum": ["read", "write", "admin"] }
+        }
+      },
+      "CollaboratorRoleUpdate": {
+        "type": "object",
+        "required": ["role"],
+        "properties": {
           "role": { "type": "string", "enum": ["read", "write", "admin"] }
         }
       },
@@ -1086,11 +1176,109 @@ const openAPISpecJSON = `{
         "summary": "Delete a repository",
         "operationId": "deleteRepository",
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryDelete" } } }
+        },
         "responses": {
           "204": { "description": "Repository deleted." },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "The confirmation name does not match.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "502": { "description": "Native Lore deletion failed; the repository row is preserved for retry.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/permissions": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Get the caller's repository permissions",
+        "operationId": "getRepositoryPermissions",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "responses": {
+          "200": { "description": "Effective permissions and feature flags.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryPermissions" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or not visible.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/settings": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Get repository administration settings",
+        "operationId": "getRepositorySettings",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "responses": {
+          "200": { "description": "Settings, collaborators, owner, and storage statistics.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositorySettings" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/archive": {
+      "post": {
+        "tags": ["repositories"],
+        "summary": "Archive a repository",
+        "operationId": "archiveRepository",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "200": { "description": "Archived repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Repository" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/unarchive": {
+      "post": {
+        "tags": ["repositories"],
+        "summary": "Unarchive a repository",
+        "operationId": "unarchiveRepository",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "200": { "description": "Unarchived repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Repository" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/transfer": {
+      "post": {
+        "tags": ["repositories"],
+        "summary": "Transfer repository ownership",
+        "operationId": "transferRepository",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryTransfer" } } }
+        },
+        "responses": {
+          "200": { "description": "Repository with the new owner.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Repository" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository or target user not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "The target owner already has a repository with this name.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid target user.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/users/search": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Search registered users for collaborator management",
+        "operationId": "searchUsers",
+        "parameters": [
+          { "name": "query", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 100 } }
+        ],
+        "responses": {
+          "200": { "description": "Matching users.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/UserSummary" } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },
@@ -1139,6 +1327,24 @@ const openAPISpecJSON = `{
       }
     },
     "/api/v1/repos/{repo_id}/collaborators/{user_id}": {
+      "patch": {
+        "tags": ["repositories"],
+        "summary": "Update a repository collaborator role",
+        "operationId": "updateCollaborator",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/UserID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CollaboratorRoleUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated collaborator.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Collaborator" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Collaborator not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid role.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
       "delete": {
         "tags": ["repositories"],
         "summary": "Remove a repository collaborator",

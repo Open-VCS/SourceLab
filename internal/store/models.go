@@ -81,7 +81,11 @@ type repositoryModel struct {
 	StorageID         string  `gorm:"column:storage_id;type:varchar(36);not null;uniqueIndex:idx_repositories_storage_id"`
 	OwnerID           string  `gorm:"column:owner_id;type:varchar(36);not null"`
 	Slug              string  `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repositories_project_slug,priority:2"`
+	Description       string  `gorm:"column:description;type:varchar(350);not null;default:''"`
 	Visibility        string  `gorm:"column:visibility;type:varchar(32);not null"`
+	Archived          bool    `gorm:"column:archived;type:boolean;not null;default:false"`
+	IssuesEnabled     bool    `gorm:"column:issues_enabled;type:boolean;not null;default:true"`
+	PullsEnabled      bool    `gorm:"column:pulls_enabled;type:boolean;not null;default:true"`
 	LoreRepositoryID  *string `gorm:"column:lore_repository_id;type:text"`
 	LoreRemoteName    string  `gorm:"column:lore_remote_name;type:varchar(255);not null;uniqueIndex:idx_repositories_lore_remote_name"`
 	ProvisioningState string  `gorm:"column:provisioning_state;type:text;not null"`

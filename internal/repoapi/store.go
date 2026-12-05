@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -16,7 +17,11 @@ type repository struct {
 	StorageID         string
 	OwnerID           string
 	Slug              string
+	Description       string
 	Visibility        string
+	Archived          bool
+	IssuesEnabled     bool
+	PullsEnabled      bool
 	LoreRepositoryID  *string
 	LoreRemoteName    string
 	ProvisioningState string
@@ -43,7 +48,11 @@ type repositoryRow struct {
 	StorageID         string  `gorm:"column:storage_id"`
 	OwnerID           string  `gorm:"column:owner_id"`
 	Slug              string  `gorm:"column:slug"`
+	Description       string  `gorm:"column:description"`
 	Visibility        string  `gorm:"column:visibility"`
+	Archived          bool    `gorm:"column:archived"`
+	IssuesEnabled     bool    `gorm:"column:issues_enabled"`
+	PullsEnabled      bool    `gorm:"column:pulls_enabled"`
 	LoreRepositoryID  *string `gorm:"column:lore_repository_id"`
 	LoreRemoteName    string  `gorm:"column:lore_remote_name"`
 	ProvisioningState string  `gorm:"column:provisioning_state"`
@@ -126,6 +135,17 @@ func (s *Server) listRepositoriesByProject(ctx context.Context, projectID string
 	return repositoriesFromRows(rows), nil
 }
 
+func (s *Server) listRepositoriesByOwner(ctx context.Context, ownerID string) ([]repository, error) {
+	var rows []repositoryRow
+	if err := s.orm.WithContext(ctx).
+		Where("owner_id = ?", ownerID).
+		Order("slug ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return repositoriesFromRows(rows), nil
+}
+
 func (s *Server) listRepositoriesByOrg(ctx context.Context, orgID string) ([]repository, error) {
 	var rows []repositoryRow
 	if err := s.orm.WithContext(ctx).
@@ -140,18 +160,18 @@ func (s *Server) listRepositoriesByOrg(ctx context.Context, orgID string) ([]rep
 	return repositoriesFromRows(rows), nil
 }
 
-// candidatesForOwnerSlug returns repositories with the given slug that belong
-// to projects in organisations where owner is a member, in membership order.
+// candidatesForOwnerSlug returns repositories with the given slug whose owner
+// is the named user. Repository ownership is stored on the repository row and
+// can be transferred, so this is the authority rather than organisation
+// membership.
 func (s *Server) candidatesForOwnerSlug(ctx context.Context, owner, slug string) ([]repository, error) {
 	var rows []repositoryRow
 	if err := s.orm.WithContext(ctx).
 		Model(&repositoryRow{}).
 		Select("repositories.*").
-		Joins("JOIN projects ON projects.id = repositories.project_id").
-		Joins("JOIN memberships ON memberships.organisation_id = projects.organisation_id").
-		Joins("JOIN users ON users.id = memberships.user_id").
+		Joins("JOIN users ON users.id = repositories.owner_id").
 		Where("users.username = ? AND repositories.slug = ?", owner, slug).
-		Order("memberships.created_at ASC, projects.created_at ASC").
+		Order("repositories.created_at ASC").
 		Find(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -255,14 +275,11 @@ func (s *Server) ownerUsernameForRepository(ctx context.Context, repoID string) 
 	err := s.orm.WithContext(ctx).
 		Model(&userRow{}).
 		Select("users.username").
-		Joins("JOIN memberships ON memberships.user_id = users.id").
-		Joins("JOIN projects ON projects.organisation_id = memberships.organisation_id").
-		Joins("JOIN repositories ON repositories.project_id = projects.id").
-		Where("repositories.id = ? AND memberships.role = ?", repoID, "owner").
-		Order("memberships.created_at ASC").
+		Joins("JOIN repositories ON repositories.owner_id = users.id").
+		Where("repositories.id = ?", repoID).
 		Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", &apiError{status: http.StatusNotFound, message: "no owner found for organisation"}
+		return "", &apiError{status: http.StatusNotFound, message: "no owner found for repository"}
 	}
 	if err != nil {
 		return "", err
@@ -306,7 +323,11 @@ func (s *Server) insertRepository(ctx context.Context, repo repository) error {
 		StorageID:         repo.StorageID,
 		OwnerID:           repo.OwnerID,
 		Slug:              repo.Slug,
+		Description:       repo.Description,
 		Visibility:        repo.Visibility,
+		Archived:          repo.Archived,
+		IssuesEnabled:     repo.IssuesEnabled,
+		PullsEnabled:      repo.PullsEnabled,
 		LoreRepositoryID:  repo.LoreRepositoryID,
 		LoreRemoteName:    repo.LoreRemoteName,
 		ProvisioningState: repo.ProvisioningState,
@@ -314,29 +335,91 @@ func (s *Server) insertRepository(ctx context.Context, repo repository) error {
 	}).Error
 }
 
-func (s *Server) updateRepositoryRow(ctx context.Context, id, slug, visibility string) error {
-	result := s.orm.WithContext(ctx).
+// updateRepositorySettings writes the mutable repository metadata as one row
+// update. Callers validate names and permissions first. Some engines report
+// zero changed rows when the values are unchanged, so a no-op is not an error.
+func (s *Server) updateRepositorySettings(ctx context.Context, id string, updates map[string]any) error {
+	return s.orm.WithContext(ctx).
 		Model(&repositoryRow{}).
 		Where("id = ?", id).
-		Updates(map[string]any{"slug": slug, "visibility": visibility})
+		Updates(updates).Error
+}
+
+func (s *Server) updateCollaboratorRole(ctx context.Context, repoID, userID, role string) error {
+	result := s.orm.WithContext(ctx).
+		Model(&collaboratorRow{}).
+		Where("repository_id = ? AND user_id = ?", repoID, userID).
+		Update("role", role)
 	if result.Error != nil {
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return &apiError{status: http.StatusNotFound, message: fmt.Sprintf("repository %q", id)}
+		return &apiError{status: http.StatusNotFound, message: "collaborator not found"}
 	}
 	return nil
 }
 
-func (s *Server) deleteRepositoryRow(ctx context.Context, id string) error {
-	result := s.orm.WithContext(ctx).Where("id = ?", id).Delete(&repositoryRow{})
-	if result.Error != nil {
-		return result.Error
+// repositorySlugOwnedBy reports whether another repository with the same slug
+// is already owned by userID. It prevents two repositories addressing the same
+// owner/name path after a rename or ownership transfer.
+func (s *Server) repositorySlugOwnedBy(ctx context.Context, ownerID, slug, excludeID string) (bool, error) {
+	var count int64
+	err := s.orm.WithContext(ctx).
+		Model(&repositoryRow{}).
+		Where("owner_id = ? AND slug = ? AND id <> ?", ownerID, slug, excludeID).
+		Count(&count).Error
+	if err != nil {
+		return false, err
 	}
-	if result.RowsAffected == 0 {
-		return &apiError{status: http.StatusNotFound, message: fmt.Sprintf("repository %q", id)}
+	return count > 0, nil
+}
+
+func (s *Server) searchUsers(ctx context.Context, query string, limit int) ([]userSummary, error) {
+	pattern := strings.ToLower(strings.TrimSpace(query)) + "%"
+	var rows []userRow
+	if err := s.orm.WithContext(ctx).
+		Select("id, username").
+		Where("LOWER(username) LIKE ?", pattern).
+		Order("username ASC").
+		Limit(limit).
+		Find(&rows).Error; err != nil {
+		return nil, err
 	}
-	return nil
+	users := make([]userSummary, 0, len(rows))
+	for _, row := range rows {
+		users = append(users, userSummary{ID: row.ID, Username: row.Username})
+	}
+	return users, nil
+}
+
+// setProvisioningState records a lifecycle transition used by deletion so an
+// interrupted remote delete can be retried without losing the repository row.
+func (s *Server) setProvisioningState(ctx context.Context, id, state string) error {
+	return s.orm.WithContext(ctx).
+		Model(&repositoryRow{}).
+		Where("id = ?", id).
+		Update("provisioning_state", state).Error
+}
+
+// deleteRepositoryMetadata removes the repository row and the SourceLab data
+// scoped to it. It runs in one transaction so a failure leaves the row intact
+// for a retry.
+func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error {
+	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		statements := []string{
+			`DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repository_id = ?)`,
+			`DELETE FROM issues WHERE repository_id = ?`,
+			`DELETE FROM pull_requests WHERE repository_id = ?`,
+			`DELETE FROM repository_collaborators WHERE repository_id = ?`,
+			`DELETE FROM repositories WHERE id = ?`,
+		}
+		for _, statement := range statements {
+			if err := tx.Exec(statement, id).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Server) markProvisioning(ctx context.Context, id, from string) error {
@@ -421,7 +504,11 @@ func repositoryFromRow(row repositoryRow) repository {
 		StorageID:         row.StorageID,
 		OwnerID:           row.OwnerID,
 		Slug:              row.Slug,
+		Description:       row.Description,
 		Visibility:        row.Visibility,
+		Archived:          row.Archived,
+		IssuesEnabled:     row.IssuesEnabled,
+		PullsEnabled:      row.PullsEnabled,
 		LoreRepositoryID:  row.LoreRepositoryID,
 		LoreRemoteName:    row.LoreRemoteName,
 		ProvisioningState: row.ProvisioningState,

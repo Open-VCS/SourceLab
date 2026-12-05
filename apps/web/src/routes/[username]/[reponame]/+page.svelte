@@ -3,6 +3,10 @@ import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import { fetchHistory, fetchReadme, type HistoryEntry } from '$lib/api/lore';
 import { fetchRepositoryByOwnerAndSlug } from '$lib/api/repos';
+import {
+  fetchRepositoryPermissions,
+  type RepositoryPermissions,
+} from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import Icon from '$lib/components/Icon.svelte';
@@ -24,7 +28,11 @@ let repository = $state<{
   id: string;
   slug: string;
   owner: string;
+  description: string;
   visibility: string;
+  archived: boolean;
+  issues_enabled: boolean;
+  pulls_enabled: boolean;
   provisioning_state: string;
   lore_remote_name: string;
   lore_remote_url: string | null;
@@ -37,9 +45,19 @@ let historyTotal = $state(0);
 let readme = $state<string | null>(null);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let contentWarning = $state<string | null>(null);
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+let permissions = $state<RepositoryPermissions | null>(null);
 
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const commitCount = $derived(historyTotal);
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+const showIssues = $derived(permissions?.issues_enabled !== false);
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+const showPulls = $derived(permissions?.pulls_enabled !== false);
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+const showSettings = $derived(permissions?.can_admin === true);
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+const isArchived = $derived(repository?.archived === true || permissions?.archived === true);
 
 $effect(() => {
   if (authState.status === 'anonymous')
@@ -53,11 +71,19 @@ $effect(() => {
   contentWarning = null;
   latestCommit = null;
   historyTotal = 0;
+  permissions = null;
 
   // Fetch repository metadata by owner and slug
   fetchRepositoryByOwnerAndSlug(username, reponame)
     .then(async (data) => {
       repository = data;
+      void fetchRepositoryPermissions(data.id)
+        .then((result) => {
+          permissions = result;
+        })
+        .catch(() => {
+          // Permissions are an enhancement; the code view still works without them.
+        });
       if (data.provisioning_state !== 'active') return;
 
       const repoId = data.id;
@@ -130,7 +156,9 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
         </div>
       </div>
       <p class="repo-description">
-        {#if repository.provisioning_state === 'active'}
+        {#if repository.description}
+          {repository.description}
+        {:else if repository.provisioning_state === 'active'}
           Managed Lore repository.
         {:else if repository.provisioning_state === 'failed'}
           Repository is unavailable because provisioning failed.
@@ -142,9 +170,23 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
 
     <nav class="repo-tabs" aria-label="Repository navigation">
       <a class="repo-tab repo-tab--active" aria-current="page" href="/{username}/{reponame}"><Icon name="file-text" /> Code</a>
-      <a class="repo-tab" href="/{username}/{reponame}/issues"><Icon name="file-text" /> Issues <span class="tab-count">0</span></a>
-      <a class="repo-tab" href="/{username}/{reponame}/pulls"><Icon name="arrow-right" /> Pull requests <span class="tab-count">0</span></a>
+      {#if showIssues}
+        <a class="repo-tab" href="/{username}/{reponame}/issues"><Icon name="file-text" /> Issues <span class="tab-count">0</span></a>
+      {/if}
+      {#if showPulls}
+        <a class="repo-tab" href="/{username}/{reponame}/pulls"><Icon name="arrow-right" /> Pull requests <span class="tab-count">0</span></a>
+      {/if}
+      {#if showSettings}
+        <a class="repo-tab" href="/{username}/{reponame}/settings"><Icon name="settings" /> Settings</a>
+      {/if}
     </nav>
+
+    {#if isArchived}
+      <div class="repo-archived" role="status">
+        <strong>This repository is archived.</strong>
+        It remains readable, but new changes are rejected until an administrator unarchives it.
+      </div>
+    {/if}
 
     <div class="repo-layout">
       <main class="repo-main">
@@ -230,6 +272,8 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
   .repo-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--space-8); padding-top: var(--space-6); }
   .repo-main { min-width: 0; }
   .repo-content-warning { margin-bottom: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-status-attention); border-radius: var(--radius-control); color: var(--color-status-attention); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
+  .repo-archived { margin-top: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-status-attention); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
+  .repo-archived strong { color: var(--color-status-attention); }
   .repo-availability { padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); }
   .repo-availability h2 { margin: 0 0 var(--space-3); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
   .repo-availability p { margin: 0; font: var(--type-body) var(--font-ui); }

@@ -134,8 +134,41 @@ Repository creation and deletion must be recoverable across a process crash. Com
 
 Upstream Lore v0.15.0 returns `UNIMPLEMENTED` for repository rename. Changing SourceLab display metadata must not silently change the native repository identity.
 
-## Testing
+## Repository administration
 
+Repository settings are owned by SourceLab and never write Lore internals.
+
+- **Rename** updates SourceLab display metadata only. Stock Lore v0.15.0
+  returns `UNIMPLEMENTED` for `repository rename`, so the native repository
+  name, identity, and clone URL stay stable. The settings UI states this.
+- **Visibility** and **collaborator permissions** are read from SourceLab's
+  database on every native authorization call. Changes apply to new native
+  calls immediately. As with revocation, an already-open QUIC session can keep
+  the grants it established when it connected.
+- **Archive** keeps read access but caps every native permission set at read;
+  SourceLab's web commit endpoint also rejects writes. Unarchiving restores the
+  normal permission mapping.
+- **Delete** is confirmed with the full repository name. SourceLab marks the
+  row `deleting`, calls the official `lore repository delete <url>` with the
+  repository owner's credential, then removes the repository row together with
+  its collaborators, issues, comments, and pull requests. If the native call
+  fails the row is restored for retry; an interrupted operation can be retried
+  by immutable identity.
+- **Ownership transfer** changes SourceLab's repository owner and immediate
+  permission precedence. It does not rename the native remote, so clone URLs
+  remain unchanged.
+- **Default branch** configuration is not exposed: stock Lore v0.15.0 has no
+  supported CLI or gRPC operation for setting a repository default branch, and
+  SourceLab does not invent one.
+- **Storage statistics** combine the managed workspace size with the revision
+  number reported by `lore history`. Internal filesystem paths are never sent
+  to clients.
+
+SourceLab records administrative operations through the process logger. There
+is no separate audit table; the structured `repository_audit` lines are the
+available operator record.
+
+## Testing
 Integration tests must use real Lore repositories and the official binaries, covering:
 
 - creation and reopening;

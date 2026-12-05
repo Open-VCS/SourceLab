@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -42,20 +44,29 @@ func validLoreRepositoryID(value string) bool {
 }
 
 type createRepositoryRequest struct {
-	Slug       string `json:"slug"`
-	Visibility string `json:"visibility"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	Visibility  string `json:"visibility"`
 }
 
 type updateRepositoryRequest struct {
-	Slug       string `json:"slug"`
-	Visibility string `json:"visibility"`
+	Slug          *string `json:"slug"`
+	Description   *string `json:"description"`
+	Visibility    *string `json:"visibility"`
+	Archived      *bool   `json:"archived"`
+	IssuesEnabled *bool   `json:"issues_enabled"`
+	PullsEnabled  *bool   `json:"pulls_enabled"`
 }
 
 type repositoryResponse struct {
 	ID                string  `json:"id"`
 	ProjectID         string  `json:"project_id"`
 	Slug              string  `json:"slug"`
+	Description       string  `json:"description"`
 	Visibility        string  `json:"visibility"`
+	Archived          bool    `json:"archived"`
+	IssuesEnabled     bool    `json:"issues_enabled"`
+	PullsEnabled      bool    `json:"pulls_enabled"`
 	ProvisioningState string  `json:"provisioning_state"`
 	LoreRemoteName    string  `json:"lore_remote_name"`
 	LoreRemoteURL     *string `json:"lore_remote_url"`
@@ -68,7 +79,11 @@ func (s *Server) repositoryResponseFor(repo *repository, owner string) repositor
 		ID:                repo.ID,
 		ProjectID:         repo.ProjectID,
 		Slug:              repo.Slug,
+		Description:       repo.Description,
 		Visibility:        repo.Visibility,
+		Archived:          repo.Archived,
+		IssuesEnabled:     repo.IssuesEnabled,
+		PullsEnabled:      repo.PullsEnabled,
 		ProvisioningState: repo.ProvisioningState,
 		LoreRemoteName:    repo.LoreRemoteName,
 		LoreRemoteURL:     nil,
@@ -165,12 +180,17 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if len(body.Slug) == 0 || len(body.Slug) > 255 {
-		fail(w, r, http.StatusUnprocessableEntity, "slug must be between 1 and 255 characters")
+	slug, err := normalizeRepositoryName(body.Slug)
+	if err != nil {
+		fail(w, r, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 	if !validVisibility(body.Visibility) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid visibility")
+		return
+	}
+	if len(strings.TrimSpace(body.Description)) > 350 {
+		fail(w, r, http.StatusUnprocessableEntity, "description must be at most 350 characters")
 		return
 	}
 	if s.lore == nil {
@@ -195,7 +215,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	existing, err := s.getRepositoryByProjectSlug(r.Context(), projectID, body.Slug)
+	existing, err := s.getRepositoryByProjectSlug(r.Context(), projectID, slug)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
@@ -206,10 +226,20 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		case "provisioning", "failed":
 			// Retry an incomplete repository rather than creating a duplicate.
 		default:
-			fail(w, r, http.StatusConflict, "repository with slug '"+body.Slug+"' already exists in project")
+			fail(w, r, http.StatusConflict, "repository with slug '"+slug+"' already exists in project")
 			return
 		}
 	} else {
+		owned, err := s.repositorySlugOwnedBy(r.Context(), callerID, slug, "")
+		if err != nil {
+			api := normalizeError(err)
+			fail(w, r, api.status, api.message)
+			return
+		}
+		if owned {
+			fail(w, r, http.StatusConflict, "you already have a repository named '"+slug+"'")
+			return
+		}
 		owner, err := s.usernameByID(r.Context(), callerID)
 		if err != nil {
 			api := normalizeError(err)
@@ -226,10 +256,14 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 			ProjectID:         projectID,
 			StorageID:         uuid.NewString(),
 			OwnerID:           callerID,
-			Slug:              body.Slug,
+			Slug:              slug,
+			Description:       strings.TrimSpace(body.Description),
 			Visibility:        body.Visibility,
+			Archived:          false,
+			IssuesEnabled:     true,
+			PullsEnabled:      true,
 			LoreRepositoryID:  &loreID,
-			LoreRemoteName:    owner + "/" + body.Slug,
+			LoreRemoteName:    owner + "/" + slug,
 			ProvisioningState: "provisioning",
 			CreatedAt:         nowTimestamp(),
 		}
@@ -462,14 +496,6 @@ func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if len(body.Slug) == 0 || len(body.Slug) > 255 {
-		fail(w, r, http.StatusUnprocessableEntity, "slug must be between 1 and 255 characters")
-		return
-	}
-	if !validVisibility(body.Visibility) {
-		fail(w, r, http.StatusUnprocessableEntity, "invalid visibility")
-		return
-	}
 
 	repo, err := s.findRepository(r.Context(), repoID)
 	if err != nil {
@@ -491,11 +517,23 @@ func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusForbidden, "insufficient permissions to update repository")
 		return
 	}
-	if err := s.updateRepositoryRow(r.Context(), repoID, body.Slug, body.Visibility); err != nil {
+
+	updates, err := s.repositoryUpdates(r, repo, body)
+	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
 		return
 	}
+	if len(updates) == 0 {
+		fail(w, r, http.StatusUnprocessableEntity, "no repository settings supplied")
+		return
+	}
+	if err := s.updateRepositorySettings(r.Context(), repoID, updates); err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	s.audit(r.Context(), callerID, repoID, "update_settings")
 	updated, err := s.findRepository(r.Context(), repoID)
 	if err != nil || updated == nil {
 		api := normalizeError(err)
@@ -503,6 +541,69 @@ func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.respondRepository(r.Context(), w, http.StatusOK, updated, "")
+}
+
+// repositoryUpdates validates the supplied settings and builds the row update.
+// A rename must not collide with another repository in the project or with
+// another repository addressed by the same owner/name path.
+func (s *Server) repositoryUpdates(
+	r *http.Request,
+	repo *repository,
+	body updateRepositoryRequest,
+) (map[string]any, error) {
+	updates := make(map[string]any)
+	if body.Slug != nil {
+		slug, err := normalizeRepositoryName(*body.Slug)
+		if err != nil {
+			return nil, &apiError{status: http.StatusUnprocessableEntity, message: err.Error()}
+		}
+		if slug != repo.Slug {
+			conflict, err := s.getRepositoryByProjectSlug(r.Context(), repo.ProjectID, slug)
+			if err != nil {
+				return nil, err
+			}
+			if conflict != nil && conflict.ID != repo.ID {
+				return nil, &apiError{
+					status:  http.StatusConflict,
+					message: "repository with slug '" + slug + "' already exists in project",
+				}
+			}
+			owned, err := s.repositorySlugOwnedBy(r.Context(), repo.OwnerID, slug, repo.ID)
+			if err != nil {
+				return nil, err
+			}
+			if owned {
+				return nil, &apiError{
+					status:  http.StatusConflict,
+					message: "owner already has a repository named '" + slug + "'",
+				}
+			}
+		}
+		updates["slug"] = slug
+	}
+	if body.Description != nil {
+		description := strings.TrimSpace(*body.Description)
+		if len(description) > 350 {
+			return nil, &apiError{status: http.StatusUnprocessableEntity, message: "description must be at most 350 characters"}
+		}
+		updates["description"] = description
+	}
+	if body.Visibility != nil {
+		if !validVisibility(*body.Visibility) {
+			return nil, &apiError{status: http.StatusUnprocessableEntity, message: "invalid visibility"}
+		}
+		updates["visibility"] = *body.Visibility
+	}
+	if body.Archived != nil {
+		updates["archived"] = *body.Archived
+	}
+	if body.IssuesEnabled != nil {
+		updates["issues_enabled"] = *body.IssuesEnabled
+	}
+	if body.PullsEnabled != nil {
+		updates["pulls_enabled"] = *body.PullsEnabled
+	}
+	return updates, nil
 }
 
 func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
@@ -535,12 +636,104 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusForbidden, "insufficient permissions to delete repository")
 		return
 	}
-	if err := s.deleteRepositoryRow(r.Context(), repoID); err != nil {
+	var body deleteRepositoryRequest
+	if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
+		fail(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	confirm := strings.TrimSpace(body.Confirm)
+	if confirm == "" {
+		confirm = strings.TrimSpace(r.URL.Query().Get("confirm"))
+	}
+	if confirm == "" {
+		confirm = strings.TrimSpace(r.Header.Get("X-Confirm-Repository-Name"))
+	}
+	if confirm != repo.Slug {
+		fail(w, r, http.StatusUnprocessableEntity, "enter the full repository name to confirm deletion")
+		return
+	}
+	if err := s.deleteRepositoryEverywhere(r.Context(), repo); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
 		return
 	}
+	s.audit(r.Context(), callerID, repoID, "delete")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type deleteRepositoryRequest struct {
+	Confirm string `json:"confirm"`
+}
+
+// deleteRepositoryEverywhere removes native storage first, then the SourceLab
+// row and its dependent metadata. The row is marked deleting first so a crash
+// after the remote call can be retried without losing the operation.
+func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repository) error {
+	wasDeleting := repo.ProvisioningState == "deleting"
+	if !wasDeleting {
+		if err := s.setProvisioningState(ctx, repo.ID, "deleting"); err != nil {
+			return err
+		}
+	}
+	if s.remote != "" && validLoreRemoteName(repo.LoreRemoteName) {
+		if s.lore == nil {
+			s.restoreProvisioningState(ctx, repo, wasDeleting)
+			return &apiError{status: http.StatusServiceUnavailable, message: "lore integration is not available"}
+		}
+		tolerateMissing := wasDeleting || repo.ProvisioningState != "active"
+		if err := s.deleteRemoteRepository(ctx, repo, tolerateMissing); err != nil {
+			s.restoreProvisioningState(ctx, repo, wasDeleting)
+			return err
+		}
+	}
+	if err := s.deleteRepositoryMetadata(ctx, repo.ID); err != nil {
+		return err
+	}
+	if workspace, err := s.workspacePath(repo.StorageID); err == nil {
+		if removeErr := os.RemoveAll(workspace); removeErr != nil {
+			log.Printf("sourcelab: repository_cleanup repository=%s error=%v", repo.ID, removeErr)
+		}
+	}
+	return nil
+}
+
+func (s *Server) restoreProvisioningState(ctx context.Context, repo *repository, wasDeleting bool) {
+	if wasDeleting {
+		return
+	}
+	_ = s.setProvisioningState(ctx, repo.ID, repo.ProvisioningState)
+}
+
+// deleteRemoteRepository deletes the repository from the native Lore server
+// using the repository owner's credential. Lore is the authority for its own
+// storage; SourceLab never removes native files directly.
+func (s *Server) deleteRemoteRepository(ctx context.Context, repo *repository, tolerateMissing bool) error {
+	token, err := s.accessToken(ctx, repo.OwnerID)
+	if err != nil {
+		return &apiError{status: http.StatusServiceUnavailable, message: "native Lore credential unavailable"}
+	}
+	args := []string{"--non-interactive", "--no-pager"}
+	if token != "" {
+		args = append(args, "--access-token", token)
+	}
+	args = append(args, "repository", "delete", s.remote+"/"+repo.LoreRemoteName)
+	if _, err := s.lore.Run(ctx, "", false, args...); err != nil {
+		if !tolerateMissing || s.remoteRepositoryExists(ctx, repo, token) {
+			return &apiError{status: http.StatusBadGateway, message: "native Lore repository deletion failed"}
+		}
+		return nil
+	}
+	return nil
+}
+
+func (s *Server) remoteRepositoryExists(ctx context.Context, repo *repository, token string) bool {
+	args := []string{"--non-interactive", "--no-pager"}
+	if token != "" {
+		args = append(args, "--access-token", token)
+	}
+	args = append(args, "repository", "info", s.remote+"/"+repo.LoreRemoteName)
+	_, err := s.lore.Run(ctx, "", false, args...)
+	return err == nil
 }
 
 func (s *Server) getRepositoryByPath(w http.ResponseWriter, r *http.Request) {
@@ -604,6 +797,7 @@ func (s *Server) listUserRepositories(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var repos []repository
+	seen := make(map[string]bool)
 	for _, orgID := range orgIDs {
 		projectIDs, err := s.projectIDsForOrg(r.Context(), orgID)
 		if err != nil {
@@ -618,8 +812,27 @@ func (s *Server) listUserRepositories(w http.ResponseWriter, r *http.Request) {
 				fail(w, r, api.status, api.message)
 				return
 			}
-			repos = append(repos, projectRepos...)
+			for _, repo := range projectRepos {
+				if seen[repo.ID] {
+					continue
+				}
+				seen[repo.ID] = true
+				repos = append(repos, repo)
+			}
 		}
+	}
+	owned, err := s.listRepositoriesByOwner(r.Context(), callerID)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
+	for _, repo := range owned {
+		if seen[repo.ID] {
+			continue
+		}
+		seen[repo.ID] = true
+		repos = append(repos, repo)
 	}
 
 	responses := make([]repositoryResponse, 0, len(repos))
