@@ -1,13 +1,12 @@
 package store
 
-// The models below describe the final application schema for the GORM-managed
-// backends (PostgreSQL, MySQL, MariaDB). They are intentionally unexported:
-// they exist so migrations can create a portable schema, not to leak
-// persistence types into handlers or domain services.
+// The models below are the single source of truth for the application schema
+// on every backend (SQLite, PostgreSQL, MySQL, MariaDB). They are intentionally
+// unexported: they exist so Migrate can create the schema with GORM, not to
+// leak persistence types into handlers or domain services.
 //
-// Legacy SQLite databases keep the exact SeaORM DDL recorded in migrate.go and
-// are migrated with the historical statements. Timestamp columns use a text
-// representation because the existing raw-SQL writers store RFC3339 strings.
+// Timestamp columns use a text representation because raw-SQL writers store
+// RFC3339 strings through the transitional *sql.DB handle.
 
 type appMetadataModel struct {
 	Key       string `gorm:"column:key;type:varchar(255);not null;primaryKey"`
@@ -153,9 +152,9 @@ type loreTokenModel struct {
 
 func (loreTokenModel) TableName() string { return "lore_tokens" }
 
-// portableModels is ordered parents-first so AutoMigrate can create the schema
-// on PostgreSQL and MySQL without external DDL.
-func portableModels() []any {
+// schemaModels is ordered parents-first so AutoMigrate can create the schema
+// on every backend without external DDL.
+func schemaModels() []any {
 	return []any{
 		&appMetadataModel{},
 		&appSchemaVersionModel{},
