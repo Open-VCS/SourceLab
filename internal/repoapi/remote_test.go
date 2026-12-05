@@ -90,13 +90,14 @@ func containsArg(args []string, flag, value string) bool {
 	return false
 }
 
-func TestRemoteProvisioningPersistsIdentityBeforeCallingLore(t *testing.T) {
+func TestRemoteProvisioningFailureLeavesNoRepositoryRow(t *testing.T) {
 	db := newTestDB(t)
 	seed := seedBase(t, db)
+	root := t.TempDir()
 	cli := &remoteCLI{failFirst: true}
 	mux := http.NewServeMux()
 	RegisterWithOptions(mux, db, testUserID, cli, Options{
-		Root:          t.TempDir(),
+		Root:          root,
 		RemoteBaseURL: "lore://127.0.0.1:41337/",
 		Tokens: TokenProviderFunc(func(_ context.Context, userID string) (string, error) {
 			if userID != seed.OwnerID {
@@ -112,19 +113,22 @@ func TestRemoteProvisioningPersistsIdentityBeforeCallingLore(t *testing.T) {
 		t.Fatalf("first create status = %d, body = %s", rec.Code, rec.Body)
 	}
 
-	var loreID string
-	var state string
-	if err := db.QueryRow(`SELECT lore_repository_id, provisioning_state FROM repositories WHERE project_id = ? AND slug = ?`,
-		seed.ProjectID, "remote-repo").Scan(&loreID, &state); err != nil {
+	// A failed provision leaves no row and no workspace to browse or clean up.
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM repositories WHERE project_id = ? AND slug = ?`,
+		seed.ProjectID, "remote-repo").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	if state != "failed" {
-		t.Fatalf("state after interruption = %q, want failed", state)
+	if count != 0 {
+		t.Fatalf("failed create left %d repository rows", count)
 	}
-	if !validLoreRepositoryID(loreID) {
-		t.Fatalf("pending lore id = %q, want 32 lowercase hex", loreID)
+	if entries, err := os.ReadDir(root); err != nil {
+		t.Fatal(err)
+	} else if len(entries) != 0 {
+		t.Fatalf("failed create left workspaces: %v", entries)
 	}
 
+	// Repeating the create is a fresh attempt, not a retry of a persisted row.
 	rec = request(t, mux, http.MethodPost, "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID, body)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("retry create status = %d, body = %s", rec.Code, rec.Body)
@@ -136,8 +140,8 @@ func TestRemoteProvisioningPersistsIdentityBeforeCallingLore(t *testing.T) {
 	if cli.attempts != 2 {
 		t.Fatalf("create attempts = %d, want 2", cli.attempts)
 	}
-	if got := argumentAfter(cli.createArgs, "--id"); got != loreID {
-		t.Fatalf("retry used id %q, want persisted %q", got, loreID)
+	if got := argumentAfter(cli.createArgs, "--id"); !validLoreRepositoryID(got) {
+		t.Fatalf("create id = %q, want 32 lowercase hex", got)
 	}
 	if !containsArg(cli.createArgs, "--access-token", "native-token") {
 		t.Fatalf("create args missing caller credential: %v", cli.createArgs)

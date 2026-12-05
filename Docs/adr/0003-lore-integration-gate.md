@@ -27,7 +27,7 @@ A separately deployed Lore service and a separate `lore-server` container are no
 - SourceLab does not parse repository files or duplicate Lore algorithms.
 - SourceLab issues Lore tokens and publishes the signing keys Lore verifies; its database is the authority for grants.
 - SourceLab-issued native tokens must omit the `resources` claim, because upstream v0.15.0 skips the permission callback when that claim is present.
-- Repository create and delete operations are recorded before calling Lore and reconciled by immutable repository ID after a crash.
+- Repository rows are inserted only after native creation succeeds; a failed create leaves no SourceLab repository. A crash between the native create and the insert can leave an unreferenced native repository, reconciled by immutable ID. Deletion records a `deleting` state before calling Lore so it can be retried.
 
 ## Consequences
 
