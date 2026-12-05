@@ -14,8 +14,6 @@ import (
 	"sync"
 	"testing"
 
-	_ "modernc.org/sqlite"
-
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/google/uuid"
 )
