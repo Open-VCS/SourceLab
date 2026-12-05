@@ -2,17 +2,8 @@ services:
   sourcelab:
     image: ghcr.io/open-vcs/sourcelab:latest
     restart: unless-stopped
-    # No environment is required: the image supplies working defaults
-    # (http://localhost:8080, lore://localhost:41337, SQLite under /data, Lore
-    # on 41337). Add an environment: block only to change the public URL,
-    # database, or similar deployment settings.
     ports:
       - "8080:8080"
-      # Native Lore clients need the gRPC (TCP) and QUIC (UDP) port. These
-      # mappings are loopback-only by default. To serve native clients from
-      # other machines, change 127.0.0.1 to 0.0.0.0 (or remove it) and set
-      # SOURCELAB_LORE_PUBLIC_URL to the reachable lore:// endpoint. SourceLab
-      # configures Lore authentication automatically.
       - "127.0.0.1:41337:41337/tcp"
       - "127.0.0.1:41337:41337/udp"
     volumes:
