@@ -2,14 +2,44 @@ package repoapi
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+// newLoreRepositoryID allocates the immutable 32-character lowercase
+// hexadecimal identifier stock Lore requires. It is persisted before any
+// remote call so an interrupted create can be retried idempotently with the
+// same identity.
+func newLoreRepositoryID() (string, error) {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("generate Lore repository ID: %w", err)
+	}
+	return hex.EncodeToString(raw), nil
+}
+
+// validLoreRepositoryID reports whether value is the 32-character lowercase
+// hexadecimal identifier stock Lore uses.
+func validLoreRepositoryID(value string) bool {
+	if len(value) != 32 {
+		return false
+	}
+	for _, char := range value {
+		if !strings.ContainsRune("0123456789abcdef", char) {
+			return false
+		}
+	}
+	return true
+}
 
 type createRepositoryRequest struct {
 	Slug       string `json:"slug"`
@@ -177,6 +207,11 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 			fail(w, r, api.status, api.message)
 			return
 		}
+		loreID, err := newLoreRepositoryID()
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, "failed to allocate repository identity")
+			return
+		}
 		existing = &repository{
 			ID:                uuid.NewString(),
 			ProjectID:         projectID,
@@ -184,7 +219,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 			OwnerID:           callerID,
 			Slug:              body.Slug,
 			Visibility:        body.Visibility,
-			LoreRepositoryID:  nil,
+			LoreRepositoryID:  &loreID,
 			LoreRemoteName:    owner + "/" + body.Slug,
 			ProvisioningState: "provisioning",
 			CreatedAt:         nowTimestamp(),
@@ -222,7 +257,8 @@ func (s *Server) provisionRepository(ctx context.Context, repo *repository) (*re
 			return nil, err
 		}
 	case "provisioning":
-		// Continue from the existing state.
+		// Continue from the existing state. The immutable Lore ID was written
+		// to the row before the previous attempt, so a retry is idempotent.
 	default:
 		return nil, &apiError{status: http.StatusConflict, message: "repository is not provisionable"}
 	}
@@ -238,24 +274,149 @@ func (s *Server) provisionRepository(ctx context.Context, repo *repository) (*re
 	}
 
 	// Interrupted provisioning may already have initialized the workspace.
-	if _, statErr := os.Stat(filepath.Join(workspace, ".lore")); statErr == nil {
-		if id, idErr := s.lore.ID(ctx, workspace); idErr == nil {
-			if err := s.markActive(ctx, repo.ID, id); err == nil {
-				return s.findRepository(ctx, repo.ID)
+	if id, ok := s.workspaceLoreID(ctx, workspace); ok {
+		if repo.LoreRepositoryID != nil && *repo.LoreRepositoryID != "" && id != *repo.LoreRepositoryID {
+			s.markFailed(ctx, repo.ID)
+			return nil, &apiError{status: http.StatusConflict, message: "repository workspace holds a different Lore identity"}
+		}
+		if repo.LoreRepositoryID == nil || *repo.LoreRepositoryID == "" {
+			if err := s.setPendingLoreID(ctx, repo.ID, id); err != nil {
+				s.markFailed(ctx, repo.ID)
+				return nil, err
 			}
 		}
+		if err := s.markActive(ctx, repo.ID, id); err != nil {
+			s.markFailed(ctx, repo.ID)
+			return nil, err
+		}
+		return s.findRepository(ctx, repo.ID)
 	}
 
-	loreID, err := s.lore.Create(ctx, workspace, repo.Slug)
+	loreID, err := s.pendingLoreID(ctx, repo)
 	if err != nil {
 		s.markFailed(ctx, repo.ID)
-		return nil, &apiError{status: http.StatusInternalServerError, message: "lore provisioning failed: " + err.Error()}
+		return nil, err
+	}
+
+	if s.remote != "" {
+		if err := s.provisionRemoteRepository(ctx, repo, workspace, loreID); err != nil {
+			s.markFailed(ctx, repo.ID)
+			return nil, err
+		}
+	} else {
+		created, err := s.lore.Create(ctx, workspace, repo.Slug)
+		if err != nil {
+			s.markFailed(ctx, repo.ID)
+			return nil, &apiError{status: http.StatusInternalServerError, message: "lore provisioning failed: " + err.Error()}
+		}
+		loreID = created
 	}
 	if err := s.markActive(ctx, repo.ID, loreID); err != nil {
 		s.markFailed(ctx, repo.ID)
 		return nil, err
 	}
 	return s.findRepository(ctx, repo.ID)
+}
+
+// pendingLoreID returns the immutable identifier persisted for the repository,
+// allocating and storing one when the row predates identity-first
+// provisioning. Persisting before the remote call is what makes an interrupted
+// create safe to retry: stock Lore treats create with the same id and name as
+// an idempotent success.
+func (s *Server) pendingLoreID(ctx context.Context, repo *repository) (string, error) {
+	if repo.LoreRepositoryID != nil && validLoreRepositoryID(*repo.LoreRepositoryID) {
+		return *repo.LoreRepositoryID, nil
+	}
+	loreID, err := newLoreRepositoryID()
+	if err != nil {
+		return "", &apiError{status: http.StatusInternalServerError, message: "failed to allocate repository identity"}
+	}
+	if err := s.setPendingLoreID(ctx, repo.ID, loreID); err != nil {
+		return "", err
+	}
+	repo.LoreRepositoryID = &loreID
+	return loreID, nil
+}
+
+// provisionRemoteRepository creates the repository on the supervised native
+// Lore server and binds the workspace to that remote. Web commits and native
+// clients therefore share one repository rather than independent copies.
+func (s *Server) provisionRemoteRepository(ctx context.Context, repo *repository, workspace, loreID string) error {
+	if !validLoreRemoteName(repo.LoreRemoteName) {
+		return &apiError{status: http.StatusUnprocessableEntity, message: "invalid Lore remote name"}
+	}
+	args := []string{"repository", "create", "--id", loreID}
+	token, err := s.accessToken(ctx, repo.OwnerID)
+	if err != nil {
+		return &apiError{status: http.StatusServiceUnavailable, message: "native Lore credential unavailable"}
+	}
+	if token != "" {
+		args = append([]string{"--access-token", token}, args...)
+	}
+	remoteURL := s.remoteURL(repo)
+	args = append(args, remoteURL)
+
+	if _, err := s.runLore(ctx, workspace, false, args...); err != nil {
+		// A crash can leave the remote created but the workspace unwritten. The
+		// retry uses the same id, so stock Lore answers idempotently; only a
+		// matching local instance proves the bind completed.
+		if id, ok := s.workspaceLoreID(ctx, workspace); ok && id == loreID {
+			return nil
+		}
+		return &apiError{status: http.StatusInternalServerError, message: "lore remote provisioning failed: " + err.Error()}
+	}
+	if id, ok := s.workspaceLoreID(ctx, workspace); ok {
+		if id != loreID {
+			return &apiError{status: http.StatusInternalServerError, message: "lore remote provisioning returned a different repository identity"}
+		}
+	}
+	return nil
+}
+
+// workspaceLoreID reads the identity of an initialized workspace. It reports
+// false when the workspace holds no Lore instance yet.
+func (s *Server) workspaceLoreID(ctx context.Context, workspace string) (string, bool) {
+	if _, err := os.Stat(filepath.Join(workspace, ".lore")); err != nil {
+		return "", false
+	}
+	id, err := s.lore.ID(ctx, workspace)
+	if err != nil || id == "" {
+		return "", false
+	}
+	return id, true
+}
+
+// accessToken resolves the caller's native credential, if the deployment
+// requires one. An empty token is useful for loopback tests that run without
+// authentication; production must configure a TokenProvider.
+func (s *Server) accessToken(ctx context.Context, userID string) (string, error) {
+	if s.tokens == nil {
+		return "", nil
+	}
+	return s.tokens.LoreAccessToken(ctx, userID)
+}
+
+func (s *Server) remoteURL(repo *repository) string {
+	return s.remote + "/" + repo.LoreRemoteName
+}
+
+// validLoreRemoteName mirrors Lore's name shape closely enough to prevent a
+// user-controlled slug from changing the remote URL's path or escaping the
+// repository namespace.
+func validLoreRemoteName(name string) bool {
+	if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "\\") {
+		return false
+	}
+	parts := strings.Split(name, "/")
+	if len(parts) != 2 {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, " \t\r\n?#") {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) getRepository(w http.ResponseWriter, r *http.Request) {

@@ -25,10 +25,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 type server struct {
 	db  *sql.DB
+	orm *gorm.DB
 	cfg config
 }
 
@@ -70,7 +73,7 @@ func Register(mux *http.ServeMux, db *sql.DB) {
 }
 
 func newServer(db *sql.DB, cfg config) *server {
-	return &server{db: db, cfg: cfg}
+	return &server{db: db, orm: mustGormDB(db), cfg: cfg}
 }
 
 func (s *server) routes(mux *http.ServeMux) {

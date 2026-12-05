@@ -64,6 +64,44 @@ func (s *Server) repositoryWorkspace(ctx context.Context, repo *repository) (str
 	return s.workspacePath(repo.StorageID)
 }
 
+// syncFromRemote refreshes the shared workspace from the native Lore remote so
+// a push from a native client is visible to web readers. It is best effort:
+// a fresh repository has no remote revision yet, and local content remains
+// readable while the daemon catches up.
+func (s *Server) syncFromRemote(ctx context.Context, workspace, callerID string) {
+	if s.remote == "" || s.lore == nil {
+		return
+	}
+	args := make([]string, 0, 3)
+	if token, err := s.accessToken(ctx, callerID); err == nil && token != "" {
+		args = append(args, "--access-token", token)
+	}
+	args = append(args, "sync")
+	_, _ = s.runLore(ctx, workspace, false, args...)
+}
+
+// pushToRemote publishes a web commit to the native Lore remote. A failed push
+// leaves the commit in the workspace and is reported to the caller so the
+// operation is not silently local-only.
+func (s *Server) pushToRemote(ctx context.Context, workspace, callerID string) error {
+	if s.remote == "" {
+		return nil
+	}
+	args := make([]string, 0, 3)
+	token, err := s.accessToken(ctx, callerID)
+	if err != nil {
+		return &apiError{status: http.StatusServiceUnavailable, message: "native Lore credential unavailable"}
+	}
+	if token != "" {
+		args = append(args, "--access-token", token)
+	}
+	args = append(args, "push")
+	if _, err := s.runLore(ctx, workspace, false, args...); err != nil {
+		return loreFailure(err)
+	}
+	return nil
+}
+
 func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 	callerID, ok := s.caller(w, r, true)
 	if !ok {
@@ -88,6 +126,7 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
 		return
 	}
+	s.syncFromRemote(r.Context(), workspace, callerID)
 
 	path := r.URL.Query().Get("path")
 	if path != "" && !validRepositoryPath(path) {
@@ -158,6 +197,7 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
 		return
 	}
+	s.syncFromRemote(r.Context(), workspace, callerID)
 
 	path := r.URL.Query().Get("path")
 	if !validRepositoryPath(path) {
@@ -237,6 +277,7 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
 		return
 	}
+	s.syncFromRemote(r.Context(), workspace, callerID)
 
 	limit := 50
 	if value := r.URL.Query().Get("limit"); value != "" {
@@ -308,6 +349,7 @@ func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
 		return
 	}
+	s.syncFromRemote(r.Context(), workspace, callerID)
 
 	candidates := []string{"README.md", "readme.md", "README.rst", "README.txt", "README"}
 	for _, candidate := range candidates {
@@ -399,6 +441,11 @@ func (s *Server) commitFiles(w http.ResponseWriter, r *http.Request) {
 		if err := json.Unmarshal(event.Data, &commit); err == nil {
 			revision = commit.Revision
 		}
+	}
+	if err := s.pushToRemote(r.Context(), workspace, callerID); err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, "commit recorded locally but push failed: "+api.message)
+		return
 	}
 	writeJSON(w, http.StatusOK, commitResponse{Revision: revision, Message: body.Message})
 }

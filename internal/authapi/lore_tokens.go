@@ -44,7 +44,7 @@ func (s *server) listLoreTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	records, err := listLoreTokenRecords(r.Context(), s.db, session.userID)
+	records, err := listLoreTokenRecords(r.Context(), s.orm, session.userID)
 	if err != nil {
 		WriteError(w, errInternal(err))
 		return
@@ -125,7 +125,7 @@ func (s *server) createLoreToken(w http.ResponseWriter, r *http.Request) {
 
 	record, err := createLoreTokenRecord(
 		r.Context(),
-		s.db,
+		s.orm,
 		userID,
 		name,
 		jti,
@@ -161,7 +161,7 @@ func (s *server) revokeLoreToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = revokeLoreTokenRecord(r.Context(), s.db, tokenID, userID, time.Now().UTC())
+	err = revokeLoreTokenRecord(r.Context(), s.orm, tokenID, userID, time.Now().UTC())
 	if errors.Is(err, errLoreTokenNotFound) {
 		WriteError(w, errNotFound("Lore token "+tokenID))
 		return

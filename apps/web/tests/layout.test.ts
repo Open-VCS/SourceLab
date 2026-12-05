@@ -1,4 +1,5 @@
 import { render } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 afterEach(() => {
@@ -21,7 +22,8 @@ describe('application layout', () => {
     }));
 
     const { default: Layout } = await import('../src/routes/+layout.svelte');
-    const view = render(Layout, { props: { children: () => undefined } });
+    const children = createRawSnippet(() => ({ render: () => '<span></span>' }));
+    const view = render(Layout, { props: { children } });
 
     expect(
       view.getByRole('link', { name: 'Skip to main content' }),

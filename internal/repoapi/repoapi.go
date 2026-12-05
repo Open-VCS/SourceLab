@@ -28,12 +28,50 @@ type LoreCLI interface {
 	Run(ctx context.Context, dir string, offline bool, args ...string) (string, error)
 }
 
+// TokenProvider supplies a native Lore authorization token for an
+// authenticated SourceLab user. repoapi passes the token to the official CLI
+// as --access-token; it never logs or persists it. Implementations are
+// expected to mint a short-lived, resource-free token bound to the caller so
+// Lore's per-repository authorization callback applies the same ACL as the web
+// surface.
+type TokenProvider interface {
+	LoreAccessToken(ctx context.Context, userID string) (string, error)
+}
+
+// TokenProviderFunc adapts a function to TokenProvider.
+type TokenProviderFunc func(ctx context.Context, userID string) (string, error)
+
+// LoreAccessToken implements TokenProvider.
+func (f TokenProviderFunc) LoreAccessToken(ctx context.Context, userID string) (string, error) {
+	return f(ctx, userID)
+}
+
+// Options configures the repository HTTP surface.
+type Options struct {
+	// Root is the directory holding per-repository workspaces. Each workspace is
+	// named by the repository's generated storage UUID.
+	Root string
+	// RemoteBaseURL is the native Lore remote prefix, for example
+	// "lore://127.0.0.1:41337" or "lores://lore.example.com:41337". When set,
+	// repository creation provisions the repository on that server through the
+	// official native transport and keeps web content on the same remote. Empty
+	// preserves standalone local repository behavior.
+	RemoteBaseURL string
+	// Tokens supplies the caller's native credential when RemoteBaseURL is set.
+	// A loopback daemon without authentication may leave it nil; production
+	// deployments must supply it so Lore enforces the same permissions as the
+	// web API.
+	Tokens TokenProvider
+}
+
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
 	db     *sql.DB
 	userID func(*http.Request) (string, error)
 	lore   LoreCLI
 	root   string
+	remote string
+	tokens TokenProvider
 }
 
 // Register attaches repository, collaborator, and Lore browse/commit routes to
@@ -56,7 +94,8 @@ func Register(
 }
 
 // RegisterWithCLI is the explicit seam used by tests and by callers that
-// already have a LoreCLI implementation.
+// already have a LoreCLI implementation. It keeps standalone local
+// repositories; use RegisterWithOptions to attach a native Lore remote.
 func RegisterWithCLI(
 	mux *http.ServeMux,
 	db *sql.DB,
@@ -64,7 +103,28 @@ func RegisterWithCLI(
 	cli LoreCLI,
 	root string,
 ) {
-	server := &Server{db: db, userID: userID, lore: cli, root: root}
+	RegisterWithOptions(mux, db, userID, cli, Options{Root: root})
+}
+
+// RegisterWithOptions attaches the repository surface with an explicit
+// configuration. Production callers that supervise loreserver should set
+// RemoteBaseURL to the daemon's native gRPC/QUIC address and Tokens to a
+// per-caller credential source.
+func RegisterWithOptions(
+	mux *http.ServeMux,
+	db *sql.DB,
+	userID func(*http.Request) (string, error),
+	cli LoreCLI,
+	opts Options,
+) {
+	server := &Server{
+		db:     db,
+		userID: userID,
+		lore:   cli,
+		root:   opts.Root,
+		remote: strings.TrimRight(strings.TrimSpace(opts.RemoteBaseURL), "/"),
+		tokens: opts.Tokens,
+	}
 
 	mux.HandleFunc("GET /api/v1/projects/{project_id}/repos", server.listProjectRepositories)
 	mux.HandleFunc("POST /api/v1/projects/{project_id}/repos", server.createRepository)
