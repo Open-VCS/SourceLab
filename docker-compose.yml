@@ -1,6 +1,7 @@
 services:
   sourcelab:
     image: ghcr.io/open-vcs/sourcelab:latest
+    container_name: sourcelab
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -8,6 +9,10 @@ services:
       - "41337:41337/udp"
     volumes:
       - ./data:/data
+    environment:
+      SOURCELAB_PUBLIC_URL: http://localhost:8080
+      SOURCELAB_ALLOWED_ORIGINS: http://localhost:8080
+      SOURCELAB_LORE_PUBLIC_URL: lore://localhost:41337
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/ready"]
       interval: 30s
