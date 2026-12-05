@@ -353,9 +353,10 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	}
 	state := &serviceState{process: supervisor}
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
-		Root:          cfg.repoRoot,
-		RemoteBaseURL: "lore://" + supervisor.GRPCAddress(),
-		Tokens:        credentials,
+		Root:                cfg.repoRoot,
+		RemoteBaseURL:       "lore://" + supervisor.GRPCAddress(),
+		PublicRemoteBaseURL: firstEnv("", "SOURCELAB_LORE_PUBLIC_URL"),
+		Tokens:              credentials,
 	})
 	mux := http.NewServeMux()
 	mux.Handle("/", app)
