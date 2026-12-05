@@ -105,7 +105,7 @@ func Migrate(ctx context.Context, options Options) (Result, error) {
 		return Result{}, fmt.Errorf("%w: %s", ErrUnsupportedLayout, inventory.Layout)
 	}
 
-	selected, err := selectRepositories(inventory, options.Expected)
+	selected, err := selectRepositories(inventory, options.Expected, true)
 	if err != nil {
 		return Result{}, err
 	}
@@ -222,10 +222,10 @@ func Migrate(ctx context.Context, options Options) (Result, error) {
 	return result, nil
 }
 
-func selectRepositories(inventory Inventory, expected []ExpectedRepository) ([]Repository, error) {
+func selectRepositories(inventory Inventory, expected []ExpectedRepository, requireStandalone bool) ([]Repository, error) {
 	if len(expected) == 0 {
 		for _, repository := range inventory.Repositories {
-			if err := validateMigratable(repository); err != nil {
+			if err := validateMigratable(repository, requireStandalone); err != nil {
 				return nil, err
 			}
 		}
@@ -269,7 +269,7 @@ func selectRepositories(inventory Inventory, expected []ExpectedRepository) ([]R
 			return nil, fmt.Errorf("%w: repository %s records Lore id %s but %s contains %s",
 				ErrMetadataMismatch, wanted.ID, recorded, repository.RelativePath, repository.RepositoryID)
 		}
-		if err := validateMigratable(repository); err != nil {
+		if err := validateMigratable(repository, requireStandalone); err != nil {
 			return nil, err
 		}
 		selected = append(selected, repository)
