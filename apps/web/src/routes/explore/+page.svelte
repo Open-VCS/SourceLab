@@ -22,17 +22,16 @@
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let error = $state<string | null>(null);
 
-  /** Owner links on other pages land here as `/explore?owner=<owner>`. */
-  const ownerFilter = (): string =>
-    page.url.searchParams.get('owner')?.trim() ?? '';
-
-  let query = $state(ownerFilter());
+  // Read `page.url` only inside effects: accessing it eagerly during component
+  // initialisation crashes prerendered SSR builds.
+  let query = $state('');
   // Plain (non-reactive) tracker so local typing is never overwritten, while a
   // new owner link clicked on this same route still re-applies the filter.
-  let appliedOwner = ownerFilter();
+  let appliedOwner = '';
 
   $effect(() => {
-    const owner = ownerFilter();
+    // Owner links on other pages land here as `/explore?owner=<owner>`.
+    const owner = page.url.searchParams.get('owner')?.trim() ?? '';
     if (owner === appliedOwner) return;
     appliedOwner = owner;
     if (owner.length > 0) query = owner;
