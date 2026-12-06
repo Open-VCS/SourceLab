@@ -53,6 +53,10 @@ func minimumCollaboratorRole(permission string) (string, bool) {
 	switch permission {
 	case permViewRepository:
 		return "read", true
+	case "create_issue", "comment_on_issue":
+		// Match internal/issueapi: collaborator write/admin roles may create
+		// issues and comment, while read-only collaborators may not.
+		return "write", true
 	case permPushRepository:
 		return "write", true
 	case permAdministerRepository:

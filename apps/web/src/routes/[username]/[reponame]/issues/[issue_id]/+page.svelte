@@ -7,7 +7,7 @@ import {
   createIssueComment,
   getRepositoryIssue,
   listIssueComments,
-  updateRepositoryIssue,
+  reopenRepositoryIssue,
   type Issue,
   type IssueComment,
 } from '$lib/api/issues';
@@ -104,19 +104,21 @@ const submitComment = async (): Promise<void> => {
 
 const toggleState = async (): Promise<void> => {
   if (!isAuthenticated || !repository || !issue || actionBusy) return;
+  const previous = issue;
   actionBusy = true;
   actionError = null;
+  // Reflect the intended state immediately; restore the server state on failure.
+  issue =
+    issue.state === 'open'
+      ? { ...issue, state: 'closed', closed_at: new Date().toISOString() }
+      : { ...issue, state: 'open', closed_at: null };
   try {
-    if (issue.state === 'open') {
-      issue = await closeRepositoryIssue(repository.id, issue.id);
-    } else {
-      issue = await updateRepositoryIssue(repository.id, issue.id, {
-        title: issue.title,
-        body: issue.body,
-        state: 'open',
-      });
-    }
+    issue =
+      previous.state === 'open'
+        ? await closeRepositoryIssue(repository.id, previous.id)
+        : await reopenRepositoryIssue(repository.id, previous.id);
   } catch (cause: unknown) {
+    issue = previous;
     actionError =
       cause instanceof Error ? cause.message : 'Failed to update issue';
   } finally {

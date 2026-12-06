@@ -186,6 +186,21 @@ export const closeRepositoryIssue = async (
   return issueResponseSchema.parse(payload);
 };
 
+export const reopenRepositoryIssue = async (
+  repositoryId: string,
+  issueId: string,
+): Promise<IssueResponse> => {
+  const payload = await requestJson(
+    `${repositoryIssuePath(repositoryId, issueId)}/reopen`,
+    {
+      method: 'POST',
+      headers: mutationHeaders(),
+      errorLabel: 'Issue API',
+    },
+  );
+  return issueResponseSchema.parse(payload);
+};
+
 export const deleteRepositoryIssue = async (
   repositoryId: string,
   issueId: string,
