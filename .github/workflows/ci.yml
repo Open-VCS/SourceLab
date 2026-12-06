@@ -139,6 +139,9 @@ jobs:
 
   docker:
     name: Build and publish multi-arch image
+    # Images are built for landed code only: pushes to Dev, v* tags, and manual
+    # dispatches. Pull requests run the Go, web, and Lore jobs but no image build.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     needs: [go, web, lore-integration]
@@ -166,23 +169,21 @@ jobs:
             type=raw,value=latest,enable=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
 
       - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Pull requests build both architectures as a Dockerfile cross-compile
-      # check but never push. Pushes to the default branch and v* tags publish
-      # the image index.
+      # Pushes to Dev and v* tags publish the image index. Pull requests never
+      # reach this job, so every build here is published.
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
