@@ -356,18 +356,12 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	defer func() { _ = listener.Close() }()
 
 	internalBase := dialableBaseURL(listener.Addr())
-	signingIssuer := firstEnv("", "SOURCELAB_LORE_AUTH_ISSUER")
-	if signingIssuer == "" {
-		signingIssuer = cfg.publicURL
+	endpoints, endpointWarnings, err := resolveLoreEndpoints(cfg.publicURL, internalBase)
+	if err != nil {
+		return err
 	}
-	if signingIssuer == "" {
-		signingIssuer = internalBase
-	}
-	endpoints := loreEndpoints{
-		Discovery: internalBase,
-		Signing:   signingIssuer,
-		Auth:      firstEnv(internalBase, "SOURCELAB_LORE_AUTH_URL"),
-		JWKS:      firstEnv(internalBase+loreauth.JWKSPath, "SOURCELAB_LORE_AUTH_JWKS_URL"),
+	for _, warning := range endpointWarnings {
+		fmt.Fprintf(opts.stderr, "sourcelab: WARNING: %s\n", warning)
 	}
 
 	signingKeyPEM, err := loadSigningKey(cfg)
@@ -424,9 +418,13 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return err
 	}
 	state := &serviceState{process: supervisor}
+	remoteScheme := "lore"
+	if supervisor.TLSConfigured() {
+		remoteScheme = "lores"
+	}
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
 		Root:                cfg.repoRoot,
-		RemoteBaseURL:       "lore://" + supervisor.GRPCAddress(),
+		RemoteBaseURL:       remoteScheme + "://" + supervisor.GRPCAddress(),
 		PublicRemoteBaseURL: cfg.lorePublicURL,
 		Tokens:              credentials,
 	})
@@ -458,8 +456,18 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		}
 		return err
 	}
-	fmt.Fprintf(opts.stderr, "sourcelab: lore %s ready at grpc/quic %s, auth %s\n",
-		supervisor.Status().Version, supervisor.GRPCAddress(), endpoints.Auth)
+	// In-process lore CLI calls use lores:// when TLS is active. Trust the
+	// generated CA only inside those child processes; an operator-supplied
+	// certificate relies on the system trust store.
+	if ca := supervisor.GeneratedTLSRootCA(); ca != "" {
+		lore.TrustCA(ca)
+	}
+	transport := "plaintext"
+	if supervisor.TLSEnabled() {
+		transport = "tls"
+	}
+	fmt.Fprintf(opts.stderr, "sourcelab: lore %s ready at %s://%s (%s), auth %s\n",
+		supervisor.Status().Version, remoteScheme, supervisor.GRPCAddress(), transport, endpoints.Auth)
 
 	var runErr error
 	serverStopped := false
