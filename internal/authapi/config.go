@@ -3,6 +3,8 @@ package authapi
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -27,6 +29,8 @@ type config struct {
 	secureCookies  bool
 	loreJWTSecret  string
 	lorePort       int
+	lorePublicURL  string
+	loreAuthURL    string
 }
 
 // loadConfig mirrors ServerConfig::from_env for the auth-related settings.
@@ -64,12 +68,21 @@ func loadConfig() config {
 		}
 	}
 
+	lorePublicURL := strings.TrimSpace(os.Getenv("SOURCELAB_LORE_PUBLIC_URL"))
+	loreAuthURL := strings.TrimSpace(os.Getenv("SOURCELAB_LORE_AUTH_URL"))
+	if loreAuthURL == "" {
+		loreAuthURL = publicURL
+	}
+	loreAuthURL = advertisedAuthURL(loreAuthURL, publicURL)
+
 	return config{
 		publicURL:      publicURL,
 		allowedOrigins: origins,
 		secureCookies:  !isInsecureLoopback(publicURL),
 		loreJWTSecret:  loreJWTSecret,
 		lorePort:       lorePort,
+		lorePublicURL:  lorePublicURL,
+		loreAuthURL:    loreAuthURL,
 	}
 }
 
@@ -91,10 +104,132 @@ func isInsecureLoopback(publicURL string) bool {
 	if err != nil || parsed.Scheme != "http" {
 		return false
 	}
-	switch parsed.Hostname() {
-	case "localhost", "127.0.0.1":
+	return isLoopbackHostname(parsed.Hostname())
+}
+
+// isLoopbackHostname reports whether host only resolves on the local machine.
+func isLoopbackHostname(host string) bool {
+	host = strings.TrimSpace(strings.ToLower(host))
+	switch host {
+	case "localhost", "127.0.0.1", "::1":
 		return true
-	default:
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
+}
+
+// isLocalOnlyHostname also treats wildcard bind addresses as local-only.
+func isLocalOnlyHostname(host string) bool {
+	host = strings.TrimSpace(strings.ToLower(host))
+	switch host {
+	case "0.0.0.0", "::":
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsUnspecified()
+	}
+	return isLoopbackHostname(host)
+}
+
+// isLoopbackURL reports whether raw is a URL whose host is local-only.
+func isLoopbackURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
 		return false
 	}
+	return isLocalOnlyHostname(parsed.Hostname())
+}
+
+// advertisedAuthURL keeps the externally advertised auth endpoint reachable
+// for public deployments. A loopback override is only honoured when the
+// deployment itself is loopback (the development default).
+func advertisedAuthURL(authURL, publicURL string) string {
+	authURL = strings.TrimSpace(authURL)
+	if authURL == "" {
+		authURL = strings.TrimSpace(publicURL)
+	}
+	if authURL == "" {
+		return ""
+	}
+	if publicURL != "" && isLoopbackURL(authURL) && !isLoopbackURL(publicURL) {
+		return strings.TrimRight(strings.TrimSpace(publicURL), "/")
+	}
+	return strings.TrimRight(authURL, "/")
+}
+
+// loreEndpoint is the parsed native Lore address advertised to clients.
+type loreEndpoint struct {
+	scheme string
+	host   string
+	port   int
+}
+
+// parseLoreEndpoint accepts the native lore:// and lores:// schemes as well as
+// http/https (mapped to lore/lores) so operators can reuse their proxy URLs.
+func parseLoreEndpoint(raw string) (loreEndpoint, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Hostname() == "" {
+		return loreEndpoint{}, false
+	}
+
+	scheme := "lore"
+	switch strings.ToLower(parsed.Scheme) {
+	case "lore", "http":
+		scheme = "lore"
+	case "lores", "https":
+		scheme = "lores"
+	default:
+		return loreEndpoint{}, false
+	}
+
+	port := 0
+	if rawPort := parsed.Port(); rawPort != "" {
+		if parsedPort, err := strconv.Atoi(rawPort); err == nil && parsedPort > 0 && parsedPort <= 65535 {
+			port = parsedPort
+		}
+	}
+
+	return loreEndpoint{scheme: scheme, host: parsed.Hostname(), port: port}, true
+}
+
+func (e loreEndpoint) remoteURL(defaultPort int) string {
+	port := e.port
+	if port == 0 {
+		port = defaultPort
+	}
+	return fmt.Sprintf("%s://%s", e.scheme, net.JoinHostPort(e.host, strconv.Itoa(port)))
+}
+
+// loreRemoteURL derives the clone remote from the externally advertised Lore
+// endpoint. It falls back to the web origin only when no Lore endpoint is
+// configured, and never advertises loopback for a non-loopback deployment.
+func loreRemoteURL(lorePublicURL, publicURL string, lorePort int) string {
+	if endpoint, ok := parseLoreEndpoint(lorePublicURL); ok {
+		if !isLocalOnlyHostname(endpoint.host) || isLoopbackURL(publicURL) || publicURL == "" {
+			return endpoint.remoteURL(lorePort)
+		}
+	}
+	if endpoint, ok := parseLoreEndpoint(publicURL); ok {
+		// The web origin's port is not the Lore port; always use the managed
+		// Lore port unless the public Lore endpoint supplied an explicit one.
+		endpoint.port = 0
+		return endpoint.remoteURL(lorePort)
+	}
+	return loreEndpoint{scheme: "lore", host: "localhost"}.remoteURL(lorePort)
+}
+
+// lorePublicHostname returns the host clients use for the advertised remote.
+// It is also the legacy token audience, so it must match the clone URL.
+func lorePublicHostname(lorePublicURL, publicURL string) string {
+	if endpoint, ok := parseLoreEndpoint(lorePublicURL); ok {
+		if !isLocalOnlyHostname(endpoint.host) || isLoopbackURL(publicURL) || publicURL == "" {
+			return endpoint.host
+		}
+	}
+	if endpoint, ok := parseLoreEndpoint(publicURL); ok {
+		return endpoint.host
+	}
+	return ""
 }

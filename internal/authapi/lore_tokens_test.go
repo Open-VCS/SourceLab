@@ -173,6 +173,9 @@ func TestLoreTokenLifecycle(t *testing.T) {
 	if response.RemoteURL != "lore://localhost:41337" {
 		t.Fatalf("remote_url = %q", response.RemoteURL)
 	}
+	if response.AuthURL != testPublicURL {
+		t.Fatalf("auth_url = %q, want %q", response.AuthURL, testPublicURL)
+	}
 	payloadParts := strings.Split(response.Token, ".")
 	if len(payloadParts) != 3 {
 		t.Fatalf("token parts = %d", len(payloadParts))
@@ -276,6 +279,37 @@ func TestLoreTokenLifecycle(t *testing.T) {
 	}
 	if len(remaining) != 1 || remaining[0]["id"] != response.ID {
 		t.Fatalf("list after revoke = %#v", remaining)
+	}
+}
+
+func TestCreateLoreTokenAdvertisesConfiguredLoreEndpoints(t *testing.T) {
+	s := newTestServer(t)
+	s.cfg.publicURL = "https://code.example.com"
+	s.cfg.lorePublicURL = "lore://lore.example.com:44444"
+	s.cfg.loreAuthURL = "https://auth.example.com"
+	s.cfg.lorePort = 44444
+
+	mux := newTestMux(s)
+	_, session, csrf := registerLoreUser(t, mux)
+
+	created := doLoreRequest(t, mux, http.MethodPost, "/api/v1/auth/lore-tokens", map[string]any{
+		"name":            "external",
+		"scopes":          "lore:read",
+		"expires_in_days": 30,
+	}, session, csrf)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create status = %d: %s", created.Code, created.Body.String())
+	}
+
+	var response createLoreTokenResponse
+	if err := json.NewDecoder(created.Body).Decode(&response); err != nil {
+		t.Fatalf("decode create response: %v", err)
+	}
+	if response.RemoteURL != "lore://lore.example.com:44444" {
+		t.Fatalf("remote_url = %q", response.RemoteURL)
+	}
+	if response.AuthURL != "https://auth.example.com" {
+		t.Fatalf("auth_url = %q", response.AuthURL)
 	}
 }
 

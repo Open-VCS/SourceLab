@@ -273,7 +273,8 @@ const openAPISpecJSON = `{
           "token": { "type": "string", "description": "Raw JWT, returned only once." },
           "scopes": { "type": "string" },
           "expires_at": { "type": "string", "format": "date-time" },
-          "remote_url": { "type": "string" }
+          "remote_url": { "type": "string" },
+          "auth_url": { "type": "string", "description": "Externally advertised Lore auth URL for CLI login." }
         }
       },
       "Organisation": {

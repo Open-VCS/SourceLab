@@ -59,6 +59,33 @@ describe('CodeDropdown', () => {
     ).toBe(`lore clone ${remoteUrl}`);
   });
 
+  it('shows the advertised lore scheme and a Preferences login hint', async () => {
+    // Given an opened Code dropdown with a plain Lore remote.
+    const view = render(CodeDropdown, { loreRemoteUrl: remoteUrl });
+    await fireEvent.click(view.getByRole('button', { name: 'Code' }));
+
+    // Then the scheme comes from the API remote and the login hint links to Preferences.
+    expect(view.getByText('lore://')).toBeTruthy();
+    expect(
+      view.getByRole('link', { name: 'Preferences' }).getAttribute('href'),
+    ).toBe('/@me/preferences');
+    expect(view.getByText(/personal access token/i)).toBeTruthy();
+  });
+
+  it('shows the secure lores scheme for an encrypted remote', async () => {
+    // Given a remote advertised over the encrypted Lore transport.
+    const secureRemote = 'lores://lore.example.test/alice/source-lab';
+    const view = render(CodeDropdown, { loreRemoteUrl: secureRemote });
+    await fireEvent.click(view.getByRole('button', { name: 'Code' }));
+
+    // Then the secure scheme is displayed and the clone command keeps it.
+    expect(view.getByText('lores://')).toBeTruthy();
+    await fireEvent.click(view.getByRole('tab', { name: 'Lore CLI' }));
+    expect(
+      view.container.querySelector<HTMLInputElement>('#clone-url')?.value,
+    ).toBe(`lore clone ${secureRemote}`);
+  });
+
   it('copies the Lore CLI command selected in the CLI tab', async () => {
     // Given an opened Code dropdown and a clipboard spy.
     const writeText = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);

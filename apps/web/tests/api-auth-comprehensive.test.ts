@@ -292,6 +292,26 @@ describe('createLoreToken', () => {
     expect(result.remote_url).toBe('lore://localhost:41337');
   });
 
+  it('exposes the additive auth_url returned by the server', async () => {
+    vi.spyOn(document, 'cookie', 'get').mockReturnValue(
+      'sourcelab_csrf=test-csrf-token',
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          okResponse({
+            ...validManagedLoreTokenPayload,
+            auth_url: 'https://auth.example.com',
+          }),
+        ),
+      ),
+    );
+
+    const result = await createLoreToken('my-token', 'lore:read', 30);
+    expect(result.auth_url).toBe('https://auth.example.com');
+  });
+
   it('sends X-CSRF-Token header when cookie exists', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
       'sourcelab_csrf=test-csrf-token',
@@ -555,6 +575,24 @@ describe('managedLoreTokenSchema', () => {
     const result = managedLoreTokenSchema.parse(validManagedLoreTokenPayload);
     expect(result.token).toBe('sl-token-value');
     expect(result.remote_url).toBe('lore://localhost:41337');
+    expect(result.auth_url).toBeUndefined();
+  });
+
+  it('parses the additive auth_url field when present', () => {
+    const result = managedLoreTokenSchema.parse({
+      ...validManagedLoreTokenPayload,
+      auth_url: 'https://auth.example.com',
+    });
+    expect(result.auth_url).toBe('https://auth.example.com');
+  });
+
+  it('rejects a non-string auth_url', () => {
+    expect(() =>
+      managedLoreTokenSchema.parse({
+        ...validManagedLoreTokenPayload,
+        auth_url: 42,
+      }),
+    ).toThrow();
   });
 
   it('rejects payload with non-uuid id', () => {
