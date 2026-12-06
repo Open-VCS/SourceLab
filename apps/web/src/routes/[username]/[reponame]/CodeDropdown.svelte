@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '$lib/components/Icon.svelte';
+  import { loreSchemeFromRemote } from '$lib/lore';
 
   let {
     loreRemoteUrl,
@@ -8,6 +9,8 @@
   let isOpen = $state(false);
   let activeTab: 'lore-url' | 'lore-cli' = $state('lore-url');
   let copied = $state(false);
+
+  const scheme = $derived(loreSchemeFromRemote(loreRemoteUrl ?? ''));
 
   const currentUrl = $derived(
     activeTab === 'lore-url'
@@ -68,7 +71,13 @@
     <div class="code-menu" role="menu" tabindex="-1" onclick={close}>
       {#if loreRemoteUrl}
         <div class="code-menu__header" role="presentation">
-          Clone with Lore
+          <span>Clone with Lore</span>
+          <span
+            class="code-menu__scheme"
+            title={scheme === 'lores'
+              ? 'Encrypted Lore transport'
+              : 'Lore transport'}
+          >{scheme}://</span>
         </div>
 
         <div class="code-menu__tabs" role="tablist" aria-label="Clone method">
@@ -125,6 +134,12 @@
             {/if}
           </button>
         </div>
+
+        <p class="code-menu__hint">
+          Clone access uses your Lore personal access token. Create one in
+          <a href="/@me/preferences">Preferences</a>
+          and run the login command shown there before cloning.
+        </p>
       {:else}
         <div class="code-menu__header" role="presentation">
           Clone with Lore
@@ -172,9 +187,32 @@
   }
 
   .code-menu__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
     margin-bottom: var(--space-3);
     color: var(--color-ink-1);
     font: 600 var(--type-body) var(--font-ui);
+  }
+
+  .code-menu__scheme {
+    flex: none;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-pill);
+    color: var(--color-signal-1);
+    background: var(--color-signal-subtle);
+    font: var(--type-caption) var(--font-mono);
+  }
+
+  .code-menu__hint {
+    margin: var(--space-3) 0 0;
+    color: var(--color-ink-3);
+    font: var(--type-caption) var(--font-ui);
+    line-height: 1.5;
+  }
+  .code-menu__hint a {
+    color: var(--color-signal-1);
   }
 
   .code-menu__unavailable {

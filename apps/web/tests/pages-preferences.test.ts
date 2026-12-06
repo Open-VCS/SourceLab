@@ -196,6 +196,7 @@ describe('preferences page', () => {
       ...token,
       token: 'sl_secret_value',
       remote_url: 'lore://myhost:41337',
+      auth_url: 'https://auth.example.com',
     };
     listLoreTokens.mockResolvedValueOnce([]).mockResolvedValueOnce([token]);
     createLoreToken.mockResolvedValue(createdToken);
@@ -213,8 +214,54 @@ describe('preferences page', () => {
       await view.findByRole('button', { name: 'Copy command' }),
     );
     expect(writeText).toHaveBeenCalledWith(
-      'lore auth login --token-type lore --token sl_secret_value lore://myhost:41337',
+      "LORE_TOKEN='sl_secret_value' lore auth login lore://myhost:41337 --token-type lore --auth-url 'https://auth.example.com'",
     );
+  });
+
+  it('shows create, login, and clone instructions with the advertised auth URL', async () => {
+    const createdToken = {
+      ...token,
+      token: 'sl_secret_value',
+      remote_url: 'lore://myhost:41337',
+      auth_url: 'https://auth.example.com',
+    };
+    listLoreTokens.mockResolvedValueOnce([]).mockResolvedValueOnce([token]);
+    createLoreToken.mockResolvedValue(createdToken);
+    const view = await loadPage();
+
+    await fireEvent.submit(
+      view.getByRole('button', { name: 'Regenerate token' }).closest('form')!,
+    );
+    await view.findByDisplayValue('sl_secret_value');
+
+    expect(view.getByText('Use it with the Lore CLI')).toBeTruthy();
+    expect(
+      view.getByText(
+        "LORE_TOKEN='sl_secret_value' lore auth login lore://myhost:41337 --token-type lore --auth-url 'https://auth.example.com'",
+      ),
+    ).toBeTruthy();
+    expect(view.getByText('lore clone lore://myhost:41337')).toBeTruthy();
+    expect(view.queryByText(/No auth URL was advertised/)).toBeNull();
+  });
+
+  it('falls back to the page origin and says so when auth_url is absent', async () => {
+    const createdToken = {
+      ...token,
+      token: 'sl_secret_value',
+      remote_url: 'lore://myhost:41337',
+    };
+    listLoreTokens.mockResolvedValueOnce([]).mockResolvedValueOnce([token]);
+    createLoreToken.mockResolvedValue(createdToken);
+    const view = await loadPage();
+
+    await fireEvent.submit(
+      view.getByRole('button', { name: 'Regenerate token' }).closest('form')!,
+    );
+    await view.findByDisplayValue('sl_secret_value');
+
+    expect(
+      view.getByText(/No auth URL was advertised; using this page's origin/),
+    ).toBeTruthy();
   });
 
   it('shows create, revoke, and clipboard errors', async () => {
