@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -30,7 +31,8 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 
 func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, error)) {
 	labels, _ := st.(labelStore)
-	h := &handler{store: st, labels: labels, userID: userID}
+	assignees, _ := st.(assigneeStore)
+	h := &handler{store: st, labels: labels, assignees: assignees, userID: userID}
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues", h.listRepositoryIssues)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/issues", h.createIssue)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues/{issue_id}", h.getIssue)
@@ -54,13 +56,16 @@ func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, 
 	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/milestones/{milestone_id}", h.deleteMilestone)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues/{issue_id}/labels", h.listIssueLabels)
 	mux.HandleFunc("PUT /api/v1/repos/{repo_id}/issues/{issue_id}/labels", h.replaceIssueLabels)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues/{issue_id}/assignees", h.listIssueAssignees)
+	mux.HandleFunc("PUT /api/v1/repos/{repo_id}/issues/{issue_id}/assignees", h.replaceIssueAssignees)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/issues/{issue_id}/milestone", h.setIssueMilestone)
 }
 
 type handler struct {
-	store  store
-	labels labelStore
-	userID func(*http.Request) (string, error)
+	store     store
+	labels    labelStore
+	assignees assigneeStore
+	userID    func(*http.Request) (string, error)
 }
 
 func (h *handler) authenticate(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -90,7 +95,7 @@ func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state, page, err := parseIssueFilter(r)
+	filter, page, err := parseIssueFilter(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -103,7 +108,7 @@ func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, total, err := h.store.listRepositoryIssues(ctx, repoID, state, page.limit, page.offset)
+	items, total, err := h.store.listRepositoryIssues(ctx, repoID, filter, page.limit, page.offset)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -178,8 +183,11 @@ func (h *handler) listUserPullRequests(w http.ResponseWriter, r *http.Request) {
 // createIssueRequest mirrors the required fields of the Rust DTO. Pointers let
 // the handler distinguish a missing field (400) from an empty value (422).
 type createIssueRequest struct {
-	Title *string `json:"title"`
-	Body  *string `json:"body"`
+	Title       *string   `json:"title"`
+	Body        *string   `json:"body"`
+	LabelIDs    *[]string `json:"label_ids"`
+	MilestoneID *string   `json:"milestone_id"`
+	AssigneeIDs *[]string `json:"assignee_ids"`
 }
 
 type updateIssueRequest struct {
@@ -221,12 +229,52 @@ func (h *handler) createIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	issue, err := h.store.createIssue(r.Context(), repoID, caller, *request.Title, *request.Body)
+	options, err := parseIssueCreateOptions(request)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+
+	issue, err := h.store.createIssue(r.Context(), repoID, caller, *request.Title, *request.Body, options)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, issue)
+}
+
+// parseIssueCreateOptions validates the optional relations accepted by the
+// create endpoint. The zero value keeps title/body-only requests unchanged.
+func parseIssueCreateOptions(request createIssueRequest) (issueCreateOptions, error) {
+	var options issueCreateOptions
+	if request.LabelIDs != nil {
+		if len(*request.LabelIDs) > maxIssueLabelsPerRequest {
+			return issueCreateOptions{}, fmt.Errorf("too many labels")
+		}
+		labelIDs, err := normalizeIDs(*request.LabelIDs)
+		if err != nil {
+			return issueCreateOptions{}, fmt.Errorf("invalid label ID")
+		}
+		options.LabelIDs = labelIDs
+	}
+	if request.MilestoneID != nil && *request.MilestoneID != "" {
+		if !validUUID(*request.MilestoneID) {
+			return issueCreateOptions{}, fmt.Errorf("invalid milestone ID")
+		}
+		milestoneID := *request.MilestoneID
+		options.MilestoneID = &milestoneID
+	}
+	if request.AssigneeIDs != nil {
+		if len(*request.AssigneeIDs) > maxIssueAssigneesPerRequest {
+			return issueCreateOptions{}, fmt.Errorf("too many assignees")
+		}
+		assigneeIDs, err := normalizeIDs(*request.AssigneeIDs)
+		if err != nil {
+			return issueCreateOptions{}, fmt.Errorf("invalid assignee ID")
+		}
+		options.AssigneeIDs = assigneeIDs
+	}
+	return options, nil
 }
 
 func (h *handler) getIssue(w http.ResponseWriter, r *http.Request) {
@@ -470,21 +518,125 @@ func parsePagination(r *http.Request) (pageParams, error) {
 	return p, nil
 }
 
-func parseIssueFilter(r *http.Request) (string, pageParams, error) {
+// maxIssueSearchLength bounds the free-text filter so one request cannot push
+// an unbounded pattern into the database.
+const maxIssueSearchLength = 256
+
+// maxIssueFilterValues bounds the comma-separated label filter.
+const maxIssueFilterValues = 100
+
+// parseIssueFilter reads the additive repository issue filters. Unknown states
+// remain ignored for backwards compatibility; malformed additive values are
+// rejected with a 4xx instead of reaching the store.
+func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
 	page, err := parsePagination(r)
 	if err != nil {
-		return "", pageParams{}, err
+		return issueFilter{}, pageParams{}, err
 	}
 
-	state := r.URL.Query().Get("state")
-	switch state {
+	query := r.URL.Query()
+	filter := issueFilter{Sort: "created", Order: "desc"}
+
+	switch state := query.Get("state"); state {
 	case "open", "closed":
-		return state, page, nil
-	default:
-		return "", page, nil
+		filter.State = state
 	}
+
+	if raw := query.Get("q"); raw != "" {
+		filter.Query = clampString(raw, maxIssueSearchLength)
+	}
+
+	if raw := query.Get("labels"); raw != "" {
+		values := splitCommaList(raw)
+		if len(values) > maxIssueFilterValues {
+			return issueFilter{}, pageParams{}, fmt.Errorf("too many labels")
+		}
+		labelIDs, err := normalizeIDs(values)
+		if err != nil {
+			return issueFilter{}, pageParams{}, fmt.Errorf("invalid label filter")
+		}
+		filter.LabelIDs = labelIDs
+	}
+
+	if raw, ok := query["milestone"]; ok {
+		value := raw[len(raw)-1]
+		switch {
+		case value == "":
+			// An empty value means the filter was not supplied.
+		case value == "none":
+			empty := ""
+			filter.Milestone = &empty
+		case validUUID(value):
+			id := value
+			filter.Milestone = &id
+		default:
+			return issueFilter{}, pageParams{}, fmt.Errorf("invalid milestone filter")
+		}
+	}
+
+	if raw, ok := query["assignee"]; ok {
+		value := raw[len(raw)-1]
+		switch {
+		case value == "":
+			// An empty value means the filter was not supplied.
+		case value == "none":
+			empty := ""
+			filter.Assignee = &empty
+		case validUUID(value):
+			id := value
+			filter.Assignee = &id
+		default:
+			return issueFilter{}, pageParams{}, fmt.Errorf("invalid assignee filter")
+		}
+	}
+
+	switch sort := query.Get("sort"); sort {
+	case "", "created":
+		filter.Sort = "created"
+	case "title":
+		filter.Sort = "title"
+	default:
+		return issueFilter{}, pageParams{}, fmt.Errorf("invalid sort")
+	}
+
+	switch order := query.Get("order"); order {
+	case "", "desc":
+		filter.Order = "desc"
+	case "asc":
+		filter.Order = "asc"
+	default:
+		return issueFilter{}, pageParams{}, fmt.Errorf("invalid order")
+	}
+
+	return filter, page, nil
 }
 
+// splitCommaList splits a comma-separated query value, dropping empty entries
+// and surrounding whitespace.
+func splitCommaList(value string) []string {
+	parts := strings.Split(value, ",")
+	items := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		items = append(items, part)
+	}
+	return items
+}
+
+// clampString truncates to at most maximum bytes without splitting a UTF-8
+// sequence.
+func clampString(value string, maximum int) string {
+	if len(value) <= maximum {
+		return value
+	}
+	for maximum > 0 && (value[maximum]&0xc0) == 0x80 {
+		maximum--
+	}
+	return value[:maximum]
+}
 func clamp(value, minimum, maximum int) int {
 	if value < minimum {
 		return minimum

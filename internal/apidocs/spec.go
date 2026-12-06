@@ -131,6 +131,46 @@ const openAPISpecJSON = `{
         "required": false,
         "schema": { "type": "string", "enum": ["open", "closed"] }
       },
+      "IssueSearch": {
+        "name": "q",
+        "in": "query",
+        "required": false,
+        "description": "Case-insensitive substring match on issue title or body.",
+        "schema": { "type": "string", "maxLength": 256 }
+      },
+      "IssueLabelsFilter": {
+        "name": "labels",
+        "in": "query",
+        "required": false,
+        "description": "Comma-separated label IDs. An issue must carry every listed label.",
+        "schema": { "type": "string", "maxLength": 1024 }
+      },
+      "IssueMilestoneFilter": {
+        "name": "milestone",
+        "in": "query",
+        "required": false,
+        "description": "Milestone ID, or none for issues without a milestone.",
+        "schema": { "type": "string" }
+      },
+      "IssueAssigneeFilter": {
+        "name": "assignee",
+        "in": "query",
+        "required": false,
+        "description": "User ID, or none for issues without an assignee.",
+        "schema": { "type": "string" }
+      },
+      "IssueSort": {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "enum": ["created", "title"], "default": "created" }
+      },
+      "IssueOrder": {
+        "name": "order",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "enum": ["asc", "desc"], "default": "desc" }
+      },
       "BrowsePath": {
         "name": "path",
         "in": "query",
@@ -543,9 +583,14 @@ const openAPISpecJSON = `{
           "body": { "type": "string" },
           "state": { "type": "string", "enum": ["open", "closed"] },
           "author_id": { "type": "string", "format": "uuid" },
+          "author_username": { "type": "string", "description": "Username of the author; empty when the account no longer exists." },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
-          "closed_at": { "type": "string", "format": "date-time", "nullable": true }
+          "closed_at": { "type": "string", "format": "date-time", "nullable": true },
+          "labels": { "type": "array", "items": { "$ref": "#/components/schemas/IssueLabelSummary" } },
+          "milestone": { "allOf": [{ "$ref": "#/components/schemas/IssueMilestoneSummary" }], "nullable": true },
+          "assignees": { "type": "array", "items": { "$ref": "#/components/schemas/IssueAssigneeSummary" } },
+          "comments_count": { "type": "integer", "minimum": 0 }
         }
       },
       "IssueCreate": {
@@ -553,7 +598,10 @@ const openAPISpecJSON = `{
         "required": ["title", "body"],
         "properties": {
           "title": { "type": "string", "minLength": 1, "maxLength": 255 },
-          "body": { "type": "string" }
+          "body": { "type": "string" },
+          "label_ids": { "type": "array", "maxItems": 100, "items": { "type": "string", "format": "uuid" } },
+          "milestone_id": { "type": "string", "format": "uuid", "nullable": true },
+          "assignee_ids": { "type": "array", "maxItems": 100, "items": { "type": "string", "format": "uuid" } }
         }
       },
       "IssueUpdate": {
@@ -706,6 +754,46 @@ const openAPISpecJSON = `{
         "required": ["milestone_id"],
         "properties": {
           "milestone_id": { "type": "string", "format": "uuid", "nullable": true }
+        }
+      },
+      "IssueLabelSummary": {
+        "type": "object",
+        "required": ["id", "name", "color"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "color": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }
+        }
+      },
+      "IssueMilestoneSummary": {
+        "type": "object",
+        "required": ["id", "title", "state"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "state": { "type": "string", "enum": ["open", "closed"] }
+        }
+      },
+      "IssueAssigneeSummary": {
+        "type": "object",
+        "required": ["id", "username"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "username": { "type": "string" }
+        }
+      },
+      "IssueAssignees": {
+        "type": "object",
+        "required": ["assignees"],
+        "properties": {
+          "assignees": { "type": "array", "items": { "$ref": "#/components/schemas/IssueAssigneeSummary" } }
+        }
+      },
+      "IssueAssigneesUpdate": {
+        "type": "object",
+        "required": ["assignee_ids"],
+        "properties": {
+          "assignee_ids": { "type": "array", "maxItems": 100, "items": { "type": "string", "format": "uuid" } }
         }
       },
       "CommentPage": {
@@ -1720,10 +1808,10 @@ const openAPISpecJSON = `{
         "summary": "List repository issues",
         "operationId": "listRepositoryIssues",
         "security": [],
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueState" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueState" }, { "$ref": "#/components/parameters/IssueSearch" }, { "$ref": "#/components/parameters/IssueLabelsFilter" }, { "$ref": "#/components/parameters/IssueMilestoneFilter" }, { "$ref": "#/components/parameters/IssueAssigneeFilter" }, { "$ref": "#/components/parameters/IssueSort" }, { "$ref": "#/components/parameters/IssueOrder" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
         "responses": {
           "200": { "description": "Paginated issues.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssuePage" } } } },
-          "400": { "description": "Invalid pagination.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "400": { "description": "Invalid pagination or additive filter value.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -2029,10 +2117,10 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "List repository labels",
         "operationId": "listLabels",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
         "responses": {
           "200": { "description": "Labels.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Label" } } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -2104,10 +2192,10 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "List repository milestones",
         "operationId": "listMilestones",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
         "responses": {
           "200": { "description": "Milestones.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Milestone" } } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -2177,10 +2265,10 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "List labels assigned to an issue",
         "operationId": "listIssueLabels",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" } ],
         "responses": {
           "200": { "description": "Assigned labels.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueLabels" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid issue or repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -2202,6 +2290,39 @@ const openAPISpecJSON = `{
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Issue or one of the labels was not found in this repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid issue, repository, or label ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/assignees": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "List users assigned to an issue",
+        "operationId": "listIssueAssignees",
+        "security": [],
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" } ],
+        "responses": {
+          "200": { "description": "Assigned users.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueAssignees" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue not found or repository private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue or repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "put": {
+        "tags": ["issues"],
+        "summary": "Replace the users assigned to an issue",
+        "operationId": "replaceIssueAssignees",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueAssigneesUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Assigned users.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueAssignees" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue or one of the assignees was not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue, repository, or assignee ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },

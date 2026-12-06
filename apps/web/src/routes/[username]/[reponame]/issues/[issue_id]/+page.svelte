@@ -16,6 +16,9 @@ import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import MarkdownView from '$lib/components/MarkdownView.svelte';
+// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
+import RepositoryNav from '$lib/components/RepositoryNav.svelte';
+import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
 initialiseAuth();
 
@@ -38,6 +41,8 @@ let actionError = $state<string | null>(null);
 
 const isClosed = $derived(issue?.state === 'closed');
 const issuesHref = $derived(`/${username}/${reponame}/issues`);
+const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
+const canAdmin = $derived(repository?.owner === authState.user?.username);
 
 const formatDate = (value: string): string => {
   const date = new Date(value);
@@ -140,13 +145,13 @@ const toggleState = async (): Promise<void> => {
   </div>
 {:else if issue && repository}
   <div class="issue-page">
-    <nav class="issue-breadcrumbs" aria-label="Repository">
-      <span>{username}</span>
-      <span aria-hidden="true">/</span>
-      <a href="/{username}/{reponame}">{reponame}</a>
-      <span aria-hidden="true">/</span>
-      <a href={issuesHref}>Issues</a>
-    </nav>
+    <RepositoryNav
+      owner={repository.owner}
+      repo={repository.slug}
+      active={activeSection}
+      issuesEnabled={repository.issues_enabled}
+      canAdmin={canAdmin}
+    />
 
     <article class="issue-detail" aria-labelledby="issue-title">
       <header class="issue-detail__header">
@@ -250,8 +255,6 @@ const toggleState = async (): Promise<void> => {
   .issue-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .issue-status--error a { color: var(--color-signal-1); }
   .issue-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-8) auto var(--space-16); }
-  .issue-breadcrumbs { display: flex; gap: var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .issue-breadcrumbs a { color: var(--color-signal-1); text-decoration: none; }
   .issue-detail { margin-top: var(--space-4); overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .issue-detail__header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; padding: var(--space-5); border-bottom: 1px solid var(--color-line-1); background: var(--color-surface-1); }
   .issue-detail__header h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
