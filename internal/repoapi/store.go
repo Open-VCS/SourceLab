@@ -142,6 +142,38 @@ func (s *Server) listRepositoriesByProject(ctx context.Context, projectID string
 	return repositoriesFromRows(rows), nil
 }
 
+// searchRepositoriesByMetadata matches repository slug, description, and owner
+// username case-insensitively. LOWER is portable across SQLite, PostgreSQL,
+// MySQL, and MariaDB; LIKE wildcards in the caller's term are removed so the
+// value is treated as literal text.
+func (s *Server) searchRepositoriesByMetadata(ctx context.Context, query string, limit int) ([]repository, error) {
+	term := strings.TrimSpace(strings.Map(func(char rune) rune {
+		switch char {
+		case '%', '_', '\\':
+			return -1
+		default:
+			return char
+		}
+	}, strings.ToLower(query)))
+	if term == "" {
+		return []repository{}, nil
+	}
+	pattern := "%" + term + "%"
+	var rows []repositoryRow
+	if err := s.orm.WithContext(ctx).
+		Model(&repositoryRow{}).
+		Select("repositories.*").
+		Joins("JOIN users ON users.id = repositories.owner_id").
+		Where("LOWER(repositories.slug) LIKE ? OR LOWER(repositories.description) LIKE ? OR LOWER(users.username) LIKE ?",
+			pattern, pattern, pattern).
+		Order("LOWER(repositories.slug) ASC, repositories.created_at ASC").
+		Limit(limit).
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return repositoriesFromRows(rows), nil
+}
+
 func (s *Server) listRepositoriesByOwner(ctx context.Context, ownerID string) ([]repository, error) {
 	var rows []repositoryRow
 	if err := s.orm.WithContext(ctx).

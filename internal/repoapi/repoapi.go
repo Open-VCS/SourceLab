@@ -158,6 +158,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/transfer", server.transferRepository)
 	mux.HandleFunc("GET /api/v1/user/repos", server.listUserRepositories)
 	mux.HandleFunc("GET /api/v1/users/search", server.searchRegisteredUsers)
+	mux.HandleFunc("GET /api/v1/search/repositories", server.searchRepositories)
 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/collaborators", server.listCollaborators)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/collaborators", server.addCollaborator)
