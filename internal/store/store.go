@@ -137,6 +137,17 @@ func OpenGORM(ctx context.Context, databaseURL string) (*gorm.DB, error) {
 	return gormDB, nil
 }
 
+// DatabaseLocation reports the dialect for a SourceLab database URL and, for
+// file-backed SQLite, the database file path. It is the operator-facing
+// counterpart to normalizeDatabaseURL used by backup and restore tooling.
+func DatabaseLocation(databaseURL string) (Dialect, string, error) {
+	dialect, _, filePath, err := normalizeDatabaseURL(databaseURL)
+	if err != nil {
+		return "", "", err
+	}
+	return dialect, filePath, nil
+}
+
 // OpenGORMFromDB binds GORM to an existing *sql.DB without reopening the pool.
 // It is the transitional helper for packages that still receive a *sql.DB from
 // Open: the dialect is recovered from pools opened by this package, and drivers
