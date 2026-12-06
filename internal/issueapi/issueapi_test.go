@@ -810,12 +810,17 @@ func TestRoleAllows(t *testing.T) {
 		{"guest", permAdministerRepository, false},
 		{"reporter", permCreateIssue, true},
 		{"reporter", permCommentOnIssue, true},
+		{"reporter", permWriteRepository, false},
 		{"reporter", permAdministerRepository, false},
 		{"developer", permCreateIssue, true},
+		{"developer", permWriteRepository, true},
 		{"developer", permAdministerRepository, false},
+		{"maintainer", permWriteRepository, true},
 		{"maintainer", permAdministerRepository, true},
 		{"owner", permAdministerRepository, true},
+		{"owner", permWriteRepository, true},
 		{"owner", permViewRepository, true},
+		{"guest", permWriteRepository, false},
 		{"unknown", permViewRepository, false},
 	}
 	for _, test := range tests {
