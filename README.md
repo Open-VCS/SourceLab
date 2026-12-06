@@ -18,8 +18,12 @@ Open `http://localhost:8080`. Point `SOURCELAB_LORE_BIN` and `SOURCELAB_LORE_SER
 - Every push to the default branch (`Dev`) and every `v*` tag publishes a multi-architecture image (`linux/amd64`, `linux/arm64`) to `ghcr.io/open-vcs/sourcelab`.
 - Persistence uses GORM on SQLite, PostgreSQL, MySQL, or MariaDB via `SOURCELAB_DATABASE_URL`.
 - Lore runs as a supervised child process. Native clients clone and push to the published Lore endpoint, and SourceLab authorizes them against its own users and repository permissions.
+- Advertised OIDC discovery, signing, JWKS, and `auth_url` values default to `SOURCELAB_PUBLIC_URL`; the internal listener is used only for local dialing and health. A loopback advertised endpoint is rejected when the public URL is externally reachable.
+- `SOURCELAB_LORE_PUBLIC_URL=lores://host:41337` enables TLS for both gRPC and QUIC. With no operator certificate, SourceLab generates a persistent CA and leaf under `SOURCELAB_LORE_TLS_DIR`, reuses them across restarts, and logs the fingerprint; distribute `ca.crt` to clients. `SOURCELAB_LORE_TLS_CERT_FILE`/`SOURCELAB_LORE_TLS_KEY_FILE` (optionally `SOURCELAB_LORE_TLS_CHAIN_FILE`) override generation. Startup fails closed for `lores://` without a certificate unless `SOURCELAB_LORE_TLS_INSECURE=true` is set explicitly for development.
+- Native clients use TCP 41337 for gRPC and UDP 41337 for QUIC. Publish both. Lore health is TCP 41339. Nginx Proxy Manager and HTTP reverse proxies can front the SourceLab HTTPS origin but cannot proxy QUIC; QUIC TLS must terminate in loreserver.
+- Native login uses a SourceLab-issued token (`lore auth login ... --token-type lore --token <token>`). The OIDC device flow is being added separately; interactive browser login is not functional until it lands.
 - The Lore signing key is created once at `SOURCELAB_LORE_SIGNING_KEY_FILE` (default `.data/lore-signing-key.pem`) and reused across restarts. Keep it with the database volume; if it is lost, run `lore auth clear` on clients and log in again.
-- Set `SOURCELAB_PUBLIC_URL` and `SOURCELAB_LORE_PUBLIC_URL` so the API advertises reachable clone URLs.
+- Set `SOURCELAB_PUBLIC_URL` and `SOURCELAB_LORE_PUBLIC_URL` so the API advertises reachable endpoints and the matching TLS mode.
 - Back up application metadata and repository storage with `sourcelab backup <archive>`; `sourcelab verify` checks an archive, and `sourcelab restore <archive> --confirm` restores it. See `Docs/BACKUP_RESTORE.md` for consistency, backend tools, and restore safety.
 
 ## Forgejo parity audit

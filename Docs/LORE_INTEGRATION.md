@@ -63,6 +63,12 @@ SourceLab owns:
 - audit records;
 - public endpoint configuration.
 
+Public endpoint configuration is external-first. The advertised OIDC discovery
+issuer, token signing issuer, JWKS URL, and `auth_url` default to
+`SOURCELAB_PUBLIC_URL`; the internal listener used for local dialing and health
+is never advertised. `SOURCELAB_LORE_PUBLIC_URL` selects the client-facing
+transport: `lore://` is plaintext, `lores://` uses TLS on both gRPC and QUIC.
+
 Lore owns:
 
 - protocol semantics;
@@ -72,8 +78,10 @@ Lore owns:
 
 ### Authorization flow
 
-1. SourceLab publishes its signing keys at `/.well-known/jwks.json`.
-2. The supervised `loreserver` is configured with SourceLab as its issuer and JWKS endpoint.
+1. SourceLab publishes its signing keys at the externally reachable
+   `/.well-known/jwks.json`.
+2. The supervised `loreserver` is configured with SourceLab's external
+   discovery issuer, signing issuer, and JWKS endpoint.
 3. Lore verifies issuer-signed tokens and calls SourceLab's official permission services for repository grants. Lore uses the `UrcAuthApi`/`RebacApi` gRPC services; there is no separate private HTTP permission endpoint.
 4. SourceLab's database is the authority for those grants.
 
@@ -85,26 +93,50 @@ A `lore:read` token cannot push, change branch protection, or delete a
 repository, even if the user owns it. `RebacApi` create and delete callbacks
 also require `lore:write`, which does not add any repository grants.
 
-Managed Lore defaults its auth URL to SourceLab's local HTTP listener. This
-keeps repository and permission callbacks off the reverse proxy without changing
-the public URL or JWT issuer. `SOURCELAB_LORE_AUTH_URL` can explicitly override
-the default.
+Managed Lore defaults `auth_url` to `SOURCELAB_PUBLIC_URL`, so both the child
+and native clients use the externally reachable entry point. It must not be a
+loopback address when the public URL is externally reachable; SourceLab rejects
+that combination at startup. Use `SOURCELAB_LORE_AUTH_URL` only to point both
+parties at an equivalent proxy address.
 
 **Native token login:** Generate a Lore token in SourceLab and store it with
-`lore auth login <repository-url> --token-type lore --token <token>` (or
-supply the token through `LORE_TOKEN` for the login command only). This is
+`lore auth login <repository-url> --token-type lore --token <token>`, or
+outside a repository with `--auth-url <SOURCELAB_PUBLIC_URL>`. Supplying the
+token through `LORE_TOKEN` for the login command only also works. This is
 distinct from `LORE_ACCESS_TOKEN`, which overrides the credential used for a
 repository operation and is not needed here. Use normal
-`lore clone`, `lore push`, and `lore sync @LATEST` commands afterward. Preferred
-OIDC without resource or scope templates lets Lore use the stored login JWT
-directly. The server still checks repository grants and revocation with SourceLab.
+`lore clone`, `lore push`, and `lore sync @LATEST` commands afterward. OIDC
+discovery without resource or scope templates lets Lore use the stored login
+JWT directly. SourceLab advertises OIDC but does not mark it preferred, so a
+token stored under an explicit `--auth-url` is the identity later remote
+operations select; preferring OIDC would look under `oidc+<issuer>` instead
+and report `Not authenticated`. The server still checks repository grants and
+revocation with SourceLab.
 
-**Interactive authentication and existing tokens:** The discovery document is
-not a browser sign-in provider. Interactive OIDC login is not supported by
-this setup. A token stored under the old gRPC auth URL must be saved again
-under the advertised OIDC entry using the login command above. Reissue the
-token if it is expired, revoked, or does not include the repository hostname
-in its allowed domains.
+**Interactive authentication and existing tokens:** The discovery document
+advertises the issuer and JWKS; it is not a browser sign-in provider. The OIDC
+device flow is being added separately, and interactive login is not functional
+until it lands. A token stored under an old gRPC auth URL must be saved again
+under the advertised entry using the login command above. Reissue the token if
+it is expired, revoked, or does not include the repository hostname in its
+allowed domains.
+
+### Transport TLS
+
+`lores://` requires certificates for both `[server.grpc.certificate]` and
+`[server.quic.certificate]`. SourceLab either uses
+`SOURCELAB_LORE_TLS_CERT_FILE`/`SOURCELAB_LORE_TLS_KEY_FILE` (with optional
+`SOURCELAB_LORE_TLS_CHAIN_FILE`) or generates a persistent CA and leaf under
+`SOURCELAB_LORE_TLS_DIR`, reusing them across restarts and logging the leaf
+fingerprint. Generated SANs cover the advertised host plus `localhost`,
+`127.0.0.1`, and `::1`.
+
+The authenticated readiness probe dials the public gRPC listener with
+certificate verification, trusting the generated CA or the supplied chain.
+Client certificate verification is never enabled, and no verification is ever
+disabled. If `lores://` is advertised and no certificate can be produced,
+startup fails closed unless `SOURCELAB_LORE_TLS_INSECURE=true` is set
+explicitly for development.
 
 ### Revocation
 
@@ -121,22 +153,34 @@ SOURCELAB_LORE_DATA_ROOT
 SOURCELAB_LORE_BIND_HOST
 SOURCELAB_LORE_PORT
 SOURCELAB_LORE_HEALTH_PORT
+SOURCELAB_LORE_PUBLIC_URL
 SOURCELAB_LORE_EXPECTED_VERSION
+SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER
 SOURCELAB_LORE_AUTH_ISSUER
 SOURCELAB_LORE_AUTH_AUDIENCE
 SOURCELAB_LORE_AUTH_URL
 SOURCELAB_LORE_AUTH_JWKS_URL
 SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID
+SOURCELAB_LORE_TLS_CERT_FILE
+SOURCELAB_LORE_TLS_KEY_FILE
+SOURCELAB_LORE_TLS_CHAIN_FILE
+SOURCELAB_LORE_TLS_DIR
+SOURCELAB_LORE_TLS_GENERATE
+SOURCELAB_LORE_TLS_INSECURE
 SOURCELAB_LORE_SHUTDOWN_GRACE_SECONDS
 ```
 
-Managed mode fixes OIDC preference on and leaves scope and resource templates
-unset. It does not honor claim, template, or OIDC scope overrides from the
-standalone supervisor configuration. Native token recipient domains include
+Managed mode advertises OIDC discovery without preference and leaves scope and
+resource templates unset. It does not honor claim, template, or OIDC scope
+overrides from the standalone supervisor configuration. Native token recipient domains include
 the configured public Lore host; Lore also matches its subdomains, regardless
 of port. This is a credential recipient restriction, not a repository grant.
 
-By default the child binds only to loopback. A non-loopback bind requires authentication; without it the supervisor fails closed.
+By default the child binds only to loopback. A non-loopback bind requires
+authentication; without it the supervisor fails closed. The public listeners
+serve gRPC on TCP 41337 and QUIC on UDP 41337; the unauthenticated health
+endpoint is TCP 41339. Reverse proxies can front the SourceLab HTTP origin but
+cannot proxy QUIC, so UDP 41337 must reach loreserver directly.
 
 ## Source file viewing
 

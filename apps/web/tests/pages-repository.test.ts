@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/svelte';
+import { cleanup, render, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type Repository = {
@@ -25,11 +25,13 @@ const repository = (provisioningState: string): Repository => ({
 
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   vi.unstubAllGlobals();
   vi.doUnmock('$app/navigation');
   vi.doUnmock('$app/state');
   vi.doUnmock('$lib/api/lore');
   vi.doUnmock('$lib/api/repos');
+  vi.doUnmock('$lib/api/settings');
   vi.doUnmock('$lib/auth.svelte');
 });
 
@@ -37,8 +39,13 @@ const fetchRepositoryMock = vi.fn();
 const fetchHistoryMock = vi.fn();
 const fetchReadmeMock = vi.fn();
 const fetchTreeMock = vi.fn();
+const fetchPermissionsMock = vi.fn();
 const goto = vi.fn();
-let currentAuthState = { status: 'authenticated', isAuthenticated: true };
+type AuthSnapshot = { status: string; isAuthenticated: boolean };
+let currentAuthState: AuthSnapshot = {
+  status: 'authenticated',
+  isAuthenticated: true,
+};
 let mocksInstalled = false;
 
 const loadPage = async (
@@ -46,12 +53,21 @@ const loadPage = async (
   fetchHistory: ReturnType<typeof vi.fn>,
   fetchReadme: ReturnType<typeof vi.fn>,
   fetchTree: ReturnType<typeof vi.fn>,
+  auth: AuthSnapshot = { status: 'authenticated', isAuthenticated: true },
 ) => {
-  currentAuthState = { status: 'authenticated', isAuthenticated: true };
+  currentAuthState = auth;
   fetchRepositoryMock.mockImplementation(fetchRepositoryByOwnerAndSlug);
   fetchHistoryMock.mockImplementation(fetchHistory);
   fetchReadmeMock.mockImplementation(fetchReadme);
   fetchTreeMock.mockImplementation(fetchTree);
+  fetchPermissionsMock.mockResolvedValue({
+    can_view: true,
+    can_write: false,
+    can_admin: false,
+    archived: false,
+    issues_enabled: true,
+    pulls_enabled: false,
+  });
   if (mocksInstalled) {
     const { default: RepositoryPage } = await import(
       '../src/routes/[username]/[reponame]/+page.svelte'
@@ -61,7 +77,10 @@ const loadPage = async (
 
   vi.doMock('$app/navigation', () => ({ goto }));
   vi.doMock('$app/state', () => ({
-    page: { params: { username: 'alice', reponame: 'demo-repository' } },
+    page: {
+      params: { username: 'alice', reponame: 'demo-repository' },
+      url: new URL('http://localhost/alice/demo-repository'),
+    },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
     authState: {
@@ -76,6 +95,9 @@ const loadPage = async (
   }));
   vi.doMock('$lib/api/repos', () => ({
     fetchRepositoryByOwnerAndSlug: fetchRepositoryMock,
+  }));
+  vi.doMock('$lib/api/settings', () => ({
+    fetchRepositoryPermissions: fetchPermissionsMock,
   }));
   vi.doMock('$lib/api/lore', () => ({
     fetchFile: vi.fn(),
@@ -92,23 +114,44 @@ const loadPage = async (
 };
 
 describe('repository page', () => {
-  it('redirects anonymous visitors to sign-in', async () => {
-    await loadPage(
-      vi.fn().mockResolvedValue(repository('pending')),
-      vi.fn(),
-      vi.fn(),
-      vi.fn(),
+  it('renders public repository content for anonymous visitors without redirecting', async () => {
+    const view = await loadPage(
+      vi.fn().mockResolvedValue(repository('active')),
+      vi.fn().mockResolvedValue({
+        entries: [{ revision: 'abcdef1234567890', summary: 'Initial commit' }],
+        has_more: false,
+        total: 1,
+      }),
+      vi.fn().mockResolvedValue({ content: '# Public readme', path: 'README.md' }),
+      vi.fn().mockResolvedValue({
+        entries: [{ path: 'README.md', kind: 'file' }],
+        revision: 'abcdef1234567890',
+      }),
+      { status: 'anonymous', isAuthenticated: false },
     );
-    currentAuthState = { status: 'anonymous', isAuthenticated: false };
-    cleanup();
-    const { default: RepositoryPage } = await import(
-      '../src/routes/[username]/[reponame]/+page.svelte'
-    );
-    render(RepositoryPage);
 
-    await vi.waitFor(() =>
-      expect(goto).toHaveBeenCalledWith('/sign-in', { replaceState: true }),
+    expect(await view.findByRole('heading', { name: 'Public readme' })).toBeTruthy();
+    expect(view.getByRole('heading', { name: 'demo-repository' })).toBeTruthy();
+    expect(goto).not.toHaveBeenCalled();
+    expect(fetchPermissionsMock).not.toHaveBeenCalled();
+
+    const nav = view.getByRole('navigation', {
+      name: 'Repository navigation',
+    });
+    expect(within(nav).queryByRole('link', { name: 'Settings' })).toBeNull();
+  });
+
+  it('shows a not-found error for an anonymous private repository', async () => {
+    const view = await loadPage(
+      vi.fn().mockRejectedValue(new Error('repository not found')),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+      { status: 'anonymous', isAuthenticated: false },
     );
+
+    expect(await view.findByRole('heading', { name: 'Repository not found' })).toBeTruthy();
+    expect(goto).not.toHaveBeenCalled();
   });
 
   it('shows a loading indicator while repository data is fetched', async () => {
@@ -174,7 +217,7 @@ describe('repository page', () => {
     expect(view.queryByRole('heading', { name: 'Recent History' })).toBeNull();
   });
 
-  it('routes repository navigation to real pages and labels unavailable pulls', async () => {
+  it('renders persistent repository navigation with the code section active', async () => {
     const view = await loadPage(
       vi.fn().mockResolvedValue(repository('active')),
       vi.fn().mockResolvedValue({
@@ -189,23 +232,39 @@ describe('repository page', () => {
       }),
     );
 
-    await view.findByRole('heading', { name: 'Demo repository' });
+    await view.findByRole('heading', { name: 'demo-repository' });
 
-    const issueLinks = view.getAllByRole('link', { name: /Issues/ });
-    expect(issueLinks.length).toBeGreaterThan(0);
-    for (const link of issueLinks) {
-      expect(link.getAttribute('href')).toBe('/alice/demo-repository/issues');
-    }
+    const nav = view.getByRole('navigation', {
+      name: 'Repository navigation',
+    });
     expect(
-      view.getByRole('link', { name: /Commits/ }).getAttribute('href'),
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent?.trim()),
+    ).toEqual(['Code', 'Issues', 'Commits', 'Compare']);
+    expect(
+      within(nav).getByRole('link', { name: 'Code' }).getAttribute('href'),
+    ).toBe('/alice/demo-repository');
+    expect(
+      within(nav).getByRole('link', { name: 'Issues' }).getAttribute('href'),
+    ).toBe('/alice/demo-repository/issues');
+    expect(
+      within(nav).getByRole('link', { name: 'Commits' }).getAttribute('href'),
     ).toBe('/alice/demo-repository/commits');
+    expect(
+      within(nav).getByRole('link', { name: 'Compare' }).getAttribute('href'),
+    ).toBe('/alice/demo-repository/compare');
+    expect(
+      within(nav).getByRole('link', { name: 'Code' }).getAttribute('aria-current'),
+    ).toBe('page');
     expect(
       view.getByRole('link', { name: 'alice' }).getAttribute('href'),
     ).toBe('/explore?owner=alice');
     expect(
-      view.queryByRole('link', { name: /Pull requests/ }),
-    ).toBeNull();
-    expect(view.getByText('Unavailable')).toBeTruthy();
+      view.getByRole('link', { name: 'demo-repository' }).getAttribute('href'),
+    ).toBe('/alice/demo-repository');
+    expect(view.queryByText('Pull requests')).toBeNull();
+    expect(view.queryByText('Unavailable')).toBeNull();
   });
 
   it('shows a provisioning message for a pending repository', async () => {

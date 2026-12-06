@@ -38,6 +38,11 @@ const (
 	DefaultEnvironment = "sourcelab"
 
 	defaultBindHost = "127.0.0.1"
+
+	// defaultOTLPQueueSize and defaultOTLPTimeout mirror the values Lore's
+	// telemetry documentation uses for the export batch queues and timeout.
+	defaultOTLPQueueSize = 2048
+	defaultOTLPTimeout   = 10 * time.Second
 )
 
 // DefaultExpectedVersion pins the official release SourceLab is built against.
@@ -55,6 +60,9 @@ var (
 	ErrInsecureIdentity = errors.New("loreserver: trust_unsigned_identity is not permitted")
 	// ErrShutdownTimeout is returned when the child required a forced kill.
 	ErrShutdownTimeout = errors.New("loreserver: graceful shutdown timed out")
+	// ErrTLSRequired is returned when a secure Lore URL is advertised but no
+	// certificate is configured or generated and the insecure opt-in is absent.
+	ErrTLSRequired = errors.New("loreserver: lores:// requires a TLS certificate (set SOURCELAB_LORE_TLS_INSECURE=true only for development)")
 )
 
 // OIDCConfig advertises an OIDC provider to native Lore clients.
@@ -184,6 +192,25 @@ func (a AuthConfig) perRepository() bool {
 	return strings.TrimSpace(a.ResourceClaim) != "" || strings.TrimSpace(a.AuthURL) != ""
 }
 
+// OTLPConfig configures the optional OpenTelemetry collector export that the
+// supervised Lore child performs. Lore's [telemetry.exporter] table requires
+// all three fields when it is present, so SourceLab renders the complete table
+// or none at all.
+type OTLPConfig struct {
+	// Endpoint is the OTLP collector endpoint, for example
+	// "http://collector:4317". Empty disables the exporter.
+	Endpoint string
+	// QueueSize is the export batch queue size. Zero uses the default.
+	QueueSize int
+	// Timeout bounds one export attempt. Zero uses the default.
+	Timeout time.Duration
+}
+
+// Configured reports whether an OTLP endpoint was supplied.
+func (o OTLPConfig) Configured() bool {
+	return strings.TrimSpace(o.Endpoint) != ""
+}
+
 // Config is the complete supervisor configuration. Zero values select the
 // documented defaults; use ConfigFromEnv to apply SourceLab environment names.
 type Config struct {
@@ -200,11 +227,17 @@ type Config struct {
 	PublicPort uint16
 	// HealthPort is the TCP HTTP health port.
 	HealthPort uint16
+	// PublicURL is the externally advertised native Lore endpoint. Its scheme
+	// selects TLS (lores://) and its host is the certificate SAN and probe
+	// server name.
+	PublicURL string
 	// AllowUnscopedPublicGrants explicitly opts out of the per-repository
 	// authorization requirement. It is intended only for tests/migration.
 	AllowUnscopedPublicGrants bool
 	// Auth makes Lore verify SourceLab-issued tokens.
 	Auth AuthConfig
+	// TLS configures the public gRPC and QUIC transport certificates.
+	TLS TLSConfig
 
 	// ExpectedVersion rejects a stock binary whose reported version differs.
 	// Empty disables the exact check; the binary is still required to answer.
@@ -226,8 +259,17 @@ type Config struct {
 	// health endpoint passes. It is required when any listener is public:
 	// unauthenticated health alone does not prove native clients can operate.
 	ReadinessProbe ReadinessProbe
+	// OnTransportTLS, when set, receives the public transport trust anchor as
+	// soon as it is prepared and before the child starts. Callers that must
+	// scope the generated CA to their own CLI subprocesses use this so no
+	// request reaching the server can observe an unprepared trust anchor.
+	OnTransportTLS func(rootCAFile string, generated bool)
 	// ProbeTimeout bounds one authenticated readiness probe. Defaults to 5s.
 	ProbeTimeout time.Duration
+	// OTLP optionally exports Lore's runtime metrics and traces to an
+	// OpenTelemetry collector. Without it Lore emits no metrics and logs an
+	// upstream ObservableGauge diagnostic that SourceLab filters.
+	OTLP OTLPConfig
 
 	// RefreshInterval is how often WaitReady polls the health endpoint.
 	RefreshInterval time.Duration
@@ -260,6 +302,39 @@ func (c Config) normalized() (Config, error) {
 		return Config{}, fmt.Errorf("loreserver: resolve data root: %w", err)
 	}
 	c.DataRoot = dataRoot
+	if (strings.TrimSpace(c.TLS.CertFile) == "") != (strings.TrimSpace(c.TLS.KeyFile) == "") {
+		return Config{}, fmt.Errorf("loreserver: TLS cert_file and pkey_file must be supplied together")
+	}
+	if isSecureLoreURL(c.PublicURL) {
+		c.TLS.Enabled = true
+		if !c.TLS.generateSet {
+			c.TLS.Generate = true
+		}
+	}
+	if strings.TrimSpace(c.TLS.CertFile) != "" {
+		// An explicit certificate always implies a TLS listener; a mismatched
+		// advertised scheme is an operator mistake, not a reason to serve
+		// plaintext.
+		c.TLS.Enabled = true
+	}
+	if c.TLS.Insecure && strings.TrimSpace(c.TLS.CertFile) == "" {
+		// The explicit development opt-in allows a lores:// advertisement with
+		// no certificate. It never weakens verification of a TLS listener.
+		c.TLS.Enabled = false
+	}
+	if c.TLS.Enabled && strings.TrimSpace(c.TLS.CertFile) == "" {
+		if !c.TLS.Generate {
+			return Config{}, ErrTLSRequired
+		}
+		if strings.TrimSpace(c.TLS.Dir) == "" {
+			c.TLS.Dir = filepath.Join(c.DataRoot, "tls")
+		}
+		tlsDir, err := filepath.Abs(c.TLS.Dir)
+		if err != nil {
+			return Config{}, fmt.Errorf("loreserver: resolve TLS directory: %w", err)
+		}
+		c.TLS.Dir = tlsDir
+	}
 	if c.ConnectionCloseTimeout <= 0 {
 		c.ConnectionCloseTimeout = 5 * time.Second
 	}
@@ -274,6 +349,13 @@ func (c Config) normalized() (Config, error) {
 	}
 	if c.ProbeTimeout <= 0 {
 		c.ProbeTimeout = 5 * time.Second
+	}
+	c.OTLP.Endpoint = strings.TrimSpace(c.OTLP.Endpoint)
+	if c.OTLP.QueueSize <= 0 {
+		c.OTLP.QueueSize = defaultOTLPQueueSize
+	}
+	if c.OTLP.Timeout <= 0 {
+		c.OTLP.Timeout = defaultOTLPTimeout
 	}
 	if c.StopGrace <= 0 {
 		c.StopGrace = c.ConnectionCloseTimeout + c.RuntimeShutdownTimeout + 5*time.Second
@@ -359,6 +441,14 @@ var validEnvironment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // Legacy names from the Rust baseline are honoured where they still make sense.
 func ConfigFromEnv() Config {
 	audience := splitList(firstEnv("", "SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"))
+	publicURL := firstEnv("", "SOURCELAB_LORE_PUBLIC_URL")
+	secureURL := isSecureLoreURL(publicURL)
+	generate := secureURL
+	generateSet := false
+	if raw, ok := os.LookupEnv("SOURCELAB_LORE_TLS_GENERATE"); ok {
+		generate = parseBool(raw)
+		generateSet = true
+	}
 	cfg := Config{
 		Binary: firstEnv(DefaultBinary,
 			"SOURCELAB_LORE_SERVER_BINARY",
@@ -372,7 +462,18 @@ func ConfigFromEnv() Config {
 		BindHost:        firstEnv(defaultBindHost, "SOURCELAB_LORE_BIND_HOST"),
 		PublicPort:      uint16(envInt(DefaultPort, "SOURCELAB_LORE_PORT")),
 		HealthPort:      uint16(envInt(DefaultHealthPort, "SOURCELAB_LORE_HEALTH_PORT")),
+		PublicURL:       publicURL,
 		ExpectedVersion: firstEnv(DefaultExpectedVersion, "SOURCELAB_LORE_EXPECTED_VERSION"),
+		TLS: TLSConfig{
+			Enabled:     secureURL,
+			CertFile:    firstEnv("", "SOURCELAB_LORE_TLS_CERT_FILE"),
+			KeyFile:     firstEnv("", "SOURCELAB_LORE_TLS_KEY_FILE"),
+			ChainFile:   firstEnv("", "SOURCELAB_LORE_TLS_CHAIN_FILE"),
+			Dir:         firstEnv("", "SOURCELAB_LORE_TLS_DIR"),
+			Generate:    generate,
+			generateSet: generateSet,
+			Insecure:    envBool("SOURCELAB_LORE_TLS_INSECURE"),
+		},
 		Auth: AuthConfig{
 			Issuers: splitList(firstEnv("",
 				"SOURCELAB_LORE_AUTH_ISSUER",
@@ -391,6 +492,11 @@ func ConfigFromEnv() Config {
 			BaselineAccess:       firstEnv("", "SOURCELAB_LORE_AUTH_BASELINE_ACCESS"),
 			RepositoryCatalog:    firstEnv("", "SOURCELAB_LORE_AUTH_REPOSITORY_CATALOG"),
 			RepositoryCatalogURL: firstEnv("", "SOURCELAB_LORE_AUTH_REPOSITORY_CATALOG_URL"),
+		},
+		OTLP: OTLPConfig{
+			Endpoint:  firstEnv("", "SOURCELAB_LORE_OTLP_ENDPOINT"),
+			QueueSize: envPositiveInt(defaultOTLPQueueSize, "SOURCELAB_LORE_OTLP_QUEUE_SIZE"),
+			Timeout:   time.Duration(envPositiveInt(int(defaultOTLPTimeout/time.Millisecond), "SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS")) * time.Millisecond,
 		},
 		AllowUnscopedPublicGrants: envBool("SOURCELAB_LORE_ALLOW_UNSCOPED_PUBLIC_GRANTS"),
 	}
@@ -436,13 +542,35 @@ func envInt(fallback int, name string) int {
 	return value
 }
 
+// envPositiveInt reads a positive integer without the port range clamp.
+func envPositiveInt(fallback int, name string) int {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value <= 0 {
+		return fallback
+	}
+	return value
+}
+
 func envBool(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	return parseBool(os.Getenv(name))
+}
+
+func parseBool(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "1", "true", "yes", "on":
 		return true
 	default:
 		return false
 	}
+}
+
+func isSecureLoreURL(value string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	return err == nil && strings.EqualFold(parsed.Scheme, "lores") && parsed.Host != ""
 }
 
 func splitList(value string) []string {

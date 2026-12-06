@@ -36,16 +36,22 @@ func (s *Service) ServeJWKS(w http.ResponseWriter, _ *http.Request) {
 // first `jwt_issuer`. The issuer is fixed by configuration rather than read from
 // the request Host, so a forwarded or spoofed Host header cannot change it.
 //
-// The document deliberately advertises only the issuer and its JWKS. SourceLab
-// authorizes native clients through tokens issued elsewhere (Tier 1), so there
-// is no interactive authorization or token endpoint to advertise; clients that
-// require a device or token endpoint must not be pointed here.
+// Besides the issuer and JWKS, the document advertises the device
+// authorization flow (RFC 8628) that native Lore clients use to obtain a
+// token. Every endpoint is derived from the same configured issuer clients
+// fetch this document from, so discovery never points at a different origin.
 func (s *Service) ServeDiscovery(w http.ResponseWriter, r *http.Request) {
 	issuer := strings.TrimRight(s.issuerURL(r), "/")
 	document := map[string]any{
 		"issuer":                                issuer,
 		"jwks_uri":                              issuer + JWKSPath,
+		"token_endpoint":                        issuer + DeviceTokenPath,
+		"device_authorization_endpoint":         issuer + DeviceAuthorizationPath,
+		"revocation_endpoint":                   issuer + DeviceRevocationPath,
+		"scopes_supported":                      []string{ScopeRead, "lore:write"},
+		"grant_types_supported":                 []string{DeviceGrantType, TokenExchangeGrantType},
 		"response_types_supported":              []string{"id_token"},
+		"token_endpoint_auth_methods_supported": []string{"none"},
 		"subject_types_supported":               []string{"public"},
 		"id_token_signing_alg_values_supported": []string{AlgorithmRS256},
 	}

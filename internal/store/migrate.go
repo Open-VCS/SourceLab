@@ -28,9 +28,11 @@ var applicationTables = []string{
 	"milestones",
 	"issue_labels",
 	"issue_milestones",
+	"issue_assignees",
 	"pull_requests",
 	"repository_collaborators",
 	"lore_tokens",
+	"lore_device_codes",
 }
 
 // Migrate creates or updates the application schema with GORM's portable

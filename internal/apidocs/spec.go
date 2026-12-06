@@ -1,7 +1,7 @@
 package apidocs
 
 // openAPISpecJSON is the OpenAPI 3 description of the routes actually
-// registered by internal/{authapi,projectapi,issueapi,repoapi} plus the health
+// registered by internal/{authapi,deviceapi,projectapi,issueapi,repoapi} plus the health
 // and diagnostics handlers owned by cmd/sourcelab. It is kept as a checked-in
 // JSON document so the served description can be inspected and diffed.
 const openAPISpecJSON = `{
@@ -9,7 +9,7 @@ const openAPISpecJSON = `{
   "info": {
     "title": "SourceLab API",
     "version": "0.1.0",
-    "description": "SourceLab web API. Authentication uses the HttpOnly sourcelab_session cookie. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the sourcelab_csrf cookie, and an Origin header in SOURCELAB_ALLOWED_ORIGINS."
+    "description": "SourceLab web API. Authentication uses the HttpOnly sourcelab_session cookie. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the sourcelab_csrf cookie, and an Origin header in SOURCELAB_ALLOWED_ORIGINS. Reads of public repositories (metadata, tree, file, history, compare, README, issues, labels, and milestones) are available anonymously; private repositories remain concealed with 404 for callers without a view grant, and writes always require authentication."
   },
   "servers": [
     { "url": "/" }
@@ -131,6 +131,46 @@ const openAPISpecJSON = `{
         "required": false,
         "schema": { "type": "string", "enum": ["open", "closed"] }
       },
+      "IssueSearch": {
+        "name": "q",
+        "in": "query",
+        "required": false,
+        "description": "Case-insensitive substring match on issue title or body.",
+        "schema": { "type": "string", "maxLength": 256 }
+      },
+      "IssueLabelsFilter": {
+        "name": "labels",
+        "in": "query",
+        "required": false,
+        "description": "Comma-separated label IDs. An issue must carry every listed label.",
+        "schema": { "type": "string", "maxLength": 1024 }
+      },
+      "IssueMilestoneFilter": {
+        "name": "milestone",
+        "in": "query",
+        "required": false,
+        "description": "Milestone ID, or none for issues without a milestone.",
+        "schema": { "type": "string" }
+      },
+      "IssueAssigneeFilter": {
+        "name": "assignee",
+        "in": "query",
+        "required": false,
+        "description": "User ID, or none for issues without an assignee.",
+        "schema": { "type": "string" }
+      },
+      "IssueSort": {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "enum": ["created", "title"], "default": "created" }
+      },
+      "IssueOrder": {
+        "name": "order",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "enum": ["asc", "desc"], "default": "desc" }
+      },
       "BrowsePath": {
         "name": "path",
         "in": "query",
@@ -233,7 +273,34 @@ const openAPISpecJSON = `{
           "token": { "type": "string", "description": "Raw JWT, returned only once." },
           "scopes": { "type": "string" },
           "expires_at": { "type": "string", "format": "date-time" },
-          "remote_url": { "type": "string" }
+          "remote_url": { "type": "string" },
+          "auth_url": { "type": "string", "description": "Externally advertised Lore auth URL for CLI login." }
+        }
+      },
+      "DeviceAuthorization": {
+        "type": "object",
+        "required": ["user_code", "client_id", "scopes", "status", "expires_at"],
+        "properties": {
+          "user_code": { "type": "string", "example": "ABCD-EFGH" },
+          "client_id": { "type": "string", "example": "sourcelab" },
+          "scopes": { "type": "array", "items": { "type": "string", "enum": ["lore:read", "lore:write"] } },
+          "status": { "type": "string", "enum": ["pending", "approved", "denied", "consumed", "expired"] },
+          "expires_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "DeviceDecisionRequest": {
+        "type": "object",
+        "required": ["user_code"],
+        "properties": {
+          "user_code": { "type": "string", "example": "ABCD-EFGH" }
+        }
+      },
+      "DeviceDecision": {
+        "type": "object",
+        "required": ["user_code", "status"],
+        "properties": {
+          "user_code": { "type": "string", "example": "ABCD-EFGH" },
+          "status": { "type": "string", "enum": ["approved", "denied"] }
         }
       },
       "Organisation": {
@@ -339,11 +406,12 @@ const openAPISpecJSON = `{
       },
       "RepositoryPermissions": {
         "type": "object",
-        "required": ["can_view", "can_write", "can_admin", "archived", "issues_enabled", "pulls_enabled"],
+        "required": ["can_view", "can_write", "can_admin", "can_create_issue", "archived", "issues_enabled", "pulls_enabled"],
         "properties": {
           "can_view": { "type": "boolean" },
           "can_write": { "type": "boolean" },
           "can_admin": { "type": "boolean" },
+          "can_create_issue": { "type": "boolean" },
           "archived": { "type": "boolean" },
           "issues_enabled": { "type": "boolean" },
           "pulls_enabled": { "type": "boolean" }
@@ -543,9 +611,14 @@ const openAPISpecJSON = `{
           "body": { "type": "string" },
           "state": { "type": "string", "enum": ["open", "closed"] },
           "author_id": { "type": "string", "format": "uuid" },
+          "author_username": { "type": "string", "description": "Username of the author; empty when the account no longer exists." },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
-          "closed_at": { "type": "string", "format": "date-time", "nullable": true }
+          "closed_at": { "type": "string", "format": "date-time", "nullable": true },
+          "labels": { "type": "array", "items": { "$ref": "#/components/schemas/IssueLabelSummary" } },
+          "milestone": { "allOf": [{ "$ref": "#/components/schemas/IssueMilestoneSummary" }], "nullable": true },
+          "assignees": { "type": "array", "items": { "$ref": "#/components/schemas/IssueAssigneeSummary" } },
+          "comments_count": { "type": "integer", "minimum": 0 }
         }
       },
       "IssueCreate": {
@@ -553,7 +626,10 @@ const openAPISpecJSON = `{
         "required": ["title", "body"],
         "properties": {
           "title": { "type": "string", "minLength": 1, "maxLength": 255 },
-          "body": { "type": "string" }
+          "body": { "type": "string" },
+          "label_ids": { "type": "array", "maxItems": 100, "items": { "type": "string", "format": "uuid" } },
+          "milestone_id": { "type": "string", "format": "uuid", "nullable": true },
+          "assignee_ids": { "type": "array", "maxItems": 100, "items": { "type": "string", "format": "uuid" } }
         }
       },
       "IssueUpdate": {
@@ -706,6 +782,46 @@ const openAPISpecJSON = `{
         "required": ["milestone_id"],
         "properties": {
           "milestone_id": { "type": "string", "format": "uuid", "nullable": true }
+        }
+      },
+      "IssueLabelSummary": {
+        "type": "object",
+        "required": ["id", "name", "color"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "color": { "type": "string", "pattern": "^#[0-9a-f]{6}$" }
+        }
+      },
+      "IssueMilestoneSummary": {
+        "type": "object",
+        "required": ["id", "title", "state"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "state": { "type": "string", "enum": ["open", "closed"] }
+        }
+      },
+      "IssueAssigneeSummary": {
+        "type": "object",
+        "required": ["id", "username"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "username": { "type": "string" }
+        }
+      },
+      "IssueAssignees": {
+        "type": "object",
+        "required": ["assignees"],
+        "properties": {
+          "assignees": { "type": "array", "items": { "$ref": "#/components/schemas/IssueAssigneeSummary" } }
+        }
+      },
+      "IssueAssigneesUpdate": {
+        "type": "object",
+        "required": ["assignee_ids"],
+        "properties": {
+          "assignee_ids": { "type": "array", "maxItems": 100, "items": { "type": "string", "format": "uuid" } }
         }
       },
       "CommentPage": {
@@ -1072,6 +1188,204 @@ const openAPISpecJSON = `{
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Token not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid token ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/auth/device": {
+      "get": {
+        "tags": ["auth"],
+        "summary": "Review a pending device authorization",
+        "description": "Browser approval step for RFC 8628 device login. Requires a signed-in SourceLab session; the response never includes device code hashes, approving user IDs, or token metadata.",
+        "operationId": "getDeviceAuthorization",
+        "parameters": [
+          {
+            "name": "user_code",
+            "in": "query",
+            "required": true,
+            "description": "User code shown by the native Lore client, with or without the display hyphen.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorization state and requested scopes.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceAuthorization" } } }
+          },
+          "400": { "description": "Missing user_code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Unknown device code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "410": { "description": "Device code expired.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/auth/device/approve": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Approve a device authorization",
+        "description": "Binds the pending device authorization to the signed-in user.",
+        "operationId": "approveDeviceAuthorization",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceDecisionRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Device authorization approved.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceDecision" } } }
+          },
+          "400": { "description": "Malformed body or missing user_code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed or CSRF validation failed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Unknown device code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Device code was already approved or denied.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "410": { "description": "Device code expired.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/auth/device/deny": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Deny a device authorization",
+        "description": "Rejects the pending device authorization. The polling client receives access_denied.",
+        "operationId": "denyDeviceAuthorization",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceDecisionRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Device authorization denied.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceDecision" } } }
+          },
+          "400": { "description": "Malformed body or missing user_code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed or CSRF validation failed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Unknown device code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Device code was already approved or denied.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "410": { "description": "Device code expired.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/lore/oidc/device": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Start an OIDC device authorization",
+        "description": "RFC 8628 device authorization for native Lore clients. Served on the Lore auth listener, not the session-cookie API.",
+        "operationId": "authorizeLoreDevice",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": ["client_id"],
+                "properties": {
+                  "client_id": { "type": "string" },
+                  "scope": { "type": "string", "example": "lore:read lore:write" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Device and user codes; the device code is returned only once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["device_code", "user_code", "verification_uri", "verification_uri_complete", "expires_in", "interval"],
+                  "properties": {
+                    "device_code": { "type": "string" },
+                    "user_code": { "type": "string" },
+                    "verification_uri": { "type": "string" },
+                    "verification_uri_complete": { "type": "string" },
+                    "expires_in": { "type": "integer", "example": 600 },
+                    "interval": { "type": "integer", "example": 5 }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid scope or malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Unknown client_id.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/lore/oidc/token": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Poll an OIDC device authorization",
+        "description": "Device code grant. While pending it returns authorization_pending or slow_down; after approval it returns a Lore access token exactly once.",
+        "operationId": "exchangeLoreDeviceCode",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": ["grant_type", "client_id", "device_code"],
+                "properties": {
+                  "grant_type": { "type": "string", "enum": ["urn:ietf:params:oauth:grant-type:device_code"] },
+                  "client_id": { "type": "string" },
+                  "device_code": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Approved device login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["access_token", "token_type", "expires_in"],
+                  "properties": {
+                    "access_token": { "type": "string" },
+                    "token_type": { "type": "string", "example": "Bearer" },
+                    "expires_in": { "type": "integer" },
+                    "scope": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "authorization_pending, slow_down, expired_token, access_denied, invalid_grant, or a parameter error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Unknown client_id.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/lore/oidc/revoke": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Revoke a Lore token",
+        "description": "RFC 7009 revocation by JWT or JTI. Unknown tokens still return success.",
+        "operationId": "revokeLoreOIDCToken",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_id": { "type": "string" },
+                  "token": { "type": "string" },
+                  "jti": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Revocation processed." },
+          "400": { "description": "Missing token or JTI.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },
@@ -1720,10 +2034,10 @@ const openAPISpecJSON = `{
         "summary": "List repository issues",
         "operationId": "listRepositoryIssues",
         "security": [],
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueState" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueState" }, { "$ref": "#/components/parameters/IssueSearch" }, { "$ref": "#/components/parameters/IssueLabelsFilter" }, { "$ref": "#/components/parameters/IssueMilestoneFilter" }, { "$ref": "#/components/parameters/IssueAssigneeFilter" }, { "$ref": "#/components/parameters/IssueSort" }, { "$ref": "#/components/parameters/IssueOrder" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
         "responses": {
           "200": { "description": "Paginated issues.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssuePage" } } } },
-          "400": { "description": "Invalid pagination.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "400": { "description": "Invalid pagination or additive filter value.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -1801,6 +2115,21 @@ const openAPISpecJSON = `{
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "responses": {
           "200": { "description": "Closed issue.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issue" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/reopen": {
+      "post": {
+        "tags": ["issues"],
+        "summary": "Reopen an issue",
+        "operationId": "reopenIssue",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "200": { "description": "Reopened issue.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issue" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -2029,10 +2358,10 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "List repository labels",
         "operationId": "listLabels",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
         "responses": {
           "200": { "description": "Labels.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Label" } } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -2104,10 +2433,10 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "List repository milestones",
         "operationId": "listMilestones",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
         "responses": {
           "200": { "description": "Milestones.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Milestone" } } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -2177,10 +2506,10 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "List labels assigned to an issue",
         "operationId": "listIssueLabels",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" } ],
         "responses": {
           "200": { "description": "Assigned labels.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueLabels" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid issue or repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -2202,6 +2531,39 @@ const openAPISpecJSON = `{
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Issue or one of the labels was not found in this repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid issue, repository, or label ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/assignees": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "List users assigned to an issue",
+        "operationId": "listIssueAssignees",
+        "security": [],
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" } ],
+        "responses": {
+          "200": { "description": "Assigned users.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueAssignees" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue not found or repository private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue or repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "put": {
+        "tags": ["issues"],
+        "summary": "Replace the users assigned to an issue",
+        "operationId": "replaceIssueAssignees",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueAssigneesUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Assigned users.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueAssignees" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue or one of the assignees was not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue, repository, or assignee ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },

@@ -1,0 +1,442 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/loreauth"
+	"github.com/Open-VCS/SourceLab/internal/loreserver"
+)
+
+// TestOfficialLoreTLSDiscoveryPATClonePushAndScope is the host-side release
+// lane for the native Lore path over TLS. It starts a real SourceLab server
+// whose managed loreserver uses a generated CA and certificate, then drives the
+// stock `lore` CLI from this test process (the host) exactly as a native client
+// would:
+//
+//  1. OIDC discovery is fetched from the configured public URL, its issuer
+//     matches that URL, and the token/device endpoints are present.
+//  2. A SourceLab-issued PAT logs in with `--token-type lore` while the
+//     generated CA is trusted through SSL_CERT_FILE. Certificate verification
+//     is never disabled and a client without the CA cannot connect.
+//  3. Clone, stage, commit, push, and pull/fetch move real content, checked
+//     through a second clone and the SourceLab read API.
+//  4. A read-only token may clone and pull but its push is refused; a
+//     read-write token pushes the same repository.
+//
+// Gate:
+//
+//	SOURCELAB_TEST_LORE=/path/to/lore \
+//	SOURCELAB_TEST_LORESERVER=/path/to/loreserver \
+//	go test ./cmd/sourcelab -run TestOfficialLoreTLSDiscoveryPATClonePushAndScope -v
+func TestOfficialLoreTLSDiscoveryPATClonePushAndScope(t *testing.T) {
+	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
+	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
+	if loreServer == "" || loreCLI == "" {
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+	}
+	// The lane proves TLS verification with the generated CA. An ambient
+	// insecure opt-in would defeat it, so refuse to run in that environment.
+	for _, name := range []string{
+		"SOURCELAB_LORE_TLS_INSECURE",
+		"LORE_TLS_INSECURE",
+		"LORE_INSECURE",
+	} {
+		if value := strings.TrimSpace(os.Getenv(name)); value != "" && value != "0" && !strings.EqualFold(value, "false") {
+			t.Fatalf("%s=%q disables certificate verification; unset it for the TLS E2E lane", name, value)
+		}
+	}
+
+	const (
+		orgID        = "33333333-3333-3333-3333-333333333333"
+		projectID    = "44444444-4444-4444-4444-444444444444"
+		legacySecret = "tls-e2e-integration-secret"
+	)
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "sourcelab.db")
+	seedOrgProject(t, dbPath, orgID, projectID)
+
+	// The managed child and the CLI must reach loopback directly. A CI proxy
+	// environment must never intercept the local TLS/auth endpoints.
+	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
+	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")
+
+	lorePort := freePort(t)
+	healthPort := freePort(t)
+	loreDataRoot := filepath.Join(root, "lore")
+	t.Setenv("SOURCELAB_LORE_SERVER_BINARY", loreServer)
+	t.Setenv("SOURCELAB_LORE_DATA_ROOT", loreDataRoot)
+	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
+	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(lorePort))
+	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(healthPort))
+	// lores:// is the only switch that makes the supervisor generate a real CA
+	// and leaf; no certificate or verification override is supplied.
+	t.Setenv("SOURCELAB_LORE_PUBLIC_URL", fmt.Sprintf("lores://localhost:%d", lorePort))
+	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", loreserver.DefaultExpectedVersion)
+	t.Setenv("SOURCELAB_LORE_JWT_SECRET", legacySecret)
+	t.Setenv("SOURCELAB_LORE_AUTH_URL", "")
+	t.Setenv("SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER", "")
+	t.Setenv("SOURCELAB_LORE_AUTH_ISSUER", "")
+	t.Setenv("SOURCELAB_LORE_AUTH_JWKS_URL", "")
+	t.Setenv("SOURCELAB_LORE_TLS_CERT_FILE", "")
+	t.Setenv("SOURCELAB_LORE_TLS_KEY_FILE", "")
+	t.Setenv("SOURCELAB_LORE_TLS_CHAIN_FILE", "")
+	t.Setenv("SOURCELAB_LORE_TLS_DIR", "")
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The public URL is the host-facing origin for discovery, JWKS, and
+	// auth_url. It is deliberately loopback: this lane runs on one host.
+	publicURL := fmt.Sprintf("http://localhost:%d", listener.Addr().(*net.TCPAddr).Port)
+	t.Setenv("SOURCELAB_PUBLIC_URL", publicURL)
+	cfg := loadConfig()
+	cfg.loreBinary = loreCLI
+	cfg.databaseURL = "sqlite://" + dbPath
+	cfg.bindAddress = listener.Addr().String()
+	cfg.publicURL = publicURL
+	cfg.repoRoot = filepath.Join(root, "workspaces")
+	cfg.loreAudience = []string{"lore"}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var serveLog lockedBuffer
+	var serveErr error
+	serveDone := make(chan struct{})
+	go func() {
+		serveErr = serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: &serveLog, listener: listener})
+		close(serveDone)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-serveDone:
+			if serveErr != nil {
+				t.Errorf("serve: %v", serveErr)
+			}
+		case <-time.After(60 * time.Second):
+			t.Error("serve did not stop")
+		}
+	})
+	e2eWaitReady(t, publicURL+"/ready", serveDone, &serveErr, &serveLog)
+
+	// The supervisor must have generated transport TLS before any remote write.
+	if _, err := os.Stat(filepath.Join(loreDataRoot, "tls", "ca.crt")); err != nil {
+		t.Fatalf("generated CA missing after readiness (TLS not active?): %v", err)
+	}
+
+	// 1. OIDC discovery from the public URL.
+	assertDiscoveryDocument(t, publicURL)
+
+	caFile := filepath.Join(loreDataRoot, "tls", "ca.crt")
+	if data, err := os.ReadFile(caFile); err != nil || !strings.Contains(string(data), "BEGIN CERTIFICATE") {
+		t.Fatalf("generated CA %s is not a PEM certificate: %v", caFile, err)
+	}
+	if _, err := os.Stat(filepath.Join(loreDataRoot, "tls", "server.crt")); err != nil {
+		t.Fatalf("generated leaf certificate missing: %v", err)
+	}
+
+	owner := newSessionClient(t, publicURL)
+	ownerID := owner.register(t, "owner", "owner@example.com", "strong-test-password")
+	insertMembership(t, dbPath, orgID, ownerID, "owner")
+
+	code, body := owner.request(t, http.MethodPost, "/api/v1/projects/"+projectID+"/repos",
+		map[string]string{"slug": "tls-e2e", "visibility": "private"})
+	if code != http.StatusCreated {
+		t.Fatalf("HTTP create = %d: %s", code, body)
+	}
+	var created struct {
+		ID                string `json:"id"`
+		LoreRemoteName    string `json:"lore_remote_name"`
+		ProvisioningState string `json:"provisioning_state"`
+	}
+	if err := json.Unmarshal(body, &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.ProvisioningState != "active" || created.LoreRemoteName == "" {
+		t.Fatalf("created = %+v", created)
+	}
+
+	// Seed a baseline through the authenticated web path so the native clone
+	// below starts from a committed revision.
+	workspace := workspaceFor(t, dbPath, cfg.repoRoot, created.ID)
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("tls baseline\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, body = owner.request(t, http.MethodPost, "/api/v1/repos/"+created.ID+"/commit",
+		map[string]any{"message": "baseline", "files": []string{"README.md"}})
+	if code != http.StatusOK {
+		t.Fatalf("HTTP commit = %d: %s", code, body)
+	}
+
+	remote := fmt.Sprintf("lores://localhost:%d/%s", lorePort, created.LoreRemoteName)
+	writeToken := owner.createManagedToken(t, "tls-write")
+	readTokenID, readToken := owner.createManagedTokenWithScopes(t, "tls-read", "lore:read")
+	if readTokenID == "" || readToken == "" {
+		t.Fatal("read-only managed token was not issued")
+	}
+
+	// 2. PAT login against the public auth URL, trusting the generated CA.
+	writeHome := filepath.Join(root, "write-home")
+	e2eLoreLogin(t, loreCLI, root, writeHome, caFile, publicURL, remote, writeToken)
+
+	// 3. Clone, stage, commit, push.
+	writeClone := filepath.Join(root, "write-clone")
+	e2eLoreRun(t, loreCLI, root, writeHome, caFile, "clone", remote, writeClone)
+	e2eWriteFile(t, filepath.Join(writeClone, "e2e.txt"), "first revision\n")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "stage", "--scan", ".")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "commit", "add e2e file")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "push")
+
+	// A second clone proves the pushed content is in the remote.
+	pullClone := filepath.Join(root, "pull-clone")
+	e2eLoreRun(t, loreCLI, root, writeHome, caFile, "clone", remote, pullClone)
+	if content := e2eReadFile(t, filepath.Join(pullClone, "e2e.txt")); content != "first revision\n" {
+		t.Fatalf("second clone content = %q", content)
+	}
+
+	// Advance the remote and pull through the same clone. `sync @LATEST` is the
+	// stock fetch/pull path for an already-cloned repository.
+	e2eWriteFile(t, filepath.Join(writeClone, "e2e.txt"), "second revision\n")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "stage", "e2e.txt")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "commit", "second revision")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "push")
+	e2eLoreRun(t, loreCLI, pullClone, writeHome, caFile, "--repository", pullClone, "sync", "@LATEST")
+	if content := e2eReadFile(t, filepath.Join(pullClone, "e2e.txt")); content != "second revision\n" {
+		t.Fatalf("pulled content = %q", content)
+	}
+
+	// The SourceLab read API must agree with the native push.
+	code, body = owner.request(t, http.MethodGet,
+		"/api/v1/repos/"+created.ID+"/file?path=e2e.txt", nil)
+	var preview struct {
+		Content string `json:"content"`
+	}
+	if code != http.StatusOK || json.Unmarshal(body, &preview) != nil || preview.Content != "second revision\n" {
+		t.Fatalf("web preview after native push = %d: %s", code, body)
+	}
+
+	// 4. Read-only token: clone and pull work, push is refused.
+	readHome := filepath.Join(root, "read-home")
+	e2eLoreLogin(t, loreCLI, root, readHome, caFile, publicURL, remote, readToken)
+	readClone := filepath.Join(root, "read-clone")
+	e2eLoreRun(t, loreCLI, root, readHome, caFile, "clone", remote, readClone)
+
+	// Advance once more with the write token, then pull with the read token.
+	e2eWriteFile(t, filepath.Join(writeClone, "e2e.txt"), "third revision\n")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "stage", "e2e.txt")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "commit", "third revision")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "push")
+	e2eLoreRun(t, loreCLI, readClone, readHome, caFile, "--repository", readClone, "sync", "@LATEST")
+	if content := e2eReadFile(t, filepath.Join(readClone, "e2e.txt")); content != "third revision\n" {
+		t.Fatalf("read-only pull content = %q", content)
+	}
+
+	// Leave an unpushed local revision so the push is a real remote write.
+	e2eWriteFile(t, filepath.Join(readClone, "e2e.txt"), "unauthorized revision\n")
+	e2eLoreRun(t, loreCLI, readClone, readHome, caFile, "--repository", readClone, "stage", "e2e.txt")
+	e2eLoreRun(t, loreCLI, readClone, readHome, caFile, "--repository", readClone, "commit", "unauthorized revision")
+	output, pushErr := e2eLoreRunErr(loreCLI, readClone, readHome, caFile, "--repository", readClone, "push")
+	if pushErr == nil {
+		t.Fatalf("read-only token unexpectedly pushed:\n%s", output)
+	}
+	if !loreAuthorizationDenied(output) {
+		t.Fatalf("read-only push failed without an authorization denial:\n%s", output)
+	}
+	t.Logf("read-only push denied:\n%s", output)
+
+	// The denied push must not have advanced the remote.
+	code, body = owner.request(t, http.MethodGet,
+		"/api/v1/repos/"+created.ID+"/file?path=e2e.txt", nil)
+	preview = struct {
+		Content string `json:"content"`
+	}{}
+	if code != http.StatusOK || json.Unmarshal(body, &preview) != nil || preview.Content != "third revision\n" {
+		t.Fatalf("remote changed after denied push: %d: %s", code, body)
+	}
+
+	// Certificate verification is live: the same login without the generated CA
+	// cannot reach the lores:// endpoint.
+	untrustedHome := filepath.Join(root, "untrusted-home")
+	e2eLoreLogin(t, loreCLI, root, untrustedHome, "", publicURL, remote, writeToken)
+	untrustedClone := filepath.Join(root, "untrusted-clone")
+	untrustedOutput, untrustedErr := e2eLoreRunErr(loreCLI, root, untrustedHome, "", "clone", remote, untrustedClone)
+	if untrustedErr == nil {
+		t.Fatalf("clone succeeded without the generated CA; certificate verification is disabled:\n%s", untrustedOutput)
+	}
+	t.Logf("clone without the generated CA refused:\n%s", untrustedOutput)
+}
+
+// loreAuthorizationDenied reports whether the CLI output describes an
+// authorization denial. Lore's wording varies between builds and environments:
+// one build reports "permission denied" while another reports "Not authorized
+// to access repository", so match the known denial phrasings case-insensitively
+// instead of a single string. Benign warnings (for example, secure storage
+// reporting PermissionDenied) are skipped so an unrelated push failure cannot
+// satisfy the check, and the phrases stay authorization-specific.
+func loreAuthorizationDenied(output string) bool {
+	phrases := []string{
+		"not authorized",
+		"permission",
+		"denied",
+		"not allowed",
+		"authorization",
+		"forbidden",
+		"insufficient scope",
+		"401 unauthorized",
+	}
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(strings.ToLower(line), "[warn]") {
+			continue
+		}
+		lower := strings.ToLower(line)
+		for _, phrase := range phrases {
+			if strings.Contains(lower, phrase) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// e2eWaitReady waits for readiness while surfacing an early serve failure and
+// the managed child's output, which is otherwise buffered and discarded.
+func e2eWaitReady(t *testing.T, endpoint string, serveDone <-chan struct{}, serveErr *error, logs *lockedBuffer) {
+	t.Helper()
+	deadline := time.Now().Add(60 * time.Second)
+	var body string
+	for {
+		select {
+		case <-serveDone:
+			t.Fatalf("serve stopped before readiness: %v\nloreserver output:\n%s", *serveErr, logs.String())
+		default:
+		}
+		response, err := http.Get(endpoint)
+		if err == nil {
+			data, _ := io.ReadAll(response.Body)
+			_ = response.Body.Close()
+			body = string(data)
+			if response.StatusCode == http.StatusOK {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("service never became ready: %s\nloreserver output:\n%s", body, logs.String())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// assertDiscoveryDocument fetches OIDC discovery from the public URL and checks
+// the contract official Lore requires: issuer equality and the device/token
+// endpoints used by native login.
+func assertDiscoveryDocument(t *testing.T, publicURL string) {
+	t.Helper()
+	response, err := http.Get(publicURL + loreauth.DiscoveryPath)
+	if err != nil {
+		t.Fatalf("fetch discovery from %s: %v", publicURL, err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("discovery status = %d: %s", response.StatusCode, body)
+	}
+	var document struct {
+		Issuer                      string `json:"issuer"`
+		JWKSURI                     string `json:"jwks_uri"`
+		TokenEndpoint               string `json:"token_endpoint"`
+		DeviceAuthorizationEndpoint string `json:"device_authorization_endpoint"`
+	}
+	if err := json.Unmarshal(body, &document); err != nil {
+		t.Fatalf("decode discovery: %v\n%s", err, body)
+	}
+	if document.Issuer != publicURL {
+		t.Errorf("discovery issuer = %q, want %q", document.Issuer, publicURL)
+	}
+	for name, endpoint := range map[string]string{
+		"jwks_uri":                      document.JWKSURI,
+		"token_endpoint":                document.TokenEndpoint,
+		"device_authorization_endpoint": document.DeviceAuthorizationEndpoint,
+	} {
+		if endpoint == "" {
+			t.Errorf("discovery %s is empty: %s", name, body)
+			continue
+		}
+		if !strings.HasPrefix(endpoint, publicURL+"/") {
+			t.Errorf("discovery %s = %q, want it under %q", name, endpoint, publicURL)
+		}
+	}
+}
+
+// e2eCLIEnv isolates every native client identity and trusts only the
+// generated CA. No insecure transport flag or verification override is added.
+func e2eCLIEnv(home, caFile string) []string {
+	env := []string{
+		"HOME=" + home,
+		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"),
+		"LORE_ACCESS_TOKEN=",
+		"LORE_TOKEN=",
+	}
+	if caFile != "" {
+		env = append(env, "SSL_CERT_FILE="+caFile)
+	}
+	return env
+}
+
+func e2eLoreCommand(binary, dir, home, caFile string, args ...string) *exec.Cmd {
+	command := exec.Command(binary, args...)
+	command.Dir = dir
+	command.Env = append(os.Environ(), e2eCLIEnv(home, caFile)...)
+	return command
+}
+
+func e2eLoreRun(t *testing.T, binary, dir, home, caFile string, args ...string) {
+	t.Helper()
+	if output, err := e2eLoreRunErr(binary, dir, home, caFile, args...); err != nil {
+		t.Fatalf("lore %s: %v\n%s", strings.Join(args, " "), err, output)
+	}
+}
+
+func e2eLoreRunErr(binary, dir, home, caFile string, args ...string) (string, error) {
+	output, err := e2eLoreCommand(binary, dir, home, caFile, args...).CombinedOutput()
+	return string(output), err
+}
+
+func e2eLoreLogin(t *testing.T, binary, dir, home, caFile, authURL, remote, token string) {
+	t.Helper()
+	e2eLoreRun(t, binary, dir, home, caFile, "auth", "login", remote,
+		"--token", token, "--token-type", "lore",
+		"--auth-url", authURL, "--no-browser", "--non-interactive")
+}
+
+func e2eWriteFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func e2eReadFile(t *testing.T, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}

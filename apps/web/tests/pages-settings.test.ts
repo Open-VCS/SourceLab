@@ -48,7 +48,10 @@ const gotoMock = vi.fn().mockResolvedValue(undefined);
 const loadPage = async () => {
   vi.doMock('$app/navigation', () => ({ goto: gotoMock }));
   vi.doMock('$app/state', () => ({
-    page: { params: { username: 'alice', reponame: 'demo' } },
+    page: {
+      params: { username: 'alice', reponame: 'demo' },
+      url: new URL('http://localhost/alice/demo/settings'),
+    },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
     authState: { status: 'authenticated', isAuthenticated: true },
@@ -105,6 +108,7 @@ describe('repository settings page', () => {
     expect(view.getByDisplayValue('A demo repository')).toBeTruthy();
     expect(view.getByText('bob')).toBeTruthy();
     expect(view.getByText('2.0 KB')).toBeTruthy();
+    expect(view.queryByText('Pull requests enabled')).toBeNull();
   });
 
   it('requires the exact repository name before deletion', async () => {
