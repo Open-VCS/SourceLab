@@ -16,6 +16,8 @@ type userRecord struct {
 	username     string
 	email        string
 	passwordHash string
+	isAdmin      bool
+	suspended    bool
 	createdAt    time.Time
 }
 
@@ -98,6 +100,8 @@ func (s *server) findUser(ctx context.Context, predicate string, arg any) (userR
 		username:     row.Username,
 		email:        row.Email,
 		passwordHash: row.PasswordHash,
+		isAdmin:      row.IsAdmin,
+		suspended:    row.Suspended,
 		createdAt:    createdAt,
 	}, nil
 }
@@ -165,6 +169,15 @@ func (s *server) updateSessionTokens(ctx context.Context, id, session, csrf stri
 
 func (s *server) deleteSession(ctx context.Context, id string) error {
 	if err := s.orm.WithContext(ctx).Where("id = ?", id).Delete(&sessionRow{}).Error; err != nil {
+		return errInternal(err)
+	}
+	return nil
+}
+
+// deleteSessionsForUser invalidates every stored session for a user. It is
+// used when an account is suspended and when a suspended session is detected.
+func (s *server) deleteSessionsForUser(ctx context.Context, userID string) error {
+	if err := s.orm.WithContext(ctx).Where("user_id = ?", userID).Delete(&sessionRow{}).Error; err != nil {
 		return errInternal(err)
 	}
 	return nil
