@@ -22,6 +22,7 @@ func testConfig() config {
 		secureCookies:  false,
 		loreJWTSecret:  "test-lore-jwt-secret",
 		lorePort:       41337,
+		loreAuthURL:    testPublicURL,
 	}
 }
 
