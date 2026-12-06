@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import { authenticate, authState } from '$lib/auth.svelte';
 
@@ -9,13 +10,24 @@
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let pending = $state(false);
 
+  // Only same-origin absolute paths are accepted so the query cannot bounce
+  // the browser to another site after sign-in.
+  const requestedReturnTo = $derived((page.url.searchParams.get('return_to') ?? '').trim());
+  const returnTo = $derived(
+    requestedReturnTo.startsWith('/') &&
+      !requestedReturnTo.startsWith('//') &&
+      !requestedReturnTo.startsWith('/\\')
+      ? requestedReturnTo
+      : '/',
+  );
+
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handleSubmit = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault();
     pending = true;
     const ok = await authenticate(email, password);
     if (ok) {
-      void goto(resolve('/'), { replaceState: true });
+      void goto(returnTo === '/' ? resolve('/') : returnTo, { replaceState: true });
     } else {
       pending = false;
     }

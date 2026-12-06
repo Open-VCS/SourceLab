@@ -1,7 +1,7 @@
 package apidocs
 
 // openAPISpecJSON is the OpenAPI 3 description of the routes actually
-// registered by internal/{authapi,projectapi,issueapi,repoapi} plus the health
+// registered by internal/{authapi,deviceapi,projectapi,issueapi,repoapi} plus the health
 // and diagnostics handlers owned by cmd/sourcelab. It is kept as a checked-in
 // JSON document so the served description can be inspected and diffed.
 const openAPISpecJSON = `{
@@ -275,6 +275,32 @@ const openAPISpecJSON = `{
           "expires_at": { "type": "string", "format": "date-time" },
           "remote_url": { "type": "string" },
           "auth_url": { "type": "string", "description": "Externally advertised Lore auth URL for CLI login." }
+        }
+      },
+      "DeviceAuthorization": {
+        "type": "object",
+        "required": ["user_code", "client_id", "scopes", "status", "expires_at"],
+        "properties": {
+          "user_code": { "type": "string", "example": "ABCD-EFGH" },
+          "client_id": { "type": "string", "example": "sourcelab" },
+          "scopes": { "type": "array", "items": { "type": "string", "enum": ["lore:read", "lore:write"] } },
+          "status": { "type": "string", "enum": ["pending", "approved", "denied", "consumed", "expired"] },
+          "expires_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "DeviceDecisionRequest": {
+        "type": "object",
+        "required": ["user_code"],
+        "properties": {
+          "user_code": { "type": "string", "example": "ABCD-EFGH" }
+        }
+      },
+      "DeviceDecision": {
+        "type": "object",
+        "required": ["user_code", "status"],
+        "properties": {
+          "user_code": { "type": "string", "example": "ABCD-EFGH" },
+          "status": { "type": "string", "enum": ["approved", "denied"] }
         }
       },
       "Organisation": {
@@ -1161,6 +1187,204 @@ const openAPISpecJSON = `{
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Token not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid token ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/auth/device": {
+      "get": {
+        "tags": ["auth"],
+        "summary": "Review a pending device authorization",
+        "description": "Browser approval step for RFC 8628 device login. Requires a signed-in SourceLab session; the response never includes device code hashes, approving user IDs, or token metadata.",
+        "operationId": "getDeviceAuthorization",
+        "parameters": [
+          {
+            "name": "user_code",
+            "in": "query",
+            "required": true,
+            "description": "User code shown by the native Lore client, with or without the display hyphen.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorization state and requested scopes.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceAuthorization" } } }
+          },
+          "400": { "description": "Missing user_code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Unknown device code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "410": { "description": "Device code expired.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/auth/device/approve": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Approve a device authorization",
+        "description": "Binds the pending device authorization to the signed-in user.",
+        "operationId": "approveDeviceAuthorization",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceDecisionRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Device authorization approved.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceDecision" } } }
+          },
+          "400": { "description": "Malformed body or missing user_code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed or CSRF validation failed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Unknown device code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Device code was already approved or denied.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "410": { "description": "Device code expired.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/auth/device/deny": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Deny a device authorization",
+        "description": "Rejects the pending device authorization. The polling client receives access_denied.",
+        "operationId": "denyDeviceAuthorization",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceDecisionRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Device authorization denied.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceDecision" } } }
+          },
+          "400": { "description": "Malformed body or missing user_code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed or CSRF validation failed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Unknown device code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Device code was already approved or denied.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "410": { "description": "Device code expired.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/lore/oidc/device": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Start an OIDC device authorization",
+        "description": "RFC 8628 device authorization for native Lore clients. Served on the Lore auth listener, not the session-cookie API.",
+        "operationId": "authorizeLoreDevice",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": ["client_id"],
+                "properties": {
+                  "client_id": { "type": "string" },
+                  "scope": { "type": "string", "example": "lore:read lore:write" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Device and user codes; the device code is returned only once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["device_code", "user_code", "verification_uri", "verification_uri_complete", "expires_in", "interval"],
+                  "properties": {
+                    "device_code": { "type": "string" },
+                    "user_code": { "type": "string" },
+                    "verification_uri": { "type": "string" },
+                    "verification_uri_complete": { "type": "string" },
+                    "expires_in": { "type": "integer", "example": 600 },
+                    "interval": { "type": "integer", "example": 5 }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid scope or malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Unknown client_id.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/lore/oidc/token": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Poll an OIDC device authorization",
+        "description": "Device code grant. While pending it returns authorization_pending or slow_down; after approval it returns a Lore access token exactly once.",
+        "operationId": "exchangeLoreDeviceCode",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": ["grant_type", "client_id", "device_code"],
+                "properties": {
+                  "grant_type": { "type": "string", "enum": ["urn:ietf:params:oauth:grant-type:device_code"] },
+                  "client_id": { "type": "string" },
+                  "device_code": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Approved device login.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["access_token", "token_type", "expires_in"],
+                  "properties": {
+                    "access_token": { "type": "string" },
+                    "token_type": { "type": "string", "example": "Bearer" },
+                    "expires_in": { "type": "integer" },
+                    "scope": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "authorization_pending, slow_down, expired_token, access_denied, invalid_grant, or a parameter error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Unknown client_id.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/lore/oidc/revoke": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Revoke a Lore token",
+        "description": "RFC 7009 revocation by JWT or JTI. Unknown tokens still return success.",
+        "operationId": "revokeLoreOIDCToken",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_id": { "type": "string" },
+                  "token": { "type": "string" },
+                  "jti": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Revocation processed." },
+          "400": { "description": "Missing token or JTI.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },

@@ -72,7 +72,13 @@ type Options struct {
 	Tokens        TokenStore
 	Users         UserDirectory
 	Repositories  RepositoryAccess
-	Now           func() time.Time
+	// Devices persists RFC 8628 device authorizations. It is required for the
+	// device login endpoints; the gRPC and JWKS surfaces work without it.
+	Devices DeviceStore
+	// OIDCClientID is the public client identifier Lore advertises and native
+	// clients send to the device and token endpoints. Empty disables them.
+	OIDCClientID string
+	Now          func() time.Time
 	// PublicURL is SourceLab's externally visible origin. Its host becomes a
 	// `root_domains` claim when RootDomains is empty, so official Lore clients
 	// accept the token for the deployment domain.
@@ -99,6 +105,8 @@ type Service struct {
 	tokens          *TokenAuthenticator
 	users           UserDirectory
 	repos           RepositoryAccess
+	devices         DeviceStore
+	oidcClientID    string
 	issuer          string
 	audience        []string
 	now             func() time.Time
@@ -149,6 +157,8 @@ func New(opts Options) (*Service, error) {
 		tokens:          authenticator,
 		users:           opts.Users,
 		repos:           opts.Repositories,
+		devices:         opts.Devices,
+		oidcClientID:    strings.TrimSpace(opts.OIDCClientID),
 		issuer:          opts.Issuer,
 		audience:        append([]string(nil), opts.Audience...),
 		now:             opts.Now,
