@@ -34,5 +34,9 @@ describe('application layout', () => {
     );
     expect(view.getByRole('main')).toBeTruthy();
     expect(view.getByRole('link', { name: 'SourceLab home' })).toBeTruthy();
+    expect(view.getByRole('search')).toBeTruthy();
+    expect(
+      view.getByRole('searchbox', { name: 'Search repositories' }),
+    ).toBeTruthy();
   });
 });

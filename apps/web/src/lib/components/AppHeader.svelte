@@ -1,5 +1,4 @@
 <script lang="ts">
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -12,6 +11,7 @@
 
   let menuOpen = $state(false);
   let showCreateMenu = $state(false);
+  let searchTerm = $state('');
   let menuButton: HTMLButtonElement;
 
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
@@ -37,6 +37,14 @@
   const handleSignOut = async (): Promise<void> => {
     await signOut();
     closeMenu();
+  };
+
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte form event usage is not visible to Biome.
+  const handleSearch = (event: SubmitEvent): void => {
+    event.preventDefault();
+    const term = searchTerm.trim();
+    closeMenu();
+    goto(term === '' ? '/search' : `/search?q=${encodeURIComponent(term)}`);
   };
 
   // biome-ignore lint/correctness/noUnusedVariables: Svelte window action usage is not visible to Biome.
@@ -79,6 +87,21 @@
       </div>
     </nav>
     <div class="app-header__actions">
+      <form class="header-search" role="search" onsubmit={handleSearch}>
+        <label class="sr-only" for="header-search-input">Search repositories</label>
+        <input
+          id="header-search-input"
+          name="q"
+          type="search"
+          bind:value={searchTerm}
+          maxlength="100"
+          placeholder="Search"
+          autocomplete="off"
+        />
+        <button type="submit" aria-label="Search repositories">
+          <Icon name="search" />
+        </button>
+      </form>
       {#if authState.isAuthenticated}
         <div class="create-dropdown">
           <button
@@ -193,6 +216,48 @@
     gap: var(--space-2);
   }
 
+  .header-search {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: 40px;
+    padding: 0 var(--space-1) 0 var(--space-3);
+    border: 1px solid var(--color-line-1);
+    border-radius: var(--radius-control);
+    background: var(--color-surface-1);
+  }
+
+  .header-search:focus-within { border-color: var(--color-signal-1); }
+
+  .header-search input {
+    width: 150px;
+    min-height: 36px;
+    border: 0;
+    color: var(--color-ink-1);
+    background: transparent;
+    font: var(--type-caption) var(--font-ui);
+  }
+
+  .header-search input:focus { outline: none; }
+
+  .header-search button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: var(--radius-control);
+    color: var(--color-ink-2);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .header-search button:hover {
+    color: var(--color-signal-1);
+    background: var(--color-surface-selected);
+  }
+
   .create-dropdown { position: relative; }
   .create-button { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); cursor: pointer; }
   .create-button:hover { border-color: var(--color-signal-1); }
@@ -239,6 +304,7 @@
 
   @media (max-width: 900px) {
     .app-header__inner { position: relative; min-height: 64px; }
+    .header-search input { width: 100px; }
     .menu-button { display: inline-flex; align-items: center; justify-content: center; font-size: 20px; }
     .app-header__nav { display: none; }
     .app-header__nav.app-header__nav--open {
@@ -261,7 +327,22 @@
 
   @media (max-width: 640px) {
     .app-header__inner { width: calc(100% - var(--space-6) * 2); }
+    .header-search { padding-left: var(--space-2); }
+    .header-search input { width: 70px; }
+    .header-search button { width: 36px; height: 36px; }
     .create-button span { display: none; }
     .create-button { padding: var(--space-2); }
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 </style>
