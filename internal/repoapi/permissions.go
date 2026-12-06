@@ -53,6 +53,10 @@ func minimumCollaboratorRole(permission string) (string, bool) {
 	switch permission {
 	case permViewRepository:
 		return "read", true
+	case "create_issue", "comment_on_issue":
+		// Match internal/issueapi: collaborator write/admin roles may create
+		// issues and comment, while read-only collaborators may not.
+		return "write", true
 	case permPushRepository:
 		return "write", true
 	case permAdministerRepository:
@@ -111,6 +115,22 @@ func (s *Server) canAdmin(ctx context.Context, repo *repository, userID string) 
 	return s.hasRepositoryPermission(ctx, repo, userID, permAdministerRepository)
 }
 
+// repositoryReadableBy reports whether a caller may read a repository. Public
+// active repositories are readable by anyone, including anonymous visitors;
+// private repositories require the owner, a suitable collaborator, or an
+// organisation membership. Non-browsable provisioning states are never
+// readable. Listing endpoints use this to keep the visibility decision in one
+// place while still filtering internal recovery states from their rows.
+func (s *Server) repositoryReadableBy(ctx context.Context, repo *repository, userID string) (bool, error) {
+	if !repo.isUserVisible() {
+		return false, nil
+	}
+	if repo.isPublic() {
+		return true, nil
+	}
+	return s.canView(ctx, repo, userID)
+}
+
 // repositoryForView loads a repository if the caller may see it. Public
 // repositories are visible to any caller; private repositories require the
 // owner, a suitable collaborator, or an organisation membership.
@@ -122,20 +142,13 @@ func (s *Server) repositoryForView(ctx context.Context, repoID, userID string) (
 	if repo == nil {
 		return nil, &apiError{status: 404, message: "repository not found"}
 	}
-	if !repo.isUserVisible() {
-		// Failed provisioning and in-progress deletion are internal recovery
-		// states, not repositories users can browse or open.
-		return nil, &apiError{status: 404, message: "repository not found"}
-	}
-	if repo.isPublic() {
-		return repo, nil
-	}
-	allowed, err := s.canView(ctx, repo, userID)
+	allowed, err := s.repositoryReadableBy(ctx, repo, userID)
 	if err != nil {
 		return nil, err
 	}
 	if !allowed {
-		// Match the Rust service: conceal private repositories.
+		// Match the Rust service: conceal private repositories and internal
+		// recovery states.
 		return nil, &apiError{status: 404, message: "repository not found"}
 	}
 	return repo, nil

@@ -1,5 +1,4 @@
 <script lang="ts">
-import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import { fetchHistory, fetchReadme, type HistoryEntry } from '$lib/api/lore';
 import { fetchRepositoryByOwnerAndSlug } from '$lib/api/repos';
@@ -14,6 +13,9 @@ import Icon from '$lib/components/Icon.svelte';
 import RepositoryBrowser from './RepositoryBrowser.svelte';
 import CodeDropdown from './CodeDropdown.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
+// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
+import RepositoryNav from '$lib/components/RepositoryNav.svelte';
+import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
 initialiseAuth();
 
@@ -52,21 +54,18 @@ let permissions = $state<RepositoryPermissions | null>(null);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const commitCount = $derived(historyTotal);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-const showIssues = $derived(permissions?.issues_enabled !== false);
+const issuesEnabled = $derived(
+  permissions?.issues_enabled ?? repository?.issues_enabled ?? true,
+);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-const showPulls = $derived(permissions?.pulls_enabled !== false);
+const canAdmin = $derived(permissions?.can_admin === true);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-const showSettings = $derived(permissions?.can_admin === true);
+const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const isArchived = $derived(repository?.archived === true || permissions?.archived === true);
 
 $effect(() => {
-  if (authState.status === 'anonymous')
-    void goto('/sign-in', { replaceState: true });
-});
-
-$effect(() => {
-  if (!authState.isAuthenticated || !username || !reponame) return;
+  if (authState.status === 'loading' || !username || !reponame) return;
   loading = true;
   error = null;
   contentWarning = null;
@@ -78,13 +77,15 @@ $effect(() => {
   fetchRepositoryByOwnerAndSlug(username, reponame)
     .then(async (data) => {
       repository = data;
-      void fetchRepositoryPermissions(data.id)
-        .then((result) => {
-          permissions = result;
-        })
-        .catch(() => {
-          // Permissions are an enhancement; the code view still works without them.
-        });
+      if (authState.isAuthenticated) {
+        void fetchRepositoryPermissions(data.id)
+          .then((result) => {
+            permissions = result;
+          })
+          .catch(() => {
+            // Permissions are an enhancement; the code view still works without them.
+          });
+      }
       if (data.provisioning_state !== 'active') return;
 
       const repoId = data.id;
@@ -137,17 +138,18 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
   </div>
 {:else if repository}
   <div class="repo-page">
+    <RepositoryNav
+      owner={repository.owner}
+      repo={repository.slug}
+      active={activeSection}
+      issuesEnabled={issuesEnabled}
+      canAdmin={canAdmin}
+    />
+
     <header class="repo-header">
+      <h1 class="visually-hidden">{repository.slug}</h1>
       <div class="repo-header__main">
         <div class="repo-title">
-          <Icon name="folder" />
-          <a
-            class="repo-owner"
-            href={`/explore?owner=${encodeURIComponent(username ?? '')}`}
-            title={`Show repositories owned by ${username}`}
-          >{username}</a>
-          <span class="repo-separator">/</span>
-          <h1>{repository.slug}</h1>
           <span class="visibility-badge visibility-badge--{repository.visibility}">{repository.visibility}</span>
           {#if repository.provisioning_state !== 'active'}
             <span class="provisioning-badge">
@@ -157,9 +159,6 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
         </div>
         <div class="repo-actions">
           <CodeDropdown loreRemoteUrl={repository.lore_remote_url} />
-          {#if showIssues}
-            <a class="button" href="/{username}/{reponame}/issues"><Icon name="file-text" /> Issues</a>
-          {/if}
         </div>
       </div>
       <p class="repo-description">
@@ -175,24 +174,6 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
       </p>
     </header>
 
-    <nav class="repo-tabs" aria-label="Repository navigation">
-      <a class="repo-tab repo-tab--active" aria-current="page" href="/{username}/{reponame}"><Icon name="file-text" /> Code</a>
-      <a class="repo-tab" href="/{username}/{reponame}/commits"><Icon name="arrow-right" /> Commits</a>
-      {#if showIssues}
-        <a class="repo-tab" href="/{username}/{reponame}/issues"><Icon name="file-text" /> Issues</a>
-      {/if}
-      {#if showPulls}
-        <span
-          class="repo-tab repo-tab--disabled"
-          aria-disabled="true"
-          title="Repository-level pull requests are not exposed by the current API. Account-level pull requests are listed on the dashboard."
-        ><Icon name="arrow-right" /> Pull requests <span class="tab-count">Unavailable</span></span>
-      {/if}
-      {#if showSettings}
-        <a class="repo-tab" href="/{username}/{reponame}/settings"><Icon name="settings" /> Settings</a>
-      {/if}
-    </nav>
-
     {#if isArchived}
       <div class="repo-archived" role="status">
         <strong>This repository is archived.</strong>
@@ -201,7 +182,7 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
     {/if}
 
     <div class="repo-layout">
-      <main class="repo-main">
+      <div class="repo-main">
         {#if contentWarning}
           <div class="repo-content-warning" role="alert">{contentWarning}</div>
         {/if}
@@ -230,7 +211,7 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
             </p>
           </section>
         {/if}
-      </main>
+      </div>
 
       <aside class="repo-sidebar">
         <section class="sidebar-section">
@@ -261,31 +242,20 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
   .repo-loading, .repo-error { display: grid; min-height: 50vh; place-items: center; color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
   .repo-error { text-align: center; gap: var(--space-4); }
   .repo-error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
-  .repo-error a, .repo-owner { color: var(--color-signal-1); }
-  .repo-owner { text-decoration: none; }
-  .repo-owner:hover { text-decoration: underline; text-underline-offset: var(--space-1); }
+  .repo-error a { color: var(--color-signal-1); }
   .repo-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-8) auto var(--space-16); }
   .repo-header { padding-bottom: var(--space-5); border-bottom: 1px solid var(--color-line-1); }
-  .repo-header__main, .repo-title, .repo-actions, .repo-tab, .file-browser__header, .readme h2 { display: flex; align-items: center; }
+  .repo-header__main, .repo-title, .repo-actions, .file-browser__header, .readme h2 { display: flex; align-items: center; }
   .repo-header__main { justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
   .repo-title { gap: var(--space-2); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
-  .repo-title h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
-  .repo-separator { color: var(--color-ink-3); }
-  .repo-description { margin: var(--space-3) 0 0 1.5rem; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  .repo-description { margin: var(--space-2) 0 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .visibility-badge { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-pill); font: 500 var(--type-caption) var(--font-ui); }
   .visibility-badge--public { color: var(--color-signal-1); border-color: var(--color-signal-1); }
   .visibility-badge--private { color: var(--color-ink-2); }
   .provisioning-badge { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-status-attention); border-radius: var(--radius-pill); color: var(--color-status-attention); font: 500 var(--type-caption) var(--font-ui); }
   .repo-actions { gap: var(--space-2); }
-  .button { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-caption) var(--font-ui); text-decoration: none; cursor: pointer; }
-  .button:hover { border-color: var(--color-line-2); background: var(--color-surface-3); }
-  .repo-tabs { display: flex; gap: var(--space-1); overflow-x: auto; padding: var(--space-4) 0; border-bottom: 1px solid var(--color-line-1); }
-  .repo-tab { flex: 0 0 auto; gap: var(--space-2); min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); color: var(--color-ink-2); font: 500 var(--type-body) var(--font-ui); text-decoration: none; }
-  .repo-tab:hover, .repo-tab--active { color: var(--color-signal-1); background: var(--color-surface-selected); }
-  .repo-tab--disabled { color: var(--color-ink-disabled); cursor: not-allowed; }
-  .repo-tab--disabled:hover { color: var(--color-ink-disabled); background: transparent; }
-  .tab-count { padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); background: var(--color-surface-3); font: var(--type-caption) var(--font-mono); }
-  .repo-tab:focus-visible, .button:focus-visible, .repo-error a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .repo-error a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
   .repo-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--space-8); padding-top: var(--space-6); }
   .repo-main { min-width: 0; }
   .repo-content-warning { margin-bottom: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-status-attention); border-radius: var(--radius-control); color: var(--color-status-attention); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
@@ -313,5 +283,5 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
   .sidebar-meta { display: flex; gap: var(--space-4); margin-top: var(--space-3); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .sidebar-meta strong { color: var(--color-ink-1); }
   @media (max-width: 1024px) { .repo-layout { grid-template-columns: 1fr; } .repo-sidebar { order: -1; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 640px) { .repo-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } .repo-title h1 { font-size: 26px; } .repo-description { margin-left: 0; } .repo-sidebar { grid-template-columns: 1fr; gap: var(--space-5); } .file-row { grid-template-columns: 24px minmax(0, 1fr); min-height: 40px; } .readme__content { padding: var(--space-4); } .repo-tab { padding: var(--space-1) var(--space-2); } }
+  @media (max-width: 640px) { .repo-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } .repo-sidebar { grid-template-columns: 1fr; gap: var(--space-5); } .file-row { grid-template-columns: 24px minmax(0, 1fr); min-height: 40px; } .readme__content { padding: var(--space-4); } }
 </style>

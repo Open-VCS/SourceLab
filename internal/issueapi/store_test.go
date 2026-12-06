@@ -27,6 +27,9 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 
 	for _, statement := range []string{
 		`CREATE TABLE organisations (id TEXT PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE users (
+			id TEXT PRIMARY KEY, username TEXT NOT NULL, email TEXT NOT NULL,
+			password_hash TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)`,
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repositories (
@@ -57,6 +60,9 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 			PRIMARY KEY (issue_id, label_id))`,
 		`CREATE TABLE issue_milestones (
 			issue_id TEXT PRIMARY KEY, milestone_id TEXT NOT NULL)`,
+		`CREATE TABLE issue_assignees (
+			issue_id TEXT NOT NULL, user_id TEXT NOT NULL,
+			PRIMARY KEY (issue_id, user_id))`,
 		`CREATE TABLE pull_requests (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, description TEXT NOT NULL, state TEXT NOT NULL,
@@ -79,6 +85,8 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 		args  []any
 	}{
 		{`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, ?, ?, ?)`, []any{seed.orgID, "acme", "Acme", now}},
+		{`INSERT INTO users (id, username, email, created_at) VALUES (?, ?, ?, ?)`, []any{"owner-1", "owner", "owner@example.com", now}},
+		{`INSERT INTO users (id, username, email, created_at) VALUES (?, ?, ?, ?)`, []any{"repo-owner-1", "repo-owner", "repo-owner@example.com", now}},
 		{`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`, []any{seed.projectID, seed.orgID, "core", "Core", now}},
 		{`INSERT INTO repositories (id, project_id, owner_id, slug, name, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, []any{seed.repository, seed.projectID, "repo-owner-1", "repo", "Repo", "private", now}},
 		{`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"m-owner", seed.orgID, "owner-1", "owner", now}},
@@ -192,14 +200,14 @@ func TestSQLStoreRepositoryGrantAuthorization(t *testing.T) {
 	}
 
 	// Issue point lookups use the same grant resolution.
-	publicIssue, err := st.createIssue(ctx, publicRepo, "repo-owner-1", "Public issue", "Body")
+	publicIssue, err := st.createIssue(ctx, publicRepo, "repo-owner-1", "Public issue", "Body", issueCreateOptions{})
 	if err != nil {
 		t.Fatalf("create public issue: %v", err)
 	}
 	if _, err := st.getIssue(ctx, publicIssue.ID, ""); err != nil {
 		t.Fatalf("anonymous public issue read: %v", err)
 	}
-	privateIssue, err := st.createIssue(ctx, privateRepo, "repo-owner-1", "Private issue", "Body")
+	privateIssue, err := st.createIssue(ctx, privateRepo, "repo-owner-1", "Private issue", "Body", issueCreateOptions{})
 	if err != nil {
 		t.Fatalf("create private issue: %v", err)
 	}
@@ -235,18 +243,18 @@ func TestSQLStoreRejectsIssueCreationWhenDisabled(t *testing.T) {
 	if _, err := st.db.Exec(`UPDATE repositories SET issues_enabled = 0 WHERE id = ?`, seed.repository); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body"); !errors.Is(err, errIssuesDisabled) {
+	if _, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body", issueCreateOptions{}); !errors.Is(err, errIssuesDisabled) {
 		t.Fatalf("disabled create = %v, want errIssuesDisabled", err)
 	}
 	// Existing issues remain readable.
-	if _, total, err := st.listRepositoryIssues(ctx, seed.repository, "", 10, 0); err != nil || total != 0 {
+	if _, total, err := st.listRepositoryIssues(ctx, seed.repository, issueFilter{}, 10, 0); err != nil || total != 0 {
 		t.Fatalf("list issues total=%d err=%v", total, err)
 	}
 
 	if _, err := st.db.Exec(`UPDATE repositories SET issues_enabled = 1 WHERE id = ?`, seed.repository); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body"); err != nil {
+	if _, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body", issueCreateOptions{}); err != nil {
 		t.Fatalf("enabled create = %v", err)
 	}
 }
@@ -255,7 +263,7 @@ func TestSQLStoreIssueLifecycle(t *testing.T) {
 	ctx := context.Background()
 	st, seed := newIssueTestStore(t)
 
-	issue, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body")
+	issue, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body", issueCreateOptions{})
 	if err != nil {
 		t.Fatalf("createIssue: %v", err)
 	}
@@ -263,14 +271,14 @@ func TestSQLStoreIssueLifecycle(t *testing.T) {
 		t.Fatalf("created issue = %+v", issue)
 	}
 
-	items, total, err := st.listRepositoryIssues(ctx, seed.repository, "open", 10, 0)
+	items, total, err := st.listRepositoryIssues(ctx, seed.repository, issueFilter{State: "open"}, 10, 0)
 	if err != nil {
 		t.Fatalf("listRepositoryIssues: %v", err)
 	}
 	if total != 1 || len(items) != 1 || items[0].ID != issue.ID {
 		t.Fatalf("open issues = %+v total=%d", items, total)
 	}
-	if _, total, err := st.listRepositoryIssues(ctx, seed.repository, "closed", 10, 0); err != nil || total != 0 {
+	if _, total, err := st.listRepositoryIssues(ctx, seed.repository, issueFilter{State: "closed"}, 10, 0); err != nil || total != 0 {
 		t.Fatalf("closed issues total=%d err=%v", total, err)
 	}
 
@@ -284,6 +292,14 @@ func TestSQLStoreIssueLifecycle(t *testing.T) {
 	}
 	if closed.State != "closed" || closed.ClosedAt == nil {
 		t.Fatalf("closed issue = %+v", closed)
+	}
+
+	reopened, err := st.reopenIssue(ctx, issue.ID, "owner-1")
+	if err != nil {
+		t.Fatalf("reopenIssue: %v", err)
+	}
+	if reopened.State != "open" || reopened.ClosedAt != nil {
+		t.Fatalf("reopened issue = %+v", reopened)
 	}
 
 	userIssues, err := st.listUserIssues(ctx, "owner-1")
@@ -306,7 +322,7 @@ func TestSQLStoreCommentLifecycle(t *testing.T) {
 	ctx := context.Background()
 	st, seed := newIssueTestStore(t)
 
-	issue, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body")
+	issue, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body", issueCreateOptions{})
 	if err != nil {
 		t.Fatalf("createIssue: %v", err)
 	}

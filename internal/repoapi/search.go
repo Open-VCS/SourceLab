@@ -68,21 +68,16 @@ func (s *Server) searchRepositories(w http.ResponseWriter, r *http.Request) {
 	responses := make([]repositoryResponse, 0, limit)
 	skipped := 0
 	for i := range repos {
-		if !repos[i].isUserVisible() {
-			continue
+		readable, err := s.repositoryReadableBy(r.Context(), &repos[i], callerID)
+		if err != nil {
+			api := normalizeError(err)
+			fail(w, r, api.status, api.message)
+			return
 		}
-		if !repos[i].isPublic() {
-			allowed, err := s.canView(r.Context(), &repos[i], callerID)
-			if err != nil {
-				api := normalizeError(err)
-				fail(w, r, api.status, api.message)
-				return
-			}
-			if !allowed {
-				// Conceal private repositories exactly like the listing and
-				// by-path endpoints.
-				continue
-			}
+		if !readable {
+			// Conceal private repositories and internal recovery states exactly
+			// like the listing and by-path endpoints.
+			continue
 		}
 		if skipped < offset {
 			skipped++

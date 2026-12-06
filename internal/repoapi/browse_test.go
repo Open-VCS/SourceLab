@@ -335,3 +335,43 @@ func TestPublicRepositoryBrowsingAllowsAnonymous(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateRepositoryBrowsingRequiresReadAccess(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	repoID, storageID := insertActiveRepository(t, db, seed, "private")
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, storageID), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := &revisionFake{
+		byPath: map[string]map[string][]byte{
+			"README.md": {latestRevision: []byte("# Private\n")},
+			"main.go":   {latestRevision: []byte("package main\n")},
+		},
+		latest: latestRevision,
+	}
+	mux := newTestMux(t, db, fake, root)
+
+	endpoints := []string{
+		"/tree",
+		"/file?path=main.go",
+		"/raw?path=README.md",
+		"/history",
+		"/readme",
+		"/compare?base=" + olderRevision + "&head=" + latestRevision,
+	}
+	for _, endpoint := range endpoints {
+		t.Run(endpoint, func(t *testing.T) {
+			if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, "", nil); rec.Code != http.StatusNotFound {
+				t.Fatalf("anonymous %s = %d", endpoint, rec.Code)
+			}
+			if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, seed.OutsiderID, nil); rec.Code != http.StatusNotFound {
+				t.Fatalf("outsider %s = %d", endpoint, rec.Code)
+			}
+			if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, seed.OwnerID, nil); rec.Code != http.StatusOK {
+				t.Fatalf("owner %s = %d: %s", endpoint, rec.Code, rec.Body.String())
+			}
+		})
+	}
+}

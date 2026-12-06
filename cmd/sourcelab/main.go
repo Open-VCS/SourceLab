@@ -37,6 +37,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/adminapi"
 	"github.com/Open-VCS/SourceLab/internal/apidocs"
 	"github.com/Open-VCS/SourceLab/internal/authapi"
+	"github.com/Open-VCS/SourceLab/internal/deviceapi"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/issueapi"
 	"github.com/Open-VCS/SourceLab/internal/lore"
@@ -356,18 +357,12 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	defer func() { _ = listener.Close() }()
 
 	internalBase := dialableBaseURL(listener.Addr())
-	signingIssuer := firstEnv("", "SOURCELAB_LORE_AUTH_ISSUER")
-	if signingIssuer == "" {
-		signingIssuer = cfg.publicURL
+	endpoints, endpointWarnings, err := resolveLoreEndpoints(cfg.publicURL, internalBase)
+	if err != nil {
+		return err
 	}
-	if signingIssuer == "" {
-		signingIssuer = internalBase
-	}
-	endpoints := loreEndpoints{
-		Discovery: internalBase,
-		Signing:   signingIssuer,
-		Auth:      firstEnv(internalBase, "SOURCELAB_LORE_AUTH_URL"),
-		JWKS:      firstEnv(internalBase+loreauth.JWKSPath, "SOURCELAB_LORE_AUTH_JWKS_URL"),
+	for _, warning := range endpointWarnings {
+		fmt.Fprintf(opts.stderr, "sourcelab: WARNING: %s\n", warning)
 	}
 
 	signingKeyPEM, err := loadSigningKey(cfg)
@@ -402,6 +397,8 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		Tokens:          credentials,
 		Users:           loreauth.SQLUserDirectory{DB: db},
 		Repositories:    loreauth.SQLRepositoryAccess{DB: db},
+		Devices:         loreauth.SQLDeviceStore{DB: db},
+		OIDCClientID:    cfg.loreOIDCClientID,
 		PublicURL:       cfg.publicURL,
 		LorePublicURL:   cfg.lorePublicURL,
 		DiscoveryIssuer: endpoints.Discovery,
@@ -419,18 +416,32 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
+	// Install the generated transport CA for in-process CLI subprocesses as
+	// soon as the supervisor prepares it. Waiting until Start returns leaves a
+	// window where /ready (or an early API request) can provision a repository
+	// against a lores:// listener before the CA is trusted.
+	loreConfig.OnTransportTLS = func(rootCAFile string, generated bool) {
+		if generated {
+			lore.TrustCA(rootCAFile)
+		}
+	}
 	supervisor, err := loreserver.New(loreConfig)
 	if err != nil {
 		return err
 	}
 	state := &serviceState{process: supervisor}
+	remoteScheme := "lore"
+	if supervisor.TLSConfigured() {
+		remoteScheme = "lores"
+	}
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
 		Root:                cfg.repoRoot,
-		RemoteBaseURL:       "lore://" + supervisor.GRPCAddress(),
+		RemoteBaseURL:       remoteScheme + "://" + supervisor.GRPCAddress(),
 		PublicRemoteBaseURL: cfg.lorePublicURL,
 		Tokens:              credentials,
 	})
 	mux := http.NewServeMux()
+	deviceapi.Register(mux, db, authService)
 	mux.Handle("/", app)
 	mountLoreAuth(mux, authService)
 
@@ -458,8 +469,15 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		}
 		return err
 	}
-	fmt.Fprintf(opts.stderr, "sourcelab: lore %s ready at grpc/quic %s, auth %s\n",
-		supervisor.Status().Version, supervisor.GRPCAddress(), endpoints.Auth)
+	// In-process lore CLI calls use lores:// when TLS is active. The generated
+	// CA was scoped to child processes by OnTransportTLS during Start; an
+	// operator-supplied certificate relies on the system trust store.
+	transport := "plaintext"
+	if supervisor.TLSEnabled() {
+		transport = "tls"
+	}
+	fmt.Fprintf(opts.stderr, "sourcelab: lore %s ready at %s://%s (%s), auth %s\n",
+		supervisor.Status().Version, remoteScheme, supervisor.GRPCAddress(), transport, endpoints.Auth)
 
 	var runErr error
 	serverStopped := false
@@ -501,6 +519,9 @@ func shutdownHTTP(server *http.Server) error {
 func mountLoreAuth(mux *http.ServeMux, service *loreauth.Service) {
 	mux.Handle("GET "+loreauth.JWKSPath, service)
 	mux.Handle("GET "+loreauth.DiscoveryPath, service)
+	mux.Handle("POST "+loreauth.DeviceAuthorizationPath, http.HandlerFunc(service.ServeDeviceAuthorization))
+	mux.Handle("POST "+loreauth.DeviceTokenPath, http.HandlerFunc(service.ServeDeviceToken))
+	mux.Handle("POST "+loreauth.DeviceRevocationPath, http.HandlerFunc(service.ServeDeviceRevocation))
 	mux.Handle("/epic_urc.UrcAuthApi/", service)
 	mux.Handle("/ucs.auth.RebacApi/", service)
 }
@@ -743,7 +764,10 @@ func authenticationExemptPath(path string) bool {
 		"/register",
 		"/register/",
 		loreauth.JWKSPath,
-		loreauth.DiscoveryPath:
+		loreauth.DiscoveryPath,
+		loreauth.DeviceAuthorizationPath,
+		loreauth.DeviceTokenPath,
+		loreauth.DeviceRevocationPath:
 		return true
 	}
 	// Lore's native auth exchange (and the legacy alias) is mounted outside the

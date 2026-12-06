@@ -54,6 +54,15 @@ type ReadinessTarget struct {
 	QUICAddress string
 	HealthURL   string
 	Public      bool
+	// GRPCUseTLS reports that the public gRPC listener presents TLS. Probes
+	// must verify the certificate; they never skip verification.
+	GRPCUseTLS bool
+	// GRPCServerName is the name to validate. It is the advertised public host,
+	// which the generated certificate includes alongside the loopback names.
+	GRPCServerName string
+	// GRPCRootCAFile is the trust anchor for the generated CA (or the
+	// operator-supplied chain). Empty uses the system roots.
+	GRPCRootCAFile string
 }
 
 // ReadinessProbe performs an authenticated readiness check against Lore.
@@ -125,11 +134,15 @@ func (s *Supervisor) ShutdownTimeout() time.Duration { return s.cfg.StopGrace }
 
 // Target returns the endpoints used by readiness probes and clients.
 func (s *Supervisor) Target() ReadinessTarget {
+	tlsActive := s.cfg.TLS.Enabled && s.cfg.TLS.CertFile != ""
 	return ReadinessTarget{
-		GRPCAddress: s.cfg.GRPCAddress(),
-		QUICAddress: s.cfg.QUICAddress(),
-		HealthURL:   s.cfg.HealthURL(),
-		Public:      s.cfg.Public(),
+		GRPCAddress:    s.cfg.GRPCAddress(),
+		QUICAddress:    s.cfg.QUICAddress(),
+		HealthURL:      s.cfg.HealthURL(),
+		Public:         s.cfg.Public(),
+		GRPCUseTLS:     tlsActive,
+		GRPCServerName: s.cfg.TLS.ServerName,
+		GRPCRootCAFile: s.cfg.TLS.RootCAFile,
 	}
 }
 
@@ -138,6 +151,34 @@ func (s *Supervisor) GRPCAddress() string { return s.cfg.GRPCAddress() }
 
 // QUICAddress returns the local QUIC dial address.
 func (s *Supervisor) QUICAddress() string { return s.cfg.QUICAddress() }
+
+// TLSConfigured reports whether the configuration requests TLS on the public
+// listeners. It is valid before Start, so callers can choose the advertised
+// remote scheme while building routes.
+func (s *Supervisor) TLSConfigured() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.TLS.Enabled
+}
+
+// TLSEnabled reports whether the running child actually presents TLS.
+func (s *Supervisor) TLSEnabled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.TLS.Enabled && s.cfg.TLS.CertFile != ""
+}
+
+// GeneratedTLSRootCA returns the generated CA certificate path, or "" when the
+// certificate was supplied by the operator or TLS is off. The Lore CLI child
+// must trust this CA for SourceLab's in-process repository operations.
+func (s *Supervisor) GeneratedTLSRootCA() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.cfg.TLS.Generated {
+		return ""
+	}
+	return s.cfg.TLS.RootCAFile
+}
 
 // Start launches the stock child, waits for readiness, and reports failure
 // closed. It never rewrites or patches the Lore binary.
@@ -194,7 +235,22 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.runConfigDir = configDir
 	s.mu.Unlock()
-	if err := writeConfig(configDir, s.cfg); err != nil {
+	preparedTLS, err := ensureTransportCertificates(s.cfg)
+	if err != nil {
+		return fail(err)
+	}
+	s.mu.Lock()
+	s.cfg.TLS = preparedTLS
+	prepared := s.cfg
+	onTransportTLS := s.cfg.OnTransportTLS
+	s.mu.Unlock()
+	if onTransportTLS != nil && preparedTLS.RootCAFile != "" {
+		onTransportTLS(preparedTLS.RootCAFile, preparedTLS.Generated)
+	}
+	if preparedTLS.Fingerprint != "" {
+		s.logf("transport TLS certificate %s sha256=%s", preparedTLS.CertFile, preparedTLS.Fingerprint)
+	}
+	if err := writeConfig(configDir, prepared); err != nil {
 		return fail(err)
 	}
 
@@ -456,11 +512,22 @@ func (s *Supervisor) consume(readers *sync.WaitGroup, r io.Reader) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
-		s.record(scanner.Text())
+		s.forward(scanner.Text())
 	}
 	if err := scanner.Err(); err != nil {
 		s.record("log stream error: " + err.Error())
 	}
+}
+
+// forward passes one child log line through unless it is the known upstream
+// ObservableGauge diagnostic and no OTLP exporter is configured. Every other
+// line is written unchanged and in order; RUST_LOG filtering is still applied
+// by the child, and SourceLab never overrides or duplicates it.
+func (s *Supervisor) forward(line string) {
+	if !s.cfg.OTLP.Configured() && isLoreTelemetryDiagnostic(line) {
+		return
+	}
+	s.record(line)
 }
 
 func (s *Supervisor) record(line string) {

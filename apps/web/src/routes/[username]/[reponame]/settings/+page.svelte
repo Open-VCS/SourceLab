@@ -23,6 +23,9 @@
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
   import Icon from '$lib/components/Icon.svelte';
+  // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
+  import RepositoryNav from '$lib/components/RepositoryNav.svelte';
+  import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
   initialiseAuth();
 
@@ -79,6 +82,7 @@
   const storageLabel = $derived(formatBytes(settings?.storage.storage_bytes ?? 0));
   const slugIsValid = $derived(slug.trim().length > 0 && slug.length <= 255);
   const isRepositoryArchived = $derived(settings?.repository.archived === true);
+  const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
 
   $effect(() => {
     if (authState.status === 'anonymous') {
@@ -337,12 +341,15 @@
   </div>
 {:else if settings}
   <main class="settings-page">
+    <RepositoryNav
+      owner={settings.owner.username}
+      repo={settings.repository.slug}
+      active={activeSection}
+      issuesEnabled={settings.repository.issues_enabled}
+      canAdmin={true}
+    />
+
     <header class="settings-header">
-      <p class="breadcrumb">
-        <a href={`/explore?owner=${encodeURIComponent(settings.owner.username)}`}>{settings.owner.username}</a>
-        <span aria-hidden="true">/</span>
-        <a href="/{settings.owner.username}/{settings.repository.slug}">{settings.repository.slug}</a>
-      </p>
       <h1><Icon name="settings" /> Repository settings</h1>
       <p class="settings-subtitle">
         Administration for {settings.owner.username}/{settings.repository.slug}.
@@ -387,7 +394,6 @@
             <fieldset class="field field--checks">
               <legend>Repository features</legend>
               <label class="check"><input type="checkbox" bind:checked={issuesEnabled} /> Issues enabled</label>
-              <label class="check"><input type="checkbox" bind:checked={pullsEnabled} /> Pull requests enabled</label>
             </fieldset>
 
             <div class="meta-grid">
@@ -595,10 +601,9 @@
   .state-page { display: grid; min-height: 50vh; place-items: center; gap: var(--space-4); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); text-align: center; }
   .state-page h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .state-page--error { color: var(--color-status-error); }
-  .text-link, .breadcrumb a { color: var(--color-signal-1); }
+  .text-link { color: var(--color-signal-1); }
   .settings-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-8) auto var(--space-16); }
-  .settings-header { padding-bottom: var(--space-5); border-bottom: 1px solid var(--color-line-1); }
-  .breadcrumb { margin: 0 0 var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }
+  .settings-header { margin-top: var(--space-4); padding-bottom: var(--space-5); border-bottom: 1px solid var(--color-line-1); }
   .settings-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .settings-header h1 :global(svg) { color: var(--color-signal-1); }
   .settings-subtitle { margin: var(--space-2) 0 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }

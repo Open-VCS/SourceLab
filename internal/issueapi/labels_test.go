@@ -88,7 +88,7 @@ func TestSQLStoreLabelCRUD(t *testing.T) {
 	}
 
 	// Assignment rows are removed with the label.
-	issue, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body")
+	issue, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body", issueCreateOptions{})
 	if err != nil {
 		t.Fatalf("create issue: %v", err)
 	}
@@ -184,7 +184,7 @@ func TestSQLStoreIssueLabelAssignment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create feature: %v", err)
 	}
-	issue, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body")
+	issue, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body", issueCreateOptions{})
 	if err != nil {
 		t.Fatalf("create issue: %v", err)
 	}
@@ -243,7 +243,7 @@ func TestSQLStoreIssueMilestoneAssignment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create milestone: %v", err)
 	}
-	issue, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body")
+	issue, err := st.createIssue(ctx, seed.repository, "owner-1", "Title", "Body", issueCreateOptions{})
 	if err != nil {
 		t.Fatalf("create issue: %v", err)
 	}
@@ -407,16 +407,14 @@ func TestLabelRoutesRequireAuthentication(t *testing.T) {
 		method string
 		path   string
 	}{
-		{http.MethodGet, "/api/v1/repos/" + testUUID + "/labels"},
 		{http.MethodPost, "/api/v1/repos/" + testUUID + "/labels"},
 		{http.MethodPatch, "/api/v1/repos/" + testUUID + "/labels/" + testUUID},
 		{http.MethodDelete, "/api/v1/repos/" + testUUID + "/labels/" + testUUID},
-		{http.MethodGet, "/api/v1/repos/" + testUUID + "/milestones"},
 		{http.MethodPost, "/api/v1/repos/" + testUUID + "/milestones"},
 		{http.MethodPatch, "/api/v1/repos/" + testUUID + "/milestones/" + testUUID},
 		{http.MethodDelete, "/api/v1/repos/" + testUUID + "/milestones/" + testUUID},
-		{http.MethodGet, "/api/v1/repos/" + testUUID + "/issues/" + testUUID + "/labels"},
 		{http.MethodPut, "/api/v1/repos/" + testUUID + "/issues/" + testUUID + "/labels"},
+		{http.MethodPut, "/api/v1/repos/" + testUUID + "/issues/" + testUUID + "/assignees"},
 		{http.MethodPatch, "/api/v1/repos/" + testUUID + "/issues/" + testUUID + "/milestone"},
 	}
 	for _, target := range targets {

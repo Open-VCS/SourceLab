@@ -166,6 +166,15 @@ type issueMilestoneModel struct {
 
 func (issueMilestoneModel) TableName() string { return "issue_milestones" }
 
+// issueAssigneeModel associates an issue with one or more users. The composite
+// primary key makes duplicate assignments impossible on every backend.
+type issueAssigneeModel struct {
+	IssueID string `gorm:"column:issue_id;type:varchar(36);not null;primaryKey"`
+	UserID  string `gorm:"column:user_id;type:varchar(36);not null;primaryKey;index:idx_issue_assignees_user_id"`
+}
+
+func (issueAssigneeModel) TableName() string { return "issue_assignees" }
+
 type pullRequestModel struct {
 	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
 	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;index:idx_pull_requests_repository_state,priority:1"`
@@ -205,6 +214,31 @@ type loreTokenModel struct {
 
 func (loreTokenModel) TableName() string { return "lore_tokens" }
 
+// deviceCodeModel is one RFC 8628 device authorization request. Only the hash
+// of the device code is stored so a database read cannot mint the credential;
+// the user-facing code is kept for the approval page. AutoMigrate adds the
+// table without touching existing rows.
+type deviceCodeModel struct {
+	ID              string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	DeviceCodeHash  string  `gorm:"column:device_code_hash;type:varchar(64);not null;uniqueIndex:idx_device_codes_device_hash"`
+	UserCode        string  `gorm:"column:user_code;type:varchar(32);not null;uniqueIndex:idx_device_codes_user_code"`
+	ClientID        string  `gorm:"column:client_id;type:varchar(255);not null"`
+	RequestedScope  string  `gorm:"column:requested_scope;type:varchar(255);not null;default:''"`
+	Scopes          string  `gorm:"column:scopes;type:varchar(64);not null;default:''"`
+	Status          string  `gorm:"column:status;type:varchar(16);not null"`
+	UserID          *string `gorm:"column:user_id;type:varchar(36)"`
+	CreatedAt       string  `gorm:"column:created_at;type:varchar(64);not null"`
+	ExpiresAt       string  `gorm:"column:expires_at;type:varchar(64);not null"`
+	ApprovedAt      *string `gorm:"column:approved_at;type:varchar(64)"`
+	DeniedAt        *string `gorm:"column:denied_at;type:varchar(64)"`
+	ConsumedAt      *string `gorm:"column:consumed_at;type:varchar(64)"`
+	IntervalSeconds int     `gorm:"column:interval_seconds;type:integer;not null;default:5"`
+	LastPolledAt    *string `gorm:"column:last_polled_at;type:varchar(64)"`
+	JTI             *string `gorm:"column:jti;type:varchar(36)"`
+}
+
+func (deviceCodeModel) TableName() string { return "lore_device_codes" }
+
 // schemaModels is ordered parents-first so AutoMigrate can create the schema
 // on every backend without external DDL.
 func schemaModels() []any {
@@ -223,8 +257,10 @@ func schemaModels() []any {
 		&milestoneModel{},
 		&issueLabelModel{},
 		&issueMilestoneModel{},
+		&issueAssigneeModel{},
 		&pullRequestModel{},
 		&repositoryCollaboratorModel{},
 		&loreTokenModel{},
+		&deviceCodeModel{},
 	}
 }

@@ -15,21 +15,24 @@ import (
 const testUUID = "00000000-0000-4000-8000-000000000001"
 
 type fakeStore struct {
-	authorizeRepositoryFn  func(context.Context, string, string) error
-	authorizeIssueFn       func(context.Context, string, string) error
-	listRepositoryIssuesFn func(context.Context, string, string, int, int) ([]issueDTO, int, error)
-	listUserIssuesFn       func(context.Context, string) ([]issueDTO, error)
-	listIssueCommentsFn    func(context.Context, string, int, int) ([]commentDTO, int, error)
-	listUserPullRequestsFn func(context.Context, string) ([]pullRequestDTO, error)
-	createIssueFn          func(context.Context, string, string, string, string) (issueDTO, error)
-	getIssueFn             func(context.Context, string, string) (issueDTO, error)
-	updateIssueFn          func(context.Context, string, string, string, string, string) (issueDTO, error)
-	closeIssueFn           func(context.Context, string, string) (issueDTO, error)
-	deleteIssueFn          func(context.Context, string, string) error
-	createCommentFn        func(context.Context, string, string, string) (commentDTO, error)
-	getCommentFn           func(context.Context, string, string) (commentDTO, error)
-	updateCommentFn        func(context.Context, string, string, string) (commentDTO, error)
-	deleteCommentFn        func(context.Context, string, string) error
+	authorizeRepositoryFn   func(context.Context, string, string) error
+	authorizeIssueFn        func(context.Context, string, string) error
+	listRepositoryIssuesFn  func(context.Context, string, issueFilter, int, int) ([]issueDTO, int, error)
+	listUserIssuesFn        func(context.Context, string) ([]issueDTO, error)
+	listIssueCommentsFn     func(context.Context, string, int, int) ([]commentDTO, int, error)
+	listUserPullRequestsFn  func(context.Context, string) ([]pullRequestDTO, error)
+	createIssueFn           func(context.Context, string, string, string, string, issueCreateOptions) (issueDTO, error)
+	getIssueFn              func(context.Context, string, string) (issueDTO, error)
+	updateIssueFn           func(context.Context, string, string, string, string, string) (issueDTO, error)
+	closeIssueFn            func(context.Context, string, string) (issueDTO, error)
+	reopenIssueFn           func(context.Context, string, string) (issueDTO, error)
+	deleteIssueFn           func(context.Context, string, string) error
+	createCommentFn         func(context.Context, string, string, string) (commentDTO, error)
+	getCommentFn            func(context.Context, string, string) (commentDTO, error)
+	updateCommentFn         func(context.Context, string, string, string) (commentDTO, error)
+	deleteCommentFn         func(context.Context, string, string) error
+	listIssueAssigneesFn    func(context.Context, string, string, string) ([]assigneeSummaryDTO, error)
+	replaceIssueAssigneesFn func(context.Context, string, string, string, []string) ([]assigneeSummaryDTO, error)
 }
 
 func (f *fakeStore) authorizeRepository(ctx context.Context, repositoryID, userID string) error {
@@ -46,11 +49,11 @@ func (f *fakeStore) authorizeIssue(ctx context.Context, issueID, userID string) 
 	return f.authorizeIssueFn(ctx, issueID, userID)
 }
 
-func (f *fakeStore) listRepositoryIssues(ctx context.Context, repositoryID, state string, limit, offset int) ([]issueDTO, int, error) {
+func (f *fakeStore) listRepositoryIssues(ctx context.Context, repositoryID string, filter issueFilter, limit, offset int) ([]issueDTO, int, error) {
 	if f.listRepositoryIssuesFn == nil {
 		return nil, 0, nil
 	}
-	return f.listRepositoryIssuesFn(ctx, repositoryID, state, limit, offset)
+	return f.listRepositoryIssuesFn(ctx, repositoryID, filter, limit, offset)
 }
 
 func (f *fakeStore) listUserIssues(ctx context.Context, userID string) ([]issueDTO, error) {
@@ -74,11 +77,11 @@ func (f *fakeStore) listUserPullRequests(ctx context.Context, userID string) ([]
 	return f.listUserPullRequestsFn(ctx, userID)
 }
 
-func (f *fakeStore) createIssue(ctx context.Context, repositoryID, authorID, title, body string) (issueDTO, error) {
+func (f *fakeStore) createIssue(ctx context.Context, repositoryID, authorID, title, body string, options issueCreateOptions) (issueDTO, error) {
 	if f.createIssueFn == nil {
 		return issueDTO{}, nil
 	}
-	return f.createIssueFn(ctx, repositoryID, authorID, title, body)
+	return f.createIssueFn(ctx, repositoryID, authorID, title, body, options)
 }
 
 func (f *fakeStore) getIssue(ctx context.Context, issueID, userID string) (issueDTO, error) {
@@ -100,6 +103,13 @@ func (f *fakeStore) closeIssue(ctx context.Context, issueID, userID string) (iss
 		return issueDTO{}, nil
 	}
 	return f.closeIssueFn(ctx, issueID, userID)
+}
+
+func (f *fakeStore) reopenIssue(ctx context.Context, issueID, userID string) (issueDTO, error) {
+	if f.reopenIssueFn == nil {
+		return issueDTO{}, nil
+	}
+	return f.reopenIssueFn(ctx, issueID, userID)
 }
 
 func (f *fakeStore) deleteIssue(ctx context.Context, issueID, userID string) error {
@@ -135,6 +145,20 @@ func (f *fakeStore) deleteComment(ctx context.Context, commentID, userID string)
 		return nil
 	}
 	return f.deleteCommentFn(ctx, commentID, userID)
+}
+
+func (f *fakeStore) listIssueAssignees(ctx context.Context, repositoryID, issueID, userID string) ([]assigneeSummaryDTO, error) {
+	if f.listIssueAssigneesFn == nil {
+		return nil, nil
+	}
+	return f.listIssueAssigneesFn(ctx, repositoryID, issueID, userID)
+}
+
+func (f *fakeStore) replaceIssueAssignees(ctx context.Context, repositoryID, issueID, userID string, assigneeIDs []string) ([]assigneeSummaryDTO, error) {
+	if f.replaceIssueAssigneesFn == nil {
+		return nil, nil
+	}
+	return f.replaceIssueAssigneesFn(ctx, repositoryID, issueID, userID, assigneeIDs)
 }
 
 func staticUser(id string) func(*http.Request) (string, error) {
@@ -338,8 +362,8 @@ func TestListRepositoryIssuesPaginationAndState(t *testing.T) {
 	var gotState string
 	var gotLimit, gotOffset int
 	fake := &fakeStore{
-		listRepositoryIssuesFn: func(_ context.Context, _ string, state string, limit, offset int) ([]issueDTO, int, error) {
-			gotState, gotLimit, gotOffset = state, limit, offset
+		listRepositoryIssuesFn: func(_ context.Context, _ string, filter issueFilter, limit, offset int) ([]issueDTO, int, error) {
+			gotState, gotLimit, gotOffset = filter.State, limit, offset
 			return []issueDTO{}, 21, nil
 		},
 	}
@@ -366,8 +390,8 @@ func TestListRepositoryIssuesPaginationAndState(t *testing.T) {
 func TestListRepositoryIssuesUnknownStateIgnored(t *testing.T) {
 	var gotState = "unset"
 	fake := &fakeStore{
-		listRepositoryIssuesFn: func(_ context.Context, _ string, state string, _, _ int) ([]issueDTO, int, error) {
-			gotState = state
+		listRepositoryIssuesFn: func(_ context.Context, _ string, filter issueFilter, _, _ int) ([]issueDTO, int, error) {
+			gotState = filter.State
 			return nil, 0, nil
 		},
 	}
@@ -428,7 +452,7 @@ func TestListRepositoryIssuesForbidden(t *testing.T) {
 		authorizeRepositoryFn: func(context.Context, string, string) error {
 			return fmt.Errorf("%w: repository", errForbidden)
 		},
-		listRepositoryIssuesFn: func(context.Context, string, string, int, int) ([]issueDTO, int, error) {
+		listRepositoryIssuesFn: func(context.Context, string, issueFilter, int, int) ([]issueDTO, int, error) {
 			t.Fatal("list should not run without authorization")
 			return nil, 0, nil
 		},
@@ -526,7 +550,7 @@ func TestListIssueCommentsForbidden(t *testing.T) {
 func TestCreateIssue(t *testing.T) {
 	var gotRepo, gotAuthor, gotTitle, gotBody string
 	fake := &fakeStore{
-		createIssueFn: func(_ context.Context, repositoryID, authorID, title, body string) (issueDTO, error) {
+		createIssueFn: func(_ context.Context, repositoryID, authorID, title, body string, options issueCreateOptions) (issueDTO, error) {
 			gotRepo, gotAuthor, gotTitle, gotBody = repositoryID, authorID, title, body
 			return issueDTO{ID: testUUID, RepositoryID: repositoryID, Title: title, Body: body, State: "open", AuthorID: authorID}, nil
 		},
@@ -556,7 +580,7 @@ func TestCreateIssueMissingField(t *testing.T) {
 func TestCreateIssueEmptyTitle(t *testing.T) {
 	called := false
 	fake := &fakeStore{
-		createIssueFn: func(context.Context, string, string, string, string) (issueDTO, error) {
+		createIssueFn: func(context.Context, string, string, string, string, issueCreateOptions) (issueDTO, error) {
 			called = true
 			return issueDTO{}, nil
 		},
@@ -575,7 +599,7 @@ func TestCreateIssueEmptyTitle(t *testing.T) {
 
 func TestCreateIssueForbidden(t *testing.T) {
 	fake := &fakeStore{
-		createIssueFn: func(context.Context, string, string, string, string) (issueDTO, error) {
+		createIssueFn: func(context.Context, string, string, string, string, issueCreateOptions) (issueDTO, error) {
 			return issueDTO{}, fmt.Errorf("%w: repository", errForbidden)
 		},
 	}
@@ -696,6 +720,53 @@ func TestCloseIssue(t *testing.T) {
 	rec := requestWith(t, mux, http.MethodPost, "/api/v1/repos/"+testUUID+"/issues/"+testUUID+"/close", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestReopenIssue(t *testing.T) {
+	var gotUser string
+	fake := &fakeStore{
+		reopenIssueFn: func(_ context.Context, issueID, userID string) (issueDTO, error) {
+			gotUser = userID
+			return issueDTO{ID: issueID, State: "open"}, nil
+		},
+	}
+	mux := http.NewServeMux()
+	register(mux, fake, staticUser("user-1"))
+
+	rec := requestWith(t, mux, http.MethodPost, "/api/v1/repos/"+testUUID+"/issues/"+testUUID+"/reopen", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if gotUser != "user-1" {
+		t.Fatalf("caller = %q, want user-1", gotUser)
+	}
+	var body issueDTO
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.State != "open" {
+		t.Fatalf("state = %q, want open", body.State)
+	}
+}
+
+func TestReopenIssueInvalidID(t *testing.T) {
+	called := false
+	fake := &fakeStore{
+		reopenIssueFn: func(context.Context, string, string) (issueDTO, error) {
+			called = true
+			return issueDTO{}, nil
+		},
+	}
+	mux := http.NewServeMux()
+	register(mux, fake, staticUser("user-1"))
+
+	rec := requestWith(t, mux, http.MethodPost, "/api/v1/repos/"+testUUID+"/issues/not-a-uuid/reopen", "")
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422", rec.Code)
+	}
+	if called {
+		t.Fatal("store should not be called for an invalid issue ID")
 	}
 }
 
@@ -958,5 +1029,85 @@ func TestValidUUID(t *testing.T) {
 	}
 	if validUUID("not-a-uuid") || validUUID("") {
 		t.Fatal("expected invalid UUID")
+	}
+}
+
+func TestAnonymousPublicIssueReadsAndConcealedPrivateReads(t *testing.T) {
+	st, seed := newIssueTestStore(t)
+	ctx := context.Background()
+
+	publicRepo := "00000000-0000-4000-8000-000000000040"
+	now := storedTime(time.Now().UTC())
+	if _, err := st.db.Exec(`
+		INSERT INTO repositories (id, project_id, owner_id, slug, name, visibility, created_at)
+		VALUES (?, ?, ?, ?, ?, 'public', ?)`,
+		publicRepo, seed.projectID, "repo-owner-1", "public-repo", "Public Repo", now); err != nil {
+		t.Fatalf("seed public repository: %v", err)
+	}
+
+	privateIssue, err := st.createIssue(ctx, seed.repository, "repo-owner-1", "Private issue", "Private body", issueCreateOptions{})
+	if err != nil {
+		t.Fatalf("create private issue: %v", err)
+	}
+	publicIssue, err := st.createIssue(ctx, publicRepo, "repo-owner-1", "Public issue", "Public body", issueCreateOptions{})
+	if err != nil {
+		t.Fatalf("create public issue: %v", err)
+	}
+	if _, err := st.createLabel(ctx, publicRepo, "repo-owner-1", "bug", "#f00", ""); err != nil && !errors.Is(err, errConflict) {
+		t.Fatalf("create public label: %v", err)
+	}
+
+	mux := http.NewServeMux()
+	register(mux, st, func(r *http.Request) (string, error) {
+		id := r.Header.Get("X-Test-User")
+		if id == "" {
+			return "", errors.New("no session")
+		}
+		return id, nil
+	})
+	read := func(target, userID string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, target, strings.NewReader(""))
+		if userID != "" {
+			req.Header.Set("X-Test-User", userID)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	publicPaths := []string{
+		"/api/v1/repos/" + publicRepo + "/issues",
+		"/api/v1/repos/" + publicRepo + "/issues/" + publicIssue.ID,
+		"/api/v1/repos/" + publicRepo + "/labels",
+		"/api/v1/repos/" + publicRepo + "/milestones",
+	}
+	privatePaths := []string{
+		"/api/v1/repos/" + seed.repository + "/issues",
+		"/api/v1/repos/" + seed.repository + "/issues/" + privateIssue.ID,
+		"/api/v1/repos/" + seed.repository + "/labels",
+		"/api/v1/repos/" + seed.repository + "/milestones",
+	}
+
+	for _, target := range publicPaths {
+		if rec := read(target, ""); rec.Code != http.StatusOK {
+			t.Fatalf("anonymous public %s = %d: %s", target, rec.Code, rec.Body.String())
+		}
+		if rec := read(target, "outsider"); rec.Code != http.StatusOK {
+			t.Fatalf("authenticated public %s = %d: %s", target, rec.Code, rec.Body.String())
+		}
+	}
+	for _, target := range privatePaths {
+		if rec := read(target, ""); rec.Code != http.StatusNotFound {
+			t.Fatalf("anonymous private %s = %d, want 404", target, rec.Code)
+		}
+		// Authenticated non-members stay forbidden; only anonymous callers get
+		// the concealing 404.
+		if rec := read(target, "outsider"); rec.Code != http.StatusForbidden {
+			t.Fatalf("outsider private %s = %d, want 403", target, rec.Code)
+		}
+		if rec := read(target, "repo-owner-1"); rec.Code != http.StatusOK {
+			t.Fatalf("authenticated private %s = %d: %s", target, rec.Code, rec.Body.String())
+		}
 	}
 }

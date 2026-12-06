@@ -66,6 +66,17 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	switch r.URL.Path {
+	case DeviceAuthorizationPath:
+		s.ServeDeviceAuthorization(w, r)
+		return
+	case DeviceTokenPath:
+		s.ServeDeviceToken(w, r)
+		return
+	case DeviceRevocationPath:
+		s.ServeDeviceRevocation(w, r)
+		return
+	}
 
 	message, err := readGRPCMessage(r)
 	if err != nil {

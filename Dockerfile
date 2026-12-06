@@ -85,13 +85,16 @@ COPY --from=web-build /src/apps/web/build /opt/sourcelab/web
 COPY --from=lore-bin /out/lore /usr/local/bin/lore
 COPY --from=lore-bin /out/loreserver /usr/local/bin/loreserver
 
-# SQLite, Lore stores, and CLI repository data live under /data so one volume
-# persists both. The container defaults serve the UI and native Lore ports on
-# localhost; SourceLab always configures Lore authentication. Override the
-# public URLs and/or port mappings for a different hostname or exposure.
+# SQLite, Lore stores, CLI repository data, and generated TLS material live
+# under /data so one volume persists them. The container advertises lores:// by
+# default, so a persistent CA and leaf are generated under /data/lore/tls and
+# reused across restarts. Supply SOURCELAB_LORE_TLS_CERT_FILE and
+# SOURCELAB_LORE_TLS_KEY_FILE (mounted into the container) to use an operator
+# certificate instead. SourceLab always configures Lore authentication.
+# Override the public URLs and port mappings for a different hostname.
 ENV SOURCELAB_GO_ADDR=0.0.0.0:8080 \
     SOURCELAB_PUBLIC_URL=http://localhost:8080 \
-    SOURCELAB_LORE_PUBLIC_URL=lore://localhost:41337 \
+    SOURCELAB_LORE_PUBLIC_URL=lores://localhost:41337 \
     SOURCELAB_LORE_BIN=/usr/local/bin/lore \
     SOURCELAB_LORE_SERVER_BINARY=/usr/local/bin/loreserver \
     SOURCELAB_DATABASE_URL="sqlite:///data/sourcelab.db?mode=rwc" \
@@ -101,14 +104,19 @@ ENV SOURCELAB_GO_ADDR=0.0.0.0:8080 \
     SOURCELAB_LORE_BIND_HOST=0.0.0.0 \
     SOURCELAB_LORE_PORT=41337 \
     SOURCELAB_LORE_HEALTH_PORT=41339 \
+    SOURCELAB_LORE_TLS_DIR=/data/lore/tls \
+    SOURCELAB_LORE_TLS_GENERATE=true \
+    SOURCELAB_LORE_TLS_INSECURE=false \
     SOURCELAB_WEB_DIR=/opt/sourcelab/web
 
 RUN mkdir -p /data/repos /data/lore
 VOLUME ["/data"]
 
 EXPOSE 8080
-# Native Lore clients use 41337 for gRPC (TCP) and QUIC (UDP). SourceLab
-# configures the supervised server's authentication automatically.
+# Native Lore clients use 41337 for gRPC (TCP) and QUIC (UDP); publish both.
+# 41339 is the unauthenticated Lore health endpoint and should stay on host
+# loopback. SourceLab configures the supervised server's authentication
+# automatically.
 EXPOSE 41337/tcp 41337/udp 41339/tcp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=5 \
     CMD curl -fsS http://127.0.0.1:8080/health || exit 1

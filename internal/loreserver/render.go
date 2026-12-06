@@ -74,12 +74,16 @@ func renderConfig(cfg Config) string {
 	fmt.Fprintf(&b, "enabled = true\n")
 	fmt.Fprintf(&b, "host = %s\n", tomlString(cfg.BindHost))
 	fmt.Fprintf(&b, "port = %d\n", cfg.PublicPort)
-	fmt.Fprintf(&b, "verify_client_certs = false\n\n")
+	fmt.Fprintf(&b, "verify_client_certs = false\n")
+	renderTransportCertificate(&b, "server.quic", cfg.TLS)
+	fmt.Fprintf(&b, "\n")
 
 	fmt.Fprintf(&b, "[server.grpc]\n")
 	fmt.Fprintf(&b, "enabled = true\n")
 	fmt.Fprintf(&b, "host = %s\n", tomlString(cfg.BindHost))
-	fmt.Fprintf(&b, "port = %d\n\n", cfg.PublicPort)
+	fmt.Fprintf(&b, "port = %d\n", cfg.PublicPort)
+	renderTransportCertificate(&b, "server.grpc", cfg.TLS)
+	fmt.Fprintf(&b, "\n")
 
 	fmt.Fprintf(&b, "[server.http]\n")
 	fmt.Fprintf(&b, "enabled = true\n")
@@ -109,12 +113,36 @@ func renderConfig(cfg Config) string {
 	fmt.Fprintf(&b, "format = \"json\"\n")
 	fmt.Fprintf(&b, "output = \"stdout\"\n\n")
 
+	if cfg.OTLP.Configured() {
+		// Upstream requires endpoint, queue_size, and timeout together in
+		// [telemetry.exporter]; a partial table is rejected at startup.
+		fmt.Fprintf(&b, "[telemetry.exporter]\n")
+		fmt.Fprintf(&b, "endpoint = %s\n", tomlString(cfg.OTLP.Endpoint))
+		fmt.Fprintf(&b, "queue_size = %d\n", cfg.OTLP.QueueSize)
+		fmt.Fprintf(&b, "timeout = %d\n\n", int64(cfg.OTLP.Timeout/time.Millisecond))
+	}
+
 	fmt.Fprintf(&b, "[notification]\nmode = \"local\"\n\n")
 
 	if cfg.Auth.Configured() {
 		renderAuth(&b, cfg.Auth)
 	}
 	return b.String()
+}
+
+// renderTransportCertificate emits a Lore certificate table for one transport.
+// SourceLab never requests client certificates; cert_chain is written only when
+// the operator supplied one.
+func renderTransportCertificate(b *strings.Builder, table string, tlsCfg TLSConfig) {
+	if !tlsCfg.Enabled || tlsCfg.CertFile == "" || tlsCfg.KeyFile == "" {
+		return
+	}
+	fmt.Fprintf(b, "\n[%s.certificate]\n", table)
+	fmt.Fprintf(b, "cert_file = %s\n", tomlString(tlsCfg.CertFile))
+	fmt.Fprintf(b, "pkey_file = %s\n", tomlString(tlsCfg.KeyFile))
+	if tlsCfg.ChainFile != "" {
+		fmt.Fprintf(b, "cert_chain = %s\n", tomlString(tlsCfg.ChainFile))
+	}
 }
 
 func renderAuth(b *strings.Builder, auth AuthConfig) {

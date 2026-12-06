@@ -1,6 +1,5 @@
 <script lang="ts">
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
-import { goto } from '$app/navigation';
 import { page } from '$app/state';
 
 import {
@@ -8,7 +7,7 @@ import {
   createIssueComment,
   getRepositoryIssue,
   listIssueComments,
-  updateRepositoryIssue,
+  reopenRepositoryIssue,
   type Issue,
   type IssueComment,
 } from '$lib/api/issues';
@@ -16,6 +15,9 @@ import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import MarkdownView from '$lib/components/MarkdownView.svelte';
+// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
+import RepositoryNav from '$lib/components/RepositoryNav.svelte';
+import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
 initialiseAuth();
 
@@ -38,6 +40,9 @@ let actionError = $state<string | null>(null);
 
 const isClosed = $derived(issue?.state === 'closed');
 const issuesHref = $derived(`/${username}/${reponame}/issues`);
+const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
+const canAdmin = $derived(repository?.owner === authState.user?.username);
+const isAuthenticated = $derived(authState.isAuthenticated);
 
 const formatDate = (value: string): string => {
   const date = new Date(value);
@@ -45,13 +50,7 @@ const formatDate = (value: string): string => {
 };
 
 $effect(() => {
-  if (authState.status === 'anonymous') {
-    void goto('/sign-in', { replaceState: true });
-  }
-});
-
-$effect(() => {
-  if (!authState.isAuthenticated || !username || !reponame || !issueId) {
+  if (authState.status === 'loading' || !username || !reponame || !issueId) {
     return;
   }
   void load();
@@ -83,7 +82,7 @@ const load = async (): Promise<void> => {
 };
 
 const submitComment = async (): Promise<void> => {
-  if (!issue || commentSubmitting) return;
+  if (!isAuthenticated || !issue || commentSubmitting) return;
   const body = commentBody.trim();
   if (body.length === 0) {
     commentError = 'A comment cannot be empty.';
@@ -104,20 +103,22 @@ const submitComment = async (): Promise<void> => {
 };
 
 const toggleState = async (): Promise<void> => {
-  if (!repository || !issue || actionBusy) return;
+  if (!isAuthenticated || !repository || !issue || actionBusy) return;
+  const previous = issue;
   actionBusy = true;
   actionError = null;
+  // Reflect the intended state immediately; restore the server state on failure.
+  issue =
+    issue.state === 'open'
+      ? { ...issue, state: 'closed', closed_at: new Date().toISOString() }
+      : { ...issue, state: 'open', closed_at: null };
   try {
-    if (issue.state === 'open') {
-      issue = await closeRepositoryIssue(repository.id, issue.id);
-    } else {
-      issue = await updateRepositoryIssue(repository.id, issue.id, {
-        title: issue.title,
-        body: issue.body,
-        state: 'open',
-      });
-    }
+    issue =
+      previous.state === 'open'
+        ? await closeRepositoryIssue(repository.id, previous.id)
+        : await reopenRepositoryIssue(repository.id, previous.id);
   } catch (cause: unknown) {
+    issue = previous;
     actionError =
       cause instanceof Error ? cause.message : 'Failed to update issue';
   } finally {
@@ -140,13 +141,13 @@ const toggleState = async (): Promise<void> => {
   </div>
 {:else if issue && repository}
   <div class="issue-page">
-    <nav class="issue-breadcrumbs" aria-label="Repository">
-      <span>{username}</span>
-      <span aria-hidden="true">/</span>
-      <a href="/{username}/{reponame}">{reponame}</a>
-      <span aria-hidden="true">/</span>
-      <a href={issuesHref}>Issues</a>
-    </nav>
+    <RepositoryNav
+      owner={repository.owner}
+      repo={repository.slug}
+      active={activeSection}
+      issuesEnabled={repository.issues_enabled}
+      canAdmin={canAdmin}
+    />
 
     <article class="issue-detail" aria-labelledby="issue-title">
       <header class="issue-detail__header">
@@ -163,18 +164,22 @@ const toggleState = async (): Promise<void> => {
           </p>
         </div>
         <div class="issue-detail__actions">
-          <button
-            type="button"
-            class="button"
-            disabled={actionBusy}
-            onclick={() => void toggleState()}
-          >
-            {actionBusy
-              ? 'Updating…'
-              : isClosed
-                ? 'Reopen issue'
-                : 'Close issue'}
-          </button>
+          {#if isAuthenticated}
+            <button
+              type="button"
+              class="button"
+              disabled={actionBusy}
+              onclick={() => void toggleState()}
+            >
+              {actionBusy
+                ? 'Updating…'
+                : isClosed
+                  ? 'Reopen issue'
+                  : 'Close issue'}
+            </button>
+          {:else}
+            <a class="button" href="/sign-in">Sign in to update this issue</a>
+          {/if}
           <a class="button" href={issuesHref}>Back to issues</a>
         </div>
       </header>
@@ -212,34 +217,40 @@ const toggleState = async (): Promise<void> => {
         </ol>
       {/if}
 
-      <form
-        class="comment-form"
-        onsubmit={(event) => {
-          event.preventDefault();
-          void submitComment();
-        }}
-      >
-        <label class="field">
-          <span>Add a comment</span>
-          <textarea
-            bind:value={commentBody}
-            rows="4"
-            placeholder="Leave a comment"
-          ></textarea>
-        </label>
-        {#if commentError}
-          <p class="message message--error" role="alert">{commentError}</p>
-        {/if}
-        <div class="actions">
-          <button
-            type="submit"
-            class="button button--primary"
-            disabled={commentSubmitting || commentBody.trim().length === 0}
-          >
-            {commentSubmitting ? 'Commenting…' : 'Comment'}
-          </button>
-        </div>
-      </form>
+      {#if isAuthenticated}
+        <form
+          class="comment-form"
+          onsubmit={(event) => {
+            event.preventDefault();
+            void submitComment();
+          }}
+        >
+          <label class="field">
+            <span>Add a comment</span>
+            <textarea
+              bind:value={commentBody}
+              rows="4"
+              placeholder="Leave a comment"
+            ></textarea>
+          </label>
+          {#if commentError}
+            <p class="message message--error" role="alert">{commentError}</p>
+          {/if}
+          <div class="actions">
+            <button
+              type="submit"
+              class="button button--primary"
+              disabled={commentSubmitting || commentBody.trim().length === 0}
+            >
+              {commentSubmitting ? 'Commenting…' : 'Comment'}
+            </button>
+          </div>
+        </form>
+      {:else}
+        <p class="comment-signin">
+          <a href="/sign-in">Sign in</a> to join the conversation.
+        </p>
+      {/if}
     </section>
   </div>
 {/if}
@@ -250,8 +261,6 @@ const toggleState = async (): Promise<void> => {
   .issue-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .issue-status--error a { color: var(--color-signal-1); }
   .issue-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-8) auto var(--space-16); }
-  .issue-breadcrumbs { display: flex; gap: var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .issue-breadcrumbs a { color: var(--color-signal-1); text-decoration: none; }
   .issue-detail { margin-top: var(--space-4); overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .issue-detail__header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; padding: var(--space-5); border-bottom: 1px solid var(--color-line-1); background: var(--color-surface-1); }
   .issue-detail__header h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
@@ -271,6 +280,8 @@ const toggleState = async (): Promise<void> => {
   .comment__meta { margin: 0 0 var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .comment__body { margin: 0; color: var(--color-ink-1); font: var(--type-body) var(--font-ui); line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; }
   .comment-form { display: grid; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .comment-signin { margin: 0; padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .comment-signin a { color: var(--color-signal-1); font-weight: 600; }
   .field { display: grid; gap: var(--space-2); color: var(--color-ink-2); font: 500 var(--type-caption) var(--font-ui); }
   .field textarea { min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); resize: vertical; }
   .field textarea:focus-visible, .button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }

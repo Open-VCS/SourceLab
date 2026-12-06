@@ -775,20 +775,13 @@ func (s *Server) getRepositoryByPath(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seen[candidate.ID] = true
-		if !candidate.isUserVisible() {
-			continue
-		}
-		if candidate.isPublic() {
-			writeJSON(w, http.StatusOK, s.repositoryResponseFor(candidate, owner))
-			return
-		}
-		allowed, err := s.canView(r.Context(), candidate, callerID)
+		readable, err := s.repositoryReadableBy(r.Context(), candidate, callerID)
 		if err != nil {
 			api := normalizeError(err)
 			fail(w, r, api.status, api.message)
 			return
 		}
-		if allowed {
+		if readable {
 			writeJSON(w, http.StatusOK, s.repositoryResponseFor(candidate, owner))
 			return
 		}
