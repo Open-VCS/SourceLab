@@ -140,6 +140,12 @@ const submitIssue = async (): Promise<void> => {
       <a href="/{username}/{reponame}">{reponame}</a>
     </nav>
 
+    <nav class="repo-tabs" aria-label="Repository navigation">
+      <a class="repo-tab" href="/{username}/{reponame}"><Icon name="file-text" /> Code</a>
+      <a class="repo-tab repo-tab--active" aria-current="page" href="/{username}/{reponame}/issues"><Icon name="file-text" /> Issues</a>
+      <a class="repo-tab" href="/{username}/{reponame}/commits"><Icon name="arrow-right" /> Commits</a>
+    </nav>
+
     <header class="issues-header">
       <h1><Icon name="file-text" /> Issues</h1>
       <p class="issues-subtitle">
@@ -278,6 +284,10 @@ const submitIssue = async (): Promise<void> => {
   .issues-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-8) auto var(--space-16); }
   .issues-breadcrumbs { display: flex; gap: var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .issues-breadcrumbs a { color: var(--color-signal-1); text-decoration: none; }
+  .repo-tabs { display: flex; gap: var(--space-1); overflow-x: auto; padding: var(--space-4) 0; border-bottom: 1px solid var(--color-line-1); }
+  .repo-tab { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-2); min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); color: var(--color-ink-2); font: 500 var(--type-body) var(--font-ui); text-decoration: none; }
+  .repo-tab:hover, .repo-tab--active { color: var(--color-signal-1); background: var(--color-surface-selected); }
+  .repo-tab:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
   .issues-header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
   .issues-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .issues-subtitle { margin: 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }

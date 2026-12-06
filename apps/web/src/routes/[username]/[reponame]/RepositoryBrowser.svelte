@@ -176,7 +176,10 @@ onMount(() => {
     <div class="latest-commit">
       <span class="latest-commit__label">Latest commit</span>
       <span class="latest-commit__summary">{latestCommit.summary}</span>
-      <span class="latest-commit__hash">{latestCommit.revision.slice(0, 8)}</span>
+      <a
+        class="latest-commit__hash"
+        href={`${commitsHref}?revision=${encodeURIComponent(latestCommit.revision)}`}
+      >{latestCommit.revision.slice(0, 8)}</a>
     </div>
   {/if}
 
@@ -251,7 +254,8 @@ onMount(() => {
   :global(.latest-commit) { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
   :global(.latest-commit__label) { flex: 0 0 auto; color: var(--color-ink-3); }
   :global(.latest-commit__summary) { overflow: hidden; color: var(--color-ink-1); font: var(--type-meta) var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
-  :global(.latest-commit__hash) { flex: 0 0 auto; color: var(--color-signal-1); font: var(--type-caption) var(--font-mono); }
+  :global(.latest-commit__hash) { flex: 0 0 auto; color: var(--color-signal-1); font: var(--type-caption) var(--font-mono); text-decoration: none; }
+  :global(.latest-commit__hash:hover) { text-decoration: underline; text-underline-offset: var(--space-1); }
   :global(.file-list), :global(.file-content), :global(.file-status), :global(.file-empty) { background: var(--color-surface-2); }
   :global(.file-row) { display: grid; grid-template-columns: 24px minmax(120px, 1fr); gap: var(--space-3); align-items: center; min-height: 40px; width: 100%; padding: var(--space-2) var(--space-4); border: 0; border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-1); background: transparent; font: var(--type-meta) var(--font-ui); text-align: left; cursor: pointer; }
   :global(.file-row:hover) { background: var(--color-surface-1); }
