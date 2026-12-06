@@ -43,6 +43,7 @@ let latestCommit = $state<HistoryEntry | null>(null);
 let historyTotal = $state(0);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let readme = $state<string | null>(null);
+let fileSelected = $state(false);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let contentWarning = $state<string | null>(null);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
@@ -199,9 +200,10 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
             commitCount={commitCount}
             commitsHref={`/${username}/${reponame}/commits`}
             latestCommit={latestCommit}
+            onFileSelection={(selected) => fileSelected = selected}
           />
 
-          {#if readme}
+          {#if readme && !fileSelected}
             <section class="readme" aria-labelledby="readme-heading">
               <h2 id="readme-heading"><Icon name="file-text" /> README</h2>
               <div class="readme__content"><pre>{readme}</pre></div>
