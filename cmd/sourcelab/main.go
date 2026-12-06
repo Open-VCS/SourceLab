@@ -5,6 +5,9 @@
 //	sourcelab serve        Start the HTTP server (default)
 //	sourcelab migrate      Apply database migrations
 //	sourcelab healthcheck  Probe a running server's /health endpoint
+//	sourcelab backup       Archive the database and repository storage
+//	sourcelab restore      Verify and restore an archive
+//	sourcelab verify       Verify an archive without restoring it
 package main
 
 import (
@@ -268,7 +271,7 @@ func main() {
 	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		switch {
 		case errors.Is(err, errUsage):
-			fmt.Fprintln(os.Stderr, "Usage: sourcelab <serve|migrate|healthcheck>")
+			fmt.Fprintln(os.Stderr, "Usage: sourcelab <serve|migrate|healthcheck|backup|restore|verify>")
 			os.Exit(1)
 		case errors.Is(err, errUnhealthy):
 			os.Exit(1)
@@ -294,6 +297,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return cmdMigrate(ctx, cfg)
 	case "healthcheck":
 		return cmdHealthcheck(ctx, cfg, stdout, stderr)
+	case "backup":
+		return cmdBackup(ctx, cfg, args[1:], stdout, stderr)
+	case "restore":
+		return cmdRestore(ctx, cfg, args[1:], stdout, stderr)
+	case "verify":
+		return cmdVerify(ctx, args[1:], stdout)
 	default:
 		return fmt.Errorf("%w: unknown command %q", errUsage, command)
 	}

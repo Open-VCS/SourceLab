@@ -188,6 +188,33 @@ A release may claim MariaDB support only after the same suite has passed against
 
 PostgreSQL remains the recommended and first supported backend for multiple SourceLab replicas.
 
+## Backup and restore
+
+Stop SourceLab before taking a production backup so repository writes are
+quiescent, then archive the database and both storage roots in one verified
+file:
+
+```bash
+sourcelab backup /backups/sourcelab-$(date +%Y%m%dT%H%M%SZ).tar.gz
+sourcelab verify /backups/sourcelab-20261206T000000Z.tar.gz
+```
+
+The archive records the SourceLab and pinned Lore versions, the database
+backend, every archived path, and SHA-256 checksums. PostgreSQL backups require
+`pg_dump`; MySQL/MariaDB backups require `mysqldump` or `mariadb-dump`. SQLite
+uses a built-in `VACUUM INTO` snapshot.
+
+Restore is destructive and requires `--confirm`:
+
+```bash
+sourcelab restore /backups/sourcelab-20261206T000000Z.tar.gz --confirm
+```
+
+The archive never contains the Lore signing key, database credentials, or
+environment secrets. Back up `SOURCELAB_LORE_SIGNING_KEY_FILE` separately.
+See `Docs/BACKUP_RESTORE.md` for the complete procedure, overwrite semantics,
+and backend-specific requirements.
+
 ## Lore native ports
 
 The supervised `loreserver` publishes its native gRPC (TCP) and QUIC (UDP) ports. Defaults:

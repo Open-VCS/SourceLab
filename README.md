@@ -20,6 +20,7 @@ Open `http://localhost:8080`. Point `SOURCELAB_LORE_BIN` and `SOURCELAB_LORE_SER
 - Lore runs as a supervised child process. Native clients clone and push to the published Lore endpoint, and SourceLab authorizes them against its own users and repository permissions.
 - The Lore signing key is created once at `SOURCELAB_LORE_SIGNING_KEY_FILE` (default `.data/lore-signing-key.pem`) and reused across restarts. Keep it with the database volume; if it is lost, run `lore auth clear` on clients and log in again.
 - Set `SOURCELAB_PUBLIC_URL` and `SOURCELAB_LORE_PUBLIC_URL` so the API advertises reachable clone URLs.
+- Back up application metadata and repository storage with `sourcelab backup <archive>`; `sourcelab verify` checks an archive, and `sourcelab restore <archive> --confirm` restores it. See `Docs/BACKUP_RESTORE.md` for consistency, backend tools, and restore safety.
 
 ## Verify
 
