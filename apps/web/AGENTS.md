@@ -10,7 +10,8 @@ mutations.
 
 - `src/routes/+layout.svelte` — shared header/footer shell, skip link, and CSS.
 - `src/routes/+page.svelte` — public landing page.
-- `src/routes/explore/+page.svelte` — repository-discovery placeholder.
+- `src/routes/explore/+page.svelte` — authenticated repository directory
+  backed by `/api/v1/user/repos` with client-side filtering.
 - `src/routes/sign-in/+page.svelte`, `register/+page.svelte` — auth forms.
 - `src/routes/sourcelab/sourcelab/+page.svelte` — repository destination.
 
@@ -27,6 +28,8 @@ mutations.
 
 ## REPOSITORIES AND COMPONENTS
 
+- `src/lib/dashboard/` owns dashboard-only live-data formatting and
+  repository lookup helpers; do not add fixture data there.
 - `src/lib/repositories/` owns readonly models and pure search/filter/sort
   helpers; centralized showcase fixtures stay separate from production data.
 - `src/lib/components/` contains shared chrome and icon primitives. Keep
