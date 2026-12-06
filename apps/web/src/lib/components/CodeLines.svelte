@@ -1,4 +1,14 @@
 <script lang="ts">
+  import { maxVisibleSourceLines } from '$lib/repositories/source-lines';
+
+  let codeView: HTMLDivElement;
+
+  export const scrollToLine = (line: number, focus: boolean): void => {
+    const row = codeView?.querySelector<HTMLElement>(`[id="L${line}"]`);
+    row?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    if (focus) row?.querySelector('button')?.focus({ preventScroll: true });
+  };
+
   type Props = { lines: readonly string[]; language: string; wrap: boolean; selected: { start: number; end: number } | null; onSelect: (line: number, event: MouseEvent) => void };
   let { lines, language, wrap, selected, onSelect }: Props = $props();
 
@@ -18,10 +28,10 @@
   };
 </script>
 
-<div class="code-view" class:code-view--wrap={wrap} data-language={language}>
-  {#each lines.slice(0, 20000) as line, index}
-    <div class="code-line" class:code-line--selected={selected !== null && index + 1 >= selected.start && index + 1 <= selected.end}>
-      <button type="button" class="line-number" aria-label={`Select line ${index + 1}`} onclick={(event) => onSelect(index + 1, event)}>{index + 1}</button><code>{@html highlight(line || ' ')}</code>
+<div bind:this={codeView} class="code-view" class:code-view--wrap={wrap} data-language={language}>
+  {#each lines.slice(0, maxVisibleSourceLines) as line, index}
+    <div id={`L${index + 1}`} class="code-line" class:code-line--selected={selected !== null && index + 1 >= selected.start && index + 1 <= selected.end}>
+      <button type="button" class="line-number" aria-label={`Select line ${index + 1}`} aria-pressed={selected !== null && index + 1 >= selected.start && index + 1 <= selected.end} onclick={(event) => onSelect(index + 1, event)}>{index + 1}</button><code>{@html highlight(line || ' ')}</code>
     </div>
   {/each}
 </div>
