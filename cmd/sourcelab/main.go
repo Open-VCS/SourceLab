@@ -416,6 +416,15 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
+	// Install the generated transport CA for in-process CLI subprocesses as
+	// soon as the supervisor prepares it. Waiting until Start returns leaves a
+	// window where /ready (or an early API request) can provision a repository
+	// against a lores:// listener before the CA is trusted.
+	loreConfig.OnTransportTLS = func(rootCAFile string, generated bool) {
+		if generated {
+			lore.TrustCA(rootCAFile)
+		}
+	}
 	supervisor, err := loreserver.New(loreConfig)
 	if err != nil {
 		return err
@@ -460,12 +469,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		}
 		return err
 	}
-	// In-process lore CLI calls use lores:// when TLS is active. Trust the
-	// generated CA only inside those child processes; an operator-supplied
-	// certificate relies on the system trust store.
-	if ca := supervisor.GeneratedTLSRootCA(); ca != "" {
-		lore.TrustCA(ca)
-	}
+	// In-process lore CLI calls use lores:// when TLS is active. The generated
+	// CA was scoped to child processes by OnTransportTLS during Start; an
+	// operator-supplied certificate relies on the system trust store.
 	transport := "plaintext"
 	if supervisor.TLSEnabled() {
 		transport = "tls"
