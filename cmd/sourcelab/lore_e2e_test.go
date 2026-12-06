@@ -251,9 +251,7 @@ func TestOfficialLoreTLSDiscoveryPATClonePushAndScope(t *testing.T) {
 	if pushErr == nil {
 		t.Fatalf("read-only token unexpectedly pushed:\n%s", output)
 	}
-	lower := strings.ToLower(output)
-	if !strings.Contains(lower, "permission") && !strings.Contains(lower, "denied") &&
-		!strings.Contains(lower, "not allowed") && !strings.Contains(lower, "authorization") {
+	if !loreAuthorizationDenied(output) {
 		t.Fatalf("read-only push failed without an authorization denial:\n%s", output)
 	}
 	t.Logf("read-only push denied:\n%s", output)
@@ -278,6 +276,39 @@ func TestOfficialLoreTLSDiscoveryPATClonePushAndScope(t *testing.T) {
 		t.Fatalf("clone succeeded without the generated CA; certificate verification is disabled:\n%s", untrustedOutput)
 	}
 	t.Logf("clone without the generated CA refused:\n%s", untrustedOutput)
+}
+
+// loreAuthorizationDenied reports whether the CLI output describes an
+// authorization denial. Lore's wording varies between builds and environments:
+// one build reports "permission denied" while another reports "Not authorized
+// to access repository", so match the known denial phrasings case-insensitively
+// instead of a single string. Benign warnings (for example, secure storage
+// reporting PermissionDenied) are skipped so an unrelated push failure cannot
+// satisfy the check, and the phrases stay authorization-specific.
+func loreAuthorizationDenied(output string) bool {
+	phrases := []string{
+		"not authorized",
+		"permission",
+		"denied",
+		"not allowed",
+		"authorization",
+		"forbidden",
+		"insufficient scope",
+		"401 unauthorized",
+	}
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(strings.ToLower(line), "[warn]") {
+			continue
+		}
+		lower := strings.ToLower(line)
+		for _, phrase := range phrases {
+			if strings.Contains(lower, phrase) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // e2eWaitReady waits for readiness while surfacing an early serve failure and
