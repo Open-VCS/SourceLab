@@ -1,6 +1,5 @@
 <script lang="ts">
 // biome-ignore-all lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
-import { goto } from '$app/navigation';
 import { page } from '$app/state';
 
 import {
@@ -46,6 +45,7 @@ const issueQueryState = $derived(
 const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
 const issuesEnabled = $derived(repository?.issues_enabled ?? true);
 const canAdmin = $derived(repository?.owner === authState.user?.username);
+const isAuthenticated = $derived(authState.isAuthenticated);
 const openIssuesCount = $derived(stateFilter === 'open' ? total : undefined);
 
 const issueHref = (issue: Issue): string =>
@@ -57,13 +57,7 @@ const formatDate = (value: string): string => {
 };
 
 $effect(() => {
-  if (authState.status === 'anonymous') {
-    void goto('/sign-in', { replaceState: true });
-  }
-});
-
-$effect(() => {
-  if (!authState.isAuthenticated || !username || !reponame) return;
+  if (authState.status === 'loading' || !username || !reponame) return;
   const filter = issueQueryState;
   void load(filter);
 });
@@ -100,7 +94,7 @@ const selectFilter = (filter: StateFilter): void => {
 };
 
 const submitIssue = async (): Promise<void> => {
-  if (!repository || submitting) return;
+  if (!isAuthenticated || !repository || submitting) return;
   const title = formTitle.trim();
   if (title.length === 0) {
     formError = 'A title is required.';
@@ -170,49 +164,62 @@ const submitIssue = async (): Promise<void> => {
         </p>
       </section>
     {:else}
-      <section class="issue-compose" aria-labelledby="compose-heading">
-        <h2 id="compose-heading">New issue</h2>
-        <form
-          class="issue-form"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void submitIssue();
-          }}
+      {#if isAuthenticated}
+        <section class="issue-compose" aria-labelledby="compose-heading">
+          <h2 id="compose-heading">New issue</h2>
+          <form
+            class="issue-form"
+            onsubmit={(event) => {
+              event.preventDefault();
+              void submitIssue();
+            }}
+          >
+            <label class="field">
+              <span>Title</span>
+              <input
+                type="text"
+                bind:value={formTitle}
+                maxlength="255"
+                required
+                placeholder="Summarise the problem"
+              />
+            </label>
+            <label class="field">
+              <span>Description</span>
+              <textarea
+                bind:value={formBody}
+                rows="5"
+                placeholder="Add context, steps to reproduce, or expected behaviour"
+              ></textarea>
+            </label>
+            {#if formError}
+              <p class="message message--error" role="alert">{formError}</p>
+            {:else if formMessage}
+              <p class="message message--ok" role="status">{formMessage}</p>
+            {/if}
+            <div class="actions">
+              <button
+                type="submit"
+                class="button button--primary"
+                disabled={submitting || formTitle.trim().length === 0}
+              >
+                {submitting ? 'Creating…' : 'Create issue'}
+              </button>
+            </div>
+          </form>
+        </section>
+      {:else}
+        <section
+          class="issue-compose issue-compose--anonymous"
+          aria-labelledby="compose-heading"
         >
-          <label class="field">
-            <span>Title</span>
-            <input
-              type="text"
-              bind:value={formTitle}
-              maxlength="255"
-              required
-              placeholder="Summarise the problem"
-            />
-          </label>
-          <label class="field">
-            <span>Description</span>
-            <textarea
-              bind:value={formBody}
-              rows="5"
-              placeholder="Add context, steps to reproduce, or expected behaviour"
-            ></textarea>
-          </label>
-          {#if formError}
-            <p class="message message--error" role="alert">{formError}</p>
-          {:else if formMessage}
-            <p class="message message--ok" role="status">{formMessage}</p>
-          {/if}
-          <div class="actions">
-            <button
-              type="submit"
-              class="button button--primary"
-              disabled={submitting || formTitle.trim().length === 0}
-            >
-              {submitting ? 'Creating…' : 'Create issue'}
-            </button>
-          </div>
-        </form>
-      </section>
+          <h2 id="compose-heading">New issue</h2>
+          <p class="issue-signin">
+            Sign in to create an issue in this repository.
+            <a href="/sign-in">Sign in</a>
+          </p>
+        </section>
+      {/if}
 
       <section class="issue-list" aria-labelledby="list-heading">
         <div class="issue-list__header">
@@ -294,6 +301,9 @@ const submitIssue = async (): Promise<void> => {
   .issues-notice p { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .issue-compose, .issue-list { margin-top: var(--space-6); }
   .issue-compose h2, .issue-list h2 { margin: 0 0 var(--space-3); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
+  .issue-compose--anonymous { padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .issue-signin { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  .issue-signin a { color: var(--color-signal-1); font-weight: 600; }
   .issue-form { display: grid; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .field { display: grid; gap: var(--space-2); color: var(--color-ink-2); font: 500 var(--type-caption) var(--font-ui); }
   .field input, .field textarea { min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }

@@ -26,6 +26,11 @@ const repository = (provisioningState: string): Repository => ({
 const fetchRepositoryMock = vi.fn();
 const fetchHistoryMock = vi.fn();
 const goto = vi.fn();
+type AuthSnapshot = { status: string; isAuthenticated: boolean };
+let currentAuthState: AuthSnapshot = {
+  status: 'authenticated',
+  isAuthenticated: true,
+};
 
 afterEach(() => {
   cleanup();
@@ -37,7 +42,10 @@ afterEach(() => {
   vi.doUnmock('$lib/auth.svelte');
 });
 
-const loadPage = async () => {
+const loadPage = async (
+  auth: AuthSnapshot = { status: 'authenticated', isAuthenticated: true },
+) => {
+  currentAuthState = auth;
   vi.doMock('$app/navigation', () => ({ goto }));
   vi.doMock('$app/state', () => ({
     page: {
@@ -46,7 +54,14 @@ const loadPage = async () => {
     },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
-    authState: { status: 'authenticated', isAuthenticated: true },
+    authState: {
+      get status() {
+        return currentAuthState.status;
+      },
+      get isAuthenticated() {
+        return currentAuthState.isAuthenticated;
+      },
+    },
     initialiseAuth: vi.fn(),
   }));
   vi.doMock('$lib/api/repos', () => ({
@@ -61,6 +76,23 @@ const loadPage = async () => {
 };
 
 describe('commits page', () => {
+  it('loads commits for anonymous visitors without redirecting', async () => {
+    fetchRepositoryMock.mockResolvedValue(repository('active'));
+    fetchHistoryMock.mockResolvedValue({
+      entries: [{ revision: 'abcdef1234567890', summary: 'Public change' }],
+      has_more: false,
+      total: 1,
+    });
+
+    const view = await loadPage({
+      status: 'anonymous',
+      isAuthenticated: false,
+    });
+
+    expect(await view.findByText('Public change')).toBeTruthy();
+    expect(goto).not.toHaveBeenCalled();
+  });
+
   it('renders commit revisions and the total count', async () => {
     fetchRepositoryMock.mockResolvedValue(repository('active'));
     fetchHistoryMock.mockResolvedValue({

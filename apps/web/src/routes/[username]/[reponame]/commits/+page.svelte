@@ -1,5 +1,4 @@
 <script lang="ts">
-import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import { fetchHistory, type HistoryEntry } from '$lib/api/lore';
 import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
@@ -41,12 +40,7 @@ const isSelected = (revision: string): boolean =>
   (revision === selectedRevision || revision.startsWith(selectedRevision));
 
 $effect(() => {
-  if (authState.status === 'anonymous')
-    void goto('/sign-in', { replaceState: true });
-});
-
-$effect(() => {
-  if (!authState.isAuthenticated || !username || !reponame) return;
+  if (authState.status === 'loading' || !username || !reponame) return;
   loading = true;
   error = null;
   commits = [];

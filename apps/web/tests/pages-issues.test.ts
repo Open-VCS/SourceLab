@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const repositoryId = '550e8400-e29b-41d4-a716-446655440001';
@@ -64,6 +64,8 @@ const createCommentMock = vi.fn();
 const closeIssueMock = vi.fn();
 const updateIssueMock = vi.fn();
 let mocksInstalled = false;
+type AuthMode = 'authenticated' | 'anonymous';
+let authMode: AuthMode = 'authenticated';
 
 const installMocks = (): void => {
   if (mocksInstalled) return;
@@ -79,7 +81,17 @@ const installMocks = (): void => {
     },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
-    authState: { status: 'authenticated', isAuthenticated: true },
+    authState: {
+      get status() {
+        return authMode;
+      },
+      get isAuthenticated() {
+        return authMode === 'authenticated';
+      },
+      get user() {
+        return authMode === 'authenticated' ? { username: 'alice' } : null;
+      },
+    },
     initialiseAuth: vi.fn(),
   }));
   vi.doMock('$lib/api/repos', () => ({
@@ -97,8 +109,12 @@ const installMocks = (): void => {
   mocksInstalled = true;
 };
 
-const renderListPage = async (overrides: Partial<typeof repository> = {}) => {
+const renderListPage = async (
+  overrides: Partial<typeof repository> = {},
+  mode: AuthMode = 'authenticated',
+) => {
   installMocks();
+  authMode = mode;
   fetchRepositoryMock.mockResolvedValue({ ...repository, ...overrides });
   listIssuesMock.mockResolvedValue(page([openIssue]));
   const { default: IssuesPage } = await import(
@@ -115,8 +131,12 @@ const pageComments = (items: Array<typeof comment>) => ({
   total_pages: 1,
 });
 
-const renderDetailPage = async (issue = openIssue) => {
+const renderDetailPage = async (
+  issue = openIssue,
+  mode: AuthMode = 'authenticated',
+) => {
   installMocks();
+  authMode = mode;
   fetchRepositoryMock.mockResolvedValue(repository);
   getIssueMock.mockResolvedValue(issue);
   listCommentsMock.mockResolvedValue(pageComments([comment]));
@@ -127,6 +147,23 @@ const renderDetailPage = async (issue = openIssue) => {
 };
 
 describe('issues list page', () => {
+  it('lists public issues for anonymous visitors and offers sign-in instead of the compose form', async () => {
+    const view = await renderListPage({}, 'anonymous');
+
+    expect(await view.findByRole('link', { name: 'Test issue' })).toBeTruthy();
+    expect(view.queryByRole('button', { name: 'Create issue' })).toBeNull();
+    expect(view.queryByLabelText('Title')).toBeNull();
+    expect(
+      view.getByRole('link', { name: 'Sign in' }).getAttribute('href'),
+    ).toBe('/sign-in');
+    expect(gotoMock).not.toHaveBeenCalled();
+
+    const nav = view.getByRole('navigation', {
+      name: 'Repository navigation',
+    });
+    expect(within(nav).queryByRole('link', { name: 'Settings' })).toBeNull();
+  });
+
   it('loads repository issues using the resolved repository id', async () => {
     const view = await renderListPage();
 
@@ -185,6 +222,27 @@ describe('issues list page', () => {
 });
 
 describe('issue detail page', () => {
+  it('renders a public issue for anonymous visitors without comment or state controls', async () => {
+    const view = await renderDetailPage(openIssue, 'anonymous');
+
+    expect(
+      await view.findByRole('heading', { name: 'Test issue' }),
+    ).toBeTruthy();
+    expect(view.getByText('A comment body')).toBeTruthy();
+    expect(view.queryByRole('button', { name: 'Close issue' })).toBeNull();
+    expect(view.queryByRole('button', { name: 'Comment' })).toBeNull();
+    expect(view.queryByLabelText('Add a comment')).toBeNull();
+    expect(
+      view
+        .getByRole('link', { name: 'Sign in to update this issue' })
+        .getAttribute('href'),
+    ).toBe('/sign-in');
+    expect(
+      view.getByRole('link', { name: 'Sign in' }).getAttribute('href'),
+    ).toBe('/sign-in');
+    expect(gotoMock).not.toHaveBeenCalled();
+  });
+
   it('renders the issue body and comments', async () => {
     const view = await renderDetailPage();
 

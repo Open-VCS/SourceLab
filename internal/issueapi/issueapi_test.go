@@ -976,3 +976,83 @@ func TestValidUUID(t *testing.T) {
 		t.Fatal("expected invalid UUID")
 	}
 }
+
+func TestAnonymousPublicIssueReadsAndConcealedPrivateReads(t *testing.T) {
+	st, seed := newIssueTestStore(t)
+	ctx := context.Background()
+
+	publicRepo := "00000000-0000-4000-8000-000000000040"
+	now := storedTime(time.Now().UTC())
+	if _, err := st.db.Exec(`
+		INSERT INTO repositories (id, project_id, owner_id, slug, name, visibility, created_at)
+		VALUES (?, ?, ?, ?, ?, 'public', ?)`,
+		publicRepo, seed.projectID, "repo-owner-1", "public-repo", "Public Repo", now); err != nil {
+		t.Fatalf("seed public repository: %v", err)
+	}
+
+	privateIssue, err := st.createIssue(ctx, seed.repository, "repo-owner-1", "Private issue", "Private body", issueCreateOptions{})
+	if err != nil {
+		t.Fatalf("create private issue: %v", err)
+	}
+	publicIssue, err := st.createIssue(ctx, publicRepo, "repo-owner-1", "Public issue", "Public body", issueCreateOptions{})
+	if err != nil {
+		t.Fatalf("create public issue: %v", err)
+	}
+	if _, err := st.createLabel(ctx, publicRepo, "repo-owner-1", "bug", "#f00", ""); err != nil && !errors.Is(err, errConflict) {
+		t.Fatalf("create public label: %v", err)
+	}
+
+	mux := http.NewServeMux()
+	register(mux, st, func(r *http.Request) (string, error) {
+		id := r.Header.Get("X-Test-User")
+		if id == "" {
+			return "", errors.New("no session")
+		}
+		return id, nil
+	})
+	read := func(target, userID string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, target, strings.NewReader(""))
+		if userID != "" {
+			req.Header.Set("X-Test-User", userID)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	publicPaths := []string{
+		"/api/v1/repos/" + publicRepo + "/issues",
+		"/api/v1/repos/" + publicRepo + "/issues/" + publicIssue.ID,
+		"/api/v1/repos/" + publicRepo + "/labels",
+		"/api/v1/repos/" + publicRepo + "/milestones",
+	}
+	privatePaths := []string{
+		"/api/v1/repos/" + seed.repository + "/issues",
+		"/api/v1/repos/" + seed.repository + "/issues/" + privateIssue.ID,
+		"/api/v1/repos/" + seed.repository + "/labels",
+		"/api/v1/repos/" + seed.repository + "/milestones",
+	}
+
+	for _, target := range publicPaths {
+		if rec := read(target, ""); rec.Code != http.StatusOK {
+			t.Fatalf("anonymous public %s = %d: %s", target, rec.Code, rec.Body.String())
+		}
+		if rec := read(target, "outsider"); rec.Code != http.StatusOK {
+			t.Fatalf("authenticated public %s = %d: %s", target, rec.Code, rec.Body.String())
+		}
+	}
+	for _, target := range privatePaths {
+		if rec := read(target, ""); rec.Code != http.StatusNotFound {
+			t.Fatalf("anonymous private %s = %d, want 404", target, rec.Code)
+		}
+		// Authenticated non-members stay forbidden; only anonymous callers get
+		// the concealing 404.
+		if rec := read(target, "outsider"); rec.Code != http.StatusForbidden {
+			t.Fatalf("outsider private %s = %d, want 403", target, rec.Code)
+		}
+		if rec := read(target, "repo-owner-1"); rec.Code != http.StatusOK {
+			t.Fatalf("authenticated private %s = %d: %s", target, rec.Code, rec.Body.String())
+		}
+	}
+}
