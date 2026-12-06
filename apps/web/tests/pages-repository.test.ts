@@ -174,6 +174,40 @@ describe('repository page', () => {
     expect(view.queryByRole('heading', { name: 'Recent History' })).toBeNull();
   });
 
+  it('routes repository navigation to real pages and labels unavailable pulls', async () => {
+    const view = await loadPage(
+      vi.fn().mockResolvedValue(repository('active')),
+      vi.fn().mockResolvedValue({
+        entries: [{ revision: 'abcdef1234567890', summary: 'Initial commit' }],
+        has_more: false,
+        total: 1,
+      }),
+      vi.fn().mockResolvedValue({ content: '# Demo repository', path: 'README.md' }),
+      vi.fn().mockResolvedValue({
+        entries: [{ path: 'README.md', kind: 'file' }],
+        revision: 'abcdef1234567890',
+      }),
+    );
+
+    await view.findByRole('heading', { name: 'Demo repository' });
+
+    const issueLinks = view.getAllByRole('link', { name: /Issues/ });
+    expect(issueLinks.length).toBeGreaterThan(0);
+    for (const link of issueLinks) {
+      expect(link.getAttribute('href')).toBe('/alice/demo-repository/issues');
+    }
+    expect(
+      view.getByRole('link', { name: /Commits/ }).getAttribute('href'),
+    ).toBe('/alice/demo-repository/commits');
+    expect(
+      view.getByRole('link', { name: 'alice' }).getAttribute('href'),
+    ).toBe('/explore?owner=alice');
+    expect(
+      view.queryByRole('link', { name: /Pull requests/ }),
+    ).toBeNull();
+    expect(view.getByText('Unavailable')).toBeTruthy();
+  });
+
   it('shows a provisioning message for a pending repository', async () => {
     const view = await loadPage(
       vi.fn().mockResolvedValue(repository('pending')),

@@ -13,9 +13,19 @@ export const issueResponseSchema = z.object({
 
 export const userIssuesResponseSchema = z.array(issueResponseSchema);
 
+export const issuePageSchema = z.object({
+  items: z.array(issueResponseSchema),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  per_page: z.number().int().positive(),
+  total_pages: z.number().int().nonnegative(),
+});
+
 export type IssueResponse = z.infer<typeof issueResponseSchema>;
 export type UserIssuesResponse = z.infer<typeof userIssuesResponseSchema>;
 export type Issue = IssueResponse;
+export type IssuePage = z.infer<typeof issuePageSchema>;
+export type IssueStateFilter = 'all' | 'open' | 'closed';
 
 const apiErrorSchema = z.object({
   error: z.string().min(1),
@@ -64,4 +74,17 @@ const requestJson = async (
 export const fetchUserIssues = async (): Promise<UserIssuesResponse> => {
   const payload = await requestJson('/api/v1/user/issues');
   return userIssuesResponseSchema.parse(payload);
+};
+
+export const fetchRepositoryIssues = async (
+  repositoryId: string,
+  state: IssueStateFilter = 'all',
+): Promise<IssuePage> => {
+  const params = new URLSearchParams({ per_page: '100' });
+  if (state !== 'all') params.set('state', state);
+  const query = params.toString();
+  const payload = await requestJson(
+    `/api/v1/repos/${encodeURIComponent(repositoryId)}/issues${query === '' ? '' : `?${query}`}`,
+  );
+  return issuePageSchema.parse(payload);
 };

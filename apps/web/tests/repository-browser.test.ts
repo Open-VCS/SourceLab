@@ -92,6 +92,11 @@ describe('RepositoryBrowser', () => {
     expect(await screen.findByText('Latest commit message')).toBeTruthy();
     expect(screen.getByText('abcdef12')).toBeTruthy();
     expect(
+      screen
+        .getByRole('link', { name: 'abcdef12' })
+        .getAttribute('href'),
+    ).toBe('/alice/demo/commits?revision=abcdef1234567890');
+    expect(
       screen.getByRole('link', { name: '9 commits' }).getAttribute('href'),
     ).toBe('/alice/demo/commits');
   });
