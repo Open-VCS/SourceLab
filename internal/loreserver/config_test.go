@@ -170,6 +170,76 @@ func TestConfigFromEnvLegacyNames(t *testing.T) {
 	}
 }
 
+func TestRenderConfigRendersCompleteOTLPExporter(t *testing.T) {
+	cfg, err := (Config{
+		DataRoot: t.TempDir(),
+		OTLP: OTLPConfig{
+			Endpoint:  "http://collector:4317",
+			QueueSize: 4096,
+			Timeout:   2500 * time.Millisecond,
+		},
+	}).normalized()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := renderConfig(cfg)
+	want := "[telemetry.exporter]\n" +
+		"endpoint = \"http://collector:4317\"\n" +
+		"queue_size = 4096\n" +
+		"timeout = 2500\n"
+	if !strings.Contains(body, want) {
+		t.Fatalf("rendered config missing exporter table %q:\n%s", want, body)
+	}
+	if !strings.Contains(body, "[telemetry.logger]\nformat = \"json\"\noutput = \"stdout\"") {
+		t.Fatalf("logger table changed:\n%s", body)
+	}
+}
+
+func TestRenderConfigOmitsOTLPExporterByDefault(t *testing.T) {
+	cfg, err := (Config{DataRoot: t.TempDir()}).normalized()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := renderConfig(cfg); strings.Contains(body, "[telemetry.exporter]") {
+		t.Fatalf("default config must not enable an exporter:\n%s", body)
+	}
+	if cfg.OTLP.Configured() {
+		t.Fatalf("default OTLP config reported configured: %+v", cfg.OTLP)
+	}
+	if cfg.OTLP.QueueSize != defaultOTLPQueueSize || cfg.OTLP.Timeout != defaultOTLPTimeout {
+		t.Fatalf("OTLP defaults = %+v", cfg.OTLP)
+	}
+}
+
+func TestConfigFromEnvOTLPExporter(t *testing.T) {
+	t.Setenv("SOURCELAB_LORE_DATA_ROOT", filepath.Join(t.TempDir(), "lore"))
+	t.Setenv("SOURCELAB_LORE_OTLP_ENDPOINT", "https://collector.example:4317")
+	t.Setenv("SOURCELAB_LORE_OTLP_QUEUE_SIZE", "1024")
+	t.Setenv("SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS", "7500")
+	cfg, err := ConfigFromEnv().normalized()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.OTLP.Configured() {
+		t.Fatal("endpoint environment variable was not applied")
+	}
+	if cfg.OTLP.Endpoint != "https://collector.example:4317" ||
+		cfg.OTLP.QueueSize != 1024 ||
+		cfg.OTLP.Timeout != 7500*time.Millisecond {
+		t.Fatalf("OTLP config = %+v", cfg.OTLP)
+	}
+	body := renderConfig(cfg)
+	for _, want := range []string{
+		`endpoint = "https://collector.example:4317"`,
+		"queue_size = 1024",
+		"timeout = 7500",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("rendered config missing %q:\n%s", want, body)
+		}
+	}
+}
+
 func TestManagedEnvironmentStripsOverrideInjection(t *testing.T) {
 	got := managedEnvironment([]string{
 		"PATH=/usr/bin",

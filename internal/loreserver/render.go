@@ -109,6 +109,15 @@ func renderConfig(cfg Config) string {
 	fmt.Fprintf(&b, "format = \"json\"\n")
 	fmt.Fprintf(&b, "output = \"stdout\"\n\n")
 
+	if cfg.OTLP.Configured() {
+		// Upstream requires endpoint, queue_size, and timeout together in
+		// [telemetry.exporter]; a partial table is rejected at startup.
+		fmt.Fprintf(&b, "[telemetry.exporter]\n")
+		fmt.Fprintf(&b, "endpoint = %s\n", tomlString(cfg.OTLP.Endpoint))
+		fmt.Fprintf(&b, "queue_size = %d\n", cfg.OTLP.QueueSize)
+		fmt.Fprintf(&b, "timeout = %d\n\n", int64(cfg.OTLP.Timeout/time.Millisecond))
+	}
+
 	fmt.Fprintf(&b, "[notification]\nmode = \"local\"\n\n")
 
 	if cfg.Auth.Configured() {
