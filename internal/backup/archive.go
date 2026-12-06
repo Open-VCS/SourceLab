@@ -1,0 +1,1300 @@
+package backup
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/url"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/store"
+)
+
+// Root names one configured storage tree and where restore should put it.
+type Root struct {
+	Kind string
+	Path string
+}
+
+// CreateOptions describes a backup run. Roots are the configured repository
+// and Lore data directories. OutputPath is the archive to create.
+type CreateOptions struct {
+	DatabaseURL      string
+	Roots            []Root
+	OutputPath       string
+	SourceLabVersion string
+	LoreVersion      string
+	Overwrite        bool
+	DryRun           bool
+	Runner           CommandRunner
+}
+
+// RestoreOptions describes a restore run. Restore always verifies the archive
+// before changing anything.
+type RestoreOptions struct {
+	ArchivePath string
+	DatabaseURL string
+	Roots       []Root
+	Confirm     bool
+	Overwrite   bool
+	DryRun      bool
+	Runner      CommandRunner
+}
+
+// CommandRunner is the small command boundary used for logical database
+// dumps. It is injectable so tests do not need pg_dump or mysqldump installed.
+type CommandRunner interface {
+	LookPath(name string) (string, error)
+	Run(ctx context.Context, name string, args, env []string, stdin io.Reader, stdout, stderr io.Writer) error
+}
+
+type execRunner struct{}
+
+func (execRunner) LookPath(name string) (string, error) { return exec.LookPath(name) }
+
+func (execRunner) Run(ctx context.Context, name string, args, env []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin = stdin
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	return cmd.Run()
+}
+
+type preparedRoot struct {
+	kind   string
+	abs    string
+	exists bool
+}
+
+// Create writes a backup archive atomically. On success it returns the manifest
+// that was embedded in the archive. With DryRun, no file is written and the
+// returned manifest is a plan (it has no entries).
+func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
+	if strings.TrimSpace(opts.OutputPath) == "" {
+		return nil, errors.New("backup: output path is required")
+	}
+	runner := opts.Runner
+	if runner == nil {
+		runner = execRunner{}
+	}
+	roots, notes, err := prepareRoots(opts.Roots)
+	if err != nil {
+		return nil, err
+	}
+	outAbs, err := filepath.Abs(opts.OutputPath)
+	if err != nil {
+		return nil, fmt.Errorf("backup: resolve output path: %w", err)
+	}
+	for _, root := range roots {
+		if pathWithin(outAbs, root.abs) {
+			return nil, fmt.Errorf("backup: output %q is inside storage root %q; choose a path outside repository and Lore data directories", outAbs, root.abs)
+		}
+	}
+	if info, err := os.Stat(outAbs); err == nil {
+		if info.IsDir() {
+			return nil, fmt.Errorf("backup: output %q is a directory", outAbs)
+		}
+		if !opts.Overwrite {
+			return nil, fmt.Errorf("backup: output %q already exists (pass --overwrite to replace it)", outAbs)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("backup: inspect output path: %w", err)
+	}
+	parent := filepath.Dir(outAbs)
+	if info, err := os.Stat(parent); err != nil {
+		return nil, fmt.Errorf("backup: output directory %q: %w", parent, err)
+	} else if !info.IsDir() {
+		return nil, fmt.Errorf("backup: output parent %q is not a directory", parent)
+	}
+
+	dialect, dbPath, err := store.DatabaseLocation(opts.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("backup: database configuration: %w", err)
+	}
+	if dialect == store.DialectSQLite {
+		if dbPath == "" {
+			return nil, errors.New("backup: SQLite backups require a file-backed database, not :memory:")
+		}
+		dbAbs, err := filepath.Abs(dbPath)
+		if err != nil {
+			return nil, fmt.Errorf("backup: resolve SQLite database path: %w", err)
+		}
+		if dbAbs == outAbs {
+			return nil, fmt.Errorf("backup: output %q would overwrite the SQLite database", outAbs)
+		}
+		for _, root := range roots {
+			if pathWithin(dbAbs, root.abs) {
+				return nil, fmt.Errorf("backup: SQLite database %q is inside storage root %q; configure distinct paths", dbAbs, root.abs)
+			}
+		}
+		if info, err := os.Stat(dbPath); err != nil {
+			return nil, fmt.Errorf("backup: SQLite database %q: %w", dbPath, err)
+		} else if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("backup: SQLite database %q is not a regular file", dbPath)
+		}
+	}
+
+	manifest := &Manifest{
+		FormatVersion:    FormatVersion,
+		CreatedAt:        time.Now().UTC(),
+		SourceLabVersion: opts.SourceLabVersion,
+		LoreVersion:      opts.LoreVersion,
+		Database: DatabaseManifest{
+			Backend: string(dialect),
+			Method:  databaseMethod(dialect),
+		},
+		Notes: notes,
+	}
+	for _, root := range roots {
+		if !root.exists {
+			continue
+		}
+		prefix, err := archivePrefixForKind(root.kind)
+		if err != nil {
+			return nil, err
+		}
+		manifest.Roots = append(manifest.Roots, RootManifest{
+			Kind: root.kind,
+			Path: prefix,
+		})
+	}
+
+	if opts.DryRun {
+		if err := checkDumpTool(dialect, runner); err != nil {
+			return nil, err
+		}
+		return manifest, nil
+	}
+
+	tempDir, err := os.MkdirTemp("", "sourcelab-backup-*")
+	if err != nil {
+		return nil, fmt.Errorf("backup: create temporary directory: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(tempDir) }()
+
+	dbArtifact, err := dumpDatabase(ctx, dialect, opts.DatabaseURL, tempDir, runner)
+	if err != nil {
+		return nil, err
+	}
+	manifest.Database = dbArtifact
+
+	tmpFile, err := os.CreateTemp(parent, "."+filepath.Base(outAbs)+".tmp-*")
+	if err != nil {
+		return nil, fmt.Errorf("backup: create temporary archive: %w", err)
+	}
+	tmpName := tmpFile.Name()
+	defer func() {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpName)
+	}()
+
+	gz := gzip.NewWriter(tmpFile)
+	tw := tar.NewWriter(gz)
+	writer := &archiveWriter{tw: tw, manifest: manifest}
+
+	dbEntry, err := writer.addFile("database/"+filepath.Base(dbArtifact.Path), dbArtifact.Path, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	manifest.Database.Path = dbEntry.Path
+	manifest.Entries = append(manifest.Entries, dbEntry)
+
+	for _, root := range roots {
+		if !root.exists {
+			continue
+		}
+		prefix, err := archivePrefixForKind(root.kind)
+		if err != nil {
+			return nil, err
+		}
+		index := -1
+		for i := range manifest.Roots {
+			if manifest.Roots[i].Kind == root.kind {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			return nil, fmt.Errorf("backup: internal root manifest missing for %q", root.kind)
+		}
+		files, bytes, err := writer.addTree(ctx, root.abs, prefix)
+		if err != nil {
+			return nil, err
+		}
+		manifest.Roots[index].Files = files
+		manifest.Roots[index].Bytes = bytes
+	}
+
+	payload, err := marshalManifest(manifest)
+	if err != nil {
+		return nil, err
+	}
+	header := &tar.Header{
+		Name:     ManifestName,
+		Mode:     0o600,
+		Size:     int64(len(payload)),
+		ModTime:  manifest.CreatedAt,
+		Typeflag: tar.TypeReg,
+		Format:   tar.FormatPAX,
+	}
+	if err := tw.WriteHeader(header); err != nil {
+		return nil, fmt.Errorf("backup: write manifest header: %w", err)
+	}
+	if _, err := tw.Write(payload); err != nil {
+		return nil, fmt.Errorf("backup: write manifest: %w", err)
+	}
+	if err := tw.Close(); err != nil {
+		return nil, fmt.Errorf("backup: finish archive: %w", err)
+	}
+	if err := gz.Close(); err != nil {
+		return nil, fmt.Errorf("backup: finish compression: %w", err)
+	}
+	if err := tmpFile.Sync(); err != nil {
+		return nil, fmt.Errorf("backup: flush archive: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		return nil, fmt.Errorf("backup: close archive: %w", err)
+	}
+	if !opts.Overwrite {
+		if _, err := os.Stat(outAbs); err == nil {
+			return nil, fmt.Errorf("backup: output %q appeared while the backup was running", outAbs)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("backup: inspect output: %w", err)
+		}
+	}
+	if err := os.Chmod(tmpName, 0o600); err != nil {
+		return nil, fmt.Errorf("backup: secure archive permissions: %w", err)
+	}
+	if err := os.Rename(tmpName, outAbs); err != nil {
+		return nil, fmt.Errorf("backup: publish archive: %w", err)
+	}
+	return manifest, nil
+}
+
+// Verify reads an archive end to end, validates the manifest, and compares
+// every stored checksum. It is safe to run against an untrusted archive.
+func Verify(ctx context.Context, archivePath string) (*Manifest, error) {
+	file, err := os.Open(archivePath)
+	if err != nil {
+		return nil, fmt.Errorf("backup: open archive: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+
+	gz, err := gzip.NewReader(file)
+	if err != nil {
+		return nil, fmt.Errorf("backup: read archive header: %w", err)
+	}
+	defer func() { _ = gz.Close() }()
+	tr := tar.NewReader(gz)
+
+	observed := make(map[string]observedEntry)
+	var manifest *Manifest
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		header, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("backup: read archive entry: %w", err)
+		}
+		clean, err := SanitizeArchivePath(header.Name)
+		if err != nil {
+			return nil, fmt.Errorf("backup: unsafe archive path %q: %w", header.Name, err)
+		}
+		if clean == ManifestName {
+			if manifest != nil {
+				return nil, errors.New("backup: archive contains more than one manifest")
+			}
+			if header.Size < 0 || header.Size > 10<<20 {
+				return nil, fmt.Errorf("backup: manifest size %d is unreasonable", header.Size)
+			}
+			data, err := io.ReadAll(tr)
+			if err != nil {
+				return nil, fmt.Errorf("backup: read manifest: %w", err)
+			}
+			if int64(len(data)) != header.Size {
+				return nil, errors.New("backup: truncated manifest")
+			}
+			manifest, err = unmarshalManifest(data)
+			if err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if _, duplicate := observed[clean]; duplicate {
+			return nil, fmt.Errorf("backup: duplicate archive entry %q", clean)
+		}
+		entry, err := observeEntry(tr, header)
+		if err != nil {
+			return nil, fmt.Errorf("backup: entry %q: %w", clean, err)
+		}
+		observed[clean] = entry
+	}
+	if manifest == nil {
+		return nil, errors.New("backup: archive has no manifest")
+	}
+	if err := manifest.Validate(); err != nil {
+		return nil, err
+	}
+	if len(observed) != len(manifest.Entries) {
+		return nil, fmt.Errorf("backup: archive has %d entries but the manifest lists %d", len(observed), len(manifest.Entries))
+	}
+	for _, want := range manifest.Entries {
+		got, ok := observed[want.Path]
+		if !ok {
+			return nil, fmt.Errorf("backup: manifest entry %q is missing from the archive", want.Path)
+		}
+		if err := compareEntry(want, got); err != nil {
+			return nil, err
+		}
+	}
+	if _, ok := observed[manifest.Database.Path]; !ok {
+		return nil, fmt.Errorf("backup: database artifact %q is missing", manifest.Database.Path)
+	}
+	return manifest, nil
+}
+
+type observedEntry struct {
+	typ        string
+	size       int64
+	mode       int64
+	sha256     string
+	linkTarget string
+}
+
+func observeEntry(r io.Reader, header *tar.Header) (observedEntry, error) {
+	switch header.Typeflag {
+	case tar.TypeReg, tar.TypeRegA:
+		sha, n, err := hashReader(r)
+		if err != nil {
+			return observedEntry{}, err
+		}
+		if n != header.Size {
+			return observedEntry{}, fmt.Errorf("stored %d bytes, header declared %d", n, header.Size)
+		}
+		return observedEntry{typ: EntryFile, size: n, mode: header.Mode, sha256: sha}, nil
+	case tar.TypeDir:
+		return observedEntry{typ: EntryDir, mode: header.Mode}, nil
+	case tar.TypeSymlink:
+		sha := HashBytes([]byte(header.Linkname))
+		return observedEntry{
+			typ:        EntrySymlink,
+			size:       int64(len(header.Linkname)),
+			mode:       header.Mode,
+			sha256:     sha,
+			linkTarget: header.Linkname,
+		}, nil
+	default:
+		return observedEntry{}, fmt.Errorf("unsupported tar entry type %q", header.Typeflag)
+	}
+}
+
+func compareEntry(want EntryManifest, got observedEntry) error {
+	if want.Type != got.typ {
+		return fmt.Errorf("backup: entry %q type is %s, manifest says %s", want.Path, got.typ, want.Type)
+	}
+	if want.Size != got.size {
+		return fmt.Errorf("backup: entry %q size is %d, manifest says %d", want.Path, got.size, want.Size)
+	}
+	if want.Mode != got.mode {
+		return fmt.Errorf("backup: entry %q mode is %o, manifest says %o", want.Path, got.mode, want.Mode)
+	}
+	if want.SHA256 != got.sha256 {
+		return fmt.Errorf("backup: entry %q checksum mismatch", want.Path)
+	}
+	if want.LinkTarget != got.linkTarget {
+		return fmt.Errorf("backup: entry %q link target mismatch", want.Path)
+	}
+	return nil
+}
+
+// Restore verifies the archive, refuses unsafe or conflicting state, and then
+// installs the database and storage roots. Confirm must be true unless DryRun
+// is set.
+func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
+	if strings.TrimSpace(opts.ArchivePath) == "" {
+		return nil, errors.New("backup: archive path is required")
+	}
+	manifest, err := Verify(ctx, opts.ArchivePath)
+	if err != nil {
+		return nil, err
+	}
+	if opts.DryRun {
+		return manifest, nil
+	}
+	if !opts.Confirm {
+		return nil, errors.New("backup: restore requires explicit confirmation")
+	}
+	runner := opts.Runner
+	if runner == nil {
+		runner = execRunner{}
+	}
+	dialect, dbPath, err := store.DatabaseLocation(opts.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("backup: database configuration: %w", err)
+	}
+	if manifest.Database.Backend != string(dialect) {
+		return nil, fmt.Errorf(
+			"backup: archive database backend is %s but this SourceLab is configured for %s",
+			manifest.Database.Backend, dialect,
+		)
+	}
+	roots, _, err := prepareRoots(opts.Roots)
+	if err != nil {
+		return nil, err
+	}
+
+	// Preflight all destinations before modifying anything.
+	if dialect == store.DialectSQLite {
+		if dbPath == "" {
+			return nil, errors.New("backup: SQLite restore requires a file-backed database, not :memory:")
+		}
+		if info, err := os.Stat(dbPath); err == nil {
+			if info.IsDir() {
+				return nil, fmt.Errorf("backup: SQLite destination %q is a directory", dbPath)
+			}
+			if !opts.Overwrite {
+				return nil, fmt.Errorf("backup: SQLite database %q already exists (pass --overwrite to replace it)", dbPath)
+			}
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("backup: inspect SQLite database: %w", err)
+		}
+	} else {
+		if err := checkSQLRestoreTarget(ctx, opts.DatabaseURL, opts.Overwrite); err != nil {
+			return nil, err
+		}
+	}
+	type rootInstall struct {
+		src string
+		dst string
+	}
+	var installs []rootInstall
+	for _, root := range manifest.Roots {
+		dst, ok := rootPath(roots, root.Kind)
+		if !ok {
+			return nil, fmt.Errorf("backup: archive contains %s data but no matching root is configured", root.Kind)
+		}
+		if err := checkRestoreDestination(dst, opts.Overwrite); err != nil {
+			return nil, err
+		}
+		prefix, err := archivePrefixForKind(root.Kind)
+		if err != nil {
+			return nil, err
+		}
+		installs = append(installs, rootInstall{src: prefix, dst: dst})
+	}
+
+	staging, err := os.MkdirTemp("", "sourcelab-restore-*")
+	if err != nil {
+		return nil, fmt.Errorf("backup: create restore staging directory: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(staging) }()
+	if err := extractArchive(ctx, opts.ArchivePath, staging); err != nil {
+		return nil, err
+	}
+
+	switch dialect {
+	case store.DialectSQLite:
+		staged := filepath.Join(staging, filepath.FromSlash(manifest.Database.Path))
+		aside, err := installSQLiteDatabase(staged, dbPath, opts.Overwrite)
+		if err != nil {
+			return nil, err
+		}
+		if aside != "" {
+			manifest.Notes = append(manifest.Notes, "previous SQLite database moved to "+aside)
+		}
+	default:
+		staged := filepath.Join(staging, filepath.FromSlash(manifest.Database.Path))
+		if err := restoreLogicalDatabase(ctx, dialect, opts.DatabaseURL, staged, runner); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, install := range installs {
+		if err := installTree(filepath.Join(staging, filepath.FromSlash(install.src)), install.dst, opts.Overwrite); err != nil {
+			return nil, err
+		}
+	}
+	return manifest, nil
+}
+
+type archiveWriter struct {
+	tw       *tar.Writer
+	manifest *Manifest
+}
+
+func (w *archiveWriter) addTree(ctx context.Context, root, prefix string) (files int, bytes int64, err error) {
+	walkErr := filepath.WalkDir(root, func(current string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if current == root {
+			return nil
+		}
+		relative, err := filepath.Rel(root, current)
+		if err != nil {
+			return err
+		}
+		name := path.Join(prefix, filepath.ToSlash(relative))
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		var manifestEntry EntryManifest
+		switch {
+		case entry.IsDir():
+			manifestEntry, err = w.addDir(name, info)
+		case info.Mode()&os.ModeSymlink != 0:
+			var target string
+			target, err = os.Readlink(current)
+			if err == nil {
+				manifestEntry, err = w.addSymlink(name, target, info)
+			}
+		case info.Mode().IsRegular():
+			manifestEntry, err = w.addFile(name, current, info.Mode().Perm())
+		default:
+			err = fmt.Errorf("backup: unsupported file type at %q", current)
+		}
+		if err != nil {
+			return err
+		}
+		w.manifest.Entries = append(w.manifest.Entries, manifestEntry)
+		switch manifestEntry.Type {
+		case EntryFile:
+			files++
+			bytes += manifestEntry.Size
+		case EntrySymlink:
+			files++
+		}
+		return nil
+	})
+	if walkErr != nil {
+		return 0, 0, fmt.Errorf("backup: archive %q: %w", root, walkErr)
+	}
+	return files, bytes, nil
+}
+
+func (w *archiveWriter) addFile(name, source string, mode fs.FileMode) (EntryManifest, error) {
+	file, err := os.Open(source)
+	if err != nil {
+		return EntryManifest{}, fmt.Errorf("backup: open %q: %w", source, err)
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return EntryManifest{}, fmt.Errorf("backup: stat %q: %w", source, err)
+	}
+	if !info.Mode().IsRegular() {
+		return EntryManifest{}, fmt.Errorf("backup: %q is not a regular file", source)
+	}
+	header := &tar.Header{
+		Name:     name,
+		Mode:     int64(mode.Perm()),
+		Size:     info.Size(),
+		ModTime:  info.ModTime(),
+		Typeflag: tar.TypeReg,
+		Format:   tar.FormatPAX,
+	}
+	if err := w.tw.WriteHeader(header); err != nil {
+		return EntryManifest{}, fmt.Errorf("backup: write header for %q: %w", name, err)
+	}
+	checksum, n, err := hashReader(io.TeeReader(file, w.tw))
+	if err != nil {
+		return EntryManifest{}, fmt.Errorf("backup: archive %q: %w", source, err)
+	}
+	if n != info.Size() {
+		return EntryManifest{}, fmt.Errorf("backup: %q changed size while being archived", source)
+	}
+	return EntryManifest{
+		Path:   name,
+		Type:   EntryFile,
+		Size:   n,
+		Mode:   int64(mode.Perm()),
+		SHA256: checksum,
+	}, nil
+}
+
+func (w *archiveWriter) addDir(name string, info fs.FileInfo) (EntryManifest, error) {
+	mode := int64(info.Mode().Perm())
+	header := &tar.Header{
+		Name:     strings.TrimSuffix(name, "/") + "/",
+		Mode:     mode,
+		Typeflag: tar.TypeDir,
+		ModTime:  info.ModTime(),
+		Format:   tar.FormatPAX,
+	}
+	if err := w.tw.WriteHeader(header); err != nil {
+		return EntryManifest{}, fmt.Errorf("backup: write directory header for %q: %w", name, err)
+	}
+	return EntryManifest{Path: name, Type: EntryDir, Mode: mode}, nil
+}
+
+func (w *archiveWriter) addSymlink(name, target string, info fs.FileInfo) (EntryManifest, error) {
+	mode := int64(info.Mode().Perm())
+	header := &tar.Header{
+		Name:     name,
+		Mode:     mode,
+		Typeflag: tar.TypeSymlink,
+		Linkname: target,
+		ModTime:  info.ModTime(),
+		Format:   tar.FormatPAX,
+	}
+	if err := w.tw.WriteHeader(header); err != nil {
+		return EntryManifest{}, fmt.Errorf("backup: write symlink header for %q: %w", name, err)
+	}
+	return EntryManifest{
+		Path:       name,
+		Type:       EntrySymlink,
+		Size:       int64(len(target)),
+		Mode:       mode,
+		SHA256:     HashBytes([]byte(target)),
+		LinkTarget: target,
+	}, nil
+}
+
+func prepareRoots(roots []Root) ([]preparedRoot, []string, error) {
+	var prepared []preparedRoot
+	var notes []string
+	seen := make(map[string]string)
+	for _, root := range roots {
+		if strings.TrimSpace(root.Path) == "" {
+			continue
+		}
+		if _, err := archivePrefixForKind(root.Kind); err != nil {
+			return nil, nil, err
+		}
+		abs, err := filepath.Abs(root.Path)
+		if err != nil {
+			return nil, nil, fmt.Errorf("backup: resolve %s root: %w", root.Kind, err)
+		}
+		if existingKind, ok := seen[abs]; ok {
+			if existingKind != root.Kind {
+				notes = append(notes, fmt.Sprintf("%s and %s roots share the path %s; archived once", existingKind, root.Kind, abs))
+			}
+			continue
+		}
+		for otherAbs := range seen {
+			if pathWithin(abs, otherAbs) || pathWithin(otherAbs, abs) {
+				return nil, nil, fmt.Errorf("backup: storage roots %q and %q overlap; configure distinct repository and Lore data directories", otherAbs, abs)
+			}
+		}
+		seen[abs] = root.Kind
+		rootExists := true
+		if info, err := os.Stat(abs); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				rootExists = false
+				notes = append(notes, fmt.Sprintf("%s root %s does not exist; archived as empty", root.Kind, abs))
+			} else {
+				return nil, nil, fmt.Errorf("backup: inspect %s root %q: %w", root.Kind, abs, err)
+			}
+		} else if !info.IsDir() {
+			return nil, nil, fmt.Errorf("backup: %s root %q is not a directory", root.Kind, abs)
+		}
+		prepared = append(prepared, preparedRoot{kind: root.Kind, abs: abs, exists: rootExists})
+	}
+	return prepared, notes, nil
+}
+
+func rootPath(roots []preparedRoot, kind string) (string, bool) {
+	for _, root := range roots {
+		if root.kind == kind {
+			return root.abs, true
+		}
+	}
+	return "", false
+}
+
+// pathWithin reports whether child is inside parent (or equal to it).
+func pathWithin(child, parent string) bool {
+	rel, err := filepath.Rel(parent, child)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func databaseMethod(dialect store.Dialect) string {
+	switch dialect {
+	case store.DialectPostgres:
+		return "pg_dump"
+	case store.DialectMySQL:
+		return "mysqldump"
+	default:
+		return "sqlite-vacuum-into"
+	}
+}
+
+func checkDumpTool(dialect store.Dialect, runner CommandRunner) error {
+	switch dialect {
+	case store.DialectPostgres:
+		if _, err := runner.LookPath("pg_dump"); err != nil {
+			return fmt.Errorf("backup: PostgreSQL backups require pg_dump on PATH: %w", err)
+		}
+	case store.DialectMySQL:
+		if _, err := lookPathAny(runner, "mysqldump", "mariadb-dump"); err != nil {
+			return fmt.Errorf("backup: MySQL/MariaDB backups require mysqldump or mariadb-dump on PATH: %w", err)
+		}
+	}
+	return nil
+}
+
+func lookPathAny(runner CommandRunner, names ...string) (string, error) {
+	var lastErr error
+	for _, name := range names {
+		resolved, err := runner.LookPath(name)
+		if err == nil {
+			return resolved, nil
+		}
+		lastErr = err
+	}
+	return "", lastErr
+}
+
+func dumpDatabase(ctx context.Context, dialect store.Dialect, databaseURL, dir string, runner CommandRunner) (DatabaseManifest, error) {
+	switch dialect {
+	case store.DialectSQLite:
+		return dumpSQLite(ctx, databaseURL, dir)
+	case store.DialectPostgres:
+		return dumpPostgres(ctx, databaseURL, dir, runner)
+	case store.DialectMySQL:
+		return dumpMySQL(ctx, databaseURL, dir, runner)
+	default:
+		return DatabaseManifest{}, fmt.Errorf("backup: unsupported database backend %q", dialect)
+	}
+}
+
+func dumpSQLite(ctx context.Context, databaseURL, dir string) (DatabaseManifest, error) {
+	_, dbPath, err := store.DatabaseLocation(databaseURL)
+	if err != nil {
+		return DatabaseManifest{}, err
+	}
+	if dbPath == "" {
+		return DatabaseManifest{}, errors.New("backup: SQLite backups require a file-backed database")
+	}
+	artifact := filepath.Join(dir, "sourcelab.db")
+	db, err := store.Open(ctx, databaseURL)
+	if err != nil {
+		return DatabaseManifest{}, fmt.Errorf("backup: open SQLite database: %w", err)
+	}
+	escaped := strings.ReplaceAll(artifact, "'", "''")
+	_, execErr := db.ExecContext(ctx, "VACUUM INTO '"+escaped+"'")
+	closeErr := db.Close()
+	if execErr != nil {
+		return DatabaseManifest{}, fmt.Errorf("backup: snapshot SQLite database: %w", execErr)
+	}
+	if closeErr != nil {
+		return DatabaseManifest{}, fmt.Errorf("backup: close SQLite database: %w", closeErr)
+	}
+	if err := os.Chmod(artifact, 0o600); err != nil {
+		return DatabaseManifest{}, fmt.Errorf("backup: secure SQLite snapshot: %w", err)
+	}
+	return DatabaseManifest{Backend: BackendSQLite, Method: "sqlite-vacuum-into", Path: artifact}, nil
+}
+
+func dumpPostgres(ctx context.Context, databaseURL, dir string, runner CommandRunner) (DatabaseManifest, error) {
+	if _, err := runner.LookPath("pg_dump"); err != nil {
+		return DatabaseManifest{}, fmt.Errorf("backup: PostgreSQL backups require pg_dump on PATH: %w", err)
+	}
+	artifact := filepath.Join(dir, "postgres.sql")
+	file, err := os.OpenFile(artifact, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return DatabaseManifest{}, fmt.Errorf("backup: create PostgreSQL dump: %w", err)
+	}
+	var stderr bytes.Buffer
+	args := []string{
+		"--format=plain",
+		"--no-owner",
+		"--no-privileges",
+		"--no-password",
+		"--dbname=" + databaseURL,
+	}
+	runErr := runner.Run(ctx, "pg_dump", args, nil, nil, file, &stderr)
+	closeErr := file.Close()
+	if runErr != nil {
+		return DatabaseManifest{}, commandError("pg_dump", runErr, &stderr)
+	}
+	if closeErr != nil {
+		return DatabaseManifest{}, fmt.Errorf("backup: close PostgreSQL dump: %w", closeErr)
+	}
+	return DatabaseManifest{Backend: BackendPostgres, Method: "pg_dump", Path: artifact}, nil
+}
+
+func dumpMySQL(ctx context.Context, databaseURL, dir string, runner CommandRunner) (DatabaseManifest, error) {
+	tool, err := lookPathAny(runner, "mysqldump", "mariadb-dump")
+	if err != nil {
+		return DatabaseManifest{}, fmt.Errorf("backup: MySQL/MariaDB backups require mysqldump or mariadb-dump on PATH: %w", err)
+	}
+	spec, err := mysqlConnectionSpec(databaseURL)
+	if err != nil {
+		return DatabaseManifest{}, err
+	}
+	artifact := filepath.Join(dir, "mysql.sql")
+	file, err := os.OpenFile(artifact, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return DatabaseManifest{}, fmt.Errorf("backup: create MySQL dump: %w", err)
+	}
+	var stderr bytes.Buffer
+	args := append(spec.args(),
+		"--single-transaction",
+		"--skip-lock-tables",
+		"--routines",
+		"--triggers",
+		"--no-tablespaces",
+		"--default-character-set=utf8mb4",
+		spec.database,
+	)
+	runErr := runner.Run(ctx, tool, args, spec.env(), nil, file, &stderr)
+	closeErr := file.Close()
+	if runErr != nil {
+		return DatabaseManifest{}, commandError(filepath.Base(tool), runErr, &stderr)
+	}
+	if closeErr != nil {
+		return DatabaseManifest{}, fmt.Errorf("backup: close MySQL dump: %w", closeErr)
+	}
+	return DatabaseManifest{Backend: BackendMySQL, Method: filepath.Base(tool), Path: artifact}, nil
+}
+
+func checkSQLRestoreTarget(ctx context.Context, databaseURL string, overwrite bool) error {
+	db, err := store.Open(ctx, databaseURL)
+	if err != nil {
+		return fmt.Errorf("backup: connect to target database (create it first): %w", err)
+	}
+	defer func() { _ = db.Close() }()
+	present, _, err := store.SchemaStatus(ctx, db)
+	if err != nil {
+		return fmt.Errorf("backup: inspect target database: %w", err)
+	}
+	if present > 0 && !overwrite {
+		return fmt.Errorf("backup: target database already contains %d SourceLab tables (pass --overwrite to restore into it)", present)
+	}
+	return nil
+}
+
+func restoreLogicalDatabase(ctx context.Context, dialect store.Dialect, databaseURL, dumpPath string, runner CommandRunner) error {
+	switch dialect {
+	case store.DialectPostgres:
+		if _, err := runner.LookPath("psql"); err != nil {
+			return fmt.Errorf("backup: PostgreSQL restores require psql on PATH: %w", err)
+		}
+		file, err := os.Open(dumpPath)
+		if err != nil {
+			return fmt.Errorf("backup: open PostgreSQL dump: %w", err)
+		}
+		defer func() { _ = file.Close() }()
+		var stderr bytes.Buffer
+		args := []string{
+			"--no-password",
+			"--set=ON_ERROR_STOP=1",
+			"--single-transaction",
+			"--dbname=" + databaseURL,
+		}
+		if err := runner.Run(ctx, "psql", args, nil, file, io.Discard, &stderr); err != nil {
+			return commandError("psql", err, &stderr)
+		}
+		return nil
+	case store.DialectMySQL:
+		tool, err := lookPathAny(runner, "mysql", "mariadb")
+		if err != nil {
+			return fmt.Errorf("backup: MySQL/MariaDB restores require mysql or mariadb on PATH: %w", err)
+		}
+		spec, err := mysqlConnectionSpec(databaseURL)
+		if err != nil {
+			return err
+		}
+		file, err := os.Open(dumpPath)
+		if err != nil {
+			return fmt.Errorf("backup: open MySQL dump: %w", err)
+		}
+		defer func() { _ = file.Close() }()
+		var stderr bytes.Buffer
+		args := append(spec.args(), "--default-character-set=utf8mb4", "--database="+spec.database)
+		if err := runner.Run(ctx, tool, args, spec.env(), file, io.Discard, &stderr); err != nil {
+			return commandError(filepath.Base(tool), err, &stderr)
+		}
+		return nil
+	default:
+		return fmt.Errorf("backup: unsupported database backend %q", dialect)
+	}
+}
+
+func commandError(name string, err error, stderr *bytes.Buffer) error {
+	message := strings.TrimSpace(stderr.String())
+	if message == "" {
+		return fmt.Errorf("backup: %s failed: %w", name, err)
+	}
+	return fmt.Errorf("backup: %s failed: %w: %s", name, err, message)
+}
+
+type mysqlSpec struct {
+	host     string
+	port     string
+	user     string
+	password string
+	database string
+}
+
+func mysqlConnectionSpec(databaseURL string) (mysqlSpec, error) {
+	parsed, err := url.Parse(databaseURL)
+	if err != nil {
+		return mysqlSpec{}, fmt.Errorf("backup: parse MySQL URL: %w", err)
+	}
+	spec := mysqlSpec{
+		host:     parsed.Hostname(),
+		port:     parsed.Port(),
+		database: strings.TrimPrefix(parsed.Path, "/"),
+	}
+	if spec.host == "" {
+		spec.host = "127.0.0.1"
+	}
+	if spec.port == "" {
+		spec.port = "3306"
+	}
+	if spec.database == "" {
+		return mysqlSpec{}, errors.New("backup: MySQL URL has no database name")
+	}
+	if parsed.User != nil {
+		spec.user = parsed.User.Username()
+		spec.password, _ = parsed.User.Password()
+	}
+	return spec, nil
+}
+
+func (s mysqlSpec) args() []string {
+	args := []string{"--host=" + s.host, "--port=" + s.port}
+	if s.user != "" {
+		args = append(args, "--user="+s.user)
+	}
+	return args
+}
+
+func (s mysqlSpec) env() []string {
+	if s.password == "" {
+		return nil
+	}
+	return []string{"MYSQL_PWD=" + s.password}
+}
+
+func checkRestoreDestination(destination string, overwrite bool) error {
+	info, err := os.Lstat(destination)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("backup: inspect restore destination %q: %w", destination, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("backup: restore destination %q is a symlink", destination)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("backup: restore destination %q is not a directory", destination)
+	}
+	entries, err := os.ReadDir(destination)
+	if err != nil {
+		return fmt.Errorf("backup: read restore destination %q: %w", destination, err)
+	}
+	if len(entries) > 0 && !overwrite {
+		return fmt.Errorf("backup: restore destination %q is not empty (pass --overwrite to merge into it)", destination)
+	}
+	return nil
+}
+
+func extractArchive(ctx context.Context, archivePath, destination string) error {
+	file, err := os.Open(archivePath)
+	if err != nil {
+		return fmt.Errorf("backup: open archive: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+	gz, err := gzip.NewReader(file)
+	if err != nil {
+		return fmt.Errorf("backup: read archive header: %w", err)
+	}
+	defer func() { _ = gz.Close() }()
+	tr := tar.NewReader(gz)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		header, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("backup: read archive entry: %w", err)
+		}
+		clean, err := SanitizeArchivePath(header.Name)
+		if err != nil {
+			return fmt.Errorf("backup: unsafe archive path %q: %w", header.Name, err)
+		}
+		if clean == ManifestName {
+			continue
+		}
+		target, err := safeJoin(destination, clean)
+		if err != nil {
+			return err
+		}
+		mode := fs.FileMode(header.Mode).Perm()
+		switch header.Typeflag {
+		case tar.TypeDir:
+			if mode == 0 {
+				mode = 0o755
+			}
+			if err := ensureNoSymlinkParents(destination, clean); err != nil {
+				return err
+			}
+			if err := os.MkdirAll(target, mode); err != nil {
+				return fmt.Errorf("backup: create directory %q: %w", clean, err)
+			}
+			if err := os.Chmod(target, mode); err != nil {
+				return fmt.Errorf("backup: set directory mode %q: %w", clean, err)
+			}
+		case tar.TypeReg, tar.TypeRegA:
+			if mode == 0 {
+				mode = 0o644
+			}
+			if err := ensureNoSymlinkParents(destination, clean); err != nil {
+				return err
+			}
+			if info, err := os.Lstat(target); err == nil && info.Mode()&os.ModeSymlink != 0 {
+				return fmt.Errorf("backup: refusing to overwrite symlink %q", clean)
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return fmt.Errorf("backup: create parent for %q: %w", clean, err)
+			}
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
+			if err != nil {
+				return fmt.Errorf("backup: create %q: %w", clean, err)
+			}
+			written, copyErr := io.Copy(out, tr)
+			closeErr := out.Close()
+			if copyErr != nil {
+				return fmt.Errorf("backup: extract %q: %w", clean, copyErr)
+			}
+			if written != header.Size {
+				return fmt.Errorf("backup: extract %q: wrote %d of %d bytes", clean, written, header.Size)
+			}
+			if closeErr != nil {
+				return fmt.Errorf("backup: close %q: %w", clean, closeErr)
+			}
+		case tar.TypeSymlink:
+			if err := validateSymlinkTarget(clean, header.Linkname); err != nil {
+				return err
+			}
+			if err := ensureNoSymlinkParents(destination, clean); err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return fmt.Errorf("backup: create parent for %q: %w", clean, err)
+			}
+			if _, err := os.Lstat(target); err == nil {
+				return fmt.Errorf("backup: refusing to replace existing path %q", clean)
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("backup: inspect %q: %w", clean, err)
+			}
+			if err := os.Symlink(header.Linkname, target); err != nil {
+				return fmt.Errorf("backup: create symlink %q: %w", clean, err)
+			}
+		default:
+			return fmt.Errorf("backup: unsupported archive entry type %q for %q", header.Typeflag, clean)
+		}
+	}
+}
+
+func installSQLiteDatabase(source, destination string, overwrite bool) (string, error) {
+	parent := filepath.Dir(destination)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return "", fmt.Errorf("backup: create database directory: %w", err)
+	}
+	aside := ""
+	if info, err := os.Stat(destination); err == nil {
+		if info.IsDir() {
+			return "", fmt.Errorf("backup: SQLite destination %q is a directory", destination)
+		}
+		if !overwrite {
+			return "", fmt.Errorf("backup: SQLite database %q already exists", destination)
+		}
+		aside = destination + ".pre-restore-" + time.Now().UTC().Format("20060102T150405Z")
+		if err := os.Rename(destination, aside); err != nil {
+			return "", fmt.Errorf("backup: move existing database aside: %w", err)
+		}
+		for _, suffix := range []string{"-wal", "-shm"} {
+			if err := os.Rename(destination+suffix, aside+suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return "", fmt.Errorf("backup: move existing database sidecar aside: %w", err)
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("backup: inspect SQLite destination: %w", err)
+	}
+
+	tmp, err := os.CreateTemp(parent, ".sourcelab-restore-*.db")
+	if err != nil {
+		return aside, fmt.Errorf("backup: create database staging file: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+	}()
+	src, err := os.Open(source)
+	if err != nil {
+		return aside, fmt.Errorf("backup: open staged database: %w", err)
+	}
+	defer func() { _ = src.Close() }()
+	if _, err := io.Copy(tmp, src); err != nil {
+		return aside, fmt.Errorf("backup: stage database: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return aside, fmt.Errorf("backup: flush database: %w", err)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		return aside, fmt.Errorf("backup: secure database: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return aside, fmt.Errorf("backup: close database: %w", err)
+	}
+	if err := os.Rename(tmpName, destination); err != nil {
+		return aside, fmt.Errorf("backup: install database: %w", err)
+	}
+	return aside, nil
+}
+
+func installTree(source, destination string, overwrite bool) error {
+	if _, err := os.Stat(source); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return os.MkdirAll(destination, 0o755)
+		}
+		return fmt.Errorf("backup: inspect staged root %q: %w", source, err)
+	}
+	info, err := os.Lstat(destination)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+			return fmt.Errorf("backup: create root parent: %w", err)
+		}
+		if err := os.Rename(source, destination); err == nil {
+			return nil
+		}
+	case err != nil:
+		return fmt.Errorf("backup: inspect restore destination %q: %w", destination, err)
+	case info.Mode()&os.ModeSymlink != 0:
+		return fmt.Errorf("backup: restore destination %q is a symlink", destination)
+	case !info.IsDir():
+		return fmt.Errorf("backup: restore destination %q is not a directory", destination)
+	default:
+		entries, err := os.ReadDir(destination)
+		if err != nil {
+			return fmt.Errorf("backup: read restore destination %q: %w", destination, err)
+		}
+		if len(entries) == 0 && !overwrite {
+			if err := os.Remove(destination); err == nil {
+				if err := os.Rename(source, destination); err == nil {
+					return nil
+				}
+			}
+		}
+		if len(entries) > 0 && !overwrite {
+			return fmt.Errorf("backup: restore destination %q is not empty", destination)
+		}
+	}
+	return copyTree(source, destination, overwrite)
+}
+
+func copyTree(source, destination string, overwrite bool) error {
+	return filepath.WalkDir(source, func(current string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		relative, err := filepath.Rel(source, current)
+		if err != nil {
+			return err
+		}
+		if relative == "." {
+			return os.MkdirAll(destination, 0o755)
+		}
+		target := filepath.Join(destination, relative)
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		switch {
+		case entry.IsDir():
+			if err := os.MkdirAll(target, info.Mode().Perm()); err != nil {
+				return fmt.Errorf("backup: create %q: %w", target, err)
+			}
+			return nil
+		case info.Mode()&os.ModeSymlink != 0:
+			link, err := os.Readlink(current)
+			if err != nil {
+				return err
+			}
+			if err := validateSymlinkTarget(filepath.ToSlash(relative), link); err != nil {
+				return err
+			}
+			if existing, err := os.Lstat(target); err == nil {
+				if existing.Mode()&os.ModeSymlink == 0 && !overwrite {
+					return fmt.Errorf("backup: refusing to replace %q", target)
+				}
+				if err := os.Remove(target); err != nil {
+					return fmt.Errorf("backup: replace %q: %w", target, err)
+				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			return os.Symlink(link, target)
+		case info.Mode().IsRegular():
+			if existing, err := os.Lstat(target); err == nil {
+				if existing.Mode()&os.ModeSymlink != 0 {
+					return fmt.Errorf("backup: refusing to overwrite symlink %q", target)
+				}
+				if !overwrite {
+					return fmt.Errorf("backup: refusing to overwrite %q", target)
+				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			in, err := os.Open(current)
+			if err != nil {
+				return err
+			}
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, info.Mode().Perm())
+			if err != nil {
+				_ = in.Close()
+				return fmt.Errorf("backup: create %q: %w", target, err)
+			}
+			_, copyErr := io.Copy(out, in)
+			inErr := in.Close()
+			outErr := out.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			if inErr != nil {
+				return inErr
+			}
+			if outErr != nil {
+				return outErr
+			}
+			return os.Chmod(target, info.Mode().Perm())
+		default:
+			return fmt.Errorf("backup: unsupported file type at %q", current)
+		}
+	})
+}
