@@ -40,7 +40,10 @@ afterEach(() => {
 const loadPage = async () => {
   vi.doMock('$app/navigation', () => ({ goto }));
   vi.doMock('$app/state', () => ({
-    page: { params: { username: 'alice', reponame: 'demo-repository' } },
+    page: {
+      params: { username: 'alice', reponame: 'demo-repository' },
+      url: new URL('http://localhost/alice/demo-repository/commits'),
+    },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
     authState: { status: 'authenticated', isAuthenticated: true },
@@ -74,6 +77,9 @@ describe('commits page', () => {
     expect(await view.findByText('First change')).toBeTruthy();
     expect(view.getByText('Second change')).toBeTruthy();
     expect(view.getByText('abcdef12')).toBeTruthy();
+    expect(
+      view.getByRole('link', { name: 'abcdef12' }).getAttribute('href'),
+    ).toBe('?revision=abcdef1234567890');
     expect(view.getByText('2 commits')).toBeTruthy();
     expect(view.getByRole('heading', { name: 'Commits' })).toBeTruthy();
     expect(fetchHistoryMock).toHaveBeenCalledWith(

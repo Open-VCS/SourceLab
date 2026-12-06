@@ -11,6 +11,9 @@ initialiseAuth();
 
 const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
+const selectedRevision = $derived(
+  page.url.searchParams.get('revision') ?? '',
+);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let loading = $state(true);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
@@ -21,6 +24,11 @@ let provisioningState = $state('');
 let commits = $state<HistoryEntry[]>([]);
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let total = $state(0);
+
+// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
+const isSelected = (revision: string): boolean =>
+  selectedRevision !== '' &&
+  (revision === selectedRevision || revision.startsWith(selectedRevision));
 
 $effect(() => {
   if (authState.status === 'anonymous')
@@ -67,7 +75,7 @@ $effect(() => {
 {:else}
   <div class="commits-page">
     <nav class="commits-breadcrumbs" aria-label="Repository">
-      <span>{username}</span>
+      <a href={`/explore?owner=${encodeURIComponent(username ?? '')}`}>{username}</a>
       <span aria-hidden="true">/</span>
       <a href="/{username}/{reponame}">{reponame}</a>
     </nav>
@@ -95,8 +103,12 @@ $effect(() => {
       </div>
       <ol class="commit-list">
         {#each commits as commit}
-          <li class="commit-row">
-            <span class="commit-revision">{commit.revision.slice(0, 8)}</span>
+          <li class="commit-row" class:commit-row--selected={isSelected(commit.revision)}>
+            <a
+              class="commit-revision"
+              href={`?revision=${encodeURIComponent(commit.revision)}`}
+              aria-current={isSelected(commit.revision) ? 'true' : undefined}
+            >{commit.revision.slice(0, 8)}</a>
             <span class="commit-summary">{commit.summary}</span>
           </li>
         {/each}
@@ -122,7 +134,9 @@ $effect(() => {
   .commit-list { margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--color-line-1); border-radius: 0 0 var(--radius-panel) var(--radius-panel); background: var(--color-surface-2); list-style: none; }
   .commit-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); }
   .commit-row:last-child { border-bottom: 0; }
-  .commit-revision { color: var(--color-signal-1); font: var(--type-caption) var(--font-mono); }
+  .commit-row--selected { background: var(--color-surface-selected); }
+  .commit-revision { color: var(--color-signal-1); font: var(--type-caption) var(--font-mono); text-decoration: none; }
+  .commit-revision:hover { text-decoration: underline; text-underline-offset: var(--space-1); }
   .commit-summary { overflow-wrap: anywhere; color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .commits-empty { margin-top: var(--space-5); padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .commits-breadcrumbs a:focus-visible, .commits-back:focus-visible, .commits-compare:focus-visible, .commits-status a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }

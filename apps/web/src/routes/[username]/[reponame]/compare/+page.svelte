@@ -137,7 +137,7 @@ $effect(() => {
 {:else}
   <div class="compare-page">
     <nav class="compare-breadcrumbs" aria-label="Repository">
-      <span>{username}</span>
+      <a href={`/explore?owner=${encodeURIComponent(username ?? '')}`}>{username}</a>
       <span aria-hidden="true">/</span>
       <a href="/{username}/{reponame}">{reponame}</a>
     </nav>
@@ -182,7 +182,11 @@ $effect(() => {
         <p class="compare-empty compare-empty--error" role="alert">{compareError}</p>
       {:else if comparison}
         <div class="compare-summary">
-          <span>{shortRevision(comparison.base)} → {shortRevision(comparison.head)}</span>
+          <span>
+            <a href="/{username}/{reponame}/commits?revision={encodeURIComponent(comparison.base)}">{shortRevision(comparison.base)}</a>
+            →
+            <a href="/{username}/{reponame}/commits?revision={encodeURIComponent(comparison.head)}">{shortRevision(comparison.head)}</a>
+          </span>
           <span>{comparison.files_changed} file{comparison.files_changed !== 1 ? 's' : ''} changed</span>
           <span class="compare-additions">+{comparison.additions}</span>
           <span class="compare-deletions">−{comparison.deletions}</span>
@@ -209,6 +213,8 @@ $effect(() => {
   .compare-swap { border: 1px solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; font: var(--type-body) var(--font-ui); }
   .compare-swap:hover { background: var(--color-surface-3); }
   .compare-summary { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
+  .compare-summary a { color: var(--color-signal-1); font-family: var(--font-mono); text-decoration: none; }
+  .compare-summary a:hover { text-decoration: underline; text-underline-offset: var(--space-1); }
   .compare-additions { color: var(--color-status-info); margin-left: auto; font-family: var(--font-mono); }
   .compare-deletions { color: var(--color-status-error); font-family: var(--font-mono); }
   .compare-empty { margin-top: var(--space-5); padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
