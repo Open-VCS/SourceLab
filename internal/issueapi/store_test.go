@@ -37,6 +37,19 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 		`CREATE TABLE issue_comments (
 			id TEXT PRIMARY KEY, issue_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			body TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE labels (
+			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, name TEXT NOT NULL,
+			color TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL, UNIQUE (repository_id, name))`,
+		`CREATE TABLE milestones (
+			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, title TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '', due_date TEXT NULL,
+			state TEXT NOT NULL, created_at TEXT NOT NULL, closed_at TEXT NULL)`,
+		`CREATE TABLE issue_labels (
+			issue_id TEXT NOT NULL, label_id TEXT NOT NULL,
+			PRIMARY KEY (issue_id, label_id))`,
+		`CREATE TABLE issue_milestones (
+			issue_id TEXT PRIMARY KEY, milestone_id TEXT NOT NULL)`,
 		`CREATE TABLE pull_requests (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, description TEXT NOT NULL, state TEXT NOT NULL,
