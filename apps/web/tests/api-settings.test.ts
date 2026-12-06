@@ -58,7 +58,10 @@ afterEach(() => {
   document.cookie = 'sourcelab_csrf=; Max-Age=0; path=/';
 });
 
-const stubFetch = (payload: unknown, status = 200): ReturnType<typeof vi.fn> => {
+const stubFetch = (
+  payload: unknown,
+  status = 200,
+): ReturnType<typeof vi.fn> => {
   const fetchMock = vi.fn(() =>
     Promise.resolve(new Response(JSON.stringify(payload), { status })),
   );
@@ -87,6 +90,7 @@ describe('repository settings schemas', () => {
       can_view: true,
       can_write: false,
       can_admin: false,
+      can_create_issue: false,
       archived: false,
       issues_enabled: true,
       pulls_enabled: false,
@@ -108,6 +112,7 @@ describe('repository settings transport', () => {
       can_view: true,
       can_write: true,
       can_admin: true,
+      can_create_issue: true,
       archived: false,
       issues_enabled: true,
       pulls_enabled: true,

@@ -19,6 +19,10 @@ mutations.
   `/sourcelab/sourcelab` resolves through this dynamic route.
 - `src/routes/[username]/[reponame]/issues/+page.svelte` — repository issue
   list backed by the repository issues API.
+- `src/routes/[username]/[reponame]/issues/new/+page.svelte` — authenticated
+  issue creation form; requires `can_create_issue` from the permissions API.
+- `src/routes/[username]/[reponame]/issues/[issue_id]/+page.svelte` — public
+  issue detail with authenticated comments, close, and reopen actions.
 
 ## API AND AUTH BOUNDARY
 

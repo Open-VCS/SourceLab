@@ -406,11 +406,12 @@ const openAPISpecJSON = `{
       },
       "RepositoryPermissions": {
         "type": "object",
-        "required": ["can_view", "can_write", "can_admin", "archived", "issues_enabled", "pulls_enabled"],
+        "required": ["can_view", "can_write", "can_admin", "can_create_issue", "archived", "issues_enabled", "pulls_enabled"],
         "properties": {
           "can_view": { "type": "boolean" },
           "can_write": { "type": "boolean" },
           "can_admin": { "type": "boolean" },
+          "can_create_issue": { "type": "boolean" },
           "archived": { "type": "boolean" },
           "issues_enabled": { "type": "boolean" },
           "pulls_enabled": { "type": "boolean" }
@@ -2114,6 +2115,21 @@ const openAPISpecJSON = `{
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "responses": {
           "200": { "description": "Closed issue.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issue" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/reopen": {
+      "post": {
+        "tags": ["issues"],
+        "summary": "Reopen an issue",
+        "operationId": "reopenIssue",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "200": { "description": "Reopened issue.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issue" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },

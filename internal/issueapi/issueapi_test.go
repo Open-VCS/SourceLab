@@ -25,6 +25,7 @@ type fakeStore struct {
 	getIssueFn              func(context.Context, string, string) (issueDTO, error)
 	updateIssueFn           func(context.Context, string, string, string, string, string) (issueDTO, error)
 	closeIssueFn            func(context.Context, string, string) (issueDTO, error)
+	reopenIssueFn           func(context.Context, string, string) (issueDTO, error)
 	deleteIssueFn           func(context.Context, string, string) error
 	createCommentFn         func(context.Context, string, string, string) (commentDTO, error)
 	getCommentFn            func(context.Context, string, string) (commentDTO, error)
@@ -102,6 +103,13 @@ func (f *fakeStore) closeIssue(ctx context.Context, issueID, userID string) (iss
 		return issueDTO{}, nil
 	}
 	return f.closeIssueFn(ctx, issueID, userID)
+}
+
+func (f *fakeStore) reopenIssue(ctx context.Context, issueID, userID string) (issueDTO, error) {
+	if f.reopenIssueFn == nil {
+		return issueDTO{}, nil
+	}
+	return f.reopenIssueFn(ctx, issueID, userID)
 }
 
 func (f *fakeStore) deleteIssue(ctx context.Context, issueID, userID string) error {
@@ -712,6 +720,53 @@ func TestCloseIssue(t *testing.T) {
 	rec := requestWith(t, mux, http.MethodPost, "/api/v1/repos/"+testUUID+"/issues/"+testUUID+"/close", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestReopenIssue(t *testing.T) {
+	var gotUser string
+	fake := &fakeStore{
+		reopenIssueFn: func(_ context.Context, issueID, userID string) (issueDTO, error) {
+			gotUser = userID
+			return issueDTO{ID: issueID, State: "open"}, nil
+		},
+	}
+	mux := http.NewServeMux()
+	register(mux, fake, staticUser("user-1"))
+
+	rec := requestWith(t, mux, http.MethodPost, "/api/v1/repos/"+testUUID+"/issues/"+testUUID+"/reopen", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if gotUser != "user-1" {
+		t.Fatalf("caller = %q, want user-1", gotUser)
+	}
+	var body issueDTO
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.State != "open" {
+		t.Fatalf("state = %q, want open", body.State)
+	}
+}
+
+func TestReopenIssueInvalidID(t *testing.T) {
+	called := false
+	fake := &fakeStore{
+		reopenIssueFn: func(context.Context, string, string) (issueDTO, error) {
+			called = true
+			return issueDTO{}, nil
+		},
+	}
+	mux := http.NewServeMux()
+	register(mux, fake, staticUser("user-1"))
+
+	rec := requestWith(t, mux, http.MethodPost, "/api/v1/repos/"+testUUID+"/issues/not-a-uuid/reopen", "")
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422", rec.Code)
+	}
+	if called {
+		t.Fatal("store should not be called for an invalid issue ID")
 	}
 }
 

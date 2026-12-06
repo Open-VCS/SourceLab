@@ -59,10 +59,10 @@ const fetchRepositoryMock = vi.fn();
 const listIssuesMock = vi.fn();
 const getIssueMock = vi.fn();
 const listCommentsMock = vi.fn();
-const createIssueMock = vi.fn();
 const createCommentMock = vi.fn();
 const closeIssueMock = vi.fn();
-const updateIssueMock = vi.fn();
+const reopenIssueMock = vi.fn();
+const fetchPermissionsMock = vi.fn();
 let mocksInstalled = false;
 type AuthMode = 'authenticated' | 'anonymous';
 let authMode: AuthMode = 'authenticated';
@@ -97,14 +97,16 @@ const installMocks = (): void => {
   vi.doMock('$lib/api/repos', () => ({
     fetchRepositoryByOwnerAndSlug: fetchRepositoryMock,
   }));
+  vi.doMock('$lib/api/settings', () => ({
+    fetchRepositoryPermissions: fetchPermissionsMock,
+  }));
   vi.doMock('$lib/api/issues', () => ({
     listRepositoryIssues: listIssuesMock,
     getRepositoryIssue: getIssueMock,
     listIssueComments: listCommentsMock,
-    createRepositoryIssue: createIssueMock,
     createIssueComment: createCommentMock,
     closeRepositoryIssue: closeIssueMock,
-    updateRepositoryIssue: updateIssueMock,
+    reopenRepositoryIssue: reopenIssueMock,
   }));
   mocksInstalled = true;
 };
@@ -112,11 +114,22 @@ const installMocks = (): void => {
 const renderListPage = async (
   overrides: Partial<typeof repository> = {},
   mode: AuthMode = 'authenticated',
+  permissionOverrides: Record<string, boolean> = {},
 ) => {
   installMocks();
   authMode = mode;
   fetchRepositoryMock.mockResolvedValue({ ...repository, ...overrides });
   listIssuesMock.mockResolvedValue(page([openIssue]));
+  fetchPermissionsMock.mockResolvedValue({
+    can_view: true,
+    can_write: true,
+    can_admin: true,
+    can_create_issue: true,
+    archived: false,
+    issues_enabled: true,
+    pulls_enabled: true,
+    ...permissionOverrides,
+  });
   const { default: IssuesPage } = await import(
     '../src/routes/[username]/[reponame]/issues/+page.svelte'
   );
@@ -147,15 +160,18 @@ const renderDetailPage = async (
 };
 
 describe('issues list page', () => {
-  it('lists public issues for anonymous visitors and offers sign-in instead of the compose form', async () => {
+  it('lists public issues for anonymous visitors and offers sign-in instead of the new-issue link', async () => {
     const view = await renderListPage({}, 'anonymous');
 
     expect(await view.findByRole('link', { name: 'Test issue' })).toBeTruthy();
     expect(view.queryByRole('button', { name: 'Create issue' })).toBeNull();
     expect(view.queryByLabelText('Title')).toBeNull();
     expect(
-      view.getByRole('link', { name: 'Sign in' }).getAttribute('href'),
-    ).toBe('/sign-in');
+      view
+        .getByRole('link', { name: 'Sign in to create an issue' })
+        .getAttribute('href'),
+    ).toBe('/sign-in?return_to=%2Falice%2Fdemo-repository%2Fissues%2Fnew');
+    expect(view.queryByRole('link', { name: 'New issue' })).toBeNull();
     expect(gotoMock).not.toHaveBeenCalled();
 
     const nav = view.getByRole('navigation', {
@@ -168,6 +184,9 @@ describe('issues list page', () => {
     const view = await renderListPage();
 
     expect(await view.findByRole('link', { name: 'Test issue' })).toBeTruthy();
+    expect(
+      view.getByRole('link', { name: 'New issue' }).getAttribute('href'),
+    ).toBe('/alice/demo-repository/issues/new');
     expect(fetchRepositoryMock).toHaveBeenCalledWith(
       'alice',
       'demo-repository',
@@ -191,24 +210,14 @@ describe('issues list page', () => {
     );
   });
 
-  it('creates an issue from the compose form', async () => {
-    const view = await renderListPage();
-    await view.findByRole('link', { name: 'Test issue' });
-    createIssueMock.mockResolvedValue(openIssue);
-
-    await fireEvent.input(view.getByLabelText('Title'), {
-      target: { value: 'New bug' },
+  it('hides the new-issue link without create permission', async () => {
+    const view = await renderListPage({}, 'authenticated', {
+      can_create_issue: false,
     });
-    await fireEvent.input(view.getByLabelText('Description'), {
-      target: { value: 'Something broke' },
-    });
-    await fireEvent.click(view.getByRole('button', { name: 'Create issue' }));
 
+    expect(await view.findByRole('link', { name: 'Test issue' })).toBeTruthy();
     await vi.waitFor(() =>
-      expect(createIssueMock).toHaveBeenCalledWith(repositoryId, {
-        title: 'New bug',
-        body: 'Something broke',
-      }),
+      expect(view.queryByRole('link', { name: 'New issue' })).toBeNull(),
     );
   });
 
@@ -217,6 +226,7 @@ describe('issues list page', () => {
 
     expect(await view.findByText('Issues are disabled')).toBeTruthy();
     expect(view.queryByRole('button', { name: 'Create issue' })).toBeNull();
+    expect(view.queryByRole('link', { name: 'New issue' })).toBeNull();
     expect(listIssuesMock).not.toHaveBeenCalled();
   });
 });
@@ -289,19 +299,67 @@ describe('issue detail page', () => {
     );
   });
 
-  it('reopens a closed issue through the update endpoint', async () => {
+  it('reopens a closed issue through the reopen endpoint', async () => {
     const view = await renderDetailPage(closedIssue);
     await view.findByRole('heading', { name: 'Test issue' });
-    updateIssueMock.mockResolvedValue(openIssue);
+    reopenIssueMock.mockResolvedValue(openIssue);
 
     await fireEvent.click(view.getByRole('button', { name: 'Reopen issue' }));
 
     await vi.waitFor(() =>
-      expect(updateIssueMock).toHaveBeenCalledWith(repositoryId, issueId, {
-        title: 'Test issue',
-        body: 'The **issue** body',
-        state: 'open',
-      }),
+      expect(reopenIssueMock).toHaveBeenCalledWith(repositoryId, issueId),
     );
+    expect(
+      await view.findByRole('button', { name: 'Close issue' }),
+    ).toBeTruthy();
+  });
+
+  it('shows a comment error and retries the failed mutation', async () => {
+    const view = await renderDetailPage();
+    await view.findByRole('heading', { name: 'Test issue' });
+    createCommentMock.mockRejectedValueOnce(
+      new Error('Comment API returned 500'),
+    );
+
+    await fireEvent.input(view.getByLabelText('Add a comment'), {
+      target: { value: 'Retry me' },
+    });
+    await fireEvent.click(view.getByRole('button', { name: 'Comment' }));
+
+    expect((await view.findByRole('alert')).textContent).toContain(
+      'Comment API returned 500',
+    );
+
+    const retry = {
+      ...comment,
+      id: '550e8400-e29b-41d4-a716-446655440012',
+      body: 'Retry me',
+    };
+    createCommentMock.mockResolvedValueOnce(retry);
+    await fireEvent.click(view.getByRole('button', { name: 'Comment' }));
+
+    await vi.waitFor(() => expect(createCommentMock).toHaveBeenCalledTimes(2));
+    expect(await view.findByText('Retry me')).toBeTruthy();
+  });
+
+  it('restores the issue state when close fails and allows a retry', async () => {
+    const view = await renderDetailPage();
+    await view.findByRole('heading', { name: 'Test issue' });
+    closeIssueMock.mockRejectedValueOnce(new Error('Issue API returned 500'));
+
+    await fireEvent.click(view.getByRole('button', { name: 'Close issue' }));
+
+    expect((await view.findByRole('alert')).textContent).toContain(
+      'Issue API returned 500',
+    );
+    expect(view.getByRole('button', { name: 'Close issue' })).toBeTruthy();
+
+    closeIssueMock.mockResolvedValueOnce(closedIssue);
+    await fireEvent.click(view.getByRole('button', { name: 'Close issue' }));
+
+    await vi.waitFor(() => expect(closeIssueMock).toHaveBeenCalledTimes(2));
+    expect(
+      await view.findByRole('button', { name: 'Reopen issue' }),
+    ).toBeTruthy();
   });
 });

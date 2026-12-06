@@ -116,6 +116,57 @@ func TestRepositorySettingsGeneralUpdateAndPermissions(t *testing.T) {
 	if !permissions.CanView || !permissions.CanWrite || !permissions.CanAdmin {
 		t.Fatalf("owner permissions = %+v", permissions)
 	}
+	if !permissions.CanCreateIssue {
+		t.Fatalf("owner create-issue permission = %+v", permissions)
+	}
+}
+
+func TestRepositoryPermissionsCanCreateIssueMatchesIssueAuthorization(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	repoID, _ := insertRepositoryWithSlug(t, db, seed, "issue-perms", "public")
+	mux := newTestMux(t, db, &fakeCLI{}, t.TempDir())
+
+	readID := uuid.NewString()
+	writeID := uuid.NewString()
+	for _, user := range []struct{ id, username, role string }{
+		{readID, "reader", "read"},
+		{writeID, "writer", "write"},
+	} {
+		if _, err := db.Exec(`INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)`,
+			user.id, user.username, user.username+"@example.com", "hash", nowTimestamp()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO repository_collaborators (id, repository_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+			uuid.NewString(), repoID, user.id, user.role, nowTimestamp()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The outsider is an organisation reporter: may create issues but not write.
+	if _, err := db.Exec(`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+		uuid.NewString(), seed.OrgID, seed.OutsiderID, "reporter", nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		user string
+		want bool
+	}{
+		{"owner", seed.OwnerID, true},
+		{"organisation reporter", seed.OutsiderID, true},
+		{"read collaborator", readID, false},
+		{"write collaborator", writeID, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			permissions := decode[repositoryPermissionsResponse](t, request(t, mux, http.MethodGet,
+				"/api/v1/repos/"+repoID+"/permissions", tc.user, nil))
+			if permissions.CanCreateIssue != tc.want {
+				t.Fatalf("can_create_issue = %v, want %v (%+v)", permissions.CanCreateIssue, tc.want, permissions)
+			}
+		})
+	}
 }
 
 func TestRepositoryRenameNormalizationAndConflicts(t *testing.T) {
