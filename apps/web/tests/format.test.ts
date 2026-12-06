@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Issue } from '../src/lib/api/issues';
+import type { Issue, IssueState } from '../src/lib/api/issues';
 import type { PullRequest } from '../src/lib/api/pulls';
 import type { Repository } from '../src/lib/api/repos';
 import {
@@ -28,7 +28,7 @@ const repository = (overrides: Partial<Repository> = {}): Repository => ({
   ...overrides,
 });
 
-const issue = (state: string): Issue => ({
+const issue = (state: IssueState): Issue => ({
   id: crypto.randomUUID(),
   repository_id: repository().id,
   title: 'An issue',
@@ -63,7 +63,7 @@ describe('computeDashboardStats', () => {
           visibility: 'public',
         }),
       ],
-      [issue('open'), issue('closed'), issue('OPEN')],
+      [issue('open'), issue('closed'), issue('open')],
       [pullRequest('open'), pullRequest('merged')],
     );
 
