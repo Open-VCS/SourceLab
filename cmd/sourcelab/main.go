@@ -651,7 +651,7 @@ func applicationWithRepoOptions(
 	repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
 	apidocs.Register(mux)
 	// The literal by-path route takes precedence over repository ID routes.
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/v1/repos/by-path/") {
 			if _, pattern := issues.Handler(r); pattern != "" {
 				issues.ServeHTTP(w, r)
@@ -660,6 +660,104 @@ func applicationWithRepoOptions(
 		}
 		mux.ServeHTTP(w, r)
 	})
+	return authenticationGate(db)(app)
+}
+
+// authenticationGate enforces the instance-wide require_authentication policy.
+// The setting is read from app_metadata on every request so an administrator
+// can enable or disable the gate without restarting the process.
+//
+// Anonymous browser navigation is redirected to the sign-in page; anonymous API
+// requests receive the contract's 401 JSON envelope. Sign-in, registration,
+// health, diagnostics-adjacent probes, Lore's public auth discovery/exchange,
+// and the static assets needed to render the web shell stay reachable so a
+// user can authenticate. Signed-in requests continue to their handlers, which
+// keep enforcing CSRF, Origin, and repository visibility rules unchanged.
+func authenticationGate(db *sql.DB) func(http.Handler) http.Handler {
+	orm, err := store.OpenGORMFromDB(db)
+	if err != nil {
+		// Without a database handle the gate cannot read policy; leave routing
+		// to the handlers rather than blocking the whole instance.
+		return func(next http.Handler) http.Handler { return next }
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if authenticationExemptPath(r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			settings, err := instance.LoadSettings(r.Context(), orm)
+			if err != nil {
+				// Fail closed: a policy that cannot be read must not silently
+				// expose anonymous browsing.
+				if isAPIPath(r.URL.Path) {
+					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "instance settings unavailable"})
+					return
+				}
+				http.Error(w, "instance settings unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			if !settings.RequireAuthentication {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if _, ok := authapi.SessionUserID(r, db); ok {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if isAPIPath(r.URL.Path) {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
+				return
+			}
+			// Browser navigation: send the visitor to the static sign-in shell.
+			target := "/sign-in"
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				http.Redirect(w, r, target, http.StatusFound)
+				return
+			}
+			http.Redirect(w, r, target, http.StatusSeeOther)
+		})
+	}
+}
+
+// authenticationExemptPath lists endpoints that must remain reachable while
+// require_authentication is enabled. Everything under /api/ that is not listed
+// is gated; the file-extension allowance only applies to the static web shell.
+func authenticationExemptPath(path string) bool {
+	switch path {
+	case "/health",
+		"/ready",
+		"/api/v1/auth/login",
+		"/api/v1/auth/register",
+		"/sign-in",
+		"/sign-in/",
+		"/register",
+		"/register/",
+		loreauth.JWKSPath,
+		loreauth.DiscoveryPath:
+		return true
+	}
+	// Lore's native auth exchange (and the legacy alias) is mounted outside the
+	// application router but is exempt here in case the gate is applied around
+	// the whole server mux in future.
+	if strings.HasPrefix(path, "/ucs.auth.RebacApi/") || strings.HasPrefix(path, "/epic_urc.UrcAuthApi/") {
+		return true
+	}
+	if strings.HasPrefix(path, "/api/") {
+		return false
+	}
+	// Static SvelteKit assets and other files with an extension are needed to
+	// render the sign-in page. Files under a repository's raw API path never
+	// reach this branch because /api/ is handled above.
+	if strings.HasPrefix(path, "/_app/") {
+		return true
+	}
+	name := path[strings.LastIndex(path, "/")+1:]
+	return strings.Contains(name, ".")
+}
+
+func isAPIPath(path string) bool {
+	return path == "/api" || strings.HasPrefix(path, "/api/")
 }
 
 func diagnostics(db *sql.DB, cli lore.CLI) http.HandlerFunc {
