@@ -30,6 +30,10 @@ const openIssue = {
   author_id: '550e8400-e29b-41d4-a716-446655440003',
   created_at: '2026-07-27T10:00:00Z',
   updated_at: '2026-07-27T12:00:00Z',
+  labels: [] as Array<{ id: string; name: string; color: string }>,
+  assignees: [] as Array<{ id: string; username: string }>,
+  milestone: null as { id: string; title: string; state: string } | null,
+  comments_count: 0,
 };
 
 const closedIssue = { ...openIssue, state: 'closed' };
@@ -39,6 +43,38 @@ const comment = {
   issue_id: issueId,
   body: 'A comment body',
   created_at: '2026-07-27T11:00:00Z',
+};
+
+const labelId = '550e8400-e29b-41d4-a716-446655440020';
+const milestoneId = '550e8400-e29b-41d4-a716-446655440021';
+const assigneeId = '550e8400-e29b-41d4-a716-446655440022';
+
+const repositoryLabel = {
+  id: labelId,
+  repository_id: repositoryId,
+  name: 'bug',
+  color: '#d73a4a',
+  description: 'Something is broken',
+  created_at: '2026-07-01T10:00:00Z',
+};
+
+const repositoryMilestone = {
+  id: milestoneId,
+  repository_id: repositoryId,
+  title: 'v1.0',
+  description: 'First release',
+  due_date: null,
+  state: 'open',
+  created_at: '2026-07-01T10:00:00Z',
+  closed_at: null,
+};
+
+const issueWithRelations = {
+  ...openIssue,
+  labels: [{ id: labelId, name: 'bug', color: '#d73a4a' }],
+  assignees: [{ id: assigneeId, username: 'bob' }],
+  milestone: { id: milestoneId, title: 'v1.0', state: 'open' },
+  comments_count: 1,
 };
 
 const page = (items: Array<typeof openIssue>) => ({
@@ -63,6 +99,12 @@ const createCommentMock = vi.fn();
 const closeIssueMock = vi.fn();
 const reopenIssueMock = vi.fn();
 const fetchPermissionsMock = vi.fn();
+const listRepositoryLabelsMock = vi.fn();
+const listRepositoryMilestonesMock = vi.fn();
+const searchAssigneeCandidatesMock = vi.fn();
+const replaceIssueLabelsMock = vi.fn();
+const replaceIssueAssigneesMock = vi.fn();
+const setIssueMilestoneMock = vi.fn();
 let mocksInstalled = false;
 type AuthMode = 'authenticated' | 'anonymous';
 let authMode: AuthMode = 'authenticated';
@@ -108,6 +150,14 @@ const installMocks = (): void => {
     closeRepositoryIssue: closeIssueMock,
     reopenRepositoryIssue: reopenIssueMock,
   }));
+  vi.doMock('$lib/api/labels', () => ({
+    listRepositoryLabels: listRepositoryLabelsMock,
+    listRepositoryMilestones: listRepositoryMilestonesMock,
+    searchAssigneeCandidates: searchAssigneeCandidatesMock,
+    replaceIssueLabels: replaceIssueLabelsMock,
+    replaceIssueAssignees: replaceIssueAssigneesMock,
+    setIssueMilestone: setIssueMilestoneMock,
+  }));
   mocksInstalled = true;
 };
 
@@ -130,6 +180,8 @@ const renderListPage = async (
     pulls_enabled: true,
     ...permissionOverrides,
   });
+  listRepositoryLabelsMock.mockResolvedValue([repositoryLabel]);
+  listRepositoryMilestonesMock.mockResolvedValue([repositoryMilestone]);
   const { default: IssuesPage } = await import(
     '../src/routes/[username]/[reponame]/issues/+page.svelte'
   );
@@ -147,12 +199,32 @@ const pageComments = (items: Array<typeof comment>) => ({
 const renderDetailPage = async (
   issue = openIssue,
   mode: AuthMode = 'authenticated',
+  canWrite = true,
 ) => {
   installMocks();
   authMode = mode;
   fetchRepositoryMock.mockResolvedValue(repository);
+  fetchPermissionsMock.mockResolvedValue({
+    can_view: true,
+    can_write: canWrite,
+    can_admin: canWrite,
+    can_create_issue: canWrite,
+    archived: false,
+    issues_enabled: true,
+    pulls_enabled: true,
+  });
   getIssueMock.mockResolvedValue(issue);
   listCommentsMock.mockResolvedValue(pageComments([comment]));
+  listRepositoryLabelsMock.mockResolvedValue([repositoryLabel]);
+  listRepositoryMilestonesMock.mockResolvedValue([repositoryMilestone]);
+  replaceIssueLabelsMock.mockResolvedValue([repositoryLabel]);
+  replaceIssueAssigneesMock.mockResolvedValue([
+    { id: assigneeId, username: 'bob' },
+  ]);
+  setIssueMilestoneMock.mockResolvedValue(repositoryMilestone);
+  searchAssigneeCandidatesMock.mockResolvedValue([
+    { id: '550e8400-e29b-41d4-a716-446655440023', username: 'carol' },
+  ]);
   const { default: IssuePage } = await import(
     '../src/routes/[username]/[reponame]/issues/[issue_id]/+page.svelte'
   );
@@ -228,6 +300,87 @@ describe('issues list page', () => {
     expect(view.queryByRole('button', { name: 'Create issue' })).toBeNull();
     expect(view.queryByRole('link', { name: 'New issue' })).toBeNull();
     expect(listIssuesMock).not.toHaveBeenCalled();
+  });
+
+  it('renders label chips, assignees, and the milestone on each row', async () => {
+    const view = await renderListPage();
+    await view.findByRole('link', { name: 'Test issue' });
+    listIssuesMock.mockResolvedValue(page([issueWithRelations]));
+
+    await fireEvent.click(view.getByRole('button', { name: 'All' }));
+
+    expect(await view.findByText(/Assigned to\s+bob/)).toBeTruthy();
+    expect(view.getByText(/Milestone:\s+v1\.0/)).toBeTruthy();
+    expect(view.getAllByText('bug').length).toBeGreaterThan(0);
+  });
+
+  it('filters issues by label', async () => {
+    const view = await renderListPage();
+    await view.findByRole('link', { name: 'Test issue' });
+
+    await fireEvent.click(view.getByRole('button', { name: 'bug' }));
+
+    await vi.waitFor(() =>
+      expect(listIssuesMock).toHaveBeenLastCalledWith(
+        repositoryId,
+        expect.objectContaining({ labels: [labelId] }),
+      ),
+    );
+  });
+
+  it('filters issues by milestone', async () => {
+    const view = await renderListPage();
+    await view.findByRole('link', { name: 'Test issue' });
+
+    await fireEvent.change(view.getByLabelText('Filter by milestone'), {
+      target: { value: milestoneId },
+    });
+
+    await vi.waitFor(() =>
+      expect(listIssuesMock).toHaveBeenLastCalledWith(
+        repositoryId,
+        expect.objectContaining({ milestone: milestoneId }),
+      ),
+    );
+  });
+
+  it('filters issues by assignee after a user lookup', async () => {
+    const view = await renderListPage();
+    await view.findByRole('link', { name: 'Test issue' });
+    searchAssigneeCandidatesMock.mockResolvedValue([
+      { id: assigneeId, username: 'bob' },
+    ]);
+
+    await fireEvent.input(view.getByLabelText('Filter by assignee username'), {
+      target: { value: 'bob' },
+    });
+    await fireEvent.click(view.getByRole('button', { name: 'Find' }));
+    const match = await view.findByRole('button', { name: 'bob' });
+    await fireEvent.click(match);
+
+    await vi.waitFor(() =>
+      expect(listIssuesMock).toHaveBeenLastCalledWith(
+        repositoryId,
+        expect.objectContaining({ assignee: assigneeId }),
+      ),
+    );
+  });
+
+  it('submits a case-insensitive search query', async () => {
+    const view = await renderListPage();
+    await view.findByRole('link', { name: 'Test issue' });
+
+    await fireEvent.input(view.getByLabelText('Search issues'), {
+      target: { value: '  login  ' },
+    });
+    await fireEvent.click(view.getByRole('button', { name: 'Search' }));
+
+    await vi.waitFor(() =>
+      expect(listIssuesMock).toHaveBeenLastCalledWith(
+        repositoryId,
+        expect.objectContaining({ q: 'login' }),
+      ),
+    );
   });
 });
 
@@ -361,5 +514,106 @@ describe('issue detail page', () => {
     expect(
       await view.findByRole('button', { name: 'Reopen issue' }),
     ).toBeTruthy();
+  });
+
+  it('shows read-only labels, assignees, and milestone to anonymous visitors', async () => {
+    const view = await renderDetailPage(issueWithRelations, 'anonymous');
+
+    expect(await view.findByRole('heading', { name: 'Test issue' })).toBeTruthy();
+    expect(view.getAllByText('bug').length).toBeGreaterThan(0);
+    expect(view.getByText('bob')).toBeTruthy();
+    expect(view.getByText('v1.0')).toBeTruthy();
+    expect(view.queryByRole('checkbox')).toBeNull();
+    expect(view.queryByLabelText('Search users to assign')).toBeNull();
+  });
+
+  it('hides relation controls from authenticated users without write access', async () => {
+    const view = await renderDetailPage(issueWithRelations, 'authenticated', false);
+
+    await view.findByRole('heading', { name: 'Test issue' });
+    expect(view.queryByRole('checkbox')).toBeNull();
+    expect(view.queryByLabelText('Change milestone')).toBeNull();
+  });
+
+  it('removes a label through the replace endpoint', async () => {
+    const view = await renderDetailPage(issueWithRelations);
+    await view.findByRole('heading', { name: 'Test issue' });
+
+    await fireEvent.click(view.getByRole('checkbox', { name: /bug/ }));
+
+    await vi.waitFor(() =>
+      expect(replaceIssueLabelsMock).toHaveBeenCalledWith(
+        repositoryId,
+        issueId,
+        [],
+      ),
+    );
+  });
+
+  it('adds an assignee through the replace endpoint', async () => {
+    const view = await renderDetailPage(issueWithRelations);
+    await view.findByRole('heading', { name: 'Test issue' });
+    const carolId = '550e8400-e29b-41d4-a716-446655440023';
+
+    await fireEvent.input(view.getByLabelText('Search users to assign'), {
+      target: { value: 'carol' },
+    });
+    await fireEvent.click(view.getByRole('button', { name: 'Find' }));
+    const match = await view.findByRole('button', { name: 'carol' });
+    await fireEvent.click(match);
+
+    await vi.waitFor(() =>
+      expect(replaceIssueAssigneesMock).toHaveBeenCalledWith(
+        repositoryId,
+        issueId,
+        [assigneeId, carolId],
+      ),
+    );
+  });
+
+  it('removes an assignee through the replace endpoint', async () => {
+    const view = await renderDetailPage(issueWithRelations);
+    await view.findByRole('heading', { name: 'Test issue' });
+
+    await fireEvent.click(
+      view.getByRole('button', { name: 'Remove assignee bob' }),
+    );
+
+    await vi.waitFor(() =>
+      expect(replaceIssueAssigneesMock).toHaveBeenCalledWith(
+        repositoryId,
+        issueId,
+        [],
+      ),
+    );
+  });
+
+  it('clears the milestone through the milestone endpoint', async () => {
+    const view = await renderDetailPage(issueWithRelations);
+    await view.findByRole('heading', { name: 'Test issue' });
+
+    await fireEvent.change(view.getByLabelText('Change milestone'), {
+      target: { value: '' },
+    });
+
+    await vi.waitFor(() =>
+      expect(setIssueMilestoneMock).toHaveBeenCalledWith(
+        repositoryId,
+        issueId,
+        null,
+      ),
+    );
+  });
+
+  it('reports relation mutation failures', async () => {
+    const view = await renderDetailPage(issueWithRelations);
+    await view.findByRole('heading', { name: 'Test issue' });
+    replaceIssueLabelsMock.mockRejectedValueOnce(new Error('Label API returned 500'));
+
+    await fireEvent.click(view.getByRole('checkbox', { name: /bug/ }));
+
+    expect((await view.findByRole('alert')).textContent).toContain(
+      'Label API returned 500',
+    );
   });
 });

@@ -5,6 +5,19 @@
 
   import { fetchRepositoryByOwnerAndSlug } from '$lib/api/repos';
   import {
+    createRepositoryLabel,
+    createRepositoryMilestone,
+    deleteRepositoryLabel,
+    deleteRepositoryMilestone,
+    listRepositoryLabels,
+    listRepositoryMilestones,
+    updateRepositoryLabel,
+    updateRepositoryMilestone,
+    type Label,
+    type Milestone,
+    type MilestoneState,
+  } from '$lib/api/labels';
+  import {
     addCollaborator,
     archiveRepository,
     deleteRepository,
@@ -36,6 +49,8 @@
   let error = $state<string | null>(null);
   let settings = $state<RepositorySettings | null>(null);
   let repositoryId = $state('');
+  let labels = $state<Label[]>([]);
+  let milestones = $state<Milestone[]>([]);
 
   // General form
   let slug = $state('');
@@ -46,6 +61,31 @@
   let saving = $state(false);
   let saveMessage = $state<string | null>(null);
   let saveError = $state<string | null>(null);
+
+  // Labels
+  let labelName = $state('');
+  let labelColor = $state('#1f6feb');
+  let labelDescription = $state('');
+  let labelBusy = $state(false);
+  let labelError = $state<string | null>(null);
+  let labelMessage = $state<string | null>(null);
+  let editingLabelId = $state<string | null>(null);
+  let editLabelName = $state('');
+  let editLabelColor = $state('#1f6feb');
+  let editLabelDescription = $state('');
+
+  // Milestones
+  let milestoneTitle = $state('');
+  let milestoneDescription = $state('');
+  let milestoneDueDate = $state('');
+  let milestoneBusy = $state(false);
+  let milestoneError = $state<string | null>(null);
+  let milestoneMessage = $state<string | null>(null);
+  let editingMilestoneId = $state<string | null>(null);
+  let editMilestoneTitle = $state('');
+  let editMilestoneDescription = $state('');
+  let editMilestoneDueDate = $state('');
+  let editMilestoneState = $state<MilestoneState>('open');
 
   // Collaborators
   let userQuery = $state('');
@@ -115,6 +155,10 @@
       const value = await fetchRepositorySettings(repository.id);
       settings = value;
       syncForm(value);
+      [labels, milestones] = await Promise.all([
+        listRepositoryLabels(repository.id),
+        listRepositoryMilestones(repository.id),
+      ]);
     } catch (cause: unknown) {
       error =
         cause instanceof Error
@@ -157,8 +201,184 @@
     }
   };
 
-  const runUserSearch = async (): Promise<void> => {
-    const query = userQuery.trim();
+  const resetLabelForm = (): void => {
+    labelName = '';
+    labelColor = '#1f6feb';
+    labelDescription = '';
+  };
+
+  const sortLabels = (items: Label[]): Label[] =>
+    [...items].sort((a, b) => a.name.localeCompare(b.name));
+
+  const createLabel = async (): Promise<void> => {
+    if (labelBusy) return;
+    labelBusy = true;
+    labelError = null;
+    labelMessage = null;
+    try {
+      const created = await createRepositoryLabel(repositoryId, {
+        name: labelName,
+        color: labelColor,
+        description: labelDescription,
+      });
+      labels = sortLabels([...labels, created]);
+      resetLabelForm();
+      labelMessage = `Created label ${created.name}.`;
+    } catch (cause: unknown) {
+      labelError =
+        cause instanceof Error ? cause.message : 'Failed to create label';
+    } finally {
+      labelBusy = false;
+    }
+  };
+
+  const beginEditLabel = (label: Label): void => {
+    editingLabelId = label.id;
+    editLabelName = label.name;
+    editLabelColor = label.color;
+    editLabelDescription = label.description;
+    labelError = null;
+    labelMessage = null;
+  };
+
+  const cancelEditLabel = (): void => {
+    editingLabelId = null;
+    labelError = null;
+  };
+
+  const saveEditedLabel = async (): Promise<void> => {
+    if (labelBusy || !editingLabelId) return;
+    labelBusy = true;
+    labelError = null;
+    labelMessage = null;
+    try {
+      const updated = await updateRepositoryLabel(repositoryId, editingLabelId, {
+        name: editLabelName,
+        color: editLabelColor,
+        description: editLabelDescription,
+      });
+      labels = sortLabels(
+        labels.map((label) => (label.id === updated.id ? updated : label)),
+      );
+      editingLabelId = null;
+      labelMessage = `Saved label ${updated.name}.`;
+    } catch (cause: unknown) {
+      labelError =
+        cause instanceof Error ? cause.message : 'Failed to update label';
+    } finally {
+      labelBusy = false;
+    }
+  };
+
+  const removeLabel = async (label: Label): Promise<void> => {
+    if (labelBusy) return;
+    labelBusy = true;
+    labelError = null;
+    labelMessage = null;
+    try {
+      await deleteRepositoryLabel(repositoryId, label.id);
+      labels = labels.filter((item) => item.id !== label.id);
+      if (editingLabelId === label.id) editingLabelId = null;
+      labelMessage = `Deleted label ${label.name}.`;
+    } catch (cause: unknown) {
+      labelError =
+        cause instanceof Error ? cause.message : 'Failed to delete label';
+    } finally {
+      labelBusy = false;
+    }
+  };
+
+  const resetMilestoneForm = (): void => {
+    milestoneTitle = '';
+    milestoneDescription = '';
+    milestoneDueDate = '';
+  };
+
+  const createMilestone = async (): Promise<void> => {
+    if (milestoneBusy) return;
+    milestoneBusy = true;
+    milestoneError = null;
+    milestoneMessage = null;
+    try {
+      const created = await createRepositoryMilestone(repositoryId, {
+        title: milestoneTitle,
+        description: milestoneDescription,
+        due_date: milestoneDueDate === '' ? null : milestoneDueDate,
+      });
+      milestones = [created, ...milestones];
+      resetMilestoneForm();
+      milestoneMessage = `Created milestone ${created.title}.`;
+    } catch (cause: unknown) {
+      milestoneError =
+        cause instanceof Error ? cause.message : 'Failed to create milestone';
+    } finally {
+      milestoneBusy = false;
+    }
+  };
+
+  const beginEditMilestone = (milestone: Milestone): void => {
+    editingMilestoneId = milestone.id;
+    editMilestoneTitle = milestone.title;
+    editMilestoneDescription = milestone.description;
+    editMilestoneDueDate = milestone.due_date?.slice(0, 10) ?? '';
+    editMilestoneState = milestone.state;
+    milestoneError = null;
+    milestoneMessage = null;
+  };
+
+  const cancelEditMilestone = (): void => {
+    editingMilestoneId = null;
+    milestoneError = null;
+  };
+
+  const saveEditedMilestone = async (): Promise<void> => {
+    if (milestoneBusy || !editingMilestoneId) return;
+    milestoneBusy = true;
+    milestoneError = null;
+    milestoneMessage = null;
+    try {
+      const updated = await updateRepositoryMilestone(
+        repositoryId,
+        editingMilestoneId,
+        {
+          title: editMilestoneTitle,
+          description: editMilestoneDescription,
+          due_date: editMilestoneDueDate === '' ? null : editMilestoneDueDate,
+          state: editMilestoneState,
+        },
+      );
+      milestones = milestones.map((milestone) =>
+        milestone.id === updated.id ? updated : milestone,
+      );
+      editingMilestoneId = null;
+      milestoneMessage = `Saved milestone ${updated.title}.`;
+    } catch (cause: unknown) {
+      milestoneError =
+        cause instanceof Error ? cause.message : 'Failed to update milestone';
+    } finally {
+      milestoneBusy = false;
+    }
+  };
+
+  const removeMilestone = async (milestone: Milestone): Promise<void> => {
+    if (milestoneBusy) return;
+    milestoneBusy = true;
+    milestoneError = null;
+    milestoneMessage = null;
+    try {
+      await deleteRepositoryMilestone(repositoryId, milestone.id);
+      milestones = milestones.filter((item) => item.id !== milestone.id);
+      if (editingMilestoneId === milestone.id) editingMilestoneId = null;
+      milestoneMessage = `Deleted milestone ${milestone.title}.`;
+    } catch (cause: unknown) {
+      milestoneError =
+        cause instanceof Error ? cause.message : 'Failed to delete milestone';
+    } finally {
+      milestoneBusy = false;
+    }
+  };
+
+  const runUserSearch = async (): Promise<void> => {    const query = userQuery.trim();
     if (query.length === 0) {
       userResults = [];
       return;
@@ -361,6 +581,8 @@
       <nav class="settings-sidebar" aria-label="Repository settings sections">
         <a href="#general">General</a>
         <a href="#access">Access</a>
+        <a href="#labels">Labels</a>
+        <a href="#milestones">Milestones</a>
         <a href="#storage">Storage</a>
         <a class="danger" href="#danger">Danger zone</a>
       </nav>
@@ -474,6 +696,177 @@
                       </td>
                       <td class="row-actions">
                         <button type="button" class="button button--small button--danger" disabled={collaboratorBusy} onclick={() => void removeSelectedCollaborator(collaborator)}>Remove</button>
+                      </td>
+                    </tr>
+                  {/each}
+                {/if}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="labels" class="settings-section" aria-labelledby="labels-heading">
+          <h2 id="labels-heading">Labels</h2>
+          <p class="section-intro">
+            Labels group issues and appear on issue rows and detail pages. Names must be unique within this repository.
+          </p>
+
+          <form
+            class="settings-form settings-form--inline"
+            onsubmit={(event) => { event.preventDefault(); void createLabel(); }}
+          >
+            <label class="field">
+              <span>Name</span>
+              <input type="text" bind:value={labelName} maxlength="64" required placeholder="bug" />
+            </label>
+            <label class="field field--color">
+              <span>Colour</span>
+              <input type="color" bind:value={labelColor} aria-label="Label colour" />
+            </label>
+            <label class="field field--grow">
+              <span>Description</span>
+              <input type="text" bind:value={labelDescription} maxlength="255" placeholder="Optional description" />
+            </label>
+            <button type="submit" class="button button--primary" disabled={labelBusy || labelName.trim().length === 0}>
+              {labelBusy ? 'Saving…' : 'Create label'}
+            </button>
+          </form>
+
+          {#if labelError}
+            <p class="message message--error" role="alert">{labelError}</p>
+          {:else if labelMessage}
+            <p class="message message--ok" role="status">{labelMessage}</p>
+          {/if}
+
+          {#if editingLabelId}
+            <form
+              class="settings-form settings-form--inline edit-panel"
+              aria-label="Edit label"
+              onsubmit={(event) => { event.preventDefault(); void saveEditedLabel(); }}
+            >
+              <label class="field">
+                <span>Name</span>
+                <input type="text" bind:value={editLabelName} maxlength="64" required />
+              </label>
+              <label class="field field--color">
+                <span>Colour</span>
+                <input type="color" bind:value={editLabelColor} aria-label="Edited label colour" />
+              </label>
+              <label class="field field--grow">
+                <span>Description</span>
+                <input type="text" bind:value={editLabelDescription} maxlength="255" />
+              </label>
+              <button type="submit" class="button button--primary" disabled={labelBusy}>Save</button>
+              <button type="button" class="button" disabled={labelBusy} onclick={cancelEditLabel}>Cancel</button>
+            </form>
+          {/if}
+
+          <div class="table-wrap">
+            <table class="collaborator-table">
+              <thead>
+                <tr><th scope="col">Colour</th><th scope="col">Name</th><th scope="col">Description</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+              </thead>
+              <tbody>
+                {#if labels.length === 0}
+                  <tr><td colspan="4" class="empty">No labels yet.</td></tr>
+                {:else}
+                  {#each labels as label (label.id)}
+                    <tr>
+                      <td><span class="color-swatch" style="background: {label.color};"></span></td>
+                      <td>{label.name}</td>
+                      <td>{label.description || '—'}</td>
+                      <td class="row-actions">
+                        <button type="button" class="button button--small" disabled={labelBusy} onclick={() => beginEditLabel(label)}>Edit</button>
+                        <button type="button" class="button button--small button--danger" disabled={labelBusy} onclick={() => void removeLabel(label)}>Delete</button>
+                      </td>
+                    </tr>
+                  {/each}
+                {/if}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="milestones" class="settings-section" aria-labelledby="milestones-heading">
+          <h2 id="milestones-heading">Milestones</h2>
+          <p class="section-intro">
+            Milestones group issues around a target date. Closing a milestone keeps it available for existing issues.
+          </p>
+
+          <form
+            class="settings-form settings-form--inline"
+            onsubmit={(event) => { event.preventDefault(); void createMilestone(); }}
+          >
+            <label class="field field--grow">
+              <span>Title</span>
+              <input type="text" bind:value={milestoneTitle} maxlength="255" required placeholder="v1.0" />
+            </label>
+            <label class="field">
+              <span>Due date</span>
+              <input type="date" bind:value={milestoneDueDate} />
+            </label>
+            <label class="field field--grow">
+              <span>Description</span>
+              <input type="text" bind:value={milestoneDescription} maxlength="4096" placeholder="Optional description" />
+            </label>
+            <button type="submit" class="button button--primary" disabled={milestoneBusy || milestoneTitle.trim().length === 0}>
+              {milestoneBusy ? 'Saving…' : 'Create milestone'}
+            </button>
+          </form>
+
+          {#if milestoneError}
+            <p class="message message--error" role="alert">{milestoneError}</p>
+          {:else if milestoneMessage}
+            <p class="message message--ok" role="status">{milestoneMessage}</p>
+          {/if}
+
+          {#if editingMilestoneId}
+            <form
+              class="settings-form settings-form--inline edit-panel"
+              aria-label="Edit milestone"
+              onsubmit={(event) => { event.preventDefault(); void saveEditedMilestone(); }}
+            >
+              <label class="field field--grow">
+                <span>Title</span>
+                <input type="text" bind:value={editMilestoneTitle} maxlength="255" required />
+              </label>
+              <label class="field">
+                <span>Due date</span>
+                <input type="date" bind:value={editMilestoneDueDate} />
+              </label>
+              <label class="field">
+                <span>State</span>
+                <select bind:value={editMilestoneState} aria-label="Milestone state">
+                  <option value="open">Open</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </label>
+              <label class="field field--grow">
+                <span>Description</span>
+                <input type="text" bind:value={editMilestoneDescription} maxlength="4096" />
+              </label>
+              <button type="submit" class="button button--primary" disabled={milestoneBusy}>Save</button>
+              <button type="button" class="button" disabled={milestoneBusy} onclick={cancelEditMilestone}>Cancel</button>
+            </form>
+          {/if}
+
+          <div class="table-wrap">
+            <table class="collaborator-table">
+              <thead>
+                <tr><th scope="col">Title</th><th scope="col">Due</th><th scope="col">State</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+              </thead>
+              <tbody>
+                {#if milestones.length === 0}
+                  <tr><td colspan="4" class="empty">No milestones yet.</td></tr>
+                {:else}
+                  {#each milestones as milestone (milestone.id)}
+                    <tr>
+                      <td>{milestone.title}</td>
+                      <td>{milestone.due_date ? new Date(milestone.due_date).toLocaleDateString() : '—'}</td>
+                      <td>{milestone.state}</td>
+                      <td class="row-actions">
+                        <button type="button" class="button button--small" disabled={milestoneBusy} onclick={() => beginEditMilestone(milestone)}>Edit</button>
+                        <button type="button" class="button button--small button--danger" disabled={milestoneBusy} onclick={() => void removeMilestone(milestone)}>Delete</button>
                       </td>
                     </tr>
                   {/each}
@@ -618,6 +1011,14 @@
   .settings-section h2 { margin: 0 0 var(--space-5); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
   .settings-section--danger { border-color: var(--color-status-error); }
   .settings-form { display: grid; gap: var(--space-5); }
+  .settings-form--inline { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4); }
+  .settings-form--inline .field { flex: 0 0 auto; }
+  .settings-form--inline .field--grow { flex: 1 1 180px; }
+  .settings-form--inline .field--color input { width: 56px; padding: 2px; }
+  .settings-form--inline .button { flex: 0 0 auto; }
+  .edit-panel { padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
+  .row-actions { display: flex; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap; }
+  .color-swatch { display: inline-block; width: 18px; height: 18px; border: 1px solid var(--color-line-2); border-radius: 4px; }
   .field { display: grid; gap: var(--space-2); }
   .field > span:first-child, .field legend { color: var(--color-ink-2); font: 500 var(--type-body) var(--font-ui); }
   .field input, .field textarea, .field select { min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
