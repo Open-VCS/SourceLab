@@ -1,5 +1,4 @@
 <script lang="ts">
-import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import {
   fetchCompare,
@@ -59,12 +58,7 @@ const swapSides = (): void => {
 };
 
 $effect(() => {
-  if (authState.status === 'anonymous')
-    void goto('/sign-in', { replaceState: true });
-});
-
-$effect(() => {
-  if (!authState.isAuthenticated || !username || !reponame) return;
+  if (authState.status === 'loading' || !username || !reponame) return;
   loading = true;
   error = null;
   commits = [];

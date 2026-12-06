@@ -9,7 +9,7 @@ const openAPISpecJSON = `{
   "info": {
     "title": "SourceLab API",
     "version": "0.1.0",
-    "description": "SourceLab web API. Authentication uses the HttpOnly sourcelab_session cookie. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the sourcelab_csrf cookie, and an Origin header in SOURCELAB_ALLOWED_ORIGINS."
+    "description": "SourceLab web API. Authentication uses the HttpOnly sourcelab_session cookie. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the sourcelab_csrf cookie, and an Origin header in SOURCELAB_ALLOWED_ORIGINS. Reads of public repositories (metadata, tree, file, history, compare, README, issues, labels, and milestones) are available anonymously; private repositories remain concealed with 404 for callers without a view grant, and writes always require authentication."
   },
   "servers": [
     { "url": "/" }

@@ -19,6 +19,11 @@ const fetchRepositoryMock = vi.fn();
 const fetchHistoryMock = vi.fn();
 const fetchCompareMock = vi.fn();
 const goto = vi.fn();
+type AuthSnapshot = { status: string; isAuthenticated: boolean };
+let currentAuthState: AuthSnapshot = {
+  status: 'authenticated',
+  isAuthenticated: true,
+};
 
 afterEach(() => {
   cleanup();
@@ -30,7 +35,11 @@ afterEach(() => {
   vi.doUnmock('$lib/auth.svelte');
 });
 
-const loadPage = async (search = '') => {
+const loadPage = async (
+  search = '',
+  auth: AuthSnapshot = { status: 'authenticated', isAuthenticated: true },
+) => {
+  currentAuthState = auth;
   vi.doMock('$app/navigation', () => ({ goto }));
   vi.doMock('$app/state', () => ({
     page: {
@@ -39,7 +48,14 @@ const loadPage = async (search = '') => {
     },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
-    authState: { status: 'authenticated', isAuthenticated: true },
+    authState: {
+      get status() {
+        return currentAuthState.status;
+      },
+      get isAuthenticated() {
+        return currentAuthState.isAuthenticated;
+      },
+    },
     initialiseAuth: vi.fn(),
   }));
   vi.doMock('$lib/api/repos', () => ({
@@ -57,6 +73,37 @@ const loadPage = async (search = '') => {
 };
 
 describe('compare page', () => {
+  it('compares revisions for anonymous visitors without redirecting', async () => {
+    fetchRepositoryMock.mockResolvedValue(repository);
+    fetchHistoryMock.mockResolvedValue({
+      entries: [
+        { revision: head, summary: 'Newest change' },
+        { revision: base, summary: 'Older change' },
+      ],
+      has_more: false,
+      total: 2,
+    });
+    fetchCompareMock.mockResolvedValue({
+      base,
+      head,
+      files: [],
+      files_changed: 0,
+      additions: 0,
+      deletions: 0,
+    });
+
+    const view = await loadPage('', {
+      status: 'anonymous',
+      isAuthenticated: false,
+    });
+
+    expect(
+      await view.findByText('No changes between these revisions.'),
+    ).toBeTruthy();
+    expect(fetchCompareMock).toHaveBeenCalledWith(repository.id, base, head);
+    expect(goto).not.toHaveBeenCalled();
+  });
+
   it('renders the file summary and patch lines', async () => {
     fetchRepositoryMock.mockResolvedValue(repository);
     fetchHistoryMock.mockResolvedValue({

@@ -25,6 +25,7 @@ const repository = (provisioningState: string): Repository => ({
 
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   vi.unstubAllGlobals();
   vi.doUnmock('$app/navigation');
   vi.doUnmock('$app/state');
@@ -38,8 +39,13 @@ const fetchRepositoryMock = vi.fn();
 const fetchHistoryMock = vi.fn();
 const fetchReadmeMock = vi.fn();
 const fetchTreeMock = vi.fn();
+const fetchPermissionsMock = vi.fn();
 const goto = vi.fn();
-let currentAuthState = { status: 'authenticated', isAuthenticated: true };
+type AuthSnapshot = { status: string; isAuthenticated: boolean };
+let currentAuthState: AuthSnapshot = {
+  status: 'authenticated',
+  isAuthenticated: true,
+};
 let mocksInstalled = false;
 
 const loadPage = async (
@@ -47,12 +53,21 @@ const loadPage = async (
   fetchHistory: ReturnType<typeof vi.fn>,
   fetchReadme: ReturnType<typeof vi.fn>,
   fetchTree: ReturnType<typeof vi.fn>,
+  auth: AuthSnapshot = { status: 'authenticated', isAuthenticated: true },
 ) => {
-  currentAuthState = { status: 'authenticated', isAuthenticated: true };
+  currentAuthState = auth;
   fetchRepositoryMock.mockImplementation(fetchRepositoryByOwnerAndSlug);
   fetchHistoryMock.mockImplementation(fetchHistory);
   fetchReadmeMock.mockImplementation(fetchReadme);
   fetchTreeMock.mockImplementation(fetchTree);
+  fetchPermissionsMock.mockResolvedValue({
+    can_view: true,
+    can_write: false,
+    can_admin: false,
+    archived: false,
+    issues_enabled: true,
+    pulls_enabled: false,
+  });
   if (mocksInstalled) {
     const { default: RepositoryPage } = await import(
       '../src/routes/[username]/[reponame]/+page.svelte'
@@ -82,14 +97,7 @@ const loadPage = async (
     fetchRepositoryByOwnerAndSlug: fetchRepositoryMock,
   }));
   vi.doMock('$lib/api/settings', () => ({
-    fetchRepositoryPermissions: vi.fn().mockResolvedValue({
-      can_view: true,
-      can_write: false,
-      can_admin: false,
-      archived: false,
-      issues_enabled: true,
-      pulls_enabled: false,
-    }),
+    fetchRepositoryPermissions: fetchPermissionsMock,
   }));
   vi.doMock('$lib/api/lore', () => ({
     fetchFile: vi.fn(),
@@ -106,23 +114,44 @@ const loadPage = async (
 };
 
 describe('repository page', () => {
-  it('redirects anonymous visitors to sign-in', async () => {
-    await loadPage(
-      vi.fn().mockResolvedValue(repository('pending')),
-      vi.fn(),
-      vi.fn(),
-      vi.fn(),
+  it('renders public repository content for anonymous visitors without redirecting', async () => {
+    const view = await loadPage(
+      vi.fn().mockResolvedValue(repository('active')),
+      vi.fn().mockResolvedValue({
+        entries: [{ revision: 'abcdef1234567890', summary: 'Initial commit' }],
+        has_more: false,
+        total: 1,
+      }),
+      vi.fn().mockResolvedValue({ content: '# Public readme', path: 'README.md' }),
+      vi.fn().mockResolvedValue({
+        entries: [{ path: 'README.md', kind: 'file' }],
+        revision: 'abcdef1234567890',
+      }),
+      { status: 'anonymous', isAuthenticated: false },
     );
-    currentAuthState = { status: 'anonymous', isAuthenticated: false };
-    cleanup();
-    const { default: RepositoryPage } = await import(
-      '../src/routes/[username]/[reponame]/+page.svelte'
-    );
-    render(RepositoryPage);
 
-    await vi.waitFor(() =>
-      expect(goto).toHaveBeenCalledWith('/sign-in', { replaceState: true }),
+    expect(await view.findByRole('heading', { name: 'Public readme' })).toBeTruthy();
+    expect(view.getByRole('heading', { name: 'demo-repository' })).toBeTruthy();
+    expect(goto).not.toHaveBeenCalled();
+    expect(fetchPermissionsMock).not.toHaveBeenCalled();
+
+    const nav = view.getByRole('navigation', {
+      name: 'Repository navigation',
+    });
+    expect(within(nav).queryByRole('link', { name: 'Settings' })).toBeNull();
+  });
+
+  it('shows a not-found error for an anonymous private repository', async () => {
+    const view = await loadPage(
+      vi.fn().mockRejectedValue(new Error('repository not found')),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+      { status: 'anonymous', isAuthenticated: false },
     );
+
+    expect(await view.findByRole('heading', { name: 'Repository not found' })).toBeTruthy();
+    expect(goto).not.toHaveBeenCalled();
   });
 
   it('shows a loading indicator while repository data is fetched', async () => {

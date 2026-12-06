@@ -1,5 +1,4 @@
 <script lang="ts">
-import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import { fetchHistory, fetchReadme, type HistoryEntry } from '$lib/api/lore';
 import { fetchRepositoryByOwnerAndSlug } from '$lib/api/repos';
@@ -66,12 +65,7 @@ const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
 const isArchived = $derived(repository?.archived === true || permissions?.archived === true);
 
 $effect(() => {
-  if (authState.status === 'anonymous')
-    void goto('/sign-in', { replaceState: true });
-});
-
-$effect(() => {
-  if (!authState.isAuthenticated || !username || !reponame) return;
+  if (authState.status === 'loading' || !username || !reponame) return;
   loading = true;
   error = null;
   contentWarning = null;
@@ -83,13 +77,15 @@ $effect(() => {
   fetchRepositoryByOwnerAndSlug(username, reponame)
     .then(async (data) => {
       repository = data;
-      void fetchRepositoryPermissions(data.id)
-        .then((result) => {
-          permissions = result;
-        })
-        .catch(() => {
-          // Permissions are an enhancement; the code view still works without them.
-        });
+      if (authState.isAuthenticated) {
+        void fetchRepositoryPermissions(data.id)
+          .then((result) => {
+            permissions = result;
+          })
+          .catch(() => {
+            // Permissions are an enhancement; the code view still works without them.
+          });
+      }
       if (data.provisioning_state !== 'active') return;
 
       const repoId = data.id;
