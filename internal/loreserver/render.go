@@ -74,12 +74,16 @@ func renderConfig(cfg Config) string {
 	fmt.Fprintf(&b, "enabled = true\n")
 	fmt.Fprintf(&b, "host = %s\n", tomlString(cfg.BindHost))
 	fmt.Fprintf(&b, "port = %d\n", cfg.PublicPort)
-	fmt.Fprintf(&b, "verify_client_certs = false\n\n")
+	fmt.Fprintf(&b, "verify_client_certs = false\n")
+	renderTransportCertificate(&b, "server.quic", cfg.TLS)
+	fmt.Fprintf(&b, "\n")
 
 	fmt.Fprintf(&b, "[server.grpc]\n")
 	fmt.Fprintf(&b, "enabled = true\n")
 	fmt.Fprintf(&b, "host = %s\n", tomlString(cfg.BindHost))
-	fmt.Fprintf(&b, "port = %d\n\n", cfg.PublicPort)
+	fmt.Fprintf(&b, "port = %d\n", cfg.PublicPort)
+	renderTransportCertificate(&b, "server.grpc", cfg.TLS)
+	fmt.Fprintf(&b, "\n")
 
 	fmt.Fprintf(&b, "[server.http]\n")
 	fmt.Fprintf(&b, "enabled = true\n")
@@ -124,6 +128,21 @@ func renderConfig(cfg Config) string {
 		renderAuth(&b, cfg.Auth)
 	}
 	return b.String()
+}
+
+// renderTransportCertificate emits a Lore certificate table for one transport.
+// SourceLab never requests client certificates; cert_chain is written only when
+// the operator supplied one.
+func renderTransportCertificate(b *strings.Builder, table string, tlsCfg TLSConfig) {
+	if !tlsCfg.Enabled || tlsCfg.CertFile == "" || tlsCfg.KeyFile == "" {
+		return
+	}
+	fmt.Fprintf(b, "\n[%s.certificate]\n", table)
+	fmt.Fprintf(b, "cert_file = %s\n", tomlString(tlsCfg.CertFile))
+	fmt.Fprintf(b, "pkey_file = %s\n", tomlString(tlsCfg.KeyFile))
+	if tlsCfg.ChainFile != "" {
+		fmt.Fprintf(b, "cert_chain = %s\n", tomlString(tlsCfg.ChainFile))
+	}
 }
 
 func renderAuth(b *strings.Builder, auth AuthConfig) {

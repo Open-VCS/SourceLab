@@ -560,7 +560,10 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 	cfg.loreBinary = loreCLI
 	cfg.databaseURL = "sqlite://" + filepath.Join(root, "sourcelab.db")
 	cfg.bindAddress = listener.Addr().String()
-	cfg.publicURL = "https://code.example.com"
+	// Advertised auth endpoints default to the public URL. Use the real test
+	// listener instead of a documentation hostname so the child can fetch
+	// JWKS and call UrcAuthApi.
+	cfg.publicURL = "http://" + listener.Addr().String()
 	cfg.loreAudience = []string{"lore"}
 
 	ctx, cancel := context.WithCancel(context.Background())

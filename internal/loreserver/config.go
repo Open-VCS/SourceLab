@@ -60,6 +60,9 @@ var (
 	ErrInsecureIdentity = errors.New("loreserver: trust_unsigned_identity is not permitted")
 	// ErrShutdownTimeout is returned when the child required a forced kill.
 	ErrShutdownTimeout = errors.New("loreserver: graceful shutdown timed out")
+	// ErrTLSRequired is returned when a secure Lore URL is advertised but no
+	// certificate is configured or generated and the insecure opt-in is absent.
+	ErrTLSRequired = errors.New("loreserver: lores:// requires a TLS certificate (set SOURCELAB_LORE_TLS_INSECURE=true only for development)")
 )
 
 // OIDCConfig advertises an OIDC provider to native Lore clients.
@@ -224,11 +227,17 @@ type Config struct {
 	PublicPort uint16
 	// HealthPort is the TCP HTTP health port.
 	HealthPort uint16
+	// PublicURL is the externally advertised native Lore endpoint. Its scheme
+	// selects TLS (lores://) and its host is the certificate SAN and probe
+	// server name.
+	PublicURL string
 	// AllowUnscopedPublicGrants explicitly opts out of the per-repository
 	// authorization requirement. It is intended only for tests/migration.
 	AllowUnscopedPublicGrants bool
 	// Auth makes Lore verify SourceLab-issued tokens.
 	Auth AuthConfig
+	// TLS configures the public gRPC and QUIC transport certificates.
+	TLS TLSConfig
 
 	// ExpectedVersion rejects a stock binary whose reported version differs.
 	// Empty disables the exact check; the binary is still required to answer.
@@ -288,6 +297,39 @@ func (c Config) normalized() (Config, error) {
 		return Config{}, fmt.Errorf("loreserver: resolve data root: %w", err)
 	}
 	c.DataRoot = dataRoot
+	if (strings.TrimSpace(c.TLS.CertFile) == "") != (strings.TrimSpace(c.TLS.KeyFile) == "") {
+		return Config{}, fmt.Errorf("loreserver: TLS cert_file and pkey_file must be supplied together")
+	}
+	if isSecureLoreURL(c.PublicURL) {
+		c.TLS.Enabled = true
+		if !c.TLS.generateSet {
+			c.TLS.Generate = true
+		}
+	}
+	if strings.TrimSpace(c.TLS.CertFile) != "" {
+		// An explicit certificate always implies a TLS listener; a mismatched
+		// advertised scheme is an operator mistake, not a reason to serve
+		// plaintext.
+		c.TLS.Enabled = true
+	}
+	if c.TLS.Insecure && strings.TrimSpace(c.TLS.CertFile) == "" {
+		// The explicit development opt-in allows a lores:// advertisement with
+		// no certificate. It never weakens verification of a TLS listener.
+		c.TLS.Enabled = false
+	}
+	if c.TLS.Enabled && strings.TrimSpace(c.TLS.CertFile) == "" {
+		if !c.TLS.Generate {
+			return Config{}, ErrTLSRequired
+		}
+		if strings.TrimSpace(c.TLS.Dir) == "" {
+			c.TLS.Dir = filepath.Join(c.DataRoot, "tls")
+		}
+		tlsDir, err := filepath.Abs(c.TLS.Dir)
+		if err != nil {
+			return Config{}, fmt.Errorf("loreserver: resolve TLS directory: %w", err)
+		}
+		c.TLS.Dir = tlsDir
+	}
 	if c.ConnectionCloseTimeout <= 0 {
 		c.ConnectionCloseTimeout = 5 * time.Second
 	}
@@ -394,6 +436,14 @@ var validEnvironment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // Legacy names from the Rust baseline are honoured where they still make sense.
 func ConfigFromEnv() Config {
 	audience := splitList(firstEnv("", "SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"))
+	publicURL := firstEnv("", "SOURCELAB_LORE_PUBLIC_URL")
+	secureURL := isSecureLoreURL(publicURL)
+	generate := secureURL
+	generateSet := false
+	if raw, ok := os.LookupEnv("SOURCELAB_LORE_TLS_GENERATE"); ok {
+		generate = parseBool(raw)
+		generateSet = true
+	}
 	cfg := Config{
 		Binary: firstEnv(DefaultBinary,
 			"SOURCELAB_LORE_SERVER_BINARY",
@@ -407,7 +457,18 @@ func ConfigFromEnv() Config {
 		BindHost:        firstEnv(defaultBindHost, "SOURCELAB_LORE_BIND_HOST"),
 		PublicPort:      uint16(envInt(DefaultPort, "SOURCELAB_LORE_PORT")),
 		HealthPort:      uint16(envInt(DefaultHealthPort, "SOURCELAB_LORE_HEALTH_PORT")),
+		PublicURL:       publicURL,
 		ExpectedVersion: firstEnv(DefaultExpectedVersion, "SOURCELAB_LORE_EXPECTED_VERSION"),
+		TLS: TLSConfig{
+			Enabled:     secureURL,
+			CertFile:    firstEnv("", "SOURCELAB_LORE_TLS_CERT_FILE"),
+			KeyFile:     firstEnv("", "SOURCELAB_LORE_TLS_KEY_FILE"),
+			ChainFile:   firstEnv("", "SOURCELAB_LORE_TLS_CHAIN_FILE"),
+			Dir:         firstEnv("", "SOURCELAB_LORE_TLS_DIR"),
+			Generate:    generate,
+			generateSet: generateSet,
+			Insecure:    envBool("SOURCELAB_LORE_TLS_INSECURE"),
+		},
 		Auth: AuthConfig{
 			Issuers: splitList(firstEnv("",
 				"SOURCELAB_LORE_AUTH_ISSUER",
@@ -490,12 +551,21 @@ func envPositiveInt(fallback int, name string) int {
 }
 
 func envBool(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	return parseBool(os.Getenv(name))
+}
+
+func parseBool(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "1", "true", "yes", "on":
 		return true
 	default:
 		return false
 	}
+}
+
+func isSecureLoreURL(value string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	return err == nil && strings.EqualFold(parsed.Scheme, "lores") && parsed.Host != ""
 }
 
 func splitList(value string) []string {

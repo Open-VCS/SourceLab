@@ -139,13 +139,18 @@ services:
     environment:
       SOURCELAB_DATABASE_URL: [REDACTED:connection_string]postgres:5432/sourcelab?sslmode=disable
       SOURCELAB_PUBLIC_URL: https://source.example.com
+      SOURCELAB_LORE_PUBLIC_URL: lores://lore.example.com:41337
       SOURCELAB_LORE_DATA_ROOT: /data/lore
+      SOURCELAB_LORE_TLS_DIR: /data/lore/tls
       SOURCELAB_LORE_SERVER_BINARY: /usr/local/bin/loreserver
       SOURCELAB_LORE_BIN: /usr/local/bin/lore
     volumes:
       - ./data:/data
     ports:
       - "8080:8080"
+      - "41337:41337/tcp"
+      - "41337:41337/udp"
+      - "127.0.0.1:41339:41339/tcp"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/ready"]
       interval: 30s
@@ -215,32 +220,133 @@ environment secrets. Back up `SOURCELAB_LORE_SIGNING_KEY_FILE` separately.
 See `Docs/BACKUP_RESTORE.md` for the complete procedure, overwrite semantics,
 and backend-specific requirements.
 
-## Lore native ports
+## Lore native transports and TLS
 
-The supervised `loreserver` publishes its native gRPC (TCP) and QUIC (UDP) ports. Defaults:
+SourceLab separates the addresses it dials locally from the endpoints it
+advertises. The internal HTTP listener (`SOURCELAB_API_BIND`, usually
+`127.0.0.1:8080` or `0.0.0.0:8080`) exists only for local dialing and health
+checks. It is never written into Lore's configuration or a clone URL.
+
+Two public values drive everything else:
+
+- `SOURCELAB_PUBLIC_URL` is the externally reachable HTTP origin for the UI,
+  REST API, OIDC discovery, JWKS, and Lore's `auth_url` callbacks.
+- `SOURCELAB_LORE_PUBLIC_URL` is the native Lore endpoint advertised to
+  clients. `lore://host:41337` is plaintext; `lores://host:41337` requires TLS.
+
+The advertised OIDC discovery issuer, signing issuer (`iss`), JWKS URL, and
+`auth_url` default to `SOURCELAB_PUBLIC_URL`, not the loopback listener. The
+first `[server.auth] jwt_issuer` is therefore the external discovery issuer,
+which every client must be able to reach. If `SOURCELAB_PUBLIC_URL` is itself
+loopback (local development), loopback defaults are accepted. If it is publicly
+reachable, a loopback advertised endpoint is rejected: neither remote clients
+nor a reverse-proxied child could use it.
+
+Explicit overrides, all optional:
 
 ```text
-SOURCELAB_LORE_PORT=41337
-SOURCELAB_LORE_HEALTH_PORT=41339
-```
-
-The native binary binds only to loopback by default. The container image sets `SOURCELAB_LORE_BIND_HOST=0.0.0.0` so published container ports reach the child, while the stock Compose file publishes them on host loopback only. Serving native clients from other machines requires:
-
-- publishing the mappings on a non-loopback host address;
-- setting `SOURCELAB_PUBLIC_URL` and `SOURCELAB_LORE_PUBLIC_URL` to the externally reachable URLs.
-
-SourceLab remains the token issuer and permission authority and always configures Lore authentication, so the child never runs unauthenticated. The `SOURCELAB_LORE_AUTH_*` values are optional overrides:
-
-```text
+SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER
 SOURCELAB_LORE_AUTH_ISSUER
-SOURCELAB_LORE_AUTH_AUDIENCE
+SOURCELAB_LORE_AUTH_URL
 SOURCELAB_LORE_AUTH_JWKS_URL
-SOURCELAB_LORE_AUTH_RESOURCE_CLAIM
+SOURCELAB_LORE_AUTH_AUDIENCE
 SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID
-SOURCELAB_LORE_AUTH_OIDC_RESOURCE_TEMPLATE
 ```
 
-The effective values are rendered into Lore's `[server.auth]` configuration. See `Docs/LORE_INTEGRATION.md`.
+`SOURCELAB_LORE_AUTH_URL` must be reachable by both the child and native
+clients. In a single container the child can use the public URL; with a reverse
+proxy, allow the container to reach the proxy's public HTTPS name (or point the
+override at a proxy address that serves the same routes).
+
+### Ports
+
+The supervised `loreserver` publishes:
+
+```text
+41337/tcp   native gRPC
+41337/udp   native QUIC
+41339/tcp   unauthenticated Lore health endpoint (loopback recommended)
+```
+
+`SOURCELAB_LORE_PORT` and `SOURCELAB_LORE_HEALTH_PORT` change these defaults.
+`SOURCELAB_LORE_BIND_HOST` defaults to loopback; the container image sets
+`0.0.0.0` so published mappings reach the child. Publish `41337` on both TCP
+and UDP; a TCP-only mapping breaks clones and pushes that use QUIC.
+
+### TLS modes
+
+`lores://` requires a certificate. Three modes are supported:
+
+1. **Generated persistent certificate (default for `lores://`).** SourceLab
+   creates a CA and leaf under `SOURCELAB_LORE_TLS_DIR` (default
+   `<SOURCELAB_LORE_DATA_ROOT>/tls`), reuses them across restarts, and logs the
+   leaf SHA-256 fingerprint. SANs include the `SOURCELAB_LORE_PUBLIC_URL` host
+   plus `localhost`, `127.0.0.1`, and `::1`. Private keys are written with mode
+   `0600`. Distribute `ca.crt` to native clients that must trust the endpoint.
+2. **Operator certificate.** Set `SOURCELAB_LORE_TLS_CERT_FILE` and
+   `SOURCELAB_LORE_TLS_KEY_FILE`, optionally `SOURCELAB_LORE_TLS_CHAIN_FILE`.
+   The same pair is rendered into both `[server.grpc.certificate]` and
+   `[server.quic.certificate]`; the chain is rendered only when supplied. A
+   certificate from a private CA needs the chain for the readiness probe to
+   verify it; without a chain the probe uses the system trust store. The stock
+   Compose files mount `./certs` read-only at `/etc/sourcelab/tls`, so operator
+   files can be referenced as `/etc/sourcelab/tls/<name>`.
+3. **Explicit plaintext (`lore://`).** No certificate is used. This is the
+   development default when `SOURCELAB_LORE_PUBLIC_URL` uses `lore://`.
+
+The full TLS environment:
+
+```text
+SOURCELAB_LORE_TLS_CERT_FILE
+SOURCELAB_LORE_TLS_KEY_FILE
+SOURCELAB_LORE_TLS_CHAIN_FILE
+SOURCELAB_LORE_TLS_DIR
+SOURCELAB_LORE_TLS_GENERATE        # default true for lores://
+SOURCELAB_LORE_TLS_INSECURE        # explicit development-only opt-in
+```
+
+If `lores://` is advertised and no certificate can be produced, startup fails
+closed unless `SOURCELAB_LORE_TLS_INSECURE=true` is set explicitly. Insecure
+mode only permits a plaintext listener; it never disables certificate
+verification on an active TLS listener. SourceLab never sets
+`verify_client_certs = true` and never disables server or client verification.
+
+The internal authenticated readiness probe uses the public TLS listener with
+certificate verification: the generated CA (or the supplied chain) is the trust
+anchor and the advertised host is the verification name. There is no plaintext
+internal bypass when gRPC TLS is active.
+
+### Reverse proxies
+
+Nginx Proxy Manager and ordinary HTTP reverse proxies can front port 8080 for
+the UI, REST API, OIDC discovery, JWKS, and `auth_url` over HTTPS. They cannot
+proxy Lore's QUIC transport: QUIC is UDP and NPM has no UDP stream support, and
+an HTTP proxy cannot carry it. Publish `41337/udp` directly to `loreserver` and
+let loreserver terminate QUIC TLS. gRPC on `41337/tcp` is also best published
+directly; if a stream-capable TCP proxy is used, it must pass TLS through
+rather than terminate it, or clients will see the proxy certificate while QUIC
+still presents the loreserver certificate.
+
+Never terminate TLS for `lores://` at a proxy: the advertised host and the
+certificate the client validates must belong to the loreserver listeners.
+
+### Authentication
+
+SourceLab remains the token issuer and permission authority and always
+configures Lore authentication, so the child never runs unauthenticated. The
+effective issuer, JWKS, and callback values are rendered into Lore's
+`[server.auth]` configuration. See `Docs/LORE_INTEGRATION.md`.
+
+Native clients authenticate with a SourceLab-issued Lore token:
+
+```bash
+lore auth login lores://lore.example.com:41337/owner/repo --token-type lore --token <token>
+```
+
+`LORE_TOKEN` can supply the token to the login command only. Interactive
+browser sign-in through OIDC is not part of this build. The OIDC device flow is
+being added separately; until it lands, the discovery document exists for
+issuer advertisement and token validation, not browser login.
 
 ## Lore telemetry
 

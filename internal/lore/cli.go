@@ -6,14 +6,27 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 type CLI struct{ binary string }
+
+// trustedCA is passed to CLI subprocesses as SSL_CERT_FILE so they can verify
+// SourceLab's generated Lore transport CA. It is scoped to the child process
+// instead of the SourceLab environment, which must keep its normal system roots
+// for outbound HTTPS.
+var trustedCA atomic.Value
+
+// TrustCA makes subsequent CLI subprocesses trust the given PEM bundle.
+func TrustCA(path string) {
+	trustedCA.Store(path)
+}
 
 func Open(binary string) (CLI, error) {
 	if binary == "" {
@@ -92,6 +105,11 @@ func (c CLI) RunLimited(ctx context.Context, dir string, offline bool, limit int
 	}
 	cmd := exec.CommandContext(ctx, c.binary, args...)
 	cmd.Dir = dir
+	if ca, ok := trustedCA.Load().(string); ok && ca != "" {
+		// rustls-native-certs and Go both honour SSL_CERT_FILE. Scoping it to
+		// the CLI process avoids replacing SourceLab's own root store.
+		cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+ca)
+	}
 	if limit <= 0 {
 		limit = defaultOutputLimit
 	}
