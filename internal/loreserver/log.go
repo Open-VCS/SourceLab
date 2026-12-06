@@ -1,11 +1,44 @@
 package loreserver
 
-import "sync"
+import (
+	"strings"
+	"sync"
+)
 
 const (
 	defaultLogLines = 500
 	defaultLogBytes = 256 * 1024
+
+	// Upstream Lore 0.15.0 registers ObservableGauge instruments for its server,
+	// IO pool, and runtime counters, but a stock configuration has no OTLP
+	// exporter and therefore no meter reader. The OpenTelemetry SDK then logs an
+	// ERROR through its own logger on every instrument creation:
+	//
+	//   name=InstrumentCreationFailed
+	//   log.logger=opentelemetry_sdk
+	//   message="Callbacks for this ObservableGauge will not be invoked. Check
+	//   View Configuration."
+	//
+	// This was reproduced against the pinned release in config/lore.version
+	// (0.15.0). SourceLab contains no OTel code; the emitter is the supervised
+	// child. The diagnostic is noise rather than a SourceLab startup failure:
+	// the server still becomes ready and all non-metric behaviour is unaffected.
+	// SourceLab therefore drops only this exact event while no exporter is
+	// configured. With an exporter the callbacks run, and any remaining
+	// diagnostic is a real configuration problem that must stay visible.
+	telemetryLoggerName         = "opentelemetry_sdk"
+	telemetryInstrumentFailure  = "InstrumentCreationFailed"
+	telemetryObservableGaugeMsg = "Callbacks for this ObservableGauge will not be invoked"
 )
+
+// isLoreTelemetryDiagnostic matches the specific upstream ObservableGauge
+// instrumentation warning. Matching requires all three independent signals so
+// an ordinary error line that merely quotes part of the message is preserved.
+func isLoreTelemetryDiagnostic(line string) bool {
+	return strings.Contains(line, telemetryLoggerName) &&
+		strings.Contains(line, telemetryInstrumentFailure) &&
+		strings.Contains(line, telemetryObservableGaugeMsg)
+}
 
 // logRing retains recent child output for diagnostics without unbounded growth.
 type logRing struct {
