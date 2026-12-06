@@ -33,6 +33,14 @@ func errAuthenticationRequired() *Error {
 	return newError(http.StatusUnauthorized, "authentication required")
 }
 
+func errAccountSuspended() *Error {
+	return newError(http.StatusForbidden, "account suspended")
+}
+
+func errRegistrationDisabled() *Error {
+	return newError(http.StatusForbidden, "public registration is disabled")
+}
+
 func errCSRF() *Error {
 	return newError(http.StatusForbidden, "permission denied: CSRF token validation failed")
 }

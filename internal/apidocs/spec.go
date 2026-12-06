@@ -24,6 +24,7 @@ const openAPISpecJSON = `{
     { "name": "repositories", "description": "Repository metadata and collaborators." },
     { "name": "issues", "description": "Issues, comments, and pull requests." },
     { "name": "browse", "description": "Repository tree, file, history, README, and commit." },
+    { "name": "admin", "description": "Instance administration. Every route requires a non-suspended administrator account." },
     { "name": "system", "description": "Health, readiness, and diagnostics." },
     { "name": "docs", "description": "This API description." }
   ],
@@ -168,11 +169,12 @@ const openAPISpecJSON = `{
       },
       "User": {
         "type": "object",
-        "required": ["id", "username", "email", "created_at"],
+        "required": ["id", "username", "email", "is_admin", "created_at"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "username": { "type": "string" },
           "email": { "type": "string", "format": "email" },
+          "is_admin": { "type": "boolean", "description": "True when the account is an instance administrator." },
           "created_at": { "type": "string", "format": "date-time" }
         }
       },
@@ -318,10 +320,10 @@ const openAPISpecJSON = `{
       },
       "RepositoryCreate": {
         "type": "object",
-        "required": ["slug", "visibility"],
+        "required": ["slug"],
         "properties": {
           "slug": { "type": "string", "minLength": 1, "maxLength": 255 },
-          "visibility": { "type": "string", "enum": ["public", "private"] }
+          "visibility": { "type": "string", "enum": ["public", "private"], "description": "Defaults to the instance's default_repository_visibility when omitted." }
         }
       },
       "RepositoryUpdate": {
@@ -614,6 +616,98 @@ const openAPISpecJSON = `{
           "total_pages": { "type": "integer" }
         }
       },
+      "Label": {
+        "type": "object",
+        "required": ["id", "repository_id", "name", "color", "description", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "repository_id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string", "maxLength": 64 },
+          "color": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
+          "description": { "type": "string", "maxLength": 255 },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "LabelCreate": {
+        "type": "object",
+        "required": ["name", "color"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+          "description": { "type": "string", "maxLength": 255 }
+        }
+      },
+      "LabelUpdate": {
+        "type": "object",
+        "required": ["name", "color"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+          "description": { "type": "string", "maxLength": 255 }
+        }
+      },
+      "Milestone": {
+        "type": "object",
+        "required": ["id", "repository_id", "title", "description", "due_date", "state", "created_at", "closed_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "repository_id": { "type": "string", "format": "uuid" },
+          "title": { "type": "string", "maxLength": 255 },
+          "description": { "type": "string", "maxLength": 4096 },
+          "due_date": { "type": "string", "format": "date-time", "nullable": true },
+          "state": { "type": "string", "enum": ["open", "closed"] },
+          "created_at": { "type": "string", "format": "date-time" },
+          "closed_at": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "MilestoneCreate": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "description": { "type": "string", "maxLength": 4096 },
+          "due_date": { "type": "string", "nullable": true, "description": "RFC 3339 timestamp or YYYY-MM-DD date." },
+          "state": { "type": "string", "enum": ["open", "closed"], "default": "open" }
+        }
+      },
+      "MilestoneUpdate": {
+        "type": "object",
+        "required": ["title", "state"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "description": { "type": "string", "maxLength": 4096 },
+          "due_date": { "type": "string", "nullable": true, "description": "RFC 3339 timestamp or YYYY-MM-DD date. Omit or null to clear." },
+          "state": { "type": "string", "enum": ["open", "closed"] }
+        }
+      },
+      "IssueLabels": {
+        "type": "object",
+        "required": ["labels"],
+        "properties": {
+          "labels": { "type": "array", "items": { "$ref": "#/components/schemas/Label" } }
+        }
+      },
+      "IssueLabelsUpdate": {
+        "type": "object",
+        "required": ["label_ids"],
+        "properties": {
+          "label_ids": { "type": "array", "maxItems": 100, "items": { "type": "string", "format": "uuid" } }
+        }
+      },
+      "IssueMilestone": {
+        "type": "object",
+        "required": ["milestone"],
+        "properties": {
+          "milestone": { "allOf": [{ "$ref": "#/components/schemas/Milestone" }], "nullable": true }
+        }
+      },
+      "IssueMilestoneUpdate": {
+        "type": "object",
+        "required": ["milestone_id"],
+        "properties": {
+          "milestone_id": { "type": "string", "format": "uuid", "nullable": true }
+        }
+      },
       "CommentPage": {
         "type": "object",
         "required": ["items", "total", "page", "per_page", "total_pages"],
@@ -672,6 +766,92 @@ const openAPISpecJSON = `{
             }
           }
         }
+      },
+      "AdminSettings": {
+        "type": "object",
+        "required": ["instance_name", "allow_public_registration", "require_authentication", "default_repository_visibility"],
+        "properties": {
+          "instance_name": { "type": "string" },
+          "allow_public_registration": { "type": "boolean", "description": "When false, /api/v1/auth/register returns 403." },
+          "require_authentication": { "type": "boolean", "description": "Instance preference for clients that gate anonymous browsing." },
+          "default_repository_visibility": { "type": "string", "enum": ["public", "private"], "description": "Visibility applied when a repository is created without an explicit value." }
+        }
+      },
+      "AdminSettingsUpdate": {
+        "type": "object",
+        "properties": {
+          "instance_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "allow_public_registration": { "type": "boolean" },
+          "require_authentication": { "type": "boolean" },
+          "default_repository_visibility": { "type": "string", "enum": ["public", "private"] }
+        }
+      },
+      "AdminUser": {
+        "type": "object",
+        "required": ["id", "username", "email", "is_admin", "suspended", "owned_repository_count", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "username": { "type": "string" },
+          "email": { "type": "string", "format": "email" },
+          "is_admin": { "type": "boolean" },
+          "suspended": { "type": "boolean" },
+          "owned_repository_count": { "type": "integer", "description": "Repositories owned by the user. A non-zero count blocks deletion until they are transferred or deleted." },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "AdminUserList": {
+        "type": "object",
+        "required": ["users", "total", "page", "per_page"],
+        "properties": {
+          "users": { "type": "array", "items": { "$ref": "#/components/schemas/AdminUser" } },
+          "total": { "type": "integer" },
+          "page": { "type": "integer" },
+          "per_page": { "type": "integer" }
+        }
+      },
+      "AdminUserCreate": {
+        "type": "object",
+        "required": ["username", "email", "password"],
+        "properties": {
+          "username": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "email": { "type": "string", "format": "email", "maxLength": 255 },
+          "password": { "type": "string", "format": "password" },
+          "is_admin": { "type": "boolean", "default": false }
+        }
+      },
+      "AdminUserUpdate": {
+        "type": "object",
+        "properties": {
+          "is_admin": { "type": "boolean", "description": "Promote or demote. The last active administrator cannot be demoted." },
+          "suspended": { "type": "boolean", "description": "Suspend or unsuspend. Suspension deletes sessions and revokes managed Lore tokens. The last active administrator cannot be suspended." }
+        }
+      },
+      "AdminStats": {
+        "type": "object",
+        "required": ["version", "users", "admins", "suspended_users", "repositories", "issues", "pull_requests", "database", "lore"],
+        "properties": {
+          "version": { "type": "string" },
+          "users": { "type": "integer" },
+          "admins": { "type": "integer" },
+          "suspended_users": { "type": "integer" },
+          "repositories": { "type": "integer" },
+          "issues": { "type": "integer" },
+          "pull_requests": { "type": "integer" },
+          "database": {
+            "type": "object",
+            "required": ["backend"],
+            "properties": { "backend": { "type": "string" } }
+          },
+          "lore": {
+            "type": "object",
+            "required": ["status", "version", "message"],
+            "properties": {
+              "status": { "type": "string", "enum": ["available", "not_configured"] },
+              "version": { "type": "string" },
+              "message": { "type": "string" }
+            }
+          }
+        }
       }
     }
   },
@@ -713,11 +893,14 @@ const openAPISpecJSON = `{
         "tags": ["system"],
         "summary": "Build, database, and Lore integration diagnostics",
         "operationId": "getDiagnostics",
-        "security": [],
         "responses": {
           "200": {
             "description": "Diagnostics snapshot.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiagnosticsResponse" } } }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
           },
           "500": {
             "description": "The database is unavailable.",
@@ -783,7 +966,7 @@ const openAPISpecJSON = `{
           },
           "400": { "description": "Malformed body or missing fields.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Invalid credentials.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "Origin not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed, or public registration is disabled by an administrator.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Username or email already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -807,7 +990,7 @@ const openAPISpecJSON = `{
           },
           "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Invalid credentials.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "Origin not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed, or the account is suspended.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -823,6 +1006,7 @@ const openAPISpecJSON = `{
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthResponse" } } }
           },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "The account is suspended.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -1316,6 +1500,23 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/search/repositories": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Search repositories by slug, description, or owner username",
+        "operationId": "searchRepositories",
+        "security": [ {}, { "sessionCookie": [] } ],
+        "parameters": [
+          { "name": "q", "in": "query", "required": false, "description": "Case-insensitive search term matched against repository slug, description, and owner username. Empty returns no results.", "schema": { "type": "string", "maxLength": 100 } },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 } },
+          { "name": "offset", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0, "maximum": 500, "default": 0 } }
+        ],
+        "responses": {
+          "200": { "description": "Public repositories, plus private repositories the caller may view.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Repository" } } } } },
+          "422": { "description": "Invalid limit or offset.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/api/v1/user/repos": {
       "get": {
         "tags": ["repositories"],
@@ -1398,11 +1599,12 @@ const openAPISpecJSON = `{
         "tags": ["browse"],
         "summary": "List a repository tree",
         "operationId": "getTree",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" } ],
         "responses": {
           "200": { "description": "Tree entries.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TreeResponse" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -1413,11 +1615,12 @@ const openAPISpecJSON = `{
         "tags": ["browse"],
         "summary": "Read a repository file",
         "operationId": "getFile",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" } ],
         "responses": {
           "200": { "description": "File contents (binary files are abbreviated, text over 1MB is truncated).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FileResponse" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or file path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -1428,11 +1631,12 @@ const openAPISpecJSON = `{
         "tags": ["browse"],
         "summary": "Read or download a repository file's raw bytes",
         "operationId": "getRawFile",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" }, { "$ref": "#/components/parameters/Download" } ],
         "responses": {
           "200": { "description": "Raw file bytes. Text is served as text/plain, supported raster images with their image type, other binaries as application/octet-stream; X-Content-Type-Options is always nosniff.", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or file path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -1443,11 +1647,12 @@ const openAPISpecJSON = `{
         "tags": ["browse"],
         "summary": "List repository history",
         "operationId": "getHistory",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/HistoryLimit" } ],
         "responses": {
           "200": { "description": "History entries.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HistoryResponse" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -1458,6 +1663,7 @@ const openAPISpecJSON = `{
         "tags": ["browse"],
         "summary": "Compare two revisions",
         "operationId": "getCompare",
+        "security": [],
         "parameters": [
           { "$ref": "#/components/parameters/RepoID" },
           { "name": "base", "in": "query", "required": true, "description": "Source revision hash.", "schema": { "type": "string" } },
@@ -1465,8 +1671,8 @@ const openAPISpecJSON = `{
         ],
         "responses": {
           "200": { "description": "Two-way unified diff between the revisions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CompareResponse" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "413": { "description": "Comparison exceeds the renderable size.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or revision.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -1478,12 +1684,12 @@ const openAPISpecJSON = `{
         "tags": ["browse"],
         "summary": "Read the repository README",
         "operationId": "getReadme",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
         "responses": {
           "200": { "description": "README contents.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReadmeResponse" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "404": { "description": "README not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private, or README absent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -1513,12 +1719,13 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "List repository issues",
         "operationId": "listRepositoryIssues",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueState" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
         "responses": {
           "200": { "description": "Paginated issues.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssuePage" } } } },
           "400": { "description": "Invalid pagination.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       },
@@ -1545,10 +1752,10 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "Get an issue",
         "operationId": "getIssue",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" } ],
         "responses": {
           "200": { "description": "Issue.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issue" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid issue ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -1617,12 +1824,13 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "List comments on an issue",
         "operationId": "listIssueComments",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
         "responses": {
           "200": { "description": "Paginated comments.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CommentPage" } } } },
           "400": { "description": "Invalid pagination.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue not found or repository private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid issue ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       },
@@ -1649,10 +1857,10 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "Get a comment",
         "operationId": "getComment",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/CommentID" } ],
         "responses": {
           "200": { "description": "Comment.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Comment" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Comment not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid comment ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -1690,6 +1898,121 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/settings": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Read instance settings",
+        "operationId": "getAdminSettings",
+        "responses": {
+          "200": { "description": "Current settings.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminSettings" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "patch": {
+        "tags": ["admin"],
+        "summary": "Update instance settings",
+        "operationId": "updateAdminSettings",
+        "description": "Changes take effect on the next request; no restart is required. Disabling public registration does not affect sign-in for existing accounts.",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminSettingsUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated settings.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminSettings" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access or CSRF validation required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid setting value.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "List user accounts",
+        "operationId": "listAdminUsers",
+        "parameters": [
+          { "name": "query", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Case-insensitive substring match on username or email." },
+          { "$ref": "#/components/parameters/Page" },
+          { "name": "per_page", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } }
+        ],
+        "responses": {
+          "200": { "description": "User page.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminUserList" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["admin"],
+        "summary": "Create a user account",
+        "operationId": "createAdminUser",
+        "description": "Usable when public registration is disabled. The password is hashed with the same Argon2id parameters as registration.",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminUserCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Created account.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminUser" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access or CSRF validation required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Username or email already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Missing or invalid fields.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/admin/users/{user_id}": {
+      "patch": {
+        "tags": ["admin"],
+        "summary": "Promote, demote, suspend, or unsuspend a user",
+        "operationId": "updateAdminUser",
+        "description": "Removing the last active administrator is refused with 409. Suspension deletes the account's sessions and revokes managed Lore tokens.",
+        "parameters": [ { "$ref": "#/components/parameters/UserID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminUserUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated account.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminUser" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access or CSRF validation required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "User not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Refused because it would remove the last active administrator.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid user ID or no fields supplied.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["admin"],
+        "summary": "Delete a user account",
+        "operationId": "deleteAdminUser",
+        "description": "Deletes sessions, managed Lore tokens, memberships, and collaborator rows. Accounts that own repositories are refused with 409 until those repositories are transferred or deleted. Authored issues, comments, and pull requests are retained as historical records.",
+        "parameters": [ { "$ref": "#/components/parameters/UserID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "204": { "description": "Account deleted." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access or CSRF validation required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "User not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Refused because the user owns repositories or is the last active administrator.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid user ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/admin/stats": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Instance statistics",
+        "operationId": "getAdminStats",
+        "responses": {
+          "200": { "description": "User, content, database, and Lore statistics.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminStats" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/api/v1/user/pulls": {
       "get": {
         "tags": ["issues"],
@@ -1698,6 +2021,207 @@ const openAPISpecJSON = `{
         "responses": {
           "200": { "description": "Pull requests.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/PullRequest" } } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/labels": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "List repository labels",
+        "operationId": "listLabels",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "responses": {
+          "200": { "description": "Labels.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Label" } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["issues"],
+        "summary": "Create a repository label",
+        "operationId": "createLabel",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LabelCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Label created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Label" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "A label with that name already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID, name, color, or description.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/labels/{label_id}": {
+      "patch": {
+        "tags": ["issues"],
+        "summary": "Update a repository label",
+        "operationId": "updateLabel",
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "label_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LabelUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated label.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Label" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Label not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "A label with that name already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid label ID, name, color, or description.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["issues"],
+        "summary": "Delete a repository label",
+        "operationId": "deleteLabel",
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "label_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "responses": {
+          "204": { "description": "Label deleted." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Label not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid label ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/milestones": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "List repository milestones",
+        "operationId": "listMilestones",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "responses": {
+          "200": { "description": "Milestones.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Milestone" } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["issues"],
+        "summary": "Create a repository milestone",
+        "operationId": "createMilestone",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MilestoneCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Milestone created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Milestone" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID, title, due date, state, or description.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/milestones/{milestone_id}": {
+      "patch": {
+        "tags": ["issues"],
+        "summary": "Update a repository milestone",
+        "operationId": "updateMilestone",
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "milestone_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MilestoneUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated milestone.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Milestone" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Milestone not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid milestone ID, title, due date, state, or description.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["issues"],
+        "summary": "Delete a repository milestone",
+        "operationId": "deleteMilestone",
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "milestone_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "responses": {
+          "204": { "description": "Milestone deleted." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Milestone not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid milestone ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/labels": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "List labels assigned to an issue",
+        "operationId": "listIssueLabels",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" } ],
+        "responses": {
+          "200": { "description": "Assigned labels.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueLabels" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue or repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "put": {
+        "tags": ["issues"],
+        "summary": "Replace the labels assigned to an issue",
+        "operationId": "replaceIssueLabels",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueLabelsUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Assigned labels.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueLabels" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue or one of the labels was not found in this repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue, repository, or label ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/milestone": {
+      "patch": {
+        "tags": ["issues"],
+        "summary": "Assign or clear an issue milestone",
+        "operationId": "setIssueMilestone",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueMilestoneUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Current milestone assignment; null when cleared.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueMilestone" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue or milestone was not found in this repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue, repository, or milestone ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     }

@@ -1,85 +1,123 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
-  import { page } from '$app/state';
-  import {
-    fetchRepositoryIssues,
-    type Issue,
-    type IssueStateFilter,
-  } from '$lib/api/issues';
-  import { fetchRepositoryByOwnerAndSlug } from '$lib/api/repos';
-  import { authState, initialiseAuth } from '$lib/auth.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
-  import Icon from '$lib/components/Icon.svelte';
+// biome-ignore-all lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+import { goto } from '$app/navigation';
+import { page } from '$app/state';
 
-  initialiseAuth();
+import {
+  createRepositoryIssue,
+  listRepositoryIssues,
+  type Issue,
+  type IssueState,
+} from '$lib/api/issues';
+import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
+import { authState, initialiseAuth } from '$lib/auth.svelte';
+// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
+import Icon from '$lib/components/Icon.svelte';
 
-  const username = $derived(page.params.username);
-  const reponame = $derived(page.params.reponame);
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-  let loading = $state(true);
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-  let error = $state<string | null>(null);
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-  let provisioningState = $state('');
-  let issues = $state<Issue[]>([]);
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-  let total = $state(0);
-  let stateFilter = $state<IssueStateFilter>('all');
+initialiseAuth();
 
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-  const visibleIssues = $derived(
-    stateFilter === 'all'
-      ? issues
-      : issues.filter((issue) => issue.state === stateFilter),
-  );
+const username = $derived(page.params.username);
+const reponame = $derived(page.params.reponame);
 
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-  const openCount = $derived(
-    issues.filter((issue) => issue.state === 'open').length,
-  );
+type StateFilter = IssueState | 'all';
 
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-  const formatDate = (value: string): string => {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime())
-      ? value
-      : date.toLocaleDateString(undefined, {
-          year: 'numeric',
-          month: 'short',
-          day: 'numeric',
-        });
-  };
+let loading = $state(true);
+let error = $state<string | null>(null);
+let repository = $state<Repository | null>(null);
+let issues = $state<Issue[]>([]);
+let total = $state(0);
+let stateFilter = $state<StateFilter>('open');
 
-  $effect(() => {
-    if (authState.status === 'anonymous') {
-      void goto('/sign-in', { replaceState: true });
+let formTitle = $state('');
+let formBody = $state('');
+let submitting = $state(false);
+let formError = $state<string | null>(null);
+let formMessage = $state<string | null>(null);
+
+const stateLabel = $derived(
+  stateFilter === 'all' ? 'all issues' : `${stateFilter} issues`,
+);
+const issueQueryState = $derived(
+  stateFilter === 'all' ? undefined : stateFilter,
+);
+
+const issueHref = (issue: Issue): string =>
+  `/${username}/${reponame}/issues/${issue.id}`;
+
+const formatDate = (value: string): string => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+};
+
+$effect(() => {
+  if (authState.status === 'anonymous') {
+    void goto('/sign-in', { replaceState: true });
+  }
+});
+
+$effect(() => {
+  if (!authState.isAuthenticated || !username || !reponame) return;
+  const filter = issueQueryState;
+  void load(filter);
+});
+
+const load = async (state: IssueState | undefined): Promise<void> => {
+  loading = true;
+  error = null;
+  try {
+    const repositoryData = await fetchRepositoryByOwnerAndSlug(
+      username ?? '',
+      reponame ?? '',
+    );
+    repository = repositoryData;
+    if (!repositoryData.issues_enabled) {
+      issues = [];
+      total = 0;
+      return;
     }
-  });
+    const result = await listRepositoryIssues(repositoryData.id, {
+      state,
+    });
+    issues = result.items;
+    total = result.total;
+  } catch (cause: unknown) {
+    error = cause instanceof Error ? cause.message : 'Failed to load issues';
+  } finally {
+    loading = false;
+  }
+};
 
-  $effect(() => {
-    if (!authState.isAuthenticated || !username || !reponame) return;
-    loading = true;
-    error = null;
-    issues = [];
-    total = 0;
-    provisioningState = '';
+const selectFilter = (filter: StateFilter): void => {
+  if (stateFilter === filter) return;
+  stateFilter = filter;
+};
 
-    fetchRepositoryByOwnerAndSlug(username, reponame)
-      .then(async (repository) => {
-        provisioningState = repository.provisioning_state;
-        if (repository.provisioning_state !== 'active') return;
-        const result = await fetchRepositoryIssues(repository.id);
-        issues = result.items;
-        total = result.total;
-      })
-      .catch((cause: unknown) => {
-        error =
-          cause instanceof Error ? cause.message : 'Failed to load issues';
-      })
-      .finally(() => {
-        loading = false;
-      });
-  });
+const submitIssue = async (): Promise<void> => {
+  if (!repository || submitting) return;
+  const title = formTitle.trim();
+  if (title.length === 0) {
+    formError = 'A title is required.';
+    return;
+  }
+  submitting = true;
+  formError = null;
+  formMessage = null;
+  try {
+    await createRepositoryIssue(repository.id, {
+      title,
+      body: formBody,
+    });
+    formTitle = '';
+    formBody = '';
+    formMessage = 'Issue created.';
+    await load(issueQueryState);
+  } catch (cause: unknown) {
+    formError =
+      cause instanceof Error ? cause.message : 'Failed to create issue';
+  } finally {
+    submitting = false;
+  }
+};
 </script>
 
 <svelte:head>
@@ -94,23 +132,13 @@
     <p>{error}</p>
     <a href="/{username}/{reponame}">Back to repository</a>
   </div>
-{:else}
+{:else if repository}
   <div class="issues-page">
     <nav class="issues-breadcrumbs" aria-label="Repository">
-      <a href={`/explore?owner=${encodeURIComponent(username ?? '')}`}>{username}</a>
+      <span>{username}</span>
       <span aria-hidden="true">/</span>
       <a href="/{username}/{reponame}">{reponame}</a>
     </nav>
-
-    <header class="issues-header">
-      <div>
-        <h1><Icon name="file-text" /> Issues</h1>
-        <p class="issues-summary">
-          {openCount} open · {total} total
-        </p>
-      </div>
-      <a class="issues-back" href="/{username}/{reponame}">Back to code</a>
-    </header>
 
     <nav class="repo-tabs" aria-label="Repository navigation">
       <a class="repo-tab" href="/{username}/{reponame}"><Icon name="file-text" /> Code</a>
@@ -118,86 +146,182 @@
       <a class="repo-tab" href="/{username}/{reponame}/commits"><Icon name="arrow-right" /> Commits</a>
     </nav>
 
-    {#if provisioningState !== 'active'}
-      <p class="issues-empty" role="status">
-        Repository content is unavailable until provisioning is active.
+    <header class="issues-header">
+      <h1><Icon name="file-text" /> Issues</h1>
+      <p class="issues-subtitle">
+        {#if repository.issues_enabled}
+          {total} {total === 1 ? 'issue' : 'issues'} tracked in this repository.
+        {:else}
+          Issues are disabled for this repository.
+        {/if}
       </p>
-    {:else if issues.length === 0}
-      <p class="issues-empty">No issues have been opened in this repository.</p>
-    {:else}
-      <div class="issues-toolbar">
-        <label class="state-filter">
-          <span>Filter by state</span>
-          <select bind:value={stateFilter}>
-            <option value="all">All issues</option>
-            <option value="open">Open</option>
-            <option value="closed">Closed</option>
-          </select>
-        </label>
-      </div>
-      {#if issues.length < total}
-        <p class="issues-limit">
-          Showing the first {issues.length} of {total} issues.
-        </p>
-      {/if}
+    </header>
 
-      {#if visibleIssues.length === 0}
-        <p class="issues-empty" role="status">
-          No {stateFilter} issues in this repository.
+    {#if !repository.issues_enabled}
+      <section class="issues-notice" role="status">
+        <h2>Issues are disabled</h2>
+        <p>
+          An administrator can enable issue tracking from the repository
+          settings.
         </p>
-      {:else}
-        <ul class="issue-list">
-          {#each visibleIssues as issue (issue.id)}
-            <li class="issue-row">
-              <span class="issue-state issue-state--{issue.state}">{issue.state}</span>
-              <div class="issue-body">
-                <h2>{issue.title}</h2>
-                {#if issue.body}
-                  <p>{issue.body}</p>
-                {/if}
-                <span class="issue-date">Opened {formatDate(issue.created_at)}</span>
-              </div>
-            </li>
-          {/each}
-        </ul>
-      {/if}
+      </section>
+    {:else}
+      <section class="issue-compose" aria-labelledby="compose-heading">
+        <h2 id="compose-heading">New issue</h2>
+        <form
+          class="issue-form"
+          onsubmit={(event) => {
+            event.preventDefault();
+            void submitIssue();
+          }}
+        >
+          <label class="field">
+            <span>Title</span>
+            <input
+              type="text"
+              bind:value={formTitle}
+              maxlength="255"
+              required
+              placeholder="Summarise the problem"
+            />
+          </label>
+          <label class="field">
+            <span>Description</span>
+            <textarea
+              bind:value={formBody}
+              rows="5"
+              placeholder="Add context, steps to reproduce, or expected behaviour"
+            ></textarea>
+          </label>
+          {#if formError}
+            <p class="message message--error" role="alert">{formError}</p>
+          {:else if formMessage}
+            <p class="message message--ok" role="status">{formMessage}</p>
+          {/if}
+          <div class="actions">
+            <button
+              type="submit"
+              class="button button--primary"
+              disabled={submitting || formTitle.trim().length === 0}
+            >
+              {submitting ? 'Creating…' : 'Create issue'}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section class="issue-list" aria-labelledby="list-heading">
+        <div class="issue-list__header">
+          <h2 id="list-heading">{stateLabel}</h2>
+          <div class="issue-filters" role="group" aria-label="Filter issues by state">
+            <button
+              type="button"
+              class="filter"
+              class:filter--active={stateFilter === 'open'}
+              aria-pressed={stateFilter === 'open'}
+              onclick={() => selectFilter('open')}>Open</button
+            >
+            <button
+              type="button"
+              class="filter"
+              class:filter--active={stateFilter === 'closed'}
+              aria-pressed={stateFilter === 'closed'}
+              onclick={() => selectFilter('closed')}>Closed</button
+            >
+            <button
+              type="button"
+              class="filter"
+              class:filter--active={stateFilter === 'all'}
+              aria-pressed={stateFilter === 'all'}
+              onclick={() => selectFilter('all')}>All</button
+            >
+          </div>
+        </div>
+
+        {#if issues.length === 0}
+          <p class="issue-empty" role="status">
+            No {stateLabel} yet.
+          </p>
+        {:else}
+          <ul class="issue-rows">
+            {#each issues as issue (issue.id)}
+              <li class="issue-row">
+                <span
+                  class="state-badge state-badge--{issue.state}"
+                  aria-label={`State: ${issue.state}`}
+                >
+                  {issue.state}
+                </span>
+                <div class="issue-row__body">
+                  <a class="issue-row__title" href={issueHref(issue)}>
+                    {issue.title}
+                  </a>
+                  <p class="issue-row__meta">
+                    #{issue.id.slice(0, 7)} opened {formatDate(issue.created_at)}
+                  </p>
+                </div>
+                <a
+                  class="issue-row__link"
+                  href={issueHref(issue)}
+                  aria-label={`Open issue ${issue.title}`}
+                >
+                  <Icon name="arrow-right" />
+                </a>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
     {/if}
   </div>
 {/if}
 
 <style>
   .issues-status { display: grid; min-height: 50vh; place-items: center; color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
-  .issues-status--error { align-content: center; gap: var(--space-3); text-align: center; }
+  .issues-status--error { gap: var(--space-3); text-align: center; }
   .issues-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
-  .issues-status a, .issues-breadcrumbs a, .issues-back { color: var(--color-signal-1); }
+  .issues-status--error a { color: var(--color-signal-1); }
   .issues-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-8) auto var(--space-16); }
-  .issues-breadcrumbs { display: flex; gap: var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }
-  .issues-header { display: flex; align-items: start; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-3); }
-  .issues-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
-  .issues-summary { margin: var(--space-2) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .issues-back { font: 500 var(--type-caption) var(--font-ui); text-decoration: none; }
+  .issues-breadcrumbs { display: flex; gap: var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+  .issues-breadcrumbs a { color: var(--color-signal-1); text-decoration: none; }
   .repo-tabs { display: flex; gap: var(--space-1); overflow-x: auto; padding: var(--space-4) 0; border-bottom: 1px solid var(--color-line-1); }
   .repo-tab { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-2); min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); color: var(--color-ink-2); font: 500 var(--type-body) var(--font-ui); text-decoration: none; }
   .repo-tab:hover, .repo-tab--active { color: var(--color-signal-1); background: var(--color-surface-selected); }
-  .issues-toolbar { display: flex; justify-content: flex-end; margin-top: var(--space-5); }
-  .issues-limit { margin: var(--space-2) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); text-align: right; }
-  .state-filter { display: flex; align-items: center; gap: var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .state-filter select { min-height: 36px; padding: var(--space-1) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
-  .issue-list { display: grid; margin: var(--space-3) 0 0; padding: 0; overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); list-style: none; }
-  .issue-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
-  .issue-row:last-child { border-bottom: 0; }
-  .issue-state { align-self: start; padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); text-align: center; font: 500 var(--type-caption) var(--font-ui); }
-  .issue-state--open { color: var(--color-signal-1); background: var(--color-signal-subtle); }
-  .issue-state--closed { color: var(--color-ink-3); background: var(--color-surface-3); }
-  .issue-body { min-width: 0; }
-  .issue-body h2 { margin: 0; color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); }
-  .issue-body p { display: -webkit-box; margin: var(--space-2) 0; overflow: hidden; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
-  .issue-date { color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }
-  .issues-empty { margin-top: var(--space-5); padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
-  .issues-breadcrumbs a:focus-visible, .issues-back:focus-visible, .repo-tab:focus-visible, .state-filter select:focus-visible, .issues-status a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
-  @media (max-width: 640px) {
-    .issues-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); }
-    .issues-header { flex-direction: column; }
-    .issue-row { grid-template-columns: 1fr; }
-  }
+  .repo-tab:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
+  .issues-header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
+  .issues-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
+  .issues-subtitle { margin: 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+  .issues-notice { margin-top: var(--space-6); padding: var(--space-6); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .issues-notice h2 { margin: 0 0 var(--space-2); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
+  .issues-notice p { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  .issue-compose, .issue-list { margin-top: var(--space-6); }
+  .issue-compose h2, .issue-list h2 { margin: 0 0 var(--space-3); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
+  .issue-form { display: grid; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .field { display: grid; gap: var(--space-2); color: var(--color-ink-2); font: 500 var(--type-caption) var(--font-ui); }
+  .field input, .field textarea { min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
+  .field textarea { resize: vertical; }
+  .field input:focus-visible, .field textarea:focus-visible, .button:focus-visible, .filter:focus-visible, .issue-row__title:focus-visible, .issue-row__link:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
+  .actions { display: flex; justify-content: flex-end; }
+  .button { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); cursor: pointer; }
+  .button--primary { border-color: var(--color-signal-1); color: var(--color-surface-1); background: var(--color-signal-1); }
+  .button:disabled { color: var(--color-ink-disabled); cursor: not-allowed; }
+  .message { margin: 0; font: var(--type-caption) var(--font-ui); }
+  .message--error { color: var(--color-status-error); }
+  .message--ok { color: var(--color-signal-1); }
+  .issue-list__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+  .issue-filters { display: inline-flex; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--color-line-1); border-radius: var(--radius-pill); background: var(--color-surface-1); }
+  .filter { min-height: 30px; padding: var(--space-1) var(--space-3); border: none; border-radius: var(--radius-pill); color: var(--color-ink-2); background: transparent; font: 500 var(--type-caption) var(--font-ui); cursor: pointer; }
+  .filter--active { color: var(--color-signal-1); background: var(--color-surface-selected); }
+  .issue-empty { margin: 0; padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); text-align: center; color: var(--color-ink-3); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .issue-rows { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+  .issue-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
+  .state-badge { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font: 600 var(--type-caption) var(--font-ui); text-transform: capitalize; }
+  .state-badge--open { border-color: var(--color-signal-1); color: var(--color-signal-1); }
+  .state-badge--closed { color: var(--color-ink-3); }
+  .issue-row__title { color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); text-decoration: none; }
+  .issue-row__title:hover { color: var(--color-signal-1); }
+  .issue-row__meta { margin: var(--space-1) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+  .issue-row__link { display: inline-flex; color: var(--color-ink-3); text-decoration: none; }
+  .issue-row__link:hover { color: var(--color-signal-1); }
+  @media (max-width: 640px) { .issues-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } .issue-row { grid-template-columns: auto minmax(0, 1fr); } .issue-row__link { display: none; } }
 </style>
