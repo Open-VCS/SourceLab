@@ -28,3 +28,4 @@ evidence/
 !.env.example
 *.pem
 *.key
+/lore-0.15.0/
