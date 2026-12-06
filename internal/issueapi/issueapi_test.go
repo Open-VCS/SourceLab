@@ -15,21 +15,23 @@ import (
 const testUUID = "00000000-0000-4000-8000-000000000001"
 
 type fakeStore struct {
-	authorizeRepositoryFn  func(context.Context, string, string) error
-	authorizeIssueFn       func(context.Context, string, string) error
-	listRepositoryIssuesFn func(context.Context, string, string, int, int) ([]issueDTO, int, error)
-	listUserIssuesFn       func(context.Context, string) ([]issueDTO, error)
-	listIssueCommentsFn    func(context.Context, string, int, int) ([]commentDTO, int, error)
-	listUserPullRequestsFn func(context.Context, string) ([]pullRequestDTO, error)
-	createIssueFn          func(context.Context, string, string, string, string) (issueDTO, error)
-	getIssueFn             func(context.Context, string, string) (issueDTO, error)
-	updateIssueFn          func(context.Context, string, string, string, string, string) (issueDTO, error)
-	closeIssueFn           func(context.Context, string, string) (issueDTO, error)
-	deleteIssueFn          func(context.Context, string, string) error
-	createCommentFn        func(context.Context, string, string, string) (commentDTO, error)
-	getCommentFn           func(context.Context, string, string) (commentDTO, error)
-	updateCommentFn        func(context.Context, string, string, string) (commentDTO, error)
-	deleteCommentFn        func(context.Context, string, string) error
+	authorizeRepositoryFn   func(context.Context, string, string) error
+	authorizeIssueFn        func(context.Context, string, string) error
+	listRepositoryIssuesFn  func(context.Context, string, issueFilter, int, int) ([]issueDTO, int, error)
+	listUserIssuesFn        func(context.Context, string) ([]issueDTO, error)
+	listIssueCommentsFn     func(context.Context, string, int, int) ([]commentDTO, int, error)
+	listUserPullRequestsFn  func(context.Context, string) ([]pullRequestDTO, error)
+	createIssueFn           func(context.Context, string, string, string, string, issueCreateOptions) (issueDTO, error)
+	getIssueFn              func(context.Context, string, string) (issueDTO, error)
+	updateIssueFn           func(context.Context, string, string, string, string, string) (issueDTO, error)
+	closeIssueFn            func(context.Context, string, string) (issueDTO, error)
+	deleteIssueFn           func(context.Context, string, string) error
+	createCommentFn         func(context.Context, string, string, string) (commentDTO, error)
+	getCommentFn            func(context.Context, string, string) (commentDTO, error)
+	updateCommentFn         func(context.Context, string, string, string) (commentDTO, error)
+	deleteCommentFn         func(context.Context, string, string) error
+	listIssueAssigneesFn    func(context.Context, string, string, string) ([]assigneeSummaryDTO, error)
+	replaceIssueAssigneesFn func(context.Context, string, string, string, []string) ([]assigneeSummaryDTO, error)
 }
 
 func (f *fakeStore) authorizeRepository(ctx context.Context, repositoryID, userID string) error {
@@ -46,11 +48,11 @@ func (f *fakeStore) authorizeIssue(ctx context.Context, issueID, userID string) 
 	return f.authorizeIssueFn(ctx, issueID, userID)
 }
 
-func (f *fakeStore) listRepositoryIssues(ctx context.Context, repositoryID, state string, limit, offset int) ([]issueDTO, int, error) {
+func (f *fakeStore) listRepositoryIssues(ctx context.Context, repositoryID string, filter issueFilter, limit, offset int) ([]issueDTO, int, error) {
 	if f.listRepositoryIssuesFn == nil {
 		return nil, 0, nil
 	}
-	return f.listRepositoryIssuesFn(ctx, repositoryID, state, limit, offset)
+	return f.listRepositoryIssuesFn(ctx, repositoryID, filter, limit, offset)
 }
 
 func (f *fakeStore) listUserIssues(ctx context.Context, userID string) ([]issueDTO, error) {
@@ -74,11 +76,11 @@ func (f *fakeStore) listUserPullRequests(ctx context.Context, userID string) ([]
 	return f.listUserPullRequestsFn(ctx, userID)
 }
 
-func (f *fakeStore) createIssue(ctx context.Context, repositoryID, authorID, title, body string) (issueDTO, error) {
+func (f *fakeStore) createIssue(ctx context.Context, repositoryID, authorID, title, body string, options issueCreateOptions) (issueDTO, error) {
 	if f.createIssueFn == nil {
 		return issueDTO{}, nil
 	}
-	return f.createIssueFn(ctx, repositoryID, authorID, title, body)
+	return f.createIssueFn(ctx, repositoryID, authorID, title, body, options)
 }
 
 func (f *fakeStore) getIssue(ctx context.Context, issueID, userID string) (issueDTO, error) {
@@ -135,6 +137,20 @@ func (f *fakeStore) deleteComment(ctx context.Context, commentID, userID string)
 		return nil
 	}
 	return f.deleteCommentFn(ctx, commentID, userID)
+}
+
+func (f *fakeStore) listIssueAssignees(ctx context.Context, repositoryID, issueID, userID string) ([]assigneeSummaryDTO, error) {
+	if f.listIssueAssigneesFn == nil {
+		return nil, nil
+	}
+	return f.listIssueAssigneesFn(ctx, repositoryID, issueID, userID)
+}
+
+func (f *fakeStore) replaceIssueAssignees(ctx context.Context, repositoryID, issueID, userID string, assigneeIDs []string) ([]assigneeSummaryDTO, error) {
+	if f.replaceIssueAssigneesFn == nil {
+		return nil, nil
+	}
+	return f.replaceIssueAssigneesFn(ctx, repositoryID, issueID, userID, assigneeIDs)
 }
 
 func staticUser(id string) func(*http.Request) (string, error) {
@@ -338,8 +354,8 @@ func TestListRepositoryIssuesPaginationAndState(t *testing.T) {
 	var gotState string
 	var gotLimit, gotOffset int
 	fake := &fakeStore{
-		listRepositoryIssuesFn: func(_ context.Context, _ string, state string, limit, offset int) ([]issueDTO, int, error) {
-			gotState, gotLimit, gotOffset = state, limit, offset
+		listRepositoryIssuesFn: func(_ context.Context, _ string, filter issueFilter, limit, offset int) ([]issueDTO, int, error) {
+			gotState, gotLimit, gotOffset = filter.State, limit, offset
 			return []issueDTO{}, 21, nil
 		},
 	}
@@ -366,8 +382,8 @@ func TestListRepositoryIssuesPaginationAndState(t *testing.T) {
 func TestListRepositoryIssuesUnknownStateIgnored(t *testing.T) {
 	var gotState = "unset"
 	fake := &fakeStore{
-		listRepositoryIssuesFn: func(_ context.Context, _ string, state string, _, _ int) ([]issueDTO, int, error) {
-			gotState = state
+		listRepositoryIssuesFn: func(_ context.Context, _ string, filter issueFilter, _, _ int) ([]issueDTO, int, error) {
+			gotState = filter.State
 			return nil, 0, nil
 		},
 	}
@@ -428,7 +444,7 @@ func TestListRepositoryIssuesForbidden(t *testing.T) {
 		authorizeRepositoryFn: func(context.Context, string, string) error {
 			return fmt.Errorf("%w: repository", errForbidden)
 		},
-		listRepositoryIssuesFn: func(context.Context, string, string, int, int) ([]issueDTO, int, error) {
+		listRepositoryIssuesFn: func(context.Context, string, issueFilter, int, int) ([]issueDTO, int, error) {
 			t.Fatal("list should not run without authorization")
 			return nil, 0, nil
 		},
@@ -526,7 +542,7 @@ func TestListIssueCommentsForbidden(t *testing.T) {
 func TestCreateIssue(t *testing.T) {
 	var gotRepo, gotAuthor, gotTitle, gotBody string
 	fake := &fakeStore{
-		createIssueFn: func(_ context.Context, repositoryID, authorID, title, body string) (issueDTO, error) {
+		createIssueFn: func(_ context.Context, repositoryID, authorID, title, body string, options issueCreateOptions) (issueDTO, error) {
 			gotRepo, gotAuthor, gotTitle, gotBody = repositoryID, authorID, title, body
 			return issueDTO{ID: testUUID, RepositoryID: repositoryID, Title: title, Body: body, State: "open", AuthorID: authorID}, nil
 		},
@@ -556,7 +572,7 @@ func TestCreateIssueMissingField(t *testing.T) {
 func TestCreateIssueEmptyTitle(t *testing.T) {
 	called := false
 	fake := &fakeStore{
-		createIssueFn: func(context.Context, string, string, string, string) (issueDTO, error) {
+		createIssueFn: func(context.Context, string, string, string, string, issueCreateOptions) (issueDTO, error) {
 			called = true
 			return issueDTO{}, nil
 		},
@@ -575,7 +591,7 @@ func TestCreateIssueEmptyTitle(t *testing.T) {
 
 func TestCreateIssueForbidden(t *testing.T) {
 	fake := &fakeStore{
-		createIssueFn: func(context.Context, string, string, string, string) (issueDTO, error) {
+		createIssueFn: func(context.Context, string, string, string, string, issueCreateOptions) (issueDTO, error) {
 			return issueDTO{}, fmt.Errorf("%w: repository", errForbidden)
 		},
 	}

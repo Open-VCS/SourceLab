@@ -166,6 +166,15 @@ type issueMilestoneModel struct {
 
 func (issueMilestoneModel) TableName() string { return "issue_milestones" }
 
+// issueAssigneeModel associates an issue with one or more users. The composite
+// primary key makes duplicate assignments impossible on every backend.
+type issueAssigneeModel struct {
+	IssueID string `gorm:"column:issue_id;type:varchar(36);not null;primaryKey"`
+	UserID  string `gorm:"column:user_id;type:varchar(36);not null;primaryKey;index:idx_issue_assignees_user_id"`
+}
+
+func (issueAssigneeModel) TableName() string { return "issue_assignees" }
+
 type pullRequestModel struct {
 	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
 	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;index:idx_pull_requests_repository_state,priority:1"`
@@ -223,6 +232,7 @@ func schemaModels() []any {
 		&milestoneModel{},
 		&issueLabelModel{},
 		&issueMilestoneModel{},
+		&issueAssigneeModel{},
 		&pullRequestModel{},
 		&repositoryCollaboratorModel{},
 		&loreTokenModel{},
