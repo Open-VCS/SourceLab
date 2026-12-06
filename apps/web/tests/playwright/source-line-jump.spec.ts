@@ -1,11 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 const repoId = '00000000-0000-4000-8000-000000000042';
 const revision = 'abcdef0123456789';
 
-test('production surface jumps to a source line and restores Markdown range links', async ({
-  page,
-}) => {
+const mockSourceFile = async (page: Page): Promise<void> => {
   await page.route('**/api/v1/auth/me', (route) =>
     route.fulfill({
       json: {
@@ -55,16 +53,22 @@ test('production surface jumps to a source line and restores Markdown range link
     route.fulfill({
       json: {
         path: 'guide.md',
-        content: Array.from(
-          { length: 160 },
-          (_, index) => `Line ${index + 1}`,
-        ).join('\n'),
+        content: Array.from({ length: 160 }, (_, index) => {
+          if (index === 11) return 'Line 12: example[match]';
+          if (index === 157) return 'Line 158: EXAMPLE[MATCH]';
+          return `Line ${index + 1}`;
+        }).join('\n'),
         is_binary: false,
         revision,
       },
     }),
   );
+};
 
+test('production surface jumps to a source line and restores Markdown range links', async ({
+  page,
+}) => {
+  await mockSourceFile(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/alice/demo?file=guide.md');
   await expect(
@@ -106,4 +110,50 @@ test('production surface jumps to a source line and restores Markdown range link
   await expect(
     page.getByRole('button', { name: 'Select line 144', exact: true }),
   ).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('production surface finds literal text without changing the selected line link', async ({
+  page,
+}) => {
+  await mockSourceFile(page);
+  await page.goto('/alice/demo?file=guide.md');
+  await expect(
+    page.getByRole('search', { name: 'Find in this file' }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Source', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Select line 1', exact: true })
+    .click();
+  const originalLink = page.url();
+  const search = page.getByRole('search', { name: 'Find in this file' });
+  const input = search.getByRole('searchbox', { name: 'Find in file' });
+  const status = search.getByRole('status');
+  const next = search.getByRole('button', { name: 'Next match' });
+  const previous = search.getByRole('button', { name: 'Previous match' });
+  await expect(next).toBeDisabled();
+  await input.fill('[match]');
+  await expect(status).toHaveText('2 matching lines');
+  await input.press('Enter');
+  await expect(input).toBeFocused();
+  await expect(status).toHaveText('1 of 2 matching lines, line 12');
+  await previous.click();
+  await expect(status).toHaveText('2 of 2 matching lines, line 158');
+  const active = page.getByRole('button', {
+    name: 'Select line 158',
+    exact: true,
+  });
+  await expect(active).toHaveAttribute('aria-current', 'true');
+  await expect(active).toBeInViewport();
+  await next.click();
+  await expect(status).toHaveText('1 of 2 matching lines, line 12');
+  await expect(page).toHaveURL(originalLink);
+  await expect(
+    page.getByRole('button', { name: 'Select line 1', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+
+  await input.fill('no such text');
+  await expect(status).toHaveText('No matches in visible source.');
+  await expect(next).toBeDisabled();
+  await expect(previous).toBeDisabled();
+  await expect(page.locator('.code-view [aria-current]')).toHaveCount(0);
 });
