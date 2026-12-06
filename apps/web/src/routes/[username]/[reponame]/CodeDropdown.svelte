@@ -67,8 +67,8 @@
   </button>
 
   {#if isOpen}
-    <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-    <div class="code-menu" role="menu" tabindex="-1" onclick={close}>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="code-menu" role="menu" tabindex="-1" onclick={close} onkeydown={handleKeydown}>
       {#if loreRemoteUrl}
         <div class="code-menu__header" role="presentation">
           <span>Clone with Lore</span>

@@ -113,8 +113,10 @@ describe('userIssuesResponseSchema', () => {
     ];
     const result = userIssuesResponseSchema.parse(payload);
     expect(result).toHaveLength(2);
-    expect(result[0]!.id).toBe('550e8400-e29b-41d4-a716-446655440000');
-    expect(result[1]!.id).toBe('550e8400-e29b-41d4-a716-446655440003');
+    const [first, second] = result;
+    if (!first || !second) throw new Error('expected two parsed issues');
+    expect(first.id).toBe('550e8400-e29b-41d4-a716-446655440000');
+    expect(second.id).toBe('550e8400-e29b-41d4-a716-446655440003');
   });
 
   it('rejects array with invalid issue items', () => {
@@ -155,8 +157,10 @@ describe('fetchUserIssues', () => {
 
     const result = await fetchUserIssues();
     expect(result).toHaveLength(2);
-    expect(result[0]!.title).toBe('Test Issue');
-    expect(result[1]!.title).toBe('Second Issue');
+    const [first, second] = result;
+    if (!first || !second) throw new Error('expected two fetched issues');
+    expect(first.title).toBe('Test Issue');
+    expect(second.title).toBe('Second Issue');
   });
 
   it('calls /api/v1/user/issues', async () => {

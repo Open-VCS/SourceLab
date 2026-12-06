@@ -1,5 +1,4 @@
 <script lang="ts">
-// biome-ignore-all lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
 import { page } from '$app/state';
 
 import {
@@ -29,9 +28,7 @@ import {
   type RepositoryPermissions,
 } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import MarkdownView from '$lib/components/MarkdownView.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import RepositoryNav from '$lib/components/RepositoryNav.svelte';
 import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
@@ -325,9 +322,8 @@ const changeMilestone = async (value: string): Promise<void> => {
           <p class="issue-detail__meta">
             <span
               class="state-badge state-badge--{issue.state}"
-              aria-label={`State: ${issue.state}`}
             >
-              {issue.state}
+              <span class="visually-hidden">State: </span>{issue.state}
             </span>
             #{issue.id.slice(0, 7)} opened {formatDate(issue.created_at)}
           </p>

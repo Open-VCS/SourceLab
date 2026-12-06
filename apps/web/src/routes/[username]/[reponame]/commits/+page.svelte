@@ -3,9 +3,7 @@ import { page } from '$app/state';
 import { fetchHistory, type HistoryEntry } from '$lib/api/lore';
 import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import Icon from '$lib/components/Icon.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import RepositoryNav from '$lib/components/RepositoryNav.svelte';
 import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
@@ -16,25 +14,16 @@ const reponame = $derived(page.params.reponame);
 const selectedRevision = $derived(
   page.url.searchParams.get('revision') ?? '',
 );
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let loading = $state(true);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let error = $state<string | null>(null);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let repository = $state<Repository | null>(null);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let commits = $state<HistoryEntry[]>([]);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let total = $state(0);
 
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const issuesEnabled = $derived(repository?.issues_enabled ?? true);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const canAdmin = $derived(repository?.owner === authState.user?.username);
 
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const isSelected = (revision: string): boolean =>
   selectedRevision !== '' &&
   (revision === selectedRevision || revision.startsWith(selectedRevision));

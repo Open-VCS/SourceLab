@@ -202,9 +202,9 @@ describe('preferences page', () => {
     createLoreToken.mockResolvedValue(createdToken);
     const view = await loadPage();
 
-    await fireEvent.submit(
-      view.getByRole('button', { name: 'Regenerate token' }).closest('form')!
-    );
+    const regenerateForm = view.getByRole('button', { name: 'Regenerate token' }).closest('form');
+    if (!regenerateForm) throw new Error('Regenerate token control is not inside a form');
+    await fireEvent.submit(regenerateForm);
     await view.findByDisplayValue('sl_secret_value');
 
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -229,9 +229,9 @@ describe('preferences page', () => {
     createLoreToken.mockResolvedValue(createdToken);
     const view = await loadPage();
 
-    await fireEvent.submit(
-      view.getByRole('button', { name: 'Regenerate token' }).closest('form')!,
-    );
+    const regenerateForm = view.getByRole('button', { name: 'Regenerate token' }).closest('form');
+    if (!regenerateForm) throw new Error('Regenerate token control is not inside a form');
+    await fireEvent.submit(regenerateForm);
     await view.findByDisplayValue('sl_secret_value');
 
     expect(view.getByText('Use it with the Lore CLI')).toBeTruthy();
@@ -254,9 +254,9 @@ describe('preferences page', () => {
     createLoreToken.mockResolvedValue(createdToken);
     const view = await loadPage();
 
-    await fireEvent.submit(
-      view.getByRole('button', { name: 'Regenerate token' }).closest('form')!,
-    );
+    const regenerateForm = view.getByRole('button', { name: 'Regenerate token' }).closest('form');
+    if (!regenerateForm) throw new Error('Regenerate token control is not inside a form');
+    await fireEvent.submit(regenerateForm);
     await view.findByDisplayValue('sl_secret_value');
 
     expect(

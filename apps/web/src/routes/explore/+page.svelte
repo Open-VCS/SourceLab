@@ -3,11 +3,9 @@
   import { page } from '$app/state';
   import { fetchUserRepos, type Repository } from '$lib/api/repos';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from '$lib/components/Icon.svelte';
   import {
     filterRepositories,
-    // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
     formatRelativeTime,
     repositoryPath,
   } from '$lib/dashboard/format';
@@ -17,9 +15,7 @@
   initialiseAuth();
 
   let repositories = $state<Repository[]>([]);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let loading = $state(true);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let error = $state<string | null>(null);
 
   // Read `page.url` only inside effects: accessing it eagerly during component
@@ -37,7 +33,6 @@
     if (owner.length > 0) query = owner;
   });
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const filteredRepositories = $derived(
     filterRepositories(repositories, query),
   );

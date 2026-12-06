@@ -3,9 +3,7 @@
 
   type RuntimeState = 'loading' | 'healthy' | 'degraded' | 'unavailable';
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let runtimeState: RuntimeState = $state('loading');
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let message = $state('Contacting the SourceLab runtime.');
   let started = false;
 

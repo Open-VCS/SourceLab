@@ -2,10 +2,8 @@
   import type { CompareFile } from '$lib/api/lore';
 
   type Props = { files: readonly CompareFile[] };
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   let { files }: Props = $props();
 
-    // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   const MAX_RENDERED_LINES = 4000;
 
   type PatchLine = { kind: 'add' | 'delete' | 'hunk' | 'meta' | 'context'; text: string };
@@ -19,14 +17,12 @@
     return { kind: 'context', text: line.startsWith(' ') ? line.slice(1) : line };
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   const patchLines = (patch: string): PatchLine[] => {
     const lines = patch.split('\n');
     if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
     return lines.map(classify);
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   const marker = (kind: PatchLine['kind']): string => {
     switch (kind) {
       case 'add':

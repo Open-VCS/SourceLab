@@ -1,6 +1,4 @@
 <script lang="ts">
-  // biome-ignore-all lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from '$lib/components/Icon.svelte';
   import type { RepositorySection } from '$lib/repositories/navigation';
 
@@ -64,7 +62,7 @@
         <Icon name="file-text" />
         <span>Issues</span>
         {#if issueBadge !== undefined}
-          <span class="tab-count" aria-label={`${issueBadge} open issues`}>{issueBadge}</span>
+          <span class="tab-count">{issueBadge} <span class="visually-hidden">open issues</span></span>
         {/if}
       </a>
     {/if}
@@ -115,6 +113,7 @@
   .repo-tab--active:hover { background: transparent; }
   .repo-tab--settings { margin-left: auto; }
   .tab-count { padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); color: var(--color-ink-2); background: var(--color-surface-3); font: var(--type-caption) var(--font-mono); }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .repo-tab:focus-visible, .repo-breadcrumb a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
   @media (max-width: 640px) {
     .repo-breadcrumb { font: var(--type-body) var(--font-ui); }

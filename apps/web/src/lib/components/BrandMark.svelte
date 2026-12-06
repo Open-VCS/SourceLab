@@ -1,5 +1,4 @@
 <script lang="ts">
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import { resolve } from '$app/paths';
 
   let _props: { label?: string } = $props();
