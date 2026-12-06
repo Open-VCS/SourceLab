@@ -110,6 +110,19 @@ func UserID(r *http.Request, db *sql.DB) (string, error) {
 	return newServer(db, loadConfig()).userID(r)
 }
 
+// SessionUserID reports whether the request carries a valid, unexpired session
+// for an active account. It is the identity-only seam for instance-wide
+// browsing gates: unlike UserID it deliberately skips unsafe-method CSRF and
+// Origin enforcement, which remains the responsibility of the endpoint that
+// performs the write. Any storage failure is treated as unauthenticated.
+func SessionUserID(r *http.Request, db *sql.DB) (string, bool) {
+	session, err := newServer(db, loadConfig()).authenticatedSession(r)
+	if err != nil {
+		return "", false
+	}
+	return session.userID, true
+}
+
 func (s *server) userID(r *http.Request) (string, error) {
 	session, err := s.authenticatedSession(r)
 	if err != nil {
