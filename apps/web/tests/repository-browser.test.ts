@@ -107,8 +107,22 @@ describe('RepositoryBrowser', () => {
     );
 
     expect(fetchFile).toHaveBeenCalledWith('repo-1', 'README.md');
-    expect(await screen.findByText('# SourceLab')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'SourceLab' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'README.md' })).toBeTruthy();
+  });
+
+  it('previews markdown case-insensitively and keeps source available without rendering raw HTML or unsafe links', async () => {
+    fetchTree.mockResolvedValue(tree([{ path: 'GUIDE.MD', kind: 'file' }]));
+    fetchFile.mockResolvedValue(file('# Guide\n\n[unsafe](javascript:alert(1))\n\n<script>alert(1)</script>', 'GUIDE.MD'));
+    const RepositoryBrowser = await importRepositoryBrowser();
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
+    await fireEvent.click(await screen.findByRole('button', { name: 'GUIDE.MD' }));
+    expect(await screen.findByRole('heading', { name: 'Guide' })).toBeTruthy();
+    expect(screen.getAllByRole('link').some((link) => link.textContent === 'unsafe')).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Source' }));
+    expect(screen.getByText(/<script>alert\(1\)<\/script>/)).toBeTruthy();
   });
 
   it('renders an error when tree loading fails', async () => {
@@ -189,7 +203,7 @@ describe('RepositoryBrowser', () => {
     render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
 
     expect(fetchFile).toHaveBeenCalledWith('repo-1', 'README.md');
-    expect(await screen.findByText('# Restored')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Restored' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'docs' })).toBeTruthy();
   });
 

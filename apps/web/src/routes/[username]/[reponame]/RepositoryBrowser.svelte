@@ -2,6 +2,7 @@
 import { onMount } from 'svelte';
 import type { FileResponse, TreeEntry } from '$lib/api/lore';
 import { fetchFile, fetchTree } from '$lib/api/lore';
+import MarkdownView from '$lib/components/MarkdownView.svelte';
 // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import Icon from '$lib/components/Icon.svelte';
 
@@ -15,10 +16,11 @@ type Props = {
   readonly commitCount: number;
   readonly commitsHref: string;
   readonly latestCommit: LatestCommit | null;
+  readonly onFileSelection?: (selected: boolean) => void;
 };
 
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
-let { repoId, commitCount, commitsHref, latestCommit }: Props = $props();
+let { repoId, commitCount, commitsHref, latestCommit, onFileSelection }: Props = $props();
 let currentPath = $state('');
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let entries = $state<readonly TreeEntry[]>([]);
@@ -46,6 +48,7 @@ const loadTree = async (path: string): Promise<void> => {
   const request = ++requestNumber;
   currentPath = path;
   selectedFile = null;
+  onFileSelection?.(false);
   error = null;
   status = 'loading';
   try {
@@ -69,6 +72,7 @@ const loadFile = async (path: string): Promise<void> => {
     const response = await fetchFile(repoId, path);
     if (request !== requestNumber) return;
     selectedFile = response;
+    onFileSelection?.(true);
     status = 'ready';
   } catch (cause: unknown) {
     if (request !== requestNumber) return;
@@ -112,6 +116,8 @@ const breadcrumbPath = (index: number): string =>
 
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const fileName = (path: string): string => path.split('/').at(-1) ?? path;
+let showSource = $state(false);
+const isMarkdown = $derived(/\.md$/i.test(selectedFile?.path ?? ''));
 
 onMount(() => {
   restoreLocation();
@@ -164,7 +170,17 @@ onMount(() => {
       {#if selectedFile.is_binary}
         <p class="file-status">Binary file cannot be displayed in the browser.</p>
       {:else}
-        <pre>{selectedFile.content}</pre>
+        <div class="file-content__toolbar">
+          {#if isMarkdown}<div class="file-content__views" role="group" aria-label="File view">
+            <button type="button" aria-pressed={!showSource} onclick={() => showSource = false}>Preview</button>
+            <button type="button" aria-pressed={showSource} onclick={() => showSource = true}>Source</button>
+          </div>{/if}
+        </div>
+        {#if isMarkdown && !showSource}
+          <MarkdownView source={selectedFile.content} />
+        {:else}
+          <pre>{selectedFile.content}</pre>
+        {/if}
       {/if}
     </div>
   {:else if entries.length === 0}
@@ -207,5 +223,9 @@ onMount(() => {
   :global(.file-status p), :global(.file-empty p) { margin: 0 0 var(--space-3); }
   :global(.file-status--error) { color: var(--color-status-error); }
   :global(.file-content pre) { margin: 0; padding: var(--space-6); overflow-x: auto; color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); white-space: pre-wrap; }
+  :global(.file-content__toolbar) { display: flex; justify-content: flex-end; padding: var(--space-2) var(--space-4) 0; }
+  :global(.file-content__views) { display: flex; gap: var(--space-1); padding: 3px; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
+  :global(.file-content__views button) { padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-control); color: var(--color-ink-2); background: transparent; font: var(--type-caption) var(--font-ui); cursor: pointer; }
+  :global(.file-content__views button[aria-pressed='true']) { color: var(--color-signal-1); background: var(--color-surface-selected); }
   @media (max-width: 640px) { :global(.file-browser__header), :global(.file-content__header) { align-items: flex-start; flex-direction: column; } :global(.file-row) { grid-template-columns: 24px minmax(0, 1fr); } }
 </style>
