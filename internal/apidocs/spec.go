@@ -1316,6 +1316,23 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/search/repositories": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Search repositories by slug, description, or owner username",
+        "operationId": "searchRepositories",
+        "security": [ {}, { "sessionCookie": [] } ],
+        "parameters": [
+          { "name": "q", "in": "query", "required": false, "description": "Case-insensitive search term matched against repository slug, description, and owner username. Empty returns no results.", "schema": { "type": "string", "maxLength": 100 } },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 } },
+          { "name": "offset", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0, "maximum": 500, "default": 0 } }
+        ],
+        "responses": {
+          "200": { "description": "Public repositories, plus private repositories the caller may view.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Repository" } } } } },
+          "422": { "description": "Invalid limit or offset.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/api/v1/user/repos": {
       "get": {
         "tags": ["repositories"],

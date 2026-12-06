@@ -37,6 +37,10 @@ describe('AppHeader', () => {
     expect(getByRole('link', { name: 'Home' }).getAttribute('href')).toBe('/');
     expect(getByRole('link', { name: 'Explore' }).getAttribute('href')).toBe('/explore');
     expect(() => getByRole('link', { name: 'Search' })).toThrow();
+    expect(getByRole('search')).toBeTruthy();
+    expect(
+      getByRole('searchbox', { name: 'Search repositories' }),
+    ).toBeTruthy();
 
     // Auth probe completes, header shows anonymous state
     // There are two Sign in links: one in the mobile menu, one in desktop actions
