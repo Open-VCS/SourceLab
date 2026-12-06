@@ -106,6 +106,121 @@ func TestWebAndHealth(t *testing.T) {
 	}
 }
 
+func TestByPathRouteGatePreservesAuthorization(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, "sqlite::memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		ownerID = "00000000-0000-4000-8000-00000000a001"
+		orgID   = "00000000-0000-4000-8000-00000000a002"
+		project = "00000000-0000-4000-8000-00000000a003"
+		public  = "00000000-0000-4000-8000-00000000a004"
+		private = "00000000-0000-4000-8000-00000000a005"
+	)
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, statement := range []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, '', ?)`,
+			[]any{ownerID, "owner", "owner@example.com", now}},
+		{`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, ?, ?, ?)`,
+			[]any{orgID, "gate-org", "Gate Org", now}},
+		{`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`,
+			[]any{project, orgID, "gate-project", "Gate Project", now}},
+		{`INSERT INTO repositories (id, project_id, storage_id, owner_id, slug, visibility, lore_remote_name, provisioning_state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+			[]any{public, project, "00000000-0000-4000-8000-00000000a006", ownerID, "public-repo", "public", "owner/public-repo", now}},
+		{`INSERT INTO repositories (id, project_id, storage_id, owner_id, slug, visibility, lore_remote_name, provisioning_state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+			[]any{private, project, "00000000-0000-4000-8000-00000000a007", ownerID, "private-repo", "private", "owner/private-repo", now}},
+	} {
+		if _, err := db.Exec(statement.query, statement.args...); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+
+	h := application(lore.CLI{}, db, "", t.TempDir())
+	requests := []struct {
+		path string
+		want int
+	}{
+		// The literal by-path route is public for public repositories.
+		{"/api/v1/repos/by-path/owner/public-repo", http.StatusOK},
+		// Private repositories stay concealed from anonymous callers.
+		{"/api/v1/repos/by-path/owner/private-repo", http.StatusNotFound},
+		// Extra segments must not fall through to an issue or repository route.
+		{"/api/v1/repos/by-path/owner/public-repo/issues", http.StatusNotFound},
+		// The issue mux still handles normal repository IDs, including
+		// anonymous reads of public repositories.
+		{"/api/v1/repos/" + public + "/issues", http.StatusOK},
+		{"/api/v1/repos/" + private + "/issues", http.StatusNotFound},
+	}
+	for _, request := range requests {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, request.path, nil))
+		if rec.Code != request.want {
+			t.Fatalf("%s status = %d, want %d: %s", request.path, rec.Code, request.want, rec.Body.String())
+		}
+	}
+}
+
+func TestDiagnosticsRequiresAuthentication(t *testing.T) {
+	t.Setenv("SOURCELAB_PUBLIC_URL", "http://localhost:8080")
+	ctx := context.Background()
+	db, err := store.Open(ctx, "sqlite::memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	h := application(lore.CLI{}, db, "", t.TempDir())
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/diagnostics", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous diagnostics = %d, want 401: %s", rec.Code, rec.Body.String())
+	}
+
+	register := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register",
+		strings.NewReader(`{"email":"diagnostics@example.com","username":"diagnostics","password":"strong-test-password"}`))
+	register.Header.Set("Content-Type", "application/json")
+	register.Header.Set("Origin", "http://localhost:8080")
+	registerRec := httptest.NewRecorder()
+	h.ServeHTTP(registerRec, register)
+	if registerRec.Code != http.StatusCreated {
+		t.Fatalf("register = %d: %s", registerRec.Code, registerRec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/diagnostics", nil)
+	for _, cookie := range registerRec.Result().Cookies() {
+		request.AddCookie(cookie)
+	}
+	h.ServeHTTP(rec, request)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("authenticated diagnostics = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Database struct {
+			Backend string `json:"backend"`
+		} `json:"database"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Database.Backend != "sqlite" {
+		t.Fatalf("backend = %q, want sqlite", body.Database.Backend)
+	}
+}
+
 func officialLore(t *testing.T) lore.CLI {
 	t.Helper()
 	binary := os.Getenv("SOURCELAB_TEST_LORE")
@@ -245,6 +360,7 @@ func TestHealthcheckCommand(t *testing.T) {
 }
 
 func TestReadyAndDiagnosticsShapeWithOfficialLore(t *testing.T) {
+	t.Setenv("SOURCELAB_PUBLIC_URL", "http://localhost:8080")
 	cli := officialLore(t)
 	db, err := store.Open(context.Background(), "sqlite::memory:")
 	if err != nil {
@@ -285,6 +401,26 @@ func TestReadyAndDiagnosticsShapeWithOfficialLore(t *testing.T) {
 
 	rr = httptest.NewRecorder()
 	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/diagnostics", nil))
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous diagnostics status = %d, want 401", rr.Code)
+	}
+
+	register := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register",
+		strings.NewReader(`{"email":"diagnostics@example.com","username":"diagnostics","password":"strong-test-password"}`))
+	register.Header.Set("Content-Type", "application/json")
+	register.Header.Set("Origin", "http://localhost:8080")
+	registerRec := httptest.NewRecorder()
+	h.ServeHTTP(registerRec, register)
+	if registerRec.Code != http.StatusCreated {
+		t.Fatalf("register status = %d: %s", registerRec.Code, registerRec.Body.String())
+	}
+
+	rr = httptest.NewRecorder()
+	diagnosticsRequest := httptest.NewRequest(http.MethodGet, "/api/v1/diagnostics", nil)
+	for _, cookie := range registerRec.Result().Cookies() {
+		diagnosticsRequest.AddCookie(cookie)
+	}
+	h.ServeHTTP(rr, diagnosticsRequest)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("diagnostics status = %d: %s", rr.Code, rr.Body.String())
 	}
