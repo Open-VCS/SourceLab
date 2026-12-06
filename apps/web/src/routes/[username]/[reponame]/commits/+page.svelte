@@ -74,7 +74,10 @@ $effect(() => {
 
     <header class="commits-header">
       <h1><Icon name="file-text" /> Commits</h1>
-      <a class="commits-back" href="/{username}/{reponame}">Back to code</a>
+      <div class="commits-actions">
+        <a class="commits-compare" href="/{username}/{reponame}/compare">Compare revisions</a>
+        <a class="commits-back" href="/{username}/{reponame}">Back to code</a>
+      </div>
     </header>
 
     {#if provisioningState !== 'active'}
@@ -111,7 +114,10 @@ $effect(() => {
   .commits-breadcrumbs { display: flex; gap: var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }
   .commits-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-3); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
   .commits-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
-  .commits-back { font: 500 var(--type-caption) var(--font-ui); text-decoration: none; }
+  .commits-actions { display: flex; align-items: center; gap: var(--space-4); }
+  .commits-compare, .commits-back { font: 500 var(--type-caption) var(--font-ui); text-decoration: none; }
+  .commits-compare { border: 1px solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); }
+  .commits-compare:hover { background: var(--color-surface-3); }
   .commits-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-1); border-bottom: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0; color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
   .commit-list { margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--color-line-1); border-radius: 0 0 var(--radius-panel) var(--radius-panel); background: var(--color-surface-2); list-style: none; }
   .commit-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); }
@@ -119,6 +125,6 @@ $effect(() => {
   .commit-revision { color: var(--color-signal-1); font: var(--type-caption) var(--font-mono); }
   .commit-summary { overflow-wrap: anywhere; color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .commits-empty { margin-top: var(--space-5); padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
-  .commits-breadcrumbs a:focus-visible, .commits-back:focus-visible, .commits-status a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
+  .commits-breadcrumbs a:focus-visible, .commits-back:focus-visible, .commits-compare:focus-visible, .commits-status a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
   @media (max-width: 640px) { .commits-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } .commits-header { align-items: flex-start; flex-direction: column; } .commit-row { grid-template-columns: 1fr; gap: var(--space-1); } }
 </style>
