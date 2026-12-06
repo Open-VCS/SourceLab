@@ -21,6 +21,10 @@ Open `http://localhost:8080`. Point `SOURCELAB_LORE_BIN` and `SOURCELAB_LORE_SER
 - The Lore signing key is created once at `SOURCELAB_LORE_SIGNING_KEY_FILE` (default `.data/lore-signing-key.pem`) and reused across restarts. Keep it with the database volume; if it is lost, run `lore auth clear` on clients and log in again.
 - Set `SOURCELAB_PUBLIC_URL` and `SOURCELAB_LORE_PUBLIC_URL` so the API advertises reachable clone URLs.
 
+## Forgejo parity audit
+
+See [Docs/FORGEJO_GAP_AUDIT.md](Docs/FORGEJO_GAP_AUDIT.md) for a capability-by-capability comparison with Forgejo, including what Lore v0.15.0 supports, genuine upstream limits, and a prioritised roadmap for self-hosted collaboration.
+
 ## Verify
 
 ```sh
