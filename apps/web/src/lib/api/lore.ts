@@ -21,6 +21,9 @@ export const fileResponseSchema = z.object({
   is_binary: z.boolean(),
   path: z.string(),
   revision: z.string(),
+  size: z.number().int().nonnegative().optional(),
+  truncated: z.boolean().optional(),
+  mime: z.string().optional(),
 });
 
 export type FileResponse = z.infer<typeof fileResponseSchema>;
@@ -90,6 +93,13 @@ export const fetchFile = async (
   if (revision) params.set('revision', revision);
   const payload = await requestJson(`/api/v1/repos/${repoId}/file?${params.toString()}`);
   return fileResponseSchema.parse(payload);
+};
+
+/** Raw content is intentionally returned as a same-origin URL for browser downloads/previews. */
+export const rawFileUrl = (repoId: string, path: string, revision: string, download = false): string => {
+  const params = new URLSearchParams({ path, revision });
+  if (download) params.set('download', '1');
+  return `/api/v1/repos/${encodeURIComponent(repoId)}/raw?${params.toString()}`;
 };
 
 /**

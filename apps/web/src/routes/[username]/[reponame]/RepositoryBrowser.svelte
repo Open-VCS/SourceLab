@@ -1,10 +1,11 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import type { FileResponse, TreeEntry } from '$lib/api/lore';
-import { fetchFile, fetchTree } from '$lib/api/lore';
+import { fetchFile, fetchTree, rawFileUrl } from '$lib/api/lore';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
 // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import Icon from '$lib/components/Icon.svelte';
+import CodeLines from '$lib/components/CodeLines.svelte';
 
 type LatestCommit = {
   readonly revision: string;
@@ -31,9 +32,16 @@ let status = $state<'loading' | 'ready' | 'error'>('loading');
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let error = $state<string | null>(null);
 let requestNumber = 0;
+let selectedLines = $state<{ start: number; end: number } | null>(null);
+let wrapLines = $state(true);
+let language = $derived((selectedFile?.path.split('.').at(-1) ?? 'text').toLowerCase());
+let lines = $derived((selectedFile?.content ?? '').split('\n'));
+let imageMime = $derived(selectedFile?.mime?.startsWith('image/') ? selectedFile.mime : null);
 
 const setLocation = (path: string, file?: string): void => {
   const params = new URLSearchParams();
+  const revision = new URLSearchParams(window.location.search).get('revision');
+  if (revision) params.set('revision', revision);
   if (path) params.set('path', path);
   if (file) params.set('file', file);
   const query = params.toString();
@@ -67,11 +75,18 @@ const loadFile = async (path: string): Promise<void> => {
   const request = ++requestNumber;
   selectedFile = null;
   error = null;
+  selectedLines = null;
   status = 'loading';
   try {
-    const response = await fetchFile(repoId, path);
+    const params = new URLSearchParams(window.location.search);
+    const revision = params.get('revision') ?? undefined;
+    const response = await fetchFile(repoId, path, revision);
     if (request !== requestNumber) return;
     selectedFile = response;
+    if (response.revision && revision !== response.revision) {
+      params.set('revision', response.revision);
+      window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
+    }
     onFileSelection?.(true);
     status = 'ready';
   } catch (cause: unknown) {
@@ -80,6 +95,18 @@ const loadFile = async (path: string): Promise<void> => {
     status = 'error';
   }
 };
+
+const selectLine = (line: number, event: MouseEvent): void => {
+  if (event.shiftKey && selectedLines) selectedLines = { start: Math.min(selectedLines.start, line), end: Math.max(selectedLines.start, line) };
+  else selectedLines = { start: line, end: line };
+  const params = new URLSearchParams(window.location.search);
+  params.set('line', String(selectedLines.start));
+  if (selectedLines.end !== selectedLines.start) params.set('end', String(selectedLines.end));
+  else params.delete('end');
+  window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}#L${selectedLines.start}${selectedLines.end !== selectedLines.start ? `-L${selectedLines.end}` : ''}`);
+};
+
+const copyText = async (text: string): Promise<void> => { await navigator.clipboard.writeText(text); };
 
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const openDirectory = (path: string, event: MouseEvent): void => {
@@ -97,8 +124,9 @@ const openFile = (path: string, event: MouseEvent): void => {
 
 const restoreLocation = (): void => {
   const params = new URLSearchParams(window.location.search);
-  const file = params.get('file');
+    const file = params.get('file');
   const path = params.get('path') ?? '';
+  selectedLines = params.has('line') ? { start: Number(params.get('line')), end: Number(params.get('end') ?? params.get('line')) } : null;
   if (file) {
     currentPath = path;
     void loadFile(file);
@@ -167,19 +195,30 @@ onMount(() => {
           Back to directory
         </a>
       </div>
-      {#if selectedFile.is_binary}
+      {#if selectedFile.is_binary && imageMime}
+        <div class="image-preview"><img src={rawFileUrl(repoId, selectedFile.path, selectedFile.revision)} alt={`Preview of ${fileName(selectedFile.path)}`} /></div>
+      {:else if selectedFile.is_binary}
         <p class="file-status">Binary file cannot be displayed in the browser.</p>
       {:else}
         <div class="file-content__toolbar">
+          <span class="file-meta">{selectedFile.path} · {selectedFile.size ?? new TextEncoder().encode(selectedFile.content).length} bytes · {selectedFile.revision.slice(0, 12)}</span>
+          <label><input type="checkbox" bind:checked={wrapLines} /> Wrap lines</label>
+          <button type="button" onclick={() => copyText(selectedFile?.content ?? '')}>Copy file</button>
+          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision)}>Raw</a>
+          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download</a>
           {#if isMarkdown}<div class="file-content__views" role="group" aria-label="File view">
             <button type="button" aria-pressed={!showSource} onclick={() => showSource = false}>Preview</button>
             <button type="button" aria-pressed={showSource} onclick={() => showSource = true}>Source</button>
           </div>{/if}
         </div>
+        {#if selectedFile.truncated}
+          <p class="file-status">This file is too large to show completely. Download the full file to view the rest.</p>
+        {/if}
         {#if isMarkdown && !showSource}
           <MarkdownView source={selectedFile.content} />
         {:else}
-          <pre>{selectedFile.content}</pre>
+          <CodeLines {lines} {language} wrap={wrapLines} selected={selectedLines} onSelect={selectLine} />
+          {#if selectedLines}<button type="button" onclick={() => copyText(lines.slice((selectedLines?.start ?? 1) - 1, selectedLines?.end ?? 1).join('\n'))}>Copy selected lines</button>{/if}
         {/if}
       {/if}
     </div>
@@ -224,6 +263,10 @@ onMount(() => {
   :global(.file-status--error) { color: var(--color-status-error); }
   :global(.file-content pre) { margin: 0; padding: var(--space-6); overflow-x: auto; color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); white-space: pre-wrap; }
   :global(.file-content__toolbar) { display: flex; justify-content: flex-end; padding: var(--space-2) var(--space-4) 0; }
+  :global(.file-content__toolbar) { align-items: center; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-start; color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  :global(.file-meta) { margin-right: auto; }
+  :global(.image-preview) { padding: var(--space-6); text-align: center; background: var(--color-surface-2); }
+  :global(.image-preview img) { max-width: 100%; max-height: 70vh; object-fit: contain; }
   :global(.file-content__views) { display: flex; gap: var(--space-1); padding: 3px; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
   :global(.file-content__views button) { padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-control); color: var(--color-ink-2); background: transparent; font: var(--type-caption) var(--font-ui); cursor: pointer; }
   :global(.file-content__views button[aria-pressed='true']) { color: var(--color-signal-1); background: var(--color-surface-selected); }

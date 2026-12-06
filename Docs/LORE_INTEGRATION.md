@@ -138,6 +138,21 @@ of port. This is a credential recipient restriction, not a repository grant.
 
 By default the child binds only to loopback. A non-loopback bind requires authentication; without it the supervisor fails closed.
 
+## Source file viewing
+
+The repository browser opens text files with line numbers and syntax
+highlighting for recognized languages. Click a line number to select a line,
+or Shift-click to extend the selection. A permalink pins the path and selected
+lines to a Lore revision, so later pushes do not change the linked content.
+The viewer also offers line wrapping, copying, raw viewing, and downloading.
+
+The file API accepts an optional `revision` and returns the resolved revision,
+file size, and whether the preview was truncated. Large files and unsupported
+binary formats can be downloaded without rendering them in the viewer. Only
+supported raster images are previewed; repository HTML and SVG are never
+served as active content. Preview, raw, and download requests all enforce
+repository read permissions, including requests for historical revisions.
+
 ## Error model
 
 Handle and report at least:

@@ -27,7 +27,7 @@ const fetchReadme =
   vi.fn<(repoId: string) => Promise<{ content: string; path: string }>>();
 
 const importRepositoryBrowser = async () => {
-  vi.doMock('$lib/api/lore', () => ({ fetchTree, fetchFile, fetchReadme }));
+  vi.doMock('$lib/api/lore', () => ({ fetchTree, fetchFile, fetchReadme, rawFileUrl: (repoId: string, path: string, revision: string, download = false) => `/api/v1/repos/${repoId}/raw?path=${encodeURIComponent(path)}&revision=${revision}${download ? '&download=1' : ''}` }));
   vi.doMock('$app/navigation', () => ({ goto: vi.fn() }));
   vi.doMock('$app/paths', () => ({ resolve: (path: string) => path }));
 
@@ -106,7 +106,7 @@ describe('RepositoryBrowser', () => {
       await screen.findByRole('button', { name: /README\.md/i }),
     );
 
-    expect(fetchFile).toHaveBeenCalledWith('repo-1', 'README.md');
+    expect(fetchFile).toHaveBeenCalledWith('repo-1', 'README.md', undefined);
     expect(await screen.findByRole('heading', { name: 'SourceLab' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Preview' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'README.md' })).toBeTruthy();
@@ -123,6 +123,16 @@ describe('RepositoryBrowser', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Source' }));
     expect(screen.getByText(/<script>alert\(1\)<\/script>/)).toBeTruthy();
+  });
+
+  it('renders an opened markdown file in Preview by default', async () => {
+    fetchTree.mockResolvedValue(tree([{ path: 'docs/guide.md', kind: 'file' }]));
+    fetchFile.mockResolvedValue(file('# Guide preview', 'docs/guide.md'));
+    const RepositoryBrowser = await importRepositoryBrowser();
+    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
+    await fireEvent.click(await screen.findByRole('button', { name: 'guide.md' }));
+    expect(await screen.findByRole('heading', { name: 'Guide preview' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Preview' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('renders an error when tree loading fails', async () => {
@@ -191,7 +201,7 @@ describe('RepositoryBrowser', () => {
       await screen.findByRole('button', { name: /README\.md/i }),
     );
 
-    await waitFor(() => expect(window.location.search).toBe('?file=README.md'));
+    await waitFor(() => expect(window.location.search).toBe('?file=README.md&revision=revision-1'));
     expect(window.history.state).toEqual({});
   });
 
@@ -202,7 +212,7 @@ describe('RepositoryBrowser', () => {
 
     render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
 
-    expect(fetchFile).toHaveBeenCalledWith('repo-1', 'README.md');
+    expect(fetchFile).toHaveBeenCalledWith('repo-1', 'README.md', undefined);
     expect(await screen.findByRole('heading', { name: 'Restored' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'docs' })).toBeTruthy();
   });

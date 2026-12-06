@@ -166,6 +166,7 @@ func RegisterWithOptions(
 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/tree", server.getTree)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/file", server.getFile)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/raw", server.getRawFile)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/history", server.getHistory)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/readme", server.getReadme)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/commit", server.commitFiles)

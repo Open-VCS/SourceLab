@@ -164,7 +164,7 @@ describe('repository page', () => {
     );
 
     expect(await view.findByRole('heading', { name: 'README' })).toBeTruthy();
-    expect(view.getByText('# Demo repository')).toBeTruthy();
+    expect(view.getByRole('heading', { name: 'Demo repository' })).toBeTruthy();
     expect(await view.findByText('README.md')).toBeTruthy();
     expect(await view.findByText('12 commits')).toBeTruthy();
     expect(view.getByText('Initial commit')).toBeTruthy();
@@ -221,7 +221,7 @@ describe('repository page', () => {
     expect((await view.findByRole('alert')).textContent).toContain(
       'Repository history could not be loaded.',
     );
-    expect(view.getByText('# Readme')).toBeTruthy();
+    expect(view.getByRole('heading', { name: 'Readme' })).toBeTruthy();
   });
 
   it('suppresses expected README absence but warns for other README errors', async () => {

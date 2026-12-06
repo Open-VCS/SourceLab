@@ -4,11 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"mime"
 	"net/http"
 	"os"
+	"path"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
+
+// maxFilePreviewBytes bounds how much text is returned in the JSON file view so
+// highlighting and rendering stay predictable regardless of file size.
+const maxFilePreviewBytes = 1024 * 1024
 
 type treeEntryResponse struct {
 	Path string `json:"path"`
@@ -21,10 +29,13 @@ type treeResponse struct {
 }
 
 type fileResponse struct {
-	Content  string `json:"content"`
-	IsBinary bool   `json:"is_binary"`
-	Path     string `json:"path"`
-	Revision string `json:"revision"`
+	Content   string `json:"content"`
+	IsBinary  bool   `json:"is_binary"`
+	Path      string `json:"path"`
+	Revision  string `json:"revision"`
+	Size      int64  `json:"size"`
+	Truncated bool   `json:"truncated"`
+	MIME      string `json:"mime"`
 }
 
 type historyEntryResponse struct {
@@ -192,84 +203,285 @@ func isDirectChild(parent, name string) bool {
 	return !strings.Contains(strings.TrimPrefix(name, prefix), "/")
 }
 
-func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
+// resolveRevision returns an immutable revision hash for a file read. A valid
+// explicit revision is used as-is; otherwise the latest revision visible to the
+// caller is resolved through history so the response can carry a permalink that
+// stays valid after later pushes. An empty result means no revision could be
+// resolved, in which case Lore reads the local working state.
+func (s *Server) resolveRevision(ctx context.Context, workspace, callerID, requested string) string {
+	if isRevisionHash(requested) {
+		return requested
+	}
+	events, err := s.historyEvents(ctx, workspace, callerID, 1)
+	if err != nil {
+		return ""
+	}
+	for _, event := range events {
+		if event.TagName != "revisionHistoryEntry" {
+			continue
+		}
+		var entry loreHistoryEntry
+		if err := json.Unmarshal(event.Data, &entry); err == nil && entry.Revision != "" {
+			return entry.Revision
+		}
+	}
+	return ""
+}
+
+// prepareFileRead resolves permissions, path, and revision for a file read and
+// returns a temporary file holding the content. The caller must remove the
+// returned path. Shared by the JSON file view and the raw download surface.
+func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request) (tmpName, filePath, revision string, ok bool) {
 	callerID, ok := s.caller(w, r, true)
 	if !ok {
-		return
+		return "", "", "", false
 	}
 	repoID := r.PathValue("repo_id")
 	if !isUUID(repoID) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
-		return
+		return "", "", "", false
 	}
 	if !s.requireLore(w, r) {
-		return
+		return "", "", "", false
 	}
 	repo, err := s.repositoryForView(r.Context(), repoID, callerID)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
-		return
+		return "", "", "", false
 	}
 	workspace, err := s.repositoryWorkspace(r.Context(), repo)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
-		return
+		return "", "", "", false
 	}
 	s.syncFromRemote(r.Context(), workspace, callerID)
 
-	path := r.URL.Query().Get("path")
-	if !validRepositoryPath(path) {
+	filePath = r.URL.Query().Get("path")
+	if !validRepositoryPath(filePath) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid file path")
-		return
+		return "", "", "", false
 	}
-	revision := r.URL.Query().Get("revision")
-	if !isRevisionHash(revision) {
-		revision = ""
-	}
-	content, err := s.fetchFileBytes(r.Context(), workspace, path, revision)
+	revision = s.resolveRevision(r.Context(), workspace, callerID, r.URL.Query().Get("revision"))
+	tmpName, err = s.fetchFileTemp(r.Context(), workspace, filePath, revision)
 	if err != nil {
 		api := loreFailure(err)
 		fail(w, r, api.status, api.message)
+		return "", "", "", false
+	}
+	return tmpName, filePath, revision, true
+}
+
+func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
+	tmpName, filePath, revision, ok := s.prepareFileRead(w, r)
+	if !ok {
 		return
 	}
-	isBinary := bytes.Contains(content, []byte{0})
-	display := string(content)
-	if isBinary {
+	defer os.Remove(tmpName)
+
+	preview, size, truncated, err := readFilePreview(tmpName)
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not read file content")
+		return
+	}
+	isBinary := bytes.IndexByte(preview, 0) >= 0
+	if truncated && !isBinary {
+		preview = trimPartialRune(preview)
+	}
+	display := string(preview)
+	switch {
+	case isBinary:
 		display = "[binary file]"
-	} else if len(content) > 1024*1024 {
-		display = string(content[:1024*1024]) + "\n... [truncated at 1MB]"
+	case truncated:
+		display = display + "\n... [truncated at 1 MiB]"
 	}
 	writeJSON(w, http.StatusOK, fileResponse{
-		Content:  display,
-		IsBinary: isBinary,
-		Path:     path,
-		Revision: "HEAD",
+		Content:   display,
+		IsBinary:  isBinary,
+		Path:      filePath,
+		Revision:  revision,
+		Size:      size,
+		Truncated: truncated,
+		MIME:      fileMIME(filePath, isBinary),
 	})
 }
 
-func (s *Server) fetchFileBytes(ctx context.Context, workspace, path, revision string) ([]byte, error) {
+func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
+	tmpName, filePath, _, ok := s.prepareFileRead(w, r)
+	if !ok {
+		return
+	}
+	defer os.Remove(tmpName)
+
+	file, err := os.Open(tmpName)
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not read file content")
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not read file content")
+		return
+	}
+
+	prefix := make([]byte, 8192)
+	n, readErr := file.Read(prefix)
+	if readErr != nil && readErr != io.EOF {
+		fail(w, r, http.StatusInternalServerError, "could not read file content")
+		return
+	}
+	prefix = prefix[:n]
+	isBinary := bytes.IndexByte(prefix, 0) >= 0
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not read file content")
+		return
+	}
+
+	contentType := rawContentType(filePath, isBinary)
+	disposition := rawDisposition(filePath, isBinary, r.URL.Query().Get("download") == "1")
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	if disposition != "" {
+		w.Header().Set("Content-Disposition", disposition)
+	}
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
+		return
+	}
+	// Stream the file straight from disk; large downloads are never loaded into
+	// memory in full.
+	_, _ = io.Copy(w, file)
+}
+
+// fetchFileTemp writes the requested file revision to a temporary file and
+// returns its path. Lore streams the content to disk, so SourceLab never has to
+// buffer a whole repository file in memory. The caller must remove the path.
+func (s *Server) fetchFileTemp(ctx context.Context, workspace, filePath, revision string) (string, error) {
 	tmp, err := os.CreateTemp(workspace, ".sourcelab-file-*")
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	tmpName := tmp.Name()
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpName)
-		return nil, err
+		return "", err
 	}
 	_ = os.Remove(tmpName)
 
-	args := []string{"file", "write", "--path", path, "--output", tmpName}
+	args := []string{"file", "write", "--path", filePath, "--output", tmpName}
 	if revision != "" {
 		args = append(args, "--revision", revision)
 	}
 	if _, err := s.runLore(ctx, workspace, true, args...); err != nil {
 		_ = os.Remove(tmpName)
-		return nil, err
+		return "", err
 	}
-	defer os.Remove(tmpName)
-	return os.ReadFile(tmpName)
+	return tmpName, nil
+}
+
+// readFilePreview reads at most maxFilePreviewBytes from name and reports the
+// full file size from stat, so arbitrarily large files are never fully read into
+// memory for the JSON view.
+func readFilePreview(name string) (preview []byte, size int64, truncated bool, err error) {
+	file, err := os.Open(name)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, 0, false, err
+	}
+	size = info.Size()
+	data, err := io.ReadAll(io.LimitReader(file, int64(maxFilePreviewBytes)+1))
+	if err != nil {
+		return nil, 0, false, err
+	}
+	if int64(len(data)) > int64(maxFilePreviewBytes) {
+		return data[:maxFilePreviewBytes], size, true, nil
+	}
+	return data, size, false, nil
+}
+
+// trimPartialRune drops an incomplete trailing UTF-8 sequence introduced by the
+// preview byte limit so the editor receives valid text.
+func trimPartialRune(data []byte) []byte {
+	for i := 0; i < utf8.UTFMax-1 && len(data) > 0 && !utf8.Valid(data); i++ {
+		data = data[:len(data)-1]
+	}
+	return data
+}
+
+// imageContentTypes is deliberately limited to raster formats that browsers
+// render as images. SVG is excluded because it can carry active content.
+var imageContentTypes = map[string]string{
+	".avif": "image/avif",
+	".bmp":  "image/bmp",
+	".gif":  "image/gif",
+	".ico":  "image/x-icon",
+	".jpeg": "image/jpeg",
+	".jpg":  "image/jpeg",
+	".png":  "image/png",
+	".webp": "image/webp",
+}
+
+func isImagePath(filePath string) bool {
+	_, ok := imageContentTypes[strings.ToLower(path.Ext(filePath))]
+	return ok
+}
+
+// fileMIME reports the safe MIME type for the JSON file view. Text is always
+// text/plain so untrusted content cannot be interpreted as markup.
+func fileMIME(filePath string, isBinary bool) string {
+	if isBinary {
+		if contentType, ok := imageContentTypes[strings.ToLower(path.Ext(filePath))]; ok {
+			return contentType
+		}
+		return "application/octet-stream"
+	}
+	return "text/plain; charset=utf-8"
+}
+
+// rawContentType picks a safe Content-Type for a raw response. Supported raster
+// images keep their image type for previews; text is served as text/plain so a
+// malicious HTML or SVG payload cannot execute; everything else is an opaque
+// byte stream.
+func rawContentType(filePath string, isBinary bool) string {
+	if contentType, ok := imageContentTypes[strings.ToLower(path.Ext(filePath))]; ok {
+		return contentType
+	}
+	if !isBinary {
+		return "text/plain; charset=utf-8"
+	}
+	return "application/octet-stream"
+}
+
+// rawDisposition builds a safe Content-Disposition value. Text and previewable
+// images are inline; explicit downloads and non-previewable binaries are
+// attachments. The filename is reduced to a clean base name so header injection
+// and path traversal cannot reach the client.
+func rawDisposition(filePath string, isBinary, download bool) string {
+	name := path.Base(strings.ReplaceAll(filePath, "\\", "/"))
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, name)
+	if name == "" || name == "." || name == "/" {
+		name = "file"
+	}
+	disposition := "inline"
+	if download || (isBinary && !isImagePath(filePath)) {
+		disposition = "attachment"
+	}
+	formatted := mime.FormatMediaType(disposition, map[string]string{"filename": name})
+	if formatted == "" {
+		return disposition
+	}
+	return formatted
 }
 
 func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
@@ -404,8 +616,13 @@ func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
 
 	candidates := []string{"README.md", "readme.md", "README.rst", "README.txt", "README"}
 	for _, candidate := range candidates {
-		content, fileErr := s.fetchFileBytes(r.Context(), workspace, candidate, "")
+		tmpName, fileErr := s.fetchFileTemp(r.Context(), workspace, candidate, "")
 		if fileErr != nil {
+			continue
+		}
+		content, _, _, readErr := readFilePreview(tmpName)
+		_ = os.Remove(tmpName)
+		if readErr != nil {
 			continue
 		}
 		if len(content) == 0 || bytes.Contains(content, []byte{0}) {

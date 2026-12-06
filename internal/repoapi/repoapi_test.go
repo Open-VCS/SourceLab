@@ -526,4 +526,60 @@ func TestOfficialLoreCLI(t *testing.T) {
 	if len(history.Entries) == 0 || history.Entries[0].Summary != "initial commit" {
 		t.Fatalf("official history = %+v", history)
 	}
+
+	// The first file read resolves and returns an immutable revision hash.
+	initial := decode[fileResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+created.ID+"/file?path=README.md", seed.OwnerID, nil))
+	if initial.Content != "# Integration\n" || initial.Revision != commit.Revision {
+		t.Fatalf("official file = %+v, commit = %+v", initial, commit)
+	}
+	raw := request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+created.ID+"/raw?path=README.md", seed.OwnerID, nil)
+	if raw.Code != http.StatusOK || raw.Body.String() != "# Integration\n" {
+		t.Fatalf("official raw = %d, body = %q", raw.Code, raw.Body.String())
+	}
+	if raw.Header().Get("Content-Type") != "text/plain; charset=utf-8" ||
+		raw.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("official raw headers = %v", raw.Header())
+	}
+
+	// A later push must not invalidate the revision-specific permalink.
+	png := []byte{0x89, 'P', 'N', 'G', 0x00, 0x1a, 0x00, 0x00}
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("# Updated\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "logo.png"), png, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec = request(t, mux, http.MethodPost, "/api/v1/repos/"+created.ID+"/commit", seed.OwnerID,
+		map[string]any{"message": "second commit", "files": []string{"README.md", "logo.png"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("official second commit = %d, body = %s", rec.Code, rec.Body)
+	}
+
+	historical := decode[fileResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+created.ID+"/file?path=README.md&revision="+commit.Revision, seed.OwnerID, nil))
+	if historical.Content != "# Integration\n" || historical.Revision != commit.Revision {
+		t.Fatalf("official historical file = %+v", historical)
+	}
+	historicalRaw := request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+created.ID+"/raw?path=README.md&revision="+commit.Revision, seed.OwnerID, nil)
+	if historicalRaw.Body.String() != "# Integration\n" {
+		t.Fatalf("official historical raw = %q", historicalRaw.Body.String())
+	}
+
+	binaryFile := decode[fileResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+created.ID+"/file?path=logo.png", seed.OwnerID, nil))
+	if !binaryFile.IsBinary || binaryFile.MIME != "image/png" || binaryFile.Size != int64(len(png)) {
+		t.Fatalf("official binary file = %+v", binaryFile)
+	}
+	binaryRaw := request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+created.ID+"/raw?path=logo.png", seed.OwnerID, nil)
+	if binaryRaw.Header().Get("Content-Type") != "image/png" ||
+		!strings.HasPrefix(binaryRaw.Header().Get("Content-Disposition"), "inline") {
+		t.Fatalf("official binary raw headers = %v", binaryRaw.Header())
+	}
+	if binaryRaw.Body.String() != string(png) {
+		t.Fatal("official binary raw bytes differ")
+	}
 }
