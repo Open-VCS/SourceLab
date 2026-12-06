@@ -3,9 +3,7 @@ package authapi
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -35,6 +33,7 @@ type createLoreTokenResponse struct {
 	Scopes    string `json:"scopes"`
 	ExpiresAt string `json:"expires_at"`
 	RemoteURL string `json:"remote_url"`
+	AuthURL   string `json:"auth_url"`
 }
 
 func (s *server) listLoreTokens(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +105,9 @@ func (s *server) createLoreToken(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	expiresAt := now.Add(time.Duration(req.ExpiresInDays) * 24 * time.Hour)
 	jti := uuid.NewString()
-	hostname := loreHostname(s.cfg.publicURL)
+	hostname := lorePublicHostname(s.cfg.lorePublicURL, s.cfg.publicURL)
+	remoteURL := loreRemoteURL(s.cfg.lorePublicURL, s.cfg.publicURL, s.cfg.lorePort)
+	authURL := advertisedAuthURL(s.cfg.loreAuthURL, s.cfg.publicURL)
 
 	token, err := mintLoreTokenForClient(s.cfg.loreJWTSecret, user.id, user.username, jti, scopes.String(), now, expiresAt, hostname)
 	if err != nil {
@@ -135,7 +136,8 @@ func (s *server) createLoreToken(w http.ResponseWriter, r *http.Request) {
 		Token:     token,
 		Scopes:    record.scopes,
 		ExpiresAt: formatLoreTime(record.expiresAt),
-		RemoteURL: loreRemoteURL(s.cfg.publicURL, s.cfg.lorePort),
+		RemoteURL: remoteURL,
+		AuthURL:   authURL,
 	})
 }
 
@@ -174,23 +176,4 @@ func formatOptionalLoreTime(value *time.Time) *string {
 	}
 	formatted := formatLoreTime(*value)
 	return &formatted
-}
-
-// loreHostname mirrors the old remote-URL derivation: scheme from the public
-// URL and the bare host without an explicit port.
-func loreHostname(publicURL string) string {
-	parsed, err := url.Parse(publicURL)
-	if err != nil {
-		return ""
-	}
-	return parsed.Hostname()
-}
-
-func loreRemoteURL(publicURL string, port int) string {
-	scheme := "lore"
-	parsed, err := url.Parse(publicURL)
-	if err == nil && parsed.Scheme == "https" {
-		scheme = "lores"
-	}
-	return fmt.Sprintf("%s://%s:%d", scheme, loreHostname(publicURL), port)
 }

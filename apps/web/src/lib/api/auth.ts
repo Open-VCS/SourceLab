@@ -51,6 +51,8 @@ export const managedLoreTokenSchema = z.object({
   scopes: z.string().min(1),
   expires_at: z.string().min(1),
   remote_url: z.string().min(1),
+  // Additive field: older deployments may omit the advertised auth URL.
+  auth_url: z.string().min(1).optional(),
 });
 
 export type LoreTokenMetadata = z.infer<typeof loreTokenMetadataSchema>;

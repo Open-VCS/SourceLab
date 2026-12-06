@@ -9,6 +9,11 @@
     type LoreTokenMetadata,
   } from '$lib/api/auth';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import {
+    buildLoreCloneCommand,
+    buildLoreLoginCommand,
+    resolveLoreAuthUrl,
+  } from '$lib/lore';
 
   export const prerender = false;
 
@@ -29,6 +34,25 @@ let loaded = $state(false);
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let cmdCopied = $state(false);
   let cmdCopyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // The browser origin is the web public URL when the API omits auth_url.
+  const browserOrigin: string | null =
+    typeof window === 'undefined' ? null : window.location.origin;
+  const resolvedAuthUrl = $derived(
+    resolveLoreAuthUrl(tokenData?.auth_url, browserOrigin),
+  );
+  const loginCommand = $derived(
+    tokenData
+      ? buildLoreLoginCommand(
+          tokenData.token,
+          tokenData.remote_url,
+          resolvedAuthUrl,
+        )
+      : '',
+  );
+  const cloneCommand = $derived(
+    tokenData ? buildLoreCloneCommand(tokenData.remote_url) : '',
+  );
 
   const loadTokens = async (): Promise<void> => {
     loading = true;
@@ -91,7 +115,7 @@ let loaded = $state(false);
   const copyCommand = async (): Promise<void> => {
     if (!tokenData || !navigator.clipboard) return;
     try {
-      await navigator.clipboard.writeText(`lore auth login --token-type lore --token ${tokenData.token} ${tokenData.remote_url}`);
+      await navigator.clipboard.writeText(loginCommand);
       cmdCopied = true;
       if (cmdCopyTimer) clearTimeout(cmdCopyTimer);
       cmdCopyTimer = setTimeout(() => {
@@ -170,6 +194,31 @@ let loaded = $state(false);
             <button class="primary-button" type="button" onclick={copyToken}>{copied ? 'Copied' : 'Copy token'}</button>
             <button class="secondary-button" type="button" onclick={copyCommand}>{cmdCopied ? 'Copied' : 'Copy command'}</button>
           </div>
+
+          <div class="token-instructions">
+            <h3>Use it with the Lore CLI</h3>
+            <ol>
+              <li>Keep this token private. SourceLab will not show it again.</li>
+              <li>
+                Log in with the auth URL advertised by this deployment. The token
+                stays in <code>LORE_TOKEN</code> instead of the Lore process arguments.
+                <code class="command-line">{loginCommand}</code>
+              </li>
+              <li>
+                Clone a repository.
+                <code class="command-line">{cloneCommand}</code>
+              </li>
+            </ol>
+            {#if !tokenData.auth_url}
+              <p class="auth-url-note">
+                {#if resolvedAuthUrl}
+                  No auth URL was advertised; using this page's origin ({resolvedAuthUrl}).
+                {:else}
+                  No auth URL was advertised. Add --auth-url with your SourceLab URL before logging in.
+                {/if}
+              </p>
+            {/if}
+          </div>
         </div>
       {/if}
 
@@ -218,6 +267,11 @@ let loaded = $state(false);
   .token-loading { padding: var(--space-5); border: 1px dashed var(--color-line-2); color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
   .token-reveal { display: grid; gap: var(--space-3); margin: var(--space-6) 0; padding: var(--space-4); border: 1px solid var(--color-signal-1); border-radius: var(--radius-control); }
   .token-actions { display: flex; gap: var(--space-2); }
+  .token-instructions { display: grid; gap: var(--space-3); margin-top: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--color-line-1); }
+  .token-instructions h3 { margin: 0; color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); }
+  .token-instructions ol { display: grid; gap: var(--space-3); margin: 0; padding-left: var(--space-5); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  .command-line { display: block; margin-top: var(--space-2); padding: var(--space-2) var(--space-3); overflow-x: auto; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); white-space: pre; }
+  .auth-url-note { margin: 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .token-list { margin-top: var(--space-8); }
   .token-list h3 { margin: 0 0 var(--space-3); font: 600 var(--type-subheading) var(--font-ui); }
   .token-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--color-line-1); }
