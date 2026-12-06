@@ -255,7 +255,7 @@ let loaded = $state(false);
   .token-form { display: grid; gap: var(--space-2); margin-bottom: var(--space-6); }
   input, select { min-height: 40px; box-sizing: border-box; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .token-form .primary-button { justify-self: start; margin-top: var(--space-2); }
-  .token-value { display: block; width: 100%; box-sizing: border-box; resize: vertical; padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); line-height: 1.6; }
+  .token-value { display: block; width: 100%; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; white-space: pre-wrap; resize: vertical; padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); line-height: 1.6; }
   .token-value:focus { outline: 2px solid var(--color-signal-1); outline-offset: var(--space-1); }
   button { min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }
   .primary-button { border: 1px solid var(--color-signal-1); color: var(--color-canvas); background: var(--color-signal-1); }
@@ -265,13 +265,15 @@ let loaded = $state(false);
   button:disabled { color: var(--color-ink-disabled); border-color: var(--color-line-1); background: var(--color-surface-2); cursor: wait; }
   .expiration { margin: var(--space-4) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }
   .token-loading { padding: var(--space-5); border: 1px dashed var(--color-line-2); color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
-  .token-reveal { display: grid; gap: var(--space-3); margin: var(--space-6) 0; padding: var(--space-4); border: 1px solid var(--color-signal-1); border-radius: var(--radius-control); }
-  .token-actions { display: flex; gap: var(--space-2); }
-  .token-instructions { display: grid; gap: var(--space-3); margin-top: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--color-line-1); }
+  .token-reveal { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin: var(--space-6) 0; padding: var(--space-4); border: 1px solid var(--color-signal-1); border-radius: var(--radius-control); }
+  .token-reveal > * { min-width: 0; }
+  .token-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .token-instructions { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; margin-top: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--color-line-1); }
   .token-instructions h3 { margin: 0; color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); }
-  .token-instructions ol { display: grid; gap: var(--space-3); margin: 0; padding-left: var(--space-5); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
-  .command-line { display: block; margin-top: var(--space-2); padding: var(--space-2) var(--space-3); overflow-x: auto; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); white-space: pre; }
-  .auth-url-note { margin: 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+  .token-instructions ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; margin: 0; padding-left: var(--space-5); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  .token-instructions li { min-width: 0; overflow-wrap: anywhere; }
+  .command-line { display: block; box-sizing: border-box; max-width: 100%; margin-top: var(--space-2); padding: var(--space-2) var(--space-3); overflow-x: auto; overflow-wrap: anywhere; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); white-space: pre-wrap; }
+  .auth-url-note { margin: 0; overflow-wrap: anywhere; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .token-list { margin-top: var(--space-8); }
   .token-list h3 { margin: 0 0 var(--space-3); font: 600 var(--type-subheading) var(--font-ui); }
   .token-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--color-line-1); }
