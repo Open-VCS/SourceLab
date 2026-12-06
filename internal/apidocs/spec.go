@@ -141,8 +141,15 @@ const openAPISpecJSON = `{
         "name": "revision",
         "in": "query",
         "required": false,
-        "description": "Revision hash; HEAD is used when omitted.",
+        "description": "Revision hash. When omitted, the latest revision is resolved and returned so responses stay reproducible.",
         "schema": { "type": "string" }
+      },
+      "Download": {
+        "name": "download",
+        "in": "query",
+        "required": false,
+        "description": "Set to 1 to serve the raw file as an attachment.",
+        "schema": { "type": "string", "enum": ["1"] }
       },
       "HistoryLimit": {
         "name": "limit",
@@ -448,12 +455,15 @@ const openAPISpecJSON = `{
       },
       "FileResponse": {
         "type": "object",
-        "required": ["content", "is_binary", "path", "revision"],
+        "required": ["content", "is_binary", "path", "revision", "size", "truncated", "mime"],
         "properties": {
-          "content": { "type": "string" },
+          "content": { "type": "string", "description": "Bounded text preview. Binary files report a placeholder; text over 1 MiB is truncated." },
           "is_binary": { "type": "boolean" },
           "path": { "type": "string" },
-          "revision": { "type": "string" }
+          "revision": { "type": "string", "description": "Immutable revision hash the content was read from, usable as a permalink." },
+          "size": { "type": "integer", "format": "int64", "description": "Full file size in bytes." },
+          "truncated": { "type": "boolean", "description": "True when content is a truncated preview of a larger text file." },
+          "mime": { "type": "string", "description": "Safe MIME type; text is always text/plain and only supported raster images report an image type." }
         }
       },
       "HistoryEntry": {
@@ -1382,6 +1392,21 @@ const openAPISpecJSON = `{
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" } ],
         "responses": {
           "200": { "description": "File contents (binary files are abbreviated, text over 1MB is truncated).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FileResponse" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID or file path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/raw": {
+      "get": {
+        "tags": ["browse"],
+        "summary": "Read or download a repository file's raw bytes",
+        "operationId": "getRawFile",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" }, { "$ref": "#/components/parameters/Download" } ],
+        "responses": {
+          "200": { "description": "Raw file bytes. Text is served as text/plain, supported raster images with their image type, other binaries as application/octet-stream; X-Content-Type-Options is always nosniff.", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or file path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },

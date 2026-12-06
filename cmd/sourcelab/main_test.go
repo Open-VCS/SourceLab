@@ -934,6 +934,15 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 	if got := countLoreTokens(t, dbPath); got != tokensBefore {
 		t.Fatalf("lore_tokens grew during web commit: %d -> %d", tokensBefore, got)
 	}
+	fileURL := "/api/v1/repos/" + created.ID + "/file?path=README.md"
+	code, body = owner.request(t, http.MethodGet, fileURL, nil)
+	var original struct {
+		Content  string `json:"content"`
+		Revision string `json:"revision"`
+	}
+	if code != http.StatusOK || json.Unmarshal(body, &original) != nil || original.Revision == "" || original.Content != "from web\n" {
+		t.Fatalf("original file preview = %d: %s", code, body)
+	}
 
 	remote := fmt.Sprintf("lore://localhost:%d/%s", lorePort, created.LoreRemoteName)
 	ownerHome := filepath.Join(root, "owner-home")
@@ -974,6 +983,21 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 	}
 	if readme.Content != "from native\n" {
 		t.Fatalf("web read after native push = %q", readme.Content)
+	}
+	code, body = owner.request(t, http.MethodGet, fileURL, nil)
+	var latest = original
+	if code != http.StatusOK || json.Unmarshal(body, &latest) != nil || latest.Revision == original.Revision || latest.Content != "from native\n" {
+		t.Fatalf("latest file preview = %d: %s", code, body)
+	}
+	rawURL := "/api/v1/repos/" + created.ID + "/raw?path=README.md&revision=" + url.QueryEscape(original.Revision)
+	code, body = owner.request(t, http.MethodGet, rawURL+"&download=1", nil)
+	if code != http.StatusOK || string(body) != original.Content {
+		t.Fatalf("historical raw download = %d: %q", code, body)
+	}
+	for _, endpoint := range []string{fileURL + "&revision=" + url.QueryEscape(original.Revision), rawURL, rawURL + "&download=1"} {
+		if code, _ := outsider.request(t, http.MethodGet, endpoint, nil); code != http.StatusNotFound {
+			t.Fatalf("outsider file request %s = %d, want 404", endpoint, code)
+		}
 	}
 
 	outsiderHome := filepath.Join(root, "outsider-home")

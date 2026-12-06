@@ -13,6 +13,7 @@ import Icon from '$lib/components/Icon.svelte';
 // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import RepositoryBrowser from './RepositoryBrowser.svelte';
 import CodeDropdown from './CodeDropdown.svelte';
+import MarkdownView from '$lib/components/MarkdownView.svelte';
 
 export const prerender = false;
 initialiseAuth();
@@ -206,7 +207,7 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
           {#if readme && !fileSelected}
             <section class="readme" aria-labelledby="readme-heading">
               <h2 id="readme-heading"><Icon name="file-text" /> README</h2>
-              <div class="readme__content"><pre>{readme}</pre></div>
+              <div class="readme__content"><MarkdownView source={readme} /></div>
             </section>
           {/if}
         {:else}
@@ -291,7 +292,6 @@ const isExpectedReadmeAbsence = (cause: unknown): boolean =>
   .readme { margin-top: var(--space-6); }
   .readme h2 { gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-1); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); }
   .readme__content { padding: var(--space-6); }
-  .readme pre { max-width: var(--layout-reading); margin: 0; white-space: pre-wrap; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); line-height: 1.6; }
   .repo-sidebar { display: grid; align-self: start; gap: var(--space-6); }
   .sidebar-section h2 { margin: 0 0 var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); }
   .sidebar-description, .sidebar-empty { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
