@@ -1,11 +1,12 @@
 <script lang="ts">
-import { onMount } from 'svelte';
+import { onMount, tick } from 'svelte';
 import type { FileResponse, TreeEntry } from '$lib/api/lore';
 import { fetchFile, fetchTree, rawFileUrl } from '$lib/api/lore';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
 // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import Icon from '$lib/components/Icon.svelte';
 import CodeLines from '$lib/components/CodeLines.svelte';
+import { maxVisibleSourceLines, parseSourceLine, restoreSourceRange, type SourceLineRange } from '$lib/repositories/source-lines';
 
 type LatestCommit = {
   readonly revision: string;
@@ -32,10 +33,14 @@ let status = $state<'loading' | 'ready' | 'error'>('loading');
 // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let error = $state<string | null>(null);
 let requestNumber = 0;
-let selectedLines = $state<{ start: number; end: number } | null>(null);
+let selectedLines = $state<SourceLineRange | null>(null);
+let codeLines = $state<ReturnType<typeof CodeLines>>();
+let jumpValue = $state('');
+let jumpError = $state(false);
 let wrapLines = $state(true);
 let language = $derived((selectedFile?.path.split('.').at(-1) ?? 'text').toLowerCase());
 let lines = $derived((selectedFile?.content ?? '').split('\n'));
+let visibleLineCount = $derived(Math.min(lines.length, maxVisibleSourceLines));
 let imageMime = $derived(selectedFile?.mime?.startsWith('image/') ? selectedFile.mime : null);
 
 const setLocation = (path: string, file?: string): void => {
@@ -76,6 +81,9 @@ const loadFile = async (path: string): Promise<void> => {
   selectedFile = null;
   error = null;
   selectedLines = null;
+  showSource = false;
+  jumpValue = '';
+  jumpError = false;
   status = 'loading';
   try {
     const params = new URLSearchParams(window.location.search);
@@ -83,12 +91,21 @@ const loadFile = async (path: string): Promise<void> => {
     const response = await fetchFile(repoId, path, revision);
     if (request !== requestNumber) return;
     selectedFile = response;
+    const restored = response.is_binary
+      ? null
+      : restoreSourceRange(params, window.location.hash, visibleLineCount);
+    selectedLines = restored;
+    showSource = restored !== null;
     if (response.revision && revision !== response.revision) {
       params.set('revision', response.revision);
       window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
     }
     onFileSelection?.(true);
     status = 'ready';
+    if (restored) {
+      await tick();
+      if (request === requestNumber) codeLines?.scrollToLine(restored.start, false);
+    }
   } catch (cause: unknown) {
     if (request !== requestNumber) return;
     error = cause instanceof Error ? cause.message : 'Failed to load file';
@@ -96,14 +113,29 @@ const loadFile = async (path: string): Promise<void> => {
   }
 };
 
-const selectLine = (line: number, event: MouseEvent): void => {
-  if (event.shiftKey && selectedLines) selectedLines = { start: Math.min(selectedLines.start, line), end: Math.max(selectedLines.start, line) };
-  else selectedLines = { start: line, end: line };
+const setLineSelection = ({ start, end }: SourceLineRange): void => {
+  selectedLines = { start, end };
   const params = new URLSearchParams(window.location.search);
-  params.set('line', String(selectedLines.start));
-  if (selectedLines.end !== selectedLines.start) params.set('end', String(selectedLines.end));
+  params.set('line', String(start));
+  if (end !== start) params.set('end', String(end));
   else params.delete('end');
-  window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}#L${selectedLines.start}${selectedLines.end !== selectedLines.start ? `-L${selectedLines.end}` : ''}`);
+  const fragment = start === end ? `L${start}` : `L${start}-L${end}`;
+  window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}#${fragment}`);
+};
+
+const selectLine = (line: number, event: MouseEvent): void => {
+  setLineSelection(event.shiftKey && selectedLines
+    ? { start: Math.min(selectedLines.start, line), end: Math.max(selectedLines.end, line) }
+    : { start: line, end: line });
+};
+
+const jumpToLine = (event: SubmitEvent): void => {
+  event.preventDefault();
+  const line = parseSourceLine(jumpValue, visibleLineCount);
+  jumpError = line === null;
+  if (line === null) return;
+  setLineSelection({ start: line, end: line });
+  codeLines?.scrollToLine(line, true);
 };
 
 const copyText = async (text: string): Promise<void> => { await navigator.clipboard.writeText(text); };
@@ -124,9 +156,8 @@ const openFile = (path: string, event: MouseEvent): void => {
 
 const restoreLocation = (): void => {
   const params = new URLSearchParams(window.location.search);
-    const file = params.get('file');
+  const file = params.get('file');
   const path = params.get('path') ?? '';
-  selectedLines = params.has('line') ? { start: Number(params.get('line')), end: Number(params.get('end') ?? params.get('line')) } : null;
   if (file) {
     currentPath = path;
     void loadFile(file);
@@ -220,7 +251,15 @@ onMount(() => {
         {#if isMarkdown && !showSource}
           <MarkdownView source={selectedFile.content} />
         {:else}
-          <CodeLines {lines} {language} wrap={wrapLines} selected={selectedLines} onSelect={selectLine} />
+          <form class="line-jump" onsubmit={jumpToLine}>
+            <label for="source-line-jump">Go to line</label>
+            <input id="source-line-jump" type="text" inputmode="numeric" autocomplete="off"
+              bind:value={jumpValue} oninput={() => jumpError = false}
+              aria-invalid={jumpError} aria-describedby={jumpError ? 'source-line-error' : undefined} />
+            <button type="submit">Go</button>
+            {#if jumpError}<span id="source-line-error" role="alert">Enter a line from 1 to {visibleLineCount}.</span>{/if}
+          </form>
+          <CodeLines bind:this={codeLines} {lines} {language} wrap={wrapLines} selected={selectedLines} onSelect={selectLine} />
           {#if selectedLines}<button type="button" onclick={() => copyText(lines.slice((selectedLines?.start ?? 1) - 1, selectedLines?.end ?? 1).join('\n'))}>Copy selected lines</button>{/if}
         {/if}
       {/if}
@@ -274,5 +313,10 @@ onMount(() => {
   :global(.file-content__views) { display: flex; gap: var(--space-1); padding: 3px; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
   :global(.file-content__views button) { padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-control); color: var(--color-ink-2); background: transparent; font: var(--type-caption) var(--font-ui); cursor: pointer; }
   :global(.file-content__views button[aria-pressed='true']) { color: var(--color-signal-1); background: var(--color-surface-selected); }
+  .line-jump { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); font: var(--type-caption) var(--font-ui); }
+  .line-jump input, .line-jump button { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: inherit; }
+  .line-jump input { width: 7ch; }
+  .line-jump button { cursor: pointer; }
+  .line-jump [role='alert'] { color: var(--color-status-error); }
   @media (max-width: 640px) { :global(.file-browser__header), :global(.file-content__header) { align-items: flex-start; flex-direction: column; } :global(.file-row) { grid-template-columns: 24px minmax(0, 1fr); } }
 </style>
