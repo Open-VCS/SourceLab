@@ -24,8 +24,8 @@ func addMembership(t *testing.T, st *sqlStore, seed issueTestSeed, id, userID, r
 func addRepository(t *testing.T, st *sqlStore, seed issueTestSeed, id, slug string) {
 	t.Helper()
 	if _, err := st.db.Exec(
-		`INSERT INTO repositories (id, project_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`,
-		id, seed.projectID, slug, slug, storedTime(time.Now().UTC()),
+		`INSERT INTO repositories (id, project_id, owner_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		id, seed.projectID, "repo-owner-1", slug, slug, storedTime(time.Now().UTC()),
 	); err != nil {
 		t.Fatalf("seed repository %s: %v", slug, err)
 	}

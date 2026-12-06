@@ -629,7 +629,7 @@ func applicationWithRepoOptions(
 ) http.Handler {
 	mux := routesWithState(cli, db, webDir, state)
 	userID := func(r *http.Request) (string, error) { return authapi.UserID(r, db) }
-	mux.HandleFunc("GET /api/v1/diagnostics", requireAuthentication(userID, diagnostics(db, cli)))
+	mux.HandleFunc("GET /api/v1/diagnostics", diagnostics(db, cli))
 	authapi.Register(mux, db)
 	adminapi.Register(mux, db, userID, adminapi.Options{
 		Version: version,
@@ -767,21 +767,6 @@ func authenticationExemptPath(path string) bool {
 
 func isAPIPath(path string) bool {
 	return path == "/api" || strings.HasPrefix(path, "/api/")
-}
-
-// requireAuthentication wraps operator-facing handlers that must not be
-// reachable anonymously. It deliberately stops at authentication: this
-// baseline has no instance-admin role yet, so any signed-in caller may read
-// non-secret diagnostics.
-func requireAuthentication(userID func(*http.Request) (string, error), next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		caller, err := userID(r)
-		if err != nil || caller == "" {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
-			return
-		}
-		next(w, r)
-	}
 }
 
 func diagnostics(db *sql.DB, cli lore.CLI) http.HandlerFunc {
