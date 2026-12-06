@@ -27,7 +27,8 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 }
 
 func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, error)) {
-	h := &handler{store: st, userID: userID}
+	labels, _ := st.(labelStore)
+	h := &handler{store: st, labels: labels, userID: userID}
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues", h.listRepositoryIssues)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/issues", h.createIssue)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues/{issue_id}", h.getIssue)
@@ -41,10 +42,22 @@ func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, 
 	mux.HandleFunc("PATCH /api/v1/comments/{comment_id}", h.updateComment)
 	mux.HandleFunc("DELETE /api/v1/comments/{comment_id}", h.deleteComment)
 	mux.HandleFunc("GET /api/v1/user/pulls", h.listUserPullRequests)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/labels", h.listLabels)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/labels", h.createLabel)
+	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/labels/{label_id}", h.updateLabel)
+	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/labels/{label_id}", h.deleteLabel)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/milestones", h.listMilestones)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/milestones", h.createMilestone)
+	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/milestones/{milestone_id}", h.updateMilestone)
+	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/milestones/{milestone_id}", h.deleteMilestone)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues/{issue_id}/labels", h.listIssueLabels)
+	mux.HandleFunc("PUT /api/v1/repos/{repo_id}/issues/{issue_id}/labels", h.replaceIssueLabels)
+	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/issues/{issue_id}/milestone", h.setIssueMilestone)
 }
 
 type handler struct {
 	store  store
+	labels labelStore
 	userID func(*http.Request) (string, error)
 }
 
@@ -518,6 +531,8 @@ func writeStoreError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errForbidden):
 		writeError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, errIssuesDisabled):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, errConflict):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, "internal server error")

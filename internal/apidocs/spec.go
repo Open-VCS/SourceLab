@@ -614,6 +614,98 @@ const openAPISpecJSON = `{
           "total_pages": { "type": "integer" }
         }
       },
+      "Label": {
+        "type": "object",
+        "required": ["id", "repository_id", "name", "color", "description", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "repository_id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string", "maxLength": 64 },
+          "color": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
+          "description": { "type": "string", "maxLength": 255 },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "LabelCreate": {
+        "type": "object",
+        "required": ["name", "color"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+          "description": { "type": "string", "maxLength": 255 }
+        }
+      },
+      "LabelUpdate": {
+        "type": "object",
+        "required": ["name", "color"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+          "description": { "type": "string", "maxLength": 255 }
+        }
+      },
+      "Milestone": {
+        "type": "object",
+        "required": ["id", "repository_id", "title", "description", "due_date", "state", "created_at", "closed_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "repository_id": { "type": "string", "format": "uuid" },
+          "title": { "type": "string", "maxLength": 255 },
+          "description": { "type": "string", "maxLength": 4096 },
+          "due_date": { "type": "string", "format": "date-time", "nullable": true },
+          "state": { "type": "string", "enum": ["open", "closed"] },
+          "created_at": { "type": "string", "format": "date-time" },
+          "closed_at": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "MilestoneCreate": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "description": { "type": "string", "maxLength": 4096 },
+          "due_date": { "type": "string", "nullable": true, "description": "RFC 3339 timestamp or YYYY-MM-DD date." },
+          "state": { "type": "string", "enum": ["open", "closed"], "default": "open" }
+        }
+      },
+      "MilestoneUpdate": {
+        "type": "object",
+        "required": ["title", "state"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "description": { "type": "string", "maxLength": 4096 },
+          "due_date": { "type": "string", "nullable": true, "description": "RFC 3339 timestamp or YYYY-MM-DD date. Omit or null to clear." },
+          "state": { "type": "string", "enum": ["open", "closed"] }
+        }
+      },
+      "IssueLabels": {
+        "type": "object",
+        "required": ["labels"],
+        "properties": {
+          "labels": { "type": "array", "items": { "$ref": "#/components/schemas/Label" } }
+        }
+      },
+      "IssueLabelsUpdate": {
+        "type": "object",
+        "required": ["label_ids"],
+        "properties": {
+          "label_ids": { "type": "array", "maxItems": 100, "items": { "type": "string", "format": "uuid" } }
+        }
+      },
+      "IssueMilestone": {
+        "type": "object",
+        "required": ["milestone"],
+        "properties": {
+          "milestone": { "allOf": [{ "$ref": "#/components/schemas/Milestone" }], "nullable": true }
+        }
+      },
+      "IssueMilestoneUpdate": {
+        "type": "object",
+        "required": ["milestone_id"],
+        "properties": {
+          "milestone_id": { "type": "string", "format": "uuid", "nullable": true }
+        }
+      },
       "CommentPage": {
         "type": "object",
         "required": ["items", "total", "page", "per_page", "total_pages"],
@@ -1698,6 +1790,207 @@ const openAPISpecJSON = `{
         "responses": {
           "200": { "description": "Pull requests.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/PullRequest" } } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/labels": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "List repository labels",
+        "operationId": "listLabels",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "responses": {
+          "200": { "description": "Labels.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Label" } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["issues"],
+        "summary": "Create a repository label",
+        "operationId": "createLabel",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LabelCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Label created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Label" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "A label with that name already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID, name, color, or description.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/labels/{label_id}": {
+      "patch": {
+        "tags": ["issues"],
+        "summary": "Update a repository label",
+        "operationId": "updateLabel",
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "label_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LabelUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated label.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Label" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Label not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "A label with that name already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid label ID, name, color, or description.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["issues"],
+        "summary": "Delete a repository label",
+        "operationId": "deleteLabel",
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "label_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "responses": {
+          "204": { "description": "Label deleted." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Label not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid label ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/milestones": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "List repository milestones",
+        "operationId": "listMilestones",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "responses": {
+          "200": { "description": "Milestones.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Milestone" } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["issues"],
+        "summary": "Create a repository milestone",
+        "operationId": "createMilestone",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MilestoneCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Milestone created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Milestone" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID, title, due date, state, or description.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/milestones/{milestone_id}": {
+      "patch": {
+        "tags": ["issues"],
+        "summary": "Update a repository milestone",
+        "operationId": "updateMilestone",
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "milestone_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MilestoneUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated milestone.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Milestone" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Milestone not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid milestone ID, title, due date, state, or description.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["issues"],
+        "summary": "Delete a repository milestone",
+        "operationId": "deleteMilestone",
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "milestone_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "responses": {
+          "204": { "description": "Milestone deleted." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Milestone not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid milestone ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/labels": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "List labels assigned to an issue",
+        "operationId": "listIssueLabels",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" } ],
+        "responses": {
+          "200": { "description": "Assigned labels.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueLabels" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue or repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "put": {
+        "tags": ["issues"],
+        "summary": "Replace the labels assigned to an issue",
+        "operationId": "replaceIssueLabels",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueLabelsUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Assigned labels.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueLabels" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue or one of the labels was not found in this repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue, repository, or label ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/milestone": {
+      "patch": {
+        "tags": ["issues"],
+        "summary": "Assign or clear an issue milestone",
+        "operationId": "setIssueMilestone",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueMilestoneUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Current milestone assignment; null when cleared.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssueMilestone" } } } },
+          "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue or milestone was not found in this repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid issue, repository, or milestone ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     }
