@@ -1,5 +1,5 @@
-// Package issueapi serves the read-only issue, comment, and pull request
-// listing endpoints for the Go backend.
+// Package issueapi serves the issue, comment, tag, milestone, and pull request
+// endpoints for the Go backend.
 //
 // The HTTP contract mirrors the existing SvelteKit API clients: repository
 // issue and comment listings are paginated, while the per-user issue and pull
@@ -38,6 +38,7 @@ func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues/{issue_id}", h.getIssue)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/issues/{issue_id}", h.updateIssue)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/issues/{issue_id}/close", h.closeIssue)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/issues/{issue_id}/reopen", h.reopenIssue)
 	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/issues/{issue_id}", h.deleteIssue)
 	mux.HandleFunc("GET /api/v1/user/issues", h.listUserIssues)
 	mux.HandleFunc("GET /api/v1/issues/{issue_id}/comments", h.listIssueComments)
@@ -343,6 +344,26 @@ func (h *handler) closeIssue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	issue, err := h.store.closeIssue(r.Context(), issueID, caller)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, issue)
+}
+
+func (h *handler) reopenIssue(w http.ResponseWriter, r *http.Request) {
+	caller, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+
+	issueID := r.PathValue("issue_id")
+	if !validUUID(issueID) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
+		return
+	}
+
+	issue, err := h.store.reopenIssue(r.Context(), issueID, caller)
 	if err != nil {
 		writeStoreError(w, err)
 		return

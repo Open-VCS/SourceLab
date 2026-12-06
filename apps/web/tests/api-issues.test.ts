@@ -14,6 +14,7 @@ import {
   issuePageSchema,
   listIssueComments,
   listRepositoryIssues,
+  reopenRepositoryIssue,
   updateIssueComment,
   updateIssueInputSchema,
   updateRepositoryIssue,
@@ -382,6 +383,22 @@ describe('repository issue client', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       `/api/v1/repos/${repositoryId}/issues/${issueId}/close`,
       expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
+  it('reopens an issue through the reopen endpoint', async () => {
+    document.cookie = 'sourcelab_csrf=csrf-token';
+    const fetchMock = stubFetch({ ...validIssue, state: 'open' });
+
+    const result = await reopenRepositoryIssue(repositoryId, issueId);
+
+    expect(result.state).toBe('open');
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/repos/${repositoryId}/issues/${issueId}/reopen`,
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf-token' }),
+      }),
     );
   });
 

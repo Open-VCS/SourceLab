@@ -294,6 +294,14 @@ func TestSQLStoreIssueLifecycle(t *testing.T) {
 		t.Fatalf("closed issue = %+v", closed)
 	}
 
+	reopened, err := st.reopenIssue(ctx, issue.ID, "owner-1")
+	if err != nil {
+		t.Fatalf("reopenIssue: %v", err)
+	}
+	if reopened.State != "open" || reopened.ClosedAt != nil {
+		t.Fatalf("reopened issue = %+v", reopened)
+	}
+
 	userIssues, err := st.listUserIssues(ctx, "owner-1")
 	if err != nil {
 		t.Fatalf("listUserIssues: %v", err)

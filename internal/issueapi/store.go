@@ -48,6 +48,7 @@ type store interface {
 	getIssue(ctx context.Context, issueID, userID string) (issueDTO, error)
 	updateIssue(ctx context.Context, issueID, userID, title, body, state string) (issueDTO, error)
 	closeIssue(ctx context.Context, issueID, userID string) (issueDTO, error)
+	reopenIssue(ctx context.Context, issueID, userID string) (issueDTO, error)
 	deleteIssue(ctx context.Context, issueID, userID string) error
 
 	// Comment point lookups and mutations.
@@ -528,6 +529,22 @@ func (s *sqlStore) closeIssue(ctx context.Context, issueID, userID string) (issu
 		Updates(map[string]any{
 			"state":     "closed",
 			"closed_at": storedTime(time.Now().UTC()),
+		}).Error; err != nil {
+		return issueDTO{}, err
+	}
+	return s.queryOneIssue(ctx, issueID)
+}
+
+func (s *sqlStore) reopenIssue(ctx context.Context, issueID, userID string) (issueDTO, error) {
+	if err := s.authorizeIssuePermission(ctx, issueID, userID, permCommentOnIssue); err != nil {
+		return issueDTO{}, err
+	}
+	if err := s.orm.WithContext(ctx).
+		Model(&issueRow{}).
+		Where("id = ?", issueID).
+		Updates(map[string]any{
+			"state":     "open",
+			"closed_at": nil,
 		}).Error; err != nil {
 		return issueDTO{}, err
 	}
