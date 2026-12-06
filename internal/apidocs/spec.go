@@ -474,6 +474,30 @@ const openAPISpecJSON = `{
           "summary": { "type": "string" }
         }
       },
+      "CompareFile": {
+        "type": "object",
+        "required": ["path", "action", "patch", "binary", "additions", "deletions"],
+        "properties": {
+          "path": { "type": "string" },
+          "action": { "type": "string", "enum": ["add", "delete", "keep", "move"] },
+          "patch": { "type": "string", "description": "Unified two-way patch for the file." },
+          "binary": { "type": "boolean" },
+          "additions": { "type": "integer" },
+          "deletions": { "type": "integer" }
+        }
+      },
+      "CompareResponse": {
+        "type": "object",
+        "required": ["base", "head", "files", "files_changed", "additions", "deletions"],
+        "properties": {
+          "base": { "type": "string" },
+          "head": { "type": "string" },
+          "files": { "type": "array", "items": { "$ref": "#/components/schemas/CompareFile" } },
+          "files_changed": { "type": "integer" },
+          "additions": { "type": "integer" },
+          "deletions": { "type": "integer" }
+        }
+      },
       "HistoryResponse": {
         "type": "object",
         "required": ["entries", "has_more", "total"],
@@ -1425,6 +1449,26 @@ const openAPISpecJSON = `{
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/compare": {
+      "get": {
+        "tags": ["browse"],
+        "summary": "Compare two revisions",
+        "operationId": "getCompare",
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "base", "in": "query", "required": true, "description": "Source revision hash.", "schema": { "type": "string" } },
+          { "name": "head", "in": "query", "required": false, "description": "Target revision hash; defaults to the latest revision.", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Two-way unified diff between the revisions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CompareResponse" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "413": { "description": "Comparison exceeds the renderable size.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID or revision.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }

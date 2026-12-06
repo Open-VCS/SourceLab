@@ -4,6 +4,7 @@ package lore
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -63,8 +64,20 @@ func (c CLI) run(ctx context.Context, dir string, args ...string) (string, error
 	return c.Run(ctx, dir, true, args...)
 }
 
+// defaultOutputLimit bounds captured stdout for ordinary commands.
+const defaultOutputLimit = 1 << 20
+
+// ErrOutputLimit reports that a command produced more output than the caller
+// allowed. Callers that render large diffs use RunLimited to raise the bound.
+var ErrOutputLimit = errors.New("Lore CLI output exceeded limit")
+
 // Run executes a CLI command assembled by the backend, not raw user input.
 func (c CLI) Run(ctx context.Context, dir string, offline bool, args ...string) (string, error) {
+	return c.RunLimited(ctx, dir, offline, defaultOutputLimit, args...)
+}
+
+// RunLimited executes a CLI command with an explicit stdout cap.
+func (c CLI) RunLimited(ctx context.Context, dir string, offline bool, limit int, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if dir != "" {
@@ -79,7 +92,10 @@ func (c CLI) Run(ctx context.Context, dir string, offline bool, args ...string) 
 	}
 	cmd := exec.CommandContext(ctx, c.binary, args...)
 	cmd.Dir = dir
-	out := &limitedOutput{}
+	if limit <= 0 {
+		limit = defaultOutputLimit
+	}
+	out := &limitedOutput{limit: limit}
 	cmd.Stdout = out
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
@@ -90,11 +106,14 @@ func (c CLI) Run(ctx context.Context, dir string, offline bool, args ...string) 
 	return strings.TrimSpace(out.String()), nil
 }
 
-type limitedOutput struct{ bytes.Buffer }
+type limitedOutput struct {
+	bytes.Buffer
+	limit int
+}
 
 func (b *limitedOutput) Write(p []byte) (int, error) {
-	if len(p)+b.Len() > 1<<20 {
-		return 0, fmt.Errorf("Lore CLI output exceeded 1 MiB")
+	if len(p)+b.Len() > b.limit {
+		return 0, ErrOutputLimit
 	}
 	return b.Buffer.Write(p)
 }
