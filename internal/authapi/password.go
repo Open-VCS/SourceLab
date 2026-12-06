@@ -40,6 +40,13 @@ func hashPassword(password string) (string, error) {
 	), nil
 }
 
+// HashPassword is the exported form used by administrative account creation.
+// It uses the same Argon2id parameters as registration so every stored hash is
+// verifiable by the normal sign-in path.
+func HashPassword(password string) (string, error) {
+	return hashPassword(password)
+}
+
 // verifyPassword checks a plaintext password against a PHC-encoded Argon2id
 // hash. A malformed or unsupported hash is an error, matching the existing
 // crate's distinction between a mismatch (false) and a bad hash (error).

@@ -24,6 +24,7 @@ const openAPISpecJSON = `{
     { "name": "repositories", "description": "Repository metadata and collaborators." },
     { "name": "issues", "description": "Issues, comments, and pull requests." },
     { "name": "browse", "description": "Repository tree, file, history, README, and commit." },
+    { "name": "admin", "description": "Instance administration. Every route requires a non-suspended administrator account." },
     { "name": "system", "description": "Health, readiness, and diagnostics." },
     { "name": "docs", "description": "This API description." }
   ],
@@ -168,11 +169,12 @@ const openAPISpecJSON = `{
       },
       "User": {
         "type": "object",
-        "required": ["id", "username", "email", "created_at"],
+        "required": ["id", "username", "email", "is_admin", "created_at"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "username": { "type": "string" },
           "email": { "type": "string", "format": "email" },
+          "is_admin": { "type": "boolean", "description": "True when the account is an instance administrator." },
           "created_at": { "type": "string", "format": "date-time" }
         }
       },
@@ -318,10 +320,10 @@ const openAPISpecJSON = `{
       },
       "RepositoryCreate": {
         "type": "object",
-        "required": ["slug", "visibility"],
+        "required": ["slug"],
         "properties": {
           "slug": { "type": "string", "minLength": 1, "maxLength": 255 },
-          "visibility": { "type": "string", "enum": ["public", "private"] }
+          "visibility": { "type": "string", "enum": ["public", "private"], "description": "Defaults to the instance's default_repository_visibility when omitted." }
         }
       },
       "RepositoryUpdate": {
@@ -764,6 +766,92 @@ const openAPISpecJSON = `{
             }
           }
         }
+      },
+      "AdminSettings": {
+        "type": "object",
+        "required": ["instance_name", "allow_public_registration", "require_authentication", "default_repository_visibility"],
+        "properties": {
+          "instance_name": { "type": "string" },
+          "allow_public_registration": { "type": "boolean", "description": "When false, /api/v1/auth/register returns 403." },
+          "require_authentication": { "type": "boolean", "description": "Instance preference for clients that gate anonymous browsing." },
+          "default_repository_visibility": { "type": "string", "enum": ["public", "private"], "description": "Visibility applied when a repository is created without an explicit value." }
+        }
+      },
+      "AdminSettingsUpdate": {
+        "type": "object",
+        "properties": {
+          "instance_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "allow_public_registration": { "type": "boolean" },
+          "require_authentication": { "type": "boolean" },
+          "default_repository_visibility": { "type": "string", "enum": ["public", "private"] }
+        }
+      },
+      "AdminUser": {
+        "type": "object",
+        "required": ["id", "username", "email", "is_admin", "suspended", "owned_repository_count", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "username": { "type": "string" },
+          "email": { "type": "string", "format": "email" },
+          "is_admin": { "type": "boolean" },
+          "suspended": { "type": "boolean" },
+          "owned_repository_count": { "type": "integer", "description": "Repositories owned by the user. A non-zero count blocks deletion until they are transferred or deleted." },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "AdminUserList": {
+        "type": "object",
+        "required": ["users", "total", "page", "per_page"],
+        "properties": {
+          "users": { "type": "array", "items": { "$ref": "#/components/schemas/AdminUser" } },
+          "total": { "type": "integer" },
+          "page": { "type": "integer" },
+          "per_page": { "type": "integer" }
+        }
+      },
+      "AdminUserCreate": {
+        "type": "object",
+        "required": ["username", "email", "password"],
+        "properties": {
+          "username": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "email": { "type": "string", "format": "email", "maxLength": 255 },
+          "password": { "type": "string", "format": "password" },
+          "is_admin": { "type": "boolean", "default": false }
+        }
+      },
+      "AdminUserUpdate": {
+        "type": "object",
+        "properties": {
+          "is_admin": { "type": "boolean", "description": "Promote or demote. The last active administrator cannot be demoted." },
+          "suspended": { "type": "boolean", "description": "Suspend or unsuspend. Suspension deletes sessions and revokes managed Lore tokens. The last active administrator cannot be suspended." }
+        }
+      },
+      "AdminStats": {
+        "type": "object",
+        "required": ["version", "users", "admins", "suspended_users", "repositories", "issues", "pull_requests", "database", "lore"],
+        "properties": {
+          "version": { "type": "string" },
+          "users": { "type": "integer" },
+          "admins": { "type": "integer" },
+          "suspended_users": { "type": "integer" },
+          "repositories": { "type": "integer" },
+          "issues": { "type": "integer" },
+          "pull_requests": { "type": "integer" },
+          "database": {
+            "type": "object",
+            "required": ["backend"],
+            "properties": { "backend": { "type": "string" } }
+          },
+          "lore": {
+            "type": "object",
+            "required": ["status", "version", "message"],
+            "properties": {
+              "status": { "type": "string", "enum": ["available", "not_configured"] },
+              "version": { "type": "string" },
+              "message": { "type": "string" }
+            }
+          }
+        }
       }
     }
   },
@@ -875,7 +963,7 @@ const openAPISpecJSON = `{
           },
           "400": { "description": "Malformed body or missing fields.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Invalid credentials.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "Origin not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed, or public registration is disabled by an administrator.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Username or email already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -899,7 +987,7 @@ const openAPISpecJSON = `{
           },
           "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Invalid credentials.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "Origin not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed, or the account is suspended.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -915,6 +1003,7 @@ const openAPISpecJSON = `{
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthResponse" } } }
           },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "The account is suspended.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -1796,6 +1885,121 @@ const openAPISpecJSON = `{
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Comment not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid comment ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/admin/settings": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Read instance settings",
+        "operationId": "getAdminSettings",
+        "responses": {
+          "200": { "description": "Current settings.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminSettings" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "patch": {
+        "tags": ["admin"],
+        "summary": "Update instance settings",
+        "operationId": "updateAdminSettings",
+        "description": "Changes take effect on the next request; no restart is required. Disabling public registration does not affect sign-in for existing accounts.",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminSettingsUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated settings.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminSettings" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access or CSRF validation required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid setting value.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "List user accounts",
+        "operationId": "listAdminUsers",
+        "parameters": [
+          { "name": "query", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Case-insensitive substring match on username or email." },
+          { "$ref": "#/components/parameters/Page" },
+          { "name": "per_page", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } }
+        ],
+        "responses": {
+          "200": { "description": "User page.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminUserList" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "post": {
+        "tags": ["admin"],
+        "summary": "Create a user account",
+        "operationId": "createAdminUser",
+        "description": "Usable when public registration is disabled. The password is hashed with the same Argon2id parameters as registration.",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminUserCreate" } } }
+        },
+        "responses": {
+          "201": { "description": "Created account.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminUser" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access or CSRF validation required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Username or email already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Missing or invalid fields.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/admin/users/{user_id}": {
+      "patch": {
+        "tags": ["admin"],
+        "summary": "Promote, demote, suspend, or unsuspend a user",
+        "operationId": "updateAdminUser",
+        "description": "Removing the last active administrator is refused with 409. Suspension deletes the account's sessions and revokes managed Lore tokens.",
+        "parameters": [ { "$ref": "#/components/parameters/UserID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminUserUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated account.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminUser" } } } },
+          "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access or CSRF validation required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "User not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Refused because it would remove the last active administrator.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid user ID or no fields supplied.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["admin"],
+        "summary": "Delete a user account",
+        "operationId": "deleteAdminUser",
+        "description": "Deletes sessions, managed Lore tokens, memberships, and collaborator rows. Accounts that own repositories are refused with 409 until those repositories are transferred or deleted. Authored issues, comments, and pull requests are retained as historical records.",
+        "parameters": [ { "$ref": "#/components/parameters/UserID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "204": { "description": "Account deleted." },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access or CSRF validation required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "User not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Refused because the user owns repositories or is the last active administrator.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid user ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/admin/stats": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Instance statistics",
+        "operationId": "getAdminStats",
+        "responses": {
+          "200": { "description": "User, content, database, and Lore statistics.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminStats" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },

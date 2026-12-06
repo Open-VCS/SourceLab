@@ -23,9 +23,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instance"
 	"gorm.io/gorm"
 )
 
@@ -50,6 +53,7 @@ type userResponse struct {
 	ID        string `json:"id"`
 	Username  string `json:"username"`
 	Email     string `json:"email"`
+	IsAdmin   bool   `json:"is_admin"`
 	CreatedAt string `json:"created_at"`
 }
 
@@ -62,6 +66,7 @@ func userResponseFrom(record userRecord) userResponse {
 		ID:        record.id,
 		Username:  record.username,
 		Email:     record.email,
+		IsAdmin:   record.isAdmin,
 		CreatedAt: record.createdAt.UTC().Format(time.RFC3339Nano),
 	}
 }
@@ -105,6 +110,19 @@ func UserID(r *http.Request, db *sql.DB) (string, error) {
 	return newServer(db, loadConfig()).userID(r)
 }
 
+// SessionUserID reports whether the request carries a valid, unexpired session
+// for an active account. It is the identity-only seam for instance-wide
+// browsing gates: unlike UserID it deliberately skips unsafe-method CSRF and
+// Origin enforcement, which remains the responsibility of the endpoint that
+// performs the write. Any storage failure is treated as unauthenticated.
+func SessionUserID(r *http.Request, db *sql.DB) (string, bool) {
+	session, err := newServer(db, loadConfig()).authenticatedSession(r)
+	if err != nil {
+		return "", false
+	}
+	return session.userID, true
+}
+
 func (s *server) userID(r *http.Request) (string, error) {
 	session, err := s.authenticatedSession(r)
 	if err != nil {
@@ -136,6 +154,26 @@ func (s *server) authenticatedSession(r *http.Request) (sessionRecord, error) {
 		_ = s.deleteSession(r.Context(), session.id)
 		return sessionRecord{}, errAuthenticationRequired()
 	}
+	// Suspended accounts must not keep using an already-issued session. The
+	// account row is the authority, so this also covers suspensions applied
+	// outside the admin API. Delete every session for the user and refuse the
+	// request.
+	var account userRow
+	err = s.orm.WithContext(r.Context()).
+		Select("id, suspended").
+		Where("id = ?", session.userID).
+		Take(&account).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		_ = s.deleteSession(r.Context(), session.id)
+		return sessionRecord{}, errAuthenticationRequired()
+	}
+	if err != nil {
+		return sessionRecord{}, errInternal(err)
+	}
+	if account.Suspended {
+		_ = s.deleteSessionsForUser(r.Context(), session.userID)
+		return sessionRecord{}, errAccountSuspended()
+	}
 	return session, nil
 }
 
@@ -156,6 +194,16 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	settings, err := instance.LoadSettings(ctx, s.orm)
+	if err != nil {
+		WriteError(w, errInternal(err))
+		return
+	}
+	if !settings.AllowPublicRegistration {
+		WriteError(w, errRegistrationDisabled())
+		return
+	}
+
 	exists, err := s.emailExists(ctx, req.Email)
 	if err != nil {
 		WriteError(w, err)
@@ -184,6 +232,20 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		WriteError(w, err)
 		return
+	}
+	// The first account on a fresh instance becomes the administrator. The
+	// marker in app_metadata makes this decision atomic across concurrent
+	// registrations. A bootstrap failure must not discard the created account;
+	// startup and later registrations retry the idempotent seed.
+	promoted, err := instance.EnsureBootstrapAdminORM(ctx, s.orm)
+	if err != nil {
+		log.Printf("sourcelab: bootstrap administrator: %v", err)
+	} else if promoted {
+		// The response is built from the pre-bootstrap record. Reload it so
+		// is_admin reflects the account that actually holds the promotion.
+		if refreshed, findErr := s.findUserByID(ctx, user.id); findErr == nil {
+			user = refreshed
+		}
 	}
 
 	session, csrf, err := s.startSession(ctx, user.id)
@@ -220,6 +282,13 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		WriteError(w, errInvalidCredentials())
+		return
+	}
+	if user.suspended {
+		// Refuse the account and drop any sessions left from before the
+		// suspension.
+		_ = s.deleteSessionsForUser(ctx, user.id)
+		WriteError(w, errAccountSuspended())
 		return
 	}
 

@@ -61,6 +61,77 @@ func TestRegisterAgainstMigratedSchema(t *testing.T) {
 	}
 }
 
+func TestAdminRoutesWiredAndFirstUserIsAdmin(t *testing.T) {
+	t.Setenv("SOURCELAB_PUBLIC_URL", "http://localhost:8080")
+	ctx := context.Background()
+	db, err := store.Open(ctx, "sqlite::memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	h := application(lore.CLI{}, db, "", t.TempDir())
+
+	register := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/auth/register",
+		strings.NewReader(`{"email":"admin@example.com","username":"admin","password":"strong-test-password"}`),
+	)
+	register.Header.Set("Content-Type", "application/json")
+	register.Header.Set("Origin", "http://localhost:8080")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, register)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		User struct {
+			IsAdmin bool `json:"is_admin"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode register response: %v", err)
+	}
+	if !created.User.IsAdmin {
+		t.Fatal("first registered user was not promoted to administrator")
+	}
+
+	cookies := rec.Result().Cookies()
+	settingsRequest := httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings", nil)
+	for _, cookie := range cookies {
+		settingsRequest.AddCookie(cookie)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, settingsRequest)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin settings status = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	statsRequest := httptest.NewRequest(http.MethodGet, "/api/v1/admin/stats", nil)
+	for _, cookie := range cookies {
+		statsRequest.AddCookie(cookie)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, statsRequest)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin stats status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var stats struct {
+		Users    int64 `json:"users"`
+		Database struct {
+			Backend string `json:"backend"`
+		} `json:"database"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &stats); err != nil {
+		t.Fatalf("decode stats: %v", err)
+	}
+	if stats.Users != 1 || stats.Database.Backend != "sqlite" {
+		t.Fatalf("stats = %+v", stats)
+	}
+}
+
 func TestReadyWithSQLiteAndLore(t *testing.T) {
 	binary := os.Getenv("SOURCELAB_TEST_LORE")
 	if binary == "" {

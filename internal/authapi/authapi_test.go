@@ -41,10 +41,17 @@ func newTestServer(t *testing.T) *server {
 			username TEXT NOT NULL,
 			email TEXT NOT NULL,
 			password_hash TEXT NOT NULL DEFAULT '',
+			is_admin BOOLEAN NOT NULL DEFAULT FALSE,
+			suspended BOOLEAN NOT NULL DEFAULT FALSE,
 			created_at TIMESTAMP NOT NULL
 		)`,
 		`CREATE UNIQUE INDEX idx_users_username ON users (username)`,
 		`CREATE UNIQUE INDEX idx_users_email ON users (email)`,
+		`CREATE TABLE app_metadata (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)`,
 		`CREATE TABLE sessions (
 			id TEXT PRIMARY KEY,
 			user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,

@@ -29,7 +29,14 @@ type userModel struct {
 	Username     string `gorm:"column:username;type:varchar(255);not null;uniqueIndex:idx_users_username"`
 	Email        string `gorm:"column:email;type:varchar(255);not null;uniqueIndex:idx_users_email"`
 	PasswordHash string `gorm:"column:password_hash;type:varchar(255);not null;default:''"`
-	CreatedAt    string `gorm:"column:created_at;type:varchar(64);not null"`
+	// IsAdmin marks an instance administrator. AutoMigrate adds the column
+	// with a false default, so existing accounts stay regular until the
+	// one-time bootstrap promotes the earliest user (see internal/instance).
+	IsAdmin bool `gorm:"column:is_admin;type:boolean;not null;default:false"`
+	// Suspended blocks interactive sign-in and invalidates sessions. The
+	// column is added with a false default for existing rows.
+	Suspended bool   `gorm:"column:suspended;type:boolean;not null;default:false"`
+	CreatedAt string `gorm:"column:created_at;type:varchar(64);not null"`
 }
 
 func (userModel) TableName() string { return "users" }
