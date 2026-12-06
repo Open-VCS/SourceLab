@@ -3,8 +3,10 @@
 //
 // The HTTP contract mirrors the existing SvelteKit API clients: repository
 // issue and comment listings are paginated, while the per-user issue and pull
-// request listings return plain arrays. Authorization is preserved by checking
-// organisation membership before any repository or issue content is returned.
+// request listings return plain arrays. Reads resolve owner, collaborator, and
+// organisation grants (in that order); public repositories may be read
+// anonymously, while writes always require an authenticated caller with a
+// suitable grant.
 package issueapi
 
 import (
@@ -70,12 +72,18 @@ func (h *handler) authenticate(w http.ResponseWriter, r *http.Request) (string, 
 	return caller, true
 }
 
-func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
-	caller, ok := h.authenticate(w, r)
-	if !ok {
-		return
+// optionalCaller resolves the caller for read endpoints. A missing or invalid
+// session becomes an anonymous request; the store then decides whether the
+// repository is public. Unsafe methods still use authenticate.
+func (h *handler) optionalCaller(r *http.Request) string {
+	caller, err := h.userID(r)
+	if err != nil {
+		return ""
 	}
+	return caller
+}
 
+func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
 	repoID := r.PathValue("repo_id")
 	if !validUUID(repoID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid repository ID")
@@ -89,6 +97,7 @@ func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	caller := h.optionalCaller(r)
 	if err := h.store.authorizeRepository(ctx, repoID, caller); err != nil {
 		writeStoreError(w, err)
 		return
@@ -121,11 +130,6 @@ func (h *handler) listUserIssues(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listIssueComments(w http.ResponseWriter, r *http.Request) {
-	caller, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-
 	issueID := r.PathValue("issue_id")
 	if !validUUID(issueID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
@@ -139,6 +143,7 @@ func (h *handler) listIssueComments(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	caller := h.optionalCaller(r)
 	if err := h.store.authorizeIssue(ctx, issueID, caller); err != nil {
 		writeStoreError(w, err)
 		return
@@ -225,17 +230,13 @@ func (h *handler) createIssue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) getIssue(w http.ResponseWriter, r *http.Request) {
-	caller, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-
 	issueID := r.PathValue("issue_id")
 	if !validUUID(issueID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
 		return
 	}
 
+	caller := h.optionalCaller(r)
 	issue, err := h.store.getIssue(r.Context(), issueID, caller)
 	if err != nil {
 		writeStoreError(w, err)
@@ -354,17 +355,13 @@ func (h *handler) createComment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) getComment(w http.ResponseWriter, r *http.Request) {
-	caller, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-
 	commentID := r.PathValue("comment_id")
 	if !validUUID(commentID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid comment ID")
 		return
 	}
 
+	caller := h.optionalCaller(r)
 	comment, err := h.store.getComment(r.Context(), commentID, caller)
 	if err != nil {
 		writeStoreError(w, err)
