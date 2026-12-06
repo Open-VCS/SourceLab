@@ -22,9 +22,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/internaltls"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
 	"github.com/Open-VCS/SourceLab/internal/store"
@@ -1045,6 +1047,12 @@ func waitHTTPReady(t *testing.T, endpoint string) {
 }
 
 func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T) {
+	t.Run("loopback HTTP", func(t *testing.T) { testOfficialRepositoryOperations(t, "") })
+	t.Run("internal HTTPS auto", func(t *testing.T) { testOfficialRepositoryOperations(t, "auto") })
+	t.Run("internal HTTPS manual", func(t *testing.T) { testOfficialRepositoryOperations(t, "manual") })
+}
+
+func testOfficialRepositoryOperations(t *testing.T, internalMode string) {
 	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
 	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
 	if loreServer == "" || loreCLI == "" {
@@ -1084,6 +1092,44 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 	cfg.publicURL = baseURL
 	cfg.repoRoot = filepath.Join(root, "workspaces")
 	cfg.loreAudience = []string{"lore"}
+	var cliAuthCA string
+	if internalMode != "" {
+		// A proxy with an untrusted TLS certificate must not receive callbacks.
+		// Count TCP accepts, since a request could fail before TLS or HTTP.
+		proxy := httptest.NewUnstartedServer(http.NotFoundHandler())
+		var hits atomic.Int32
+		proxy.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+			if state == http.StateNew {
+				hits.Add(1)
+			}
+		}
+		proxy.StartTLS()
+		defer proxy.Close()
+		for _, name := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
+			t.Setenv(name, proxy.URL)
+		}
+		t.Setenv("NO_PROXY", "")
+		t.Setenv("no_proxy", "")
+		t.Setenv("SOURCELAB_INTERNAL_TLS_MODE", "")
+		cfg.publicURL = fmt.Sprintf("https://localhost:%d", freePort(t))
+		cliAuthCA = filepath.Join(cfg.loreDataRoot, "internal-tls", "ca.crt")
+		if internalMode == "manual" {
+			certDir := filepath.Join(root, "operator-certs")
+			if _, _, err := internaltls.Prepare(certDir, []string{"localhost"}); err != nil {
+				t.Fatal(err)
+			}
+			cliAuthCA = filepath.Join(certDir, "ca.crt")
+			t.Setenv("SOURCELAB_INTERNAL_TLS_MODE", "manual")
+			t.Setenv("SOURCELAB_INTERNAL_TLS_CERT_FILE", filepath.Join(certDir, "server.crt"))
+			t.Setenv("SOURCELAB_INTERNAL_TLS_KEY_FILE", filepath.Join(certDir, "server.key"))
+			t.Setenv("SOURCELAB_INTERNAL_TLS_CA_FILE", cliAuthCA)
+		}
+		t.Cleanup(func() {
+			if got := hits.Load(); got != 0 {
+				t.Errorf("external proxy accepted %d connections", got)
+			}
+		})
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -1157,6 +1203,12 @@ func TestOfficialHTTPCreateNativeClonePushWebReadAndDeniedOutsider(t *testing.T)
 	}
 
 	remote := fmt.Sprintf("lore://localhost:%d/%s", lorePort, created.LoreRemoteName)
+	if cliAuthCA != "" {
+		// This test runs the native CLI in the same network namespace as
+		// SourceLab. It sees the internal certificate, unlike a real external
+		// CLI which sees the reverse proxy's certificate.
+		t.Setenv("SSL_CERT_FILE", cliAuthCA)
+	}
 	ownerHome := filepath.Join(root, "owner-home")
 	loginNativeToken(t, loreCLI, root, ownerHome, remote, ownerToken)
 	clone := filepath.Join(root, "native-clone")

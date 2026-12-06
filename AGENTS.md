@@ -8,4 +8,6 @@ SourceLab ships as one deployable application: a Go backend, a static SvelteKit 
 
 Use GORM for persistence. Keep API DTOs independent of persistence models. Schema setup is additive for fresh installs and must work on SQLite, PostgreSQL, MySQL, and MariaDB. Never derive physical repository paths from user-controlled names.
 
+Keep the `environment` section in `docker-compose.yml` limited to settings operators must change for their deployment, such as public URLs. Leave optional settings to application defaults and document opt-ins in Compose overrides instead. Do not commit deployment-specific hostnames; use reserved example domains in documentation.
+
 Run `go test ./...`, `go vet ./...`, and the frontend checks. Release parity also requires integration tests using the latest official `loreserver` and a native Lore client for authentication, clone, push, and denied operations. Local CLI tests alone do not establish parity. Record any stock Lore limits on revocation for already-open QUIC sessions.

@@ -135,7 +135,7 @@ jobs:
         env:
           SOURCELAB_TEST_LORE: ${{ runner.temp }}/lore-bin/lore
           SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
-        run: go test -count=1 ./internal/loreserver ./internal/loreauth ./internal/repoapi
+        run: go test -count=1 ./cmd/sourcelab ./internal/loreserver ./internal/loreauth ./internal/repoapi
 
   docker:
     name: Build and publish multi-arch image

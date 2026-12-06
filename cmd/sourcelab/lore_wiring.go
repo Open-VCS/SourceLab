@@ -24,8 +24,8 @@ import (
 
 // loreEndpoints are the advertised URLs the managed Lore child and native
 // clients use. They default to SOURCELAB_PUBLIC_URL, never the internal
-// listener: clients and the child both reach the public entry point, while the
-// internal listener exists only for local dialing and health.
+// listener. Clients reach the public entry point; the child uses the same
+// HTTPS URLs through the container's loopback host mapping.
 type loreEndpoints struct {
 	// Discovery is the external OIDC issuer. It is the first `jwt_issuer` and
 	// the `iss` the discovery document reports.
@@ -48,7 +48,7 @@ type loreEndpoints struct {
 // SOURCELAB_LORE_AUTH_* overrides win. When the public URL is loopback (local
 // development) loopback endpoints are legitimate; when it is externally
 // reachable, a loopback advertised endpoint is rejected because neither remote
-// clients nor a proxied child can use it.
+// clients can use it.
 func resolveLoreEndpoints(publicURL, internalBase string) (loreEndpoints, []string, error) {
 	external := strings.TrimRight(strings.TrimSpace(publicURL), "/")
 	base := external

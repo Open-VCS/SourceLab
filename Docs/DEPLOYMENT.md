@@ -239,8 +239,8 @@ The advertised OIDC discovery issuer, signing issuer (`iss`), JWKS URL, and
 first `[server.auth] jwt_issuer` is therefore the external discovery issuer,
 which every client must be able to reach. If `SOURCELAB_PUBLIC_URL` is itself
 loopback (local development), loopback defaults are accepted. If it is publicly
-reachable, a loopback advertised endpoint is rejected: neither remote clients
-nor a reverse-proxied child could use it.
+reachable, a loopback advertised endpoint is rejected because remote clients
+could not use it.
 
 Explicit overrides, all optional:
 
@@ -253,10 +253,49 @@ SOURCELAB_LORE_AUTH_AUDIENCE
 SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID
 ```
 
-`SOURCELAB_LORE_AUTH_URL` must be reachable by both the child and native
-clients. In a single container the child can use the public URL; with a reverse
-proxy, allow the container to reach the proxy's public HTTPS name (or point the
-override at a proxy address that serves the same routes).
+### Internal authentication HTTPS
+
+For a public HTTPS deployment, map the public hostname to `127.0.0.1` **inside
+the SourceLab container only**. The supplied Compose file does this when
+`SOURCELAB_PUBLIC_HOST` is set:
+
+```dotenv
+SOURCELAB_PUBLIC_URL=https://sourcelab.example.com
+SOURCELAB_PUBLIC_HOST=sourcelab.example.com
+```
+
+Replace `sourcelab.example.com` with your deployment's public hostname. If
+your Compose file already maps that hostname to `127.0.0.1` via `extra_hosts`,
+keep that mapping. Map any separate HTTPS hostnames used for discovery, JWKS,
+or `auth_url` the same way. Do not change public DNS. SourceLab binds the
+advertised HTTPS port(s) on `127.0.0.1` and serves auth routes over HTTP/1.1
+and HTTP/2 (including gRPC) before starting the official Lore server. Do not
+publish the internal port or bind another container service to it. Port 443
+requires a container network namespace that permits unprivileged binding on
+443 (as in standard Docker bridge networking); if your runtime reserves it,
+use an allowed public HTTPS port or configure that namespace's
+`net.ipv4.ip_unprivileged_port_start`. No privileged container is needed.
+Existing loopback HTTP development URLs still use the HTTP listener.
+
+`SOURCELAB_INTERNAL_TLS_MODE=auto` is the default. It persists a private CA
+and leaf under `/data/lore/internal-tls` (relative to `SOURCELAB_LORE_DATA_ROOT`
+if overridden) and renews them automatically. Keep that directory private
+and on persistent storage. The CA is added to the system trust bundle for
+the managed child only; it is not installed in the container or on clients.
+
+To use your own internal certificate, use a Compose override to mount the
+files read-only and set
+`SOURCELAB_INTERNAL_TLS_MODE=manual`, `SOURCELAB_INTERNAL_TLS_CERT_FILE`,
+`SOURCELAB_INTERNAL_TLS_KEY_FILE`, and `SOURCELAB_INTERNAL_TLS_CA_FILE`.
+Use a certificate covering every mapped auth hostname and a CA bundle with
+the root and any intermediates not in the certificate file. SourceLab
+validates the files before launching Lore. Restart SourceLab after replacing
+manual files.
+
+The JWT issuer and advertised auth URLs are unchanged. External clients
+continue to reach the reverse proxy and must trust its TLS certificate;
+loreserver does not. The internal certificates are also independent of the
+native `lores://` listener certificates.
 
 ### Ports
 
@@ -288,9 +327,9 @@ and UDP; a TCP-only mapping breaks clones and pushes that use QUIC.
    The same pair is rendered into both `[server.grpc.certificate]` and
    `[server.quic.certificate]`; the chain is rendered only when supplied. A
    certificate from a private CA needs the chain for the readiness probe to
-   verify it; without a chain the probe uses the system trust store. The stock
-   Compose files mount `./certs` read-only at `/etc/sourcelab/tls`, so operator
-   files can be referenced as `/etc/sourcelab/tls/<name>`.
+    verify it; without a chain the probe uses the system trust store. Use a
+    Compose override to mount `./certs` read-only at `/etc/sourcelab/tls` and
+    point the certificate settings at `/etc/sourcelab/tls/<name>`.
 3. **Explicit plaintext (`lore://`).** No certificate is used. This is the
    development default when `SOURCELAB_LORE_PUBLIC_URL` uses `lore://`.
 

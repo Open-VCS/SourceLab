@@ -3,6 +3,10 @@ services:
     image: ghcr.io/open-vcs/sourcelab:latest
     container_name: sourcelab
     restart: unless-stopped
+    # For public HTTPS, set SOURCELAB_PUBLIC_HOST to the hostname in
+    # SOURCELAB_PUBLIC_URL (and map any separate auth override hostnames).
+    extra_hosts:
+      - "${SOURCELAB_PUBLIC_HOST:-localhost}:127.0.0.1"
     ports:
       - "8080:8080"
       - "41337:41337/tcp"
@@ -10,22 +14,10 @@ services:
       - "127.0.0.1:41339:41339/tcp"
     volumes:
       - ./data:/data
-      # Optional read-only mount for operator-supplied certificate material.
-      # Point SOURCELAB_LORE_TLS_CERT_FILE/KEY_FILE/CHAIN_FILE inside it.
-      - ./certs:/etc/sourcelab/tls:ro
+    # Set both public URLs for deployments accessed from other machines.
     environment:
       SOURCELAB_PUBLIC_URL: ${SOURCELAB_PUBLIC_URL:-http://localhost:8080}
-      SOURCELAB_ALLOWED_ORIGINS: ${SOURCELAB_ALLOWED_ORIGINS:-http://localhost:8080}
-      # lores:// enables TLS on gRPC and QUIC; generated certificates persist
-      # under /data/lore/tls. Set lore:// only for an explicitly plaintext dev
-      # deployment.
       SOURCELAB_LORE_PUBLIC_URL: ${SOURCELAB_LORE_PUBLIC_URL:-lores://localhost:41337}
-      SOURCELAB_LORE_TLS_DIR: ${SOURCELAB_LORE_TLS_DIR:-/data/lore/tls}
-      SOURCELAB_LORE_TLS_CERT_FILE: ${SOURCELAB_LORE_TLS_CERT_FILE:-}
-      SOURCELAB_LORE_TLS_KEY_FILE: ${SOURCELAB_LORE_TLS_KEY_FILE:-}
-      SOURCELAB_LORE_TLS_CHAIN_FILE: ${SOURCELAB_LORE_TLS_CHAIN_FILE:-}
-      SOURCELAB_LORE_TLS_GENERATE: ${SOURCELAB_LORE_TLS_GENERATE:-true}
-      SOURCELAB_LORE_TLS_INSECURE: ${SOURCELAB_LORE_TLS_INSECURE:-false}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/ready"]
       interval: 30s
