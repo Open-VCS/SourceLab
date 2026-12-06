@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/google/uuid"
 )
 
@@ -187,6 +188,11 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, r, http.StatusUnprocessableEntity, err.Error())
 		return
+	}
+	if body.Visibility == "" {
+		// The administrator-configurable instance default applies when a
+		// client omits visibility; an explicit value always wins.
+		body.Visibility = instance.DefaultRepositoryVisibility(r.Context(), s.orm)
 	}
 	if !validVisibility(body.Visibility) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid visibility")
@@ -436,7 +442,7 @@ func (s *Server) workspaceLoreID(ctx context.Context, workspace string) (string,
 // requires one. An empty token is useful for loopback tests that run without
 // authentication; production must configure a TokenProvider.
 func (s *Server) accessToken(ctx context.Context, userID string) (string, error) {
-	if s.tokens == nil {
+	if s.tokens == nil || userID == "" {
 		return "", nil
 	}
 	return s.tokens.LoreAccessToken(ctx, userID)

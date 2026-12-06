@@ -1,0 +1,189 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"strings"
+
+	appconfig "github.com/Open-VCS/SourceLab/config"
+	"github.com/Open-VCS/SourceLab/internal/backup"
+)
+
+const defaultLoreDataRoot = ".data/lore"
+
+const backupUsage = `Usage:
+  sourcelab backup <archive.tar.gz> [--overwrite] [--dry-run]
+  sourcelab restore <archive.tar.gz> --confirm [--overwrite] [--dry-run]
+  sourcelab verify <archive.tar.gz>
+
+Backups include the SourceLab database snapshot and the configured repository
+and Lore data roots. Stop SourceLab before taking a backup for a fully
+quiescent repository snapshot. Archives never contain the Lore signing key,
+database credentials, or other environment secrets.`
+
+// parseCommandFlags accepts boolean long flags in any position so both
+// `backup --dry-run PATH` and `backup PATH --dry-run` work.
+func parseCommandFlags(args []string, known map[string]*bool) (positional []string, help bool, err error) {
+	for _, arg := range args {
+		switch {
+		case arg == "-h" || arg == "--help":
+			help = true
+		case strings.HasPrefix(arg, "--"):
+			name := strings.TrimPrefix(arg, "--")
+			if name == "" {
+				return nil, false, fmt.Errorf("%w: empty flag", errUsage)
+			}
+			if strings.ContainsRune(name, '=') {
+				return nil, false, fmt.Errorf("%w: flag --%s does not take a value", errUsage, name)
+			}
+			target, ok := known[name]
+			if !ok {
+				return nil, false, fmt.Errorf("%w: unknown flag --%s", errUsage, name)
+			}
+			*target = true
+		case strings.HasPrefix(arg, "-"):
+			return nil, false, fmt.Errorf("%w: unknown flag %s", errUsage, arg)
+		default:
+			positional = append(positional, arg)
+		}
+	}
+	return positional, help, nil
+}
+
+func backupRoots(cfg config) []backup.Root {
+	repoRoot := cfg.repoRoot
+	if repoRoot == "" {
+		repoRoot = defaultRepoRoot
+	}
+	loreRoot := cfg.loreDataRoot
+	if loreRoot == "" {
+		loreRoot = defaultLoreDataRoot
+	}
+	return []backup.Root{
+		{Kind: backup.RootKindRepositories, Path: repoRoot},
+		{Kind: backup.RootKindLoreData, Path: loreRoot},
+	}
+}
+
+func cmdBackup(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
+	var overwrite, dryRun bool
+	positional, help, err := parseCommandFlags(args, map[string]*bool{
+		"overwrite": &overwrite,
+		"dry-run":   &dryRun,
+	})
+	if err != nil {
+		return err
+	}
+	if help {
+		fmt.Fprintln(stdout, backupUsage)
+		return nil
+	}
+	if len(positional) != 1 {
+		return fmt.Errorf("%w: backup requires exactly one archive path", errUsage)
+	}
+	manifest, err := backup.Create(ctx, backup.CreateOptions{
+		DatabaseURL:      cfg.databaseURL,
+		Roots:            backupRoots(cfg),
+		OutputPath:       positional[0],
+		SourceLabVersion: version,
+		LoreVersion:      appconfig.LoreVersion(),
+		Overwrite:        overwrite,
+		DryRun:           dryRun,
+	})
+	if err != nil {
+		return err
+	}
+	if dryRun {
+		fmt.Fprintf(stdout, "backup plan for %s\n", positional[0])
+		printBackupPlan(stdout, manifest)
+		fmt.Fprintln(stdout, "dry run: no archive written")
+		return nil
+	}
+	fmt.Fprintf(stdout, "wrote %s\n", positional[0])
+	printBackupPlan(stdout, manifest)
+	fmt.Fprintf(stdout, "checksums recorded for %d entries\n", len(manifest.Entries))
+	return nil
+}
+
+func cmdVerify(ctx context.Context, args []string, stdout io.Writer) error {
+	positional, help, err := parseCommandFlags(args, map[string]*bool{})
+	if err != nil {
+		return err
+	}
+	if help {
+		fmt.Fprintln(stdout, backupUsage)
+		return nil
+	}
+	if len(positional) != 1 {
+		return fmt.Errorf("%w: verify requires exactly one archive path", errUsage)
+	}
+	manifest, err := backup.Verify(ctx, positional[0])
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "verified %s\n", positional[0])
+	printBackupPlan(stdout, manifest)
+	fmt.Fprintf(stdout, "checksums match for %d entries\n", len(manifest.Entries))
+	return nil
+}
+
+func cmdRestore(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
+	var confirm, overwrite, dryRun bool
+	positional, help, err := parseCommandFlags(args, map[string]*bool{
+		"confirm":   &confirm,
+		"overwrite": &overwrite,
+		"dry-run":   &dryRun,
+	})
+	if err != nil {
+		return err
+	}
+	if help {
+		fmt.Fprintln(stdout, backupUsage)
+		return nil
+	}
+	if len(positional) != 1 {
+		return fmt.Errorf("%w: restore requires exactly one archive path", errUsage)
+	}
+	if !confirm && !dryRun {
+		return fmt.Errorf("%w: restore is destructive; pass --confirm to proceed", errUsage)
+	}
+	manifest, err := backup.Restore(ctx, backup.RestoreOptions{
+		ArchivePath: positional[0],
+		DatabaseURL: cfg.databaseURL,
+		Roots:       backupRoots(cfg),
+		Confirm:     confirm,
+		Overwrite:   overwrite,
+		DryRun:      dryRun,
+	})
+	if err != nil {
+		return err
+	}
+	if dryRun {
+		fmt.Fprintf(stdout, "restore plan for %s\n", positional[0])
+		printBackupPlan(stdout, manifest)
+		fmt.Fprintln(stdout, "dry run: archive verified, nothing restored")
+		return nil
+	}
+	fmt.Fprintf(stdout, "restored %s\n", positional[0])
+	printBackupPlan(stdout, manifest)
+	for _, note := range manifest.Notes {
+		fmt.Fprintf(stdout, "note: %s\n", note)
+	}
+	return nil
+}
+
+func printBackupPlan(w io.Writer, manifest *backup.Manifest) {
+	fmt.Fprintf(w, "format_version: %d\n", manifest.FormatVersion)
+	fmt.Fprintf(w, "created_at: %s\n", manifest.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"))
+	fmt.Fprintf(w, "sourcelab_version: %s\n", manifest.SourceLabVersion)
+	fmt.Fprintf(w, "lore_version: %s\n", manifest.LoreVersion)
+	fmt.Fprintf(w, "database: %s (%s)\n", manifest.Database.Backend, manifest.Database.Method)
+	for _, root := range manifest.Roots {
+		if len(manifest.Entries) == 0 {
+			fmt.Fprintf(w, "root: %s (not scanned in dry run)\n", root.Kind)
+			continue
+		}
+		fmt.Fprintf(w, "root: %s (%d files, %d bytes)\n", root.Kind, root.Files, root.Bytes)
+	}
+}

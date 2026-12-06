@@ -1,68 +1,81 @@
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-type Repository = {
-  id: string;
-  slug: string;
-  owner: string;
-  visibility: string;
-  provisioning_state: string;
-  lore_remote_name: string;
-  lore_remote_url: string | null;
-  created_at: string;
-};
+const repositoryId = '550e8400-e29b-41d4-a716-446655440001';
+const issueId = '550e8400-e29b-41d4-a716-446655440000';
+const commentId = '550e8400-e29b-41d4-a716-446655440010';
 
-type Issue = {
-  id: string;
-  repository_id: string;
-  title: string;
-  body: string;
-  state: string;
-  author_id: string;
-  created_at: string;
-  updated_at: string;
-};
-
-const repository = (provisioningState = 'active'): Repository => ({
-  id: '00000000-0000-4000-8000-000000000001',
-  slug: 'demo-repository',
+const repository = {
+  id: repositoryId,
+  project_id: '550e8400-e29b-41d4-a716-446655440002',
   owner: 'alice',
+  slug: 'demo-repository',
+  description: 'A demo repository',
   visibility: 'public',
-  provisioning_state: provisioningState,
+  archived: false,
+  issues_enabled: true,
+  pulls_enabled: true,
+  provisioning_state: 'active',
   lore_remote_name: 'demo-repository',
   lore_remote_url: null,
   created_at: '2026-01-01T00:00:00Z',
-});
+};
 
-const issue = (id: string, title: string, state: string): Issue => ({
-  id,
-  repository_id: '00000000-0000-4000-8000-000000000001',
-  title,
-  body: `${title} body`,
-  state,
-  author_id: '00000000-0000-4000-8000-000000000002',
-  created_at: '2026-07-20T12:00:00Z',
-  updated_at: '2026-07-20T12:00:00Z',
-});
+const openIssue = {
+  id: issueId,
+  repository_id: repositoryId,
+  title: 'Test issue',
+  body: 'The **issue** body',
+  state: 'open',
+  author_id: '550e8400-e29b-41d4-a716-446655440003',
+  created_at: '2026-07-27T10:00:00Z',
+  updated_at: '2026-07-27T12:00:00Z',
+};
 
-const fetchRepositoryMock = vi.fn();
-const fetchRepositoryIssuesMock = vi.fn();
-const goto = vi.fn();
+const closedIssue = { ...openIssue, state: 'closed' };
+
+const comment = {
+  id: commentId,
+  issue_id: issueId,
+  body: 'A comment body',
+  created_at: '2026-07-27T11:00:00Z',
+};
+
+const page = (items: Array<typeof openIssue>) => ({
+  items,
+  total: items.length,
+  page: 1,
+  per_page: 20,
+  total_pages: 1,
+});
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-  vi.doUnmock('$app/navigation');
-  vi.doUnmock('$app/state');
-  vi.doUnmock('$lib/api/repos');
-  vi.doUnmock('$lib/api/issues');
-  vi.doUnmock('$lib/auth.svelte');
 });
 
-const loadPage = async () => {
-  vi.doMock('$app/navigation', () => ({ goto }));
+const gotoMock = vi.fn();
+const fetchRepositoryMock = vi.fn();
+const listIssuesMock = vi.fn();
+const getIssueMock = vi.fn();
+const listCommentsMock = vi.fn();
+const createIssueMock = vi.fn();
+const createCommentMock = vi.fn();
+const closeIssueMock = vi.fn();
+const updateIssueMock = vi.fn();
+let mocksInstalled = false;
+
+const installMocks = (): void => {
+  if (mocksInstalled) return;
+  vi.doMock('$app/navigation', () => ({ goto: gotoMock }));
   vi.doMock('$app/state', () => ({
-    page: { params: { username: 'alice', reponame: 'demo-repository' } },
+    page: {
+      params: {
+        username: 'alice',
+        reponame: 'demo-repository',
+        issue_id: issueId,
+      },
+    },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
     authState: { status: 'authenticated', isAuthenticated: true },
@@ -72,82 +85,164 @@ const loadPage = async () => {
     fetchRepositoryByOwnerAndSlug: fetchRepositoryMock,
   }));
   vi.doMock('$lib/api/issues', () => ({
-    fetchRepositoryIssues: fetchRepositoryIssuesMock,
+    listRepositoryIssues: listIssuesMock,
+    getRepositoryIssue: getIssueMock,
+    listIssueComments: listCommentsMock,
+    createRepositoryIssue: createIssueMock,
+    createIssueComment: createCommentMock,
+    closeRepositoryIssue: closeIssueMock,
+    updateRepositoryIssue: updateIssueMock,
   }));
+  mocksInstalled = true;
+};
 
+const renderListPage = async (overrides: Partial<typeof repository> = {}) => {
+  installMocks();
+  fetchRepositoryMock.mockResolvedValue({ ...repository, ...overrides });
+  listIssuesMock.mockResolvedValue(page([openIssue]));
   const { default: IssuesPage } = await import(
     '../src/routes/[username]/[reponame]/issues/+page.svelte'
   );
   return render(IssuesPage);
 };
 
-describe('repository issues page', () => {
-  it('renders repository issues and filters them by state', async () => {
-    fetchRepositoryMock.mockResolvedValue(repository());
-    fetchRepositoryIssuesMock.mockResolvedValue({
-      items: [
-        issue('1', 'Open issue', 'open'),
-        issue('2', 'Closed issue', 'closed'),
-      ],
-      total: 2,
-      page: 1,
-      per_page: 30,
-      total_pages: 1,
+const pageComments = (items: Array<typeof comment>) => ({
+  items,
+  total: items.length,
+  page: 1,
+  per_page: 100,
+  total_pages: 1,
+});
+
+const renderDetailPage = async (issue = openIssue) => {
+  installMocks();
+  fetchRepositoryMock.mockResolvedValue(repository);
+  getIssueMock.mockResolvedValue(issue);
+  listCommentsMock.mockResolvedValue(pageComments([comment]));
+  const { default: IssuePage } = await import(
+    '../src/routes/[username]/[reponame]/issues/[issue_id]/+page.svelte'
+  );
+  return render(IssuePage);
+};
+
+describe('issues list page', () => {
+  it('loads repository issues using the resolved repository id', async () => {
+    const view = await renderListPage();
+
+    expect(await view.findByRole('link', { name: 'Test issue' })).toBeTruthy();
+    expect(fetchRepositoryMock).toHaveBeenCalledWith(
+      'alice',
+      'demo-repository',
+    );
+    expect(listIssuesMock).toHaveBeenCalledWith(repositoryId, {
+      state: 'open',
     });
-
-    const view = await loadPage();
-
-    expect(await view.findByRole('heading', { name: 'Open issue' })).toBeTruthy();
-    expect(view.getByRole('heading', { name: 'Closed issue' })).toBeTruthy();
-    expect(
-      view.container
-        .querySelector('.issues-summary')
-        ?.textContent?.replace(/\s+/g, ' ')
-        .trim(),
-    ).toBe('1 open · 2 total');
-    expect(
-      view.getByRole('link', { name: 'alice' }).getAttribute('href'),
-    ).toBe('/explore?owner=alice');
-
-    const filter = view.getByLabelText('Filter by state');
-    await fireEvent.change(filter, { target: { value: 'open' } });
-    await waitFor(() =>
-      expect(view.queryByRole('heading', { name: 'Closed issue' })).toBeNull(),
-    );
-    expect(view.getByRole('heading', { name: 'Open issue' })).toBeTruthy();
-
-    await fireEvent.change(filter, { target: { value: 'closed' } });
-    await waitFor(() =>
-      expect(view.queryByRole('heading', { name: 'Open issue' })).toBeNull(),
-    );
-    expect(view.getByRole('heading', { name: 'Closed issue' })).toBeTruthy();
   });
 
-  it('shows an empty state when a repository has no issues', async () => {
-    fetchRepositoryMock.mockResolvedValue(repository());
-    fetchRepositoryIssuesMock.mockResolvedValue({
-      items: [],
-      total: 0,
-      page: 1,
-      per_page: 30,
-      total_pages: 0,
-    });
+  it('reloads issues when the state filter changes', async () => {
+    const view = await renderListPage();
+    await view.findByRole('link', { name: 'Test issue' });
+    listIssuesMock.mockResolvedValue(page([closedIssue]));
 
-    const view = await loadPage();
+    await fireEvent.click(view.getByRole('button', { name: 'Closed' }));
+
+    await vi.waitFor(() =>
+      expect(listIssuesMock).toHaveBeenLastCalledWith(repositoryId, {
+        state: 'closed',
+      }),
+    );
+  });
+
+  it('creates an issue from the compose form', async () => {
+    const view = await renderListPage();
+    await view.findByRole('link', { name: 'Test issue' });
+    createIssueMock.mockResolvedValue(openIssue);
+
+    await fireEvent.input(view.getByLabelText('Title'), {
+      target: { value: 'New bug' },
+    });
+    await fireEvent.input(view.getByLabelText('Description'), {
+      target: { value: 'Something broke' },
+    });
+    await fireEvent.click(view.getByRole('button', { name: 'Create issue' }));
+
+    await vi.waitFor(() =>
+      expect(createIssueMock).toHaveBeenCalledWith(repositoryId, {
+        title: 'New bug',
+        body: 'Something broke',
+      }),
+    );
+  });
+
+  it('shows a notice instead of the form when issues are disabled', async () => {
+    const view = await renderListPage({ issues_enabled: false });
+
+    expect(await view.findByText('Issues are disabled')).toBeTruthy();
+    expect(view.queryByRole('button', { name: 'Create issue' })).toBeNull();
+    expect(listIssuesMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('issue detail page', () => {
+  it('renders the issue body and comments', async () => {
+    const view = await renderDetailPage();
 
     expect(
-      await view.findByText('No issues have been opened in this repository.'),
+      await view.findByRole('heading', { name: 'Test issue' }),
     ).toBeTruthy();
+    expect(view.getByText('A comment body')).toBeTruthy();
+    expect(getIssueMock).toHaveBeenCalledWith(repositoryId, issueId);
+    expect(listCommentsMock).toHaveBeenCalledWith(issueId, { perPage: 100 });
   });
 
-  it('shows an error when issues cannot be loaded', async () => {
-    fetchRepositoryMock.mockResolvedValue(repository());
-    fetchRepositoryIssuesMock.mockRejectedValue(new Error('Issue API offline'));
+  it('adds a comment and appends it to the thread', async () => {
+    const view = await renderDetailPage();
+    await view.findByRole('heading', { name: 'Test issue' });
+    const newComment = {
+      ...comment,
+      id: '550e8400-e29b-41d4-a716-446655440011',
+      body: 'New comment',
+    };
+    createCommentMock.mockResolvedValue(newComment);
 
-    const view = await loadPage();
+    await fireEvent.input(view.getByLabelText('Add a comment'), {
+      target: { value: 'New comment' },
+    });
+    await fireEvent.click(view.getByRole('button', { name: 'Comment' }));
 
-    expect((await view.findByRole('alert')).textContent).toContain(
-      'Issue API offline',
+    await vi.waitFor(() =>
+      expect(createCommentMock).toHaveBeenCalledWith(issueId, {
+        body: 'New comment',
+      }),
+    );
+    expect(await view.findByText('New comment')).toBeTruthy();
+  });
+
+  it('closes an open issue', async () => {
+    const view = await renderDetailPage();
+    await view.findByRole('heading', { name: 'Test issue' });
+    closeIssueMock.mockResolvedValue(closedIssue);
+
+    await fireEvent.click(view.getByRole('button', { name: 'Close issue' }));
+
+    await vi.waitFor(() =>
+      expect(closeIssueMock).toHaveBeenCalledWith(repositoryId, issueId),
+    );
+  });
+
+  it('reopens a closed issue through the update endpoint', async () => {
+    const view = await renderDetailPage(closedIssue);
+    await view.findByRole('heading', { name: 'Test issue' });
+    updateIssueMock.mockResolvedValue(openIssue);
+
+    await fireEvent.click(view.getByRole('button', { name: 'Reopen issue' }));
+
+    await vi.waitFor(() =>
+      expect(updateIssueMock).toHaveBeenCalledWith(repositoryId, issueId, {
+        title: 'Test issue',
+        body: 'The **issue** body',
+        state: 'open',
+      }),
     );
   });
 });

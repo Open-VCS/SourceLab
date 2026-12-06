@@ -29,7 +29,14 @@ type userModel struct {
 	Username     string `gorm:"column:username;type:varchar(255);not null;uniqueIndex:idx_users_username"`
 	Email        string `gorm:"column:email;type:varchar(255);not null;uniqueIndex:idx_users_email"`
 	PasswordHash string `gorm:"column:password_hash;type:varchar(255);not null;default:''"`
-	CreatedAt    string `gorm:"column:created_at;type:varchar(64);not null"`
+	// IsAdmin marks an instance administrator. AutoMigrate adds the column
+	// with a false default, so existing accounts stay regular until the
+	// one-time bootstrap promotes the earliest user (see internal/instance).
+	IsAdmin bool `gorm:"column:is_admin;type:boolean;not null;default:false"`
+	// Suspended blocks interactive sign-in and invalidates sessions. The
+	// column is added with a false default for existing rows.
+	Suspended bool   `gorm:"column:suspended;type:boolean;not null;default:false"`
+	CreatedAt string `gorm:"column:created_at;type:varchar(64);not null"`
 }
 
 func (userModel) TableName() string { return "users" }
@@ -117,6 +124,48 @@ type issueCommentModel struct {
 
 func (issueCommentModel) TableName() string { return "issue_comments" }
 
+type labelModel struct {
+	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;uniqueIndex:idx_labels_repository_name,priority:1"`
+	Name         string `gorm:"column:name;type:varchar(64);not null;uniqueIndex:idx_labels_repository_name,priority:2"`
+	Color        string `gorm:"column:color;type:varchar(7);not null"`
+	Description  string `gorm:"column:description;type:varchar(255);not null;default:''"`
+	CreatedAt    string `gorm:"column:created_at;type:varchar(64);not null"`
+}
+
+func (labelModel) TableName() string { return "labels" }
+
+type milestoneModel struct {
+	ID           string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_milestones_repository_state,priority:1"`
+	Title        string  `gorm:"column:title;type:varchar(255);not null"`
+	Description  string  `gorm:"column:description;type:text;not null"`
+	DueDate      *string `gorm:"column:due_date;type:varchar(64)"`
+	State        string  `gorm:"column:state;type:varchar(32);not null;index:idx_milestones_repository_state,priority:2"`
+	CreatedAt    string  `gorm:"column:created_at;type:varchar(64);not null"`
+	ClosedAt     *string `gorm:"column:closed_at;type:varchar(64)"`
+}
+
+func (milestoneModel) TableName() string { return "milestones" }
+
+// issueLabelModel associates an issue with a repository label. The composite
+// primary key makes duplicate assignments impossible on every backend.
+type issueLabelModel struct {
+	IssueID string `gorm:"column:issue_id;type:varchar(36);not null;primaryKey"`
+	LabelID string `gorm:"column:label_id;type:varchar(36);not null;primaryKey;index:idx_issue_labels_label_id"`
+}
+
+func (issueLabelModel) TableName() string { return "issue_labels" }
+
+// issueMilestoneModel keeps at most one milestone per issue; the issue id is
+// the primary key so replacing a milestone is a single delete/insert pair.
+type issueMilestoneModel struct {
+	IssueID     string `gorm:"column:issue_id;type:varchar(36);not null;primaryKey"`
+	MilestoneID string `gorm:"column:milestone_id;type:varchar(36);not null;index:idx_issue_milestones_milestone_id"`
+}
+
+func (issueMilestoneModel) TableName() string { return "issue_milestones" }
+
 type pullRequestModel struct {
 	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
 	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;index:idx_pull_requests_repository_state,priority:1"`
@@ -170,6 +219,10 @@ func schemaModels() []any {
 		&repositoryModel{},
 		&issueModel{},
 		&issueCommentModel{},
+		&labelModel{},
+		&milestoneModel{},
+		&issueLabelModel{},
+		&issueMilestoneModel{},
 		&pullRequestModel{},
 		&repositoryCollaboratorModel{},
 		&loreTokenModel{},

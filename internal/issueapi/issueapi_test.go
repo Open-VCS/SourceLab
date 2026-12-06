@@ -178,17 +178,13 @@ func TestRegisterRequiresAuthentication(t *testing.T) {
 		method string
 		path   string
 	}{
-		{http.MethodGet, "/api/v1/repos/" + testUUID + "/issues"},
 		{http.MethodGet, "/api/v1/user/issues"},
-		{http.MethodGet, "/api/v1/issues/" + testUUID + "/comments"},
 		{http.MethodGet, "/api/v1/user/pulls"},
 		{http.MethodPost, "/api/v1/repos/" + testUUID + "/issues"},
-		{http.MethodGet, "/api/v1/repos/" + testUUID + "/issues/" + testUUID},
 		{http.MethodPatch, "/api/v1/repos/" + testUUID + "/issues/" + testUUID},
 		{http.MethodPost, "/api/v1/repos/" + testUUID + "/issues/" + testUUID + "/close"},
 		{http.MethodDelete, "/api/v1/repos/" + testUUID + "/issues/" + testUUID},
 		{http.MethodPost, "/api/v1/issues/" + testUUID + "/comments"},
-		{http.MethodGet, "/api/v1/comments/" + testUUID},
 		{http.MethodPatch, "/api/v1/comments/" + testUUID},
 		{http.MethodDelete, "/api/v1/comments/" + testUUID},
 	}
@@ -202,6 +198,46 @@ func TestRegisterRequiresAuthentication(t *testing.T) {
 				t.Fatalf("unexpected error body: %s", rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestAnonymousReadsReachStoreWithEmptyCaller(t *testing.T) {
+	var gotRepositoryCaller, gotIssueCaller, gotCommentCaller string
+	fake := &fakeStore{
+		authorizeRepositoryFn: func(_ context.Context, _, userID string) error {
+			gotRepositoryCaller = userID
+			return nil
+		},
+		authorizeIssueFn: func(_ context.Context, _, userID string) error {
+			gotIssueCaller = userID
+			return nil
+		},
+	}
+	mux := http.NewServeMux()
+	register(mux, fake, staticUser(""))
+
+	for _, target := range []string{
+		"/api/v1/repos/" + testUUID + "/issues",
+		"/api/v1/issues/" + testUUID + "/comments",
+		"/api/v1/repos/" + testUUID + "/issues/" + testUUID,
+	} {
+		rec := request(t, mux, target)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, want 200: %s", target, rec.Code, rec.Body.String())
+		}
+	}
+
+	fake.getCommentFn = func(_ context.Context, _, userID string) (commentDTO, error) {
+		gotCommentCaller = userID
+		return commentDTO{ID: testUUID, IssueID: testUUID, Body: "body", CreatedAt: "2026-07-27T10:00:00Z"}, nil
+	}
+	if rec := request(t, mux, "/api/v1/comments/"+testUUID); rec.Code != http.StatusOK {
+		t.Fatalf("get comment status = %d, want 200", rec.Code)
+	}
+
+	if gotRepositoryCaller != "" || gotIssueCaller != "" || gotCommentCaller != "" {
+		t.Fatalf("anonymous callers reached store with users %q, %q, %q",
+			gotRepositoryCaller, gotIssueCaller, gotCommentCaller)
 	}
 }
 
@@ -810,12 +846,17 @@ func TestRoleAllows(t *testing.T) {
 		{"guest", permAdministerRepository, false},
 		{"reporter", permCreateIssue, true},
 		{"reporter", permCommentOnIssue, true},
+		{"reporter", permWriteRepository, false},
 		{"reporter", permAdministerRepository, false},
 		{"developer", permCreateIssue, true},
+		{"developer", permWriteRepository, true},
 		{"developer", permAdministerRepository, false},
+		{"maintainer", permWriteRepository, true},
 		{"maintainer", permAdministerRepository, true},
 		{"owner", permAdministerRepository, true},
+		{"owner", permWriteRepository, true},
 		{"owner", permViewRepository, true},
+		{"guest", permWriteRepository, false},
 		{"unknown", permViewRepository, false},
 	}
 	for _, test := range tests {

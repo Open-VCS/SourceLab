@@ -3,8 +3,10 @@
 //
 // The HTTP contract mirrors the existing SvelteKit API clients: repository
 // issue and comment listings are paginated, while the per-user issue and pull
-// request listings return plain arrays. Authorization is preserved by checking
-// organisation membership before any repository or issue content is returned.
+// request listings return plain arrays. Reads resolve owner, collaborator, and
+// organisation grants (in that order); public repositories may be read
+// anonymously, while writes always require an authenticated caller with a
+// suitable grant.
 package issueapi
 
 import (
@@ -27,7 +29,8 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 }
 
 func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, error)) {
-	h := &handler{store: st, userID: userID}
+	labels, _ := st.(labelStore)
+	h := &handler{store: st, labels: labels, userID: userID}
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues", h.listRepositoryIssues)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/issues", h.createIssue)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues/{issue_id}", h.getIssue)
@@ -41,10 +44,22 @@ func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, 
 	mux.HandleFunc("PATCH /api/v1/comments/{comment_id}", h.updateComment)
 	mux.HandleFunc("DELETE /api/v1/comments/{comment_id}", h.deleteComment)
 	mux.HandleFunc("GET /api/v1/user/pulls", h.listUserPullRequests)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/labels", h.listLabels)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/labels", h.createLabel)
+	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/labels/{label_id}", h.updateLabel)
+	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/labels/{label_id}", h.deleteLabel)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/milestones", h.listMilestones)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/milestones", h.createMilestone)
+	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/milestones/{milestone_id}", h.updateMilestone)
+	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/milestones/{milestone_id}", h.deleteMilestone)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues/{issue_id}/labels", h.listIssueLabels)
+	mux.HandleFunc("PUT /api/v1/repos/{repo_id}/issues/{issue_id}/labels", h.replaceIssueLabels)
+	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/issues/{issue_id}/milestone", h.setIssueMilestone)
 }
 
 type handler struct {
 	store  store
+	labels labelStore
 	userID func(*http.Request) (string, error)
 }
 
@@ -57,12 +72,18 @@ func (h *handler) authenticate(w http.ResponseWriter, r *http.Request) (string, 
 	return caller, true
 }
 
-func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
-	caller, ok := h.authenticate(w, r)
-	if !ok {
-		return
+// optionalCaller resolves the caller for read endpoints. A missing or invalid
+// session becomes an anonymous request; the store then decides whether the
+// repository is public. Unsafe methods still use authenticate.
+func (h *handler) optionalCaller(r *http.Request) string {
+	caller, err := h.userID(r)
+	if err != nil {
+		return ""
 	}
+	return caller
+}
 
+func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
 	repoID := r.PathValue("repo_id")
 	if !validUUID(repoID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid repository ID")
@@ -76,6 +97,7 @@ func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	caller := h.optionalCaller(r)
 	if err := h.store.authorizeRepository(ctx, repoID, caller); err != nil {
 		writeStoreError(w, err)
 		return
@@ -108,11 +130,6 @@ func (h *handler) listUserIssues(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listIssueComments(w http.ResponseWriter, r *http.Request) {
-	caller, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-
 	issueID := r.PathValue("issue_id")
 	if !validUUID(issueID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
@@ -126,6 +143,7 @@ func (h *handler) listIssueComments(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	caller := h.optionalCaller(r)
 	if err := h.store.authorizeIssue(ctx, issueID, caller); err != nil {
 		writeStoreError(w, err)
 		return
@@ -212,17 +230,13 @@ func (h *handler) createIssue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) getIssue(w http.ResponseWriter, r *http.Request) {
-	caller, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-
 	issueID := r.PathValue("issue_id")
 	if !validUUID(issueID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
 		return
 	}
 
+	caller := h.optionalCaller(r)
 	issue, err := h.store.getIssue(r.Context(), issueID, caller)
 	if err != nil {
 		writeStoreError(w, err)
@@ -341,17 +355,13 @@ func (h *handler) createComment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) getComment(w http.ResponseWriter, r *http.Request) {
-	caller, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
-
 	commentID := r.PathValue("comment_id")
 	if !validUUID(commentID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid comment ID")
 		return
 	}
 
+	caller := h.optionalCaller(r)
 	comment, err := h.store.getComment(r.Context(), commentID, caller)
 	if err != nil {
 		writeStoreError(w, err)
@@ -518,6 +528,8 @@ func writeStoreError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errForbidden):
 		writeError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, errIssuesDisabled):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, errConflict):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, "internal server error")
