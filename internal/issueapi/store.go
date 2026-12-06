@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	slstore "github.com/Open-VCS/SourceLab/internal/store"
@@ -37,13 +38,13 @@ type store interface {
 	// Listings.
 	authorizeRepository(ctx context.Context, repositoryID, userID string) error
 	authorizeIssue(ctx context.Context, issueID, userID string) error
-	listRepositoryIssues(ctx context.Context, repositoryID, state string, limit, offset int) ([]issueDTO, int, error)
+	listRepositoryIssues(ctx context.Context, repositoryID string, filter issueFilter, limit, offset int) ([]issueDTO, int, error)
 	listUserIssues(ctx context.Context, userID string) ([]issueDTO, error)
 	listIssueComments(ctx context.Context, issueID string, limit, offset int) ([]commentDTO, int, error)
 	listUserPullRequests(ctx context.Context, userID string) ([]pullRequestDTO, error)
 
 	// Issue point lookups and mutations.
-	createIssue(ctx context.Context, repositoryID, authorID, title, body string) (issueDTO, error)
+	createIssue(ctx context.Context, repositoryID, authorID, title, body string, options issueCreateOptions) (issueDTO, error)
 	getIssue(ctx context.Context, issueID, userID string) (issueDTO, error)
 	updateIssue(ctx context.Context, issueID, userID, title, body, state string) (issueDTO, error)
 	closeIssue(ctx context.Context, issueID, userID string) (issueDTO, error)
@@ -59,15 +60,40 @@ type store interface {
 // issueDTO matches the frontend issue schema. The issues table has no
 // updated_at column, so updated_at mirrors created_at.
 type issueDTO struct {
-	ID           string  `json:"id"`
-	RepositoryID string  `json:"repository_id"`
-	Title        string  `json:"title"`
-	Body         string  `json:"body"`
-	State        string  `json:"state"`
-	AuthorID     string  `json:"author_id"`
-	CreatedAt    string  `json:"created_at"`
-	UpdatedAt    string  `json:"updated_at"`
-	ClosedAt     *string `json:"closed_at,omitempty"`
+	ID             string               `json:"id"`
+	RepositoryID   string               `json:"repository_id"`
+	Title          string               `json:"title"`
+	Body           string               `json:"body"`
+	State          string               `json:"state"`
+	AuthorID       string               `json:"author_id"`
+	AuthorUsername string               `json:"author_username"`
+	CreatedAt      string               `json:"created_at"`
+	UpdatedAt      string               `json:"updated_at"`
+	ClosedAt       *string              `json:"closed_at,omitempty"`
+	Labels         []labelSummaryDTO    `json:"labels"`
+	Milestone      *milestoneSummaryDTO `json:"milestone"`
+	Assignees      []assigneeSummaryDTO `json:"assignees"`
+	CommentsCount  int                  `json:"comments_count"`
+}
+
+// issueFilter carries the optional repository issue list filters. The zero
+// value preserves the historical behaviour: every state, newest first.
+type issueFilter struct {
+	State     string
+	Query     string
+	LabelIDs  []string
+	Milestone *string
+	Assignee  *string
+	Sort      string
+	Order     string
+}
+
+// issueCreateOptions carries the optional relations applied with a new issue.
+// The zero value keeps the title/body-only behaviour unchanged.
+type issueCreateOptions struct {
+	LabelIDs    []string
+	MilestoneID *string
+	AssigneeIDs []string
 }
 
 // commentDTO matches the existing comment response body.
@@ -307,11 +333,32 @@ func (s *sqlStore) authorizeIssue(ctx context.Context, issueID, userID string) e
 	return s.authorizeIssuePermission(ctx, issueID, userID, permViewRepository)
 }
 
-func (s *sqlStore) listRepositoryIssues(ctx context.Context, repositoryID, state string, limit, offset int) ([]issueDTO, int, error) {
+func (s *sqlStore) listRepositoryIssues(ctx context.Context, repositoryID string, filter issueFilter, limit, offset int) ([]issueDTO, int, error) {
 	base := func() *gorm.DB {
-		q := s.orm.WithContext(ctx).Model(&issueRow{}).Where("repository_id = ?", repositoryID)
-		if state == "open" || state == "closed" {
-			q = q.Where("state = ?", state)
+		q := s.orm.WithContext(ctx).Model(&issueRow{}).Where("issues.repository_id = ?", repositoryID)
+		if filter.State == "open" || filter.State == "closed" {
+			q = q.Where("issues.state = ?", filter.State)
+		}
+		if filter.Query != "" {
+			pattern := "%" + escapeLikePattern(strings.ToLower(filter.Query)) + "%"
+			q = q.Where(`(LOWER(issues.title) LIKE ? ESCAPE '!' OR LOWER(issues.body) LIKE ? ESCAPE '!')`, pattern, pattern)
+		}
+		for _, labelID := range filter.LabelIDs {
+			q = q.Where("EXISTS (SELECT 1 FROM issue_labels il WHERE il.issue_id = issues.id AND il.label_id = ?)", labelID)
+		}
+		if filter.Milestone != nil {
+			if *filter.Milestone == "" {
+				q = q.Where("NOT EXISTS (SELECT 1 FROM issue_milestones im WHERE im.issue_id = issues.id)")
+			} else {
+				q = q.Where("EXISTS (SELECT 1 FROM issue_milestones im WHERE im.issue_id = issues.id AND im.milestone_id = ?)", *filter.Milestone)
+			}
+		}
+		if filter.Assignee != nil {
+			if *filter.Assignee == "" {
+				q = q.Where("NOT EXISTS (SELECT 1 FROM issue_assignees ia WHERE ia.issue_id = issues.id)")
+			} else {
+				q = q.Where("EXISTS (SELECT 1 FROM issue_assignees ia WHERE ia.issue_id = issues.id AND ia.user_id = ?)", *filter.Assignee)
+			}
 		}
 		return q
 	}
@@ -322,10 +369,14 @@ func (s *sqlStore) listRepositoryIssues(ctx context.Context, repositoryID, state
 	}
 
 	var rows []issueRow
-	if err := base().Order("created_at DESC").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+	if err := base().Order(issueOrderClause(filter)).Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
 	items, err := issueDTOsFromRows(rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	items, err = s.hydrateIssues(ctx, items)
 	return items, int(total), err
 }
 
@@ -343,7 +394,11 @@ func (s *sqlStore) listUserIssues(ctx context.Context, userID string) ([]issueDT
 	if err != nil {
 		return nil, err
 	}
-	return issueDTOsFromRows(rows)
+	items, err := issueDTOsFromRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	return s.hydrateIssues(ctx, items)
 }
 
 func (s *sqlStore) listIssueComments(ctx context.Context, issueID string, limit, offset int) ([]commentDTO, int, error) {
@@ -381,7 +436,7 @@ func (s *sqlStore) listUserPullRequests(ctx context.Context, userID string) ([]p
 	return pullRequestDTOsFromRows(rows)
 }
 
-func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, title, body string) (issueDTO, error) {
+func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, title, body string, options issueCreateOptions) (issueDTO, error) {
 	if err := s.authorizeRepositoryPermission(ctx, repositoryID, authorID, permCreateIssue); err != nil {
 		return issueDTO{}, err
 	}
@@ -391,6 +446,11 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 	}
 	if !enabled {
 		return issueDTO{}, fmt.Errorf("%w: repository %s", errIssuesDisabled, repositoryID)
+	}
+	// Validate every optional relation before writing so a bad ID never leaves
+	// a partially-created issue behind.
+	if err := s.validateIssueRelations(ctx, repositoryID, options); err != nil {
+		return issueDTO{}, err
 	}
 
 	id, err := newUUID()
@@ -406,7 +466,28 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 		State:        "open",
 		CreatedAt:    storedTime(time.Now().UTC()),
 	}
-	if err := s.orm.WithContext(ctx).Create(&row).Error; err != nil {
+	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		for _, labelID := range options.LabelIDs {
+			if err := tx.Create(&issueLabelRow{IssueID: id, LabelID: labelID}).Error; err != nil {
+				return err
+			}
+		}
+		if options.MilestoneID != nil {
+			if err := tx.Create(&issueMilestoneRow{IssueID: id, MilestoneID: *options.MilestoneID}).Error; err != nil {
+				return err
+			}
+		}
+		for _, assigneeID := range options.AssigneeIDs {
+			if err := tx.Create(&issueAssigneeRow{IssueID: id, UserID: assigneeID}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return issueDTO{}, err
 	}
 	return s.queryOneIssue(ctx, id)
@@ -588,7 +669,15 @@ func (s *sqlStore) queryOneIssue(ctx context.Context, issueID string) (issueDTO,
 	if len(rows) == 0 {
 		return issueDTO{}, fmt.Errorf("%w: issue %s", errNotFound, issueID)
 	}
-	return issueDTOFromRow(rows[0])
+	item, err := issueDTOFromRow(rows[0])
+	if err != nil {
+		return issueDTO{}, err
+	}
+	items, err := s.hydrateIssues(ctx, []issueDTO{item})
+	if err != nil {
+		return issueDTO{}, err
+	}
+	return items[0], nil
 }
 
 func (s *sqlStore) queryOneComment(ctx context.Context, commentID string) (commentDTO, error) {

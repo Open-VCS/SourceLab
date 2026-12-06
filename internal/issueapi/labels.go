@@ -29,6 +29,13 @@ type labelDTO struct {
 	CreatedAt    string `json:"created_at"`
 }
 
+// labelSummaryDTO is the compact label embedded in an issue response.
+type labelSummaryDTO struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
 // milestoneDTO is the HTTP representation of a repository milestone.
 type milestoneDTO struct {
 	ID           string  `json:"id"`
@@ -39,6 +46,13 @@ type milestoneDTO struct {
 	State        string  `json:"state"`
 	CreatedAt    string  `json:"created_at"`
 	ClosedAt     *string `json:"closed_at"`
+}
+
+// milestoneSummaryDTO is the compact milestone embedded in an issue response.
+type milestoneSummaryDTO struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	State string `json:"state"`
 }
 
 type labelRow struct {
@@ -177,10 +191,7 @@ func normalizeColor(color string) string {
 // Handlers.
 
 func (h *handler) listLabels(w http.ResponseWriter, r *http.Request) {
-	caller, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
+	caller := h.optionalCaller(r)
 	repoID := r.PathValue("repo_id")
 	if !validUUID(repoID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid repository ID")
@@ -304,10 +315,7 @@ func (h *handler) deleteLabel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listMilestones(w http.ResponseWriter, r *http.Request) {
-	caller, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
+	caller := h.optionalCaller(r)
 	repoID := r.PathValue("repo_id")
 	if !validUUID(repoID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid repository ID")
@@ -453,10 +461,7 @@ func (h *handler) deleteMilestone(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listIssueLabels(w http.ResponseWriter, r *http.Request) {
-	caller, ok := h.authenticate(w, r)
-	if !ok {
-		return
-	}
+	caller := h.optionalCaller(r)
 	repoID := r.PathValue("repo_id")
 	issueID := r.PathValue("issue_id")
 	if !validUUID(repoID) || !validUUID(issueID) {
