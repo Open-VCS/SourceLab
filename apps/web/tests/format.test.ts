@@ -35,8 +35,13 @@ const issue = (state: IssueState): Issue => ({
   body: '',
   state,
   author_id: '44444444-4444-4444-8444-444444444444',
+  author_username: 'alice',
   created_at: '2026-07-24T12:00:00Z',
   updated_at: '2026-07-24T12:00:00Z',
+  labels: [],
+  milestone: null,
+  assignees: [],
+  comments_count: 0,
 });
 
 const pullRequest = (state: string): PullRequest => ({
