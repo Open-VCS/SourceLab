@@ -252,6 +252,7 @@ func TestDiagnosticsRequiresAuthentication(t *testing.T) {
 	if err := store.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
+	setRequireAuthentication(t, db, true)
 	h := application(lore.CLI{}, db, "", t.TempDir())
 
 	rec := httptest.NewRecorder()
@@ -441,6 +442,7 @@ func TestReadyAndDiagnosticsShapeWithOfficialLore(t *testing.T) {
 	if err := store.Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
+	setRequireAuthentication(t, db, true)
 	h := application(cli, db, "", t.TempDir())
 
 	rr := httptest.NewRecorder()
