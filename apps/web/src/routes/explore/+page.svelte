@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { fetchUserRepos, type Repository } from '$lib/api/repos';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
@@ -20,7 +21,22 @@
   let loading = $state(true);
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let error = $state<string | null>(null);
-  let query = $state('');
+
+  /** Owner links on other pages land here as `/explore?owner=<owner>`. */
+  const ownerFilter = (): string =>
+    page.url.searchParams.get('owner')?.trim() ?? '';
+
+  let query = $state(ownerFilter());
+  // Plain (non-reactive) tracker so local typing is never overwritten, while a
+  // new owner link clicked on this same route still re-applies the filter.
+  let appliedOwner = ownerFilter();
+
+  $effect(() => {
+    const owner = ownerFilter();
+    if (owner === appliedOwner) return;
+    appliedOwner = owner;
+    if (owner.length > 0) query = owner;
+  });
 
   // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const filteredRepositories = $derived(

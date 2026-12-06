@@ -25,12 +25,22 @@ const secondRepository = {
   visibility: 'public',
 };
 
+const bobRepository = {
+  ...repository,
+  id: '44444444-4444-4444-8444-444444444444',
+  owner: 'bob',
+  slug: 'bob-tools',
+  description: 'Utilities for Bob',
+  visibility: 'public',
+};
+
 interface ExploreFixture {
   readonly authState: {
     readonly status: 'loading' | 'authenticated' | 'anonymous';
     readonly isAuthenticated: boolean;
   };
   readonly repos?: () => Promise<readonly (typeof repository)[]>;
+  readonly owner?: string;
 }
 
 let currentFixture: ExploreFixture = {
@@ -41,8 +51,10 @@ const goto = vi.fn(() => Promise.resolve());
 const fetchUserRepos = vi.fn(
   () => currentFixture.repos?.() ?? Promise.resolve([]),
 );
+const pageState = { url: new URL('http://localhost/explore') };
 
 vi.doMock('$app/navigation', () => ({ goto }));
+vi.doMock('$app/state', () => ({ page: pageState }));
 vi.doMock('$lib/auth.svelte', () => ({
   authState: {
     get status() {
@@ -60,6 +72,12 @@ const exploreImport = import('../src/routes/explore/+page.svelte');
 
 const importExplore = async (fixture: ExploreFixture) => {
   currentFixture = fixture;
+  pageState.url = new URL(
+    fixture.owner === undefined
+      ? '/explore'
+      : `/explore?owner=${encodeURIComponent(fixture.owner)}`,
+    'http://localhost',
+  );
   goto.mockClear();
   fetchUserRepos.mockClear();
   const { default: ExplorePage } = await exploreImport;
@@ -69,6 +87,7 @@ const importExplore = async (fixture: ExploreFixture) => {
 afterEach(() => {
   cleanup();
   vi.doUnmock('$app/navigation');
+  vi.doUnmock('$app/state');
   vi.doUnmock('$lib/auth.svelte');
   vi.doUnmock('$lib/api/repos');
 });
@@ -134,6 +153,33 @@ describe('explore page', () => {
     expect(view.getByRole('status').textContent).toContain(
       'No repositories match',
     );
+  });
+
+  it('pre-filters the list from the owner query parameter and stays editable', async () => {
+    const { ExplorePage } = await importExplore({
+      authState: { status: 'authenticated', isAuthenticated: true },
+      repos: () =>
+        Promise.resolve([repository, secondRepository, bobRepository]),
+      owner: 'bob',
+    });
+
+    const view = render(ExplorePage);
+    await view.findByRole('link', { name: 'bob-tools' });
+
+    const filter = view.getByLabelText(
+      'Filter repositories',
+    ) as HTMLInputElement;
+    expect(filter.value).toBe('bob');
+    expect(view.queryByRole('link', { name: 'source-lab' })).toBeNull();
+    expect(view.queryByRole('link', { name: 'lore-notes' })).toBeNull();
+
+    await fireEvent.input(filter, { target: { value: 'source' } });
+    expect(view.getByRole('link', { name: 'source-lab' })).toBeTruthy();
+    expect(view.queryByRole('link', { name: 'bob-tools' })).toBeNull();
+
+    await fireEvent.input(filter, { target: { value: '' } });
+    expect(view.getByRole('link', { name: 'bob-tools' })).toBeTruthy();
+    expect(view.getByRole('link', { name: 'source-lab' })).toBeTruthy();
   });
 
   it('shows an honest empty state and a create link', async () => {
