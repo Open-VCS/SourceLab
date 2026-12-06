@@ -12,7 +12,10 @@ mutations.
 - `src/routes/+page.svelte` — public landing page.
 - `src/routes/explore/+page.svelte` — repository-discovery placeholder.
 - `src/routes/sign-in/+page.svelte`, `register/+page.svelte` — auth forms.
-- `src/routes/sourcelab/sourcelab/+page.svelte` — repository destination.
+- `src/routes/[username]/[reponame]/+page.svelte` — repository code view;
+  `/sourcelab/sourcelab` resolves through this dynamic route.
+- `src/routes/[username]/[reponame]/issues/+page.svelte` — repository issue
+  list backed by the repository issues API.
 
 ## API AND AUTH BOUNDARY
 

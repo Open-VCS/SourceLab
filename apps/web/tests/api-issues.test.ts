@@ -3,6 +3,7 @@ import {
   issueResponseSchema,
   userIssuesResponseSchema,
   fetchUserIssues,
+  fetchRepositoryIssues,
 } from '../src/lib/api/issues';
 
 const validIssue: Record<string, unknown> = {
@@ -169,5 +170,61 @@ describe('fetchUserIssues', () => {
     );
 
     await expect(fetchUserIssues()).rejects.toThrow('Issue API returned 400');
+  });
+});
+
+describe('fetchRepositoryIssues', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('fetches a repository issue page and validates its shape', async () => {
+    const page = {
+      items: [validIssue],
+      total: 1,
+      page: 1,
+      per_page: 30,
+      total_pages: 1,
+    };
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(new Response(JSON.stringify(page), { status: 200 })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await fetchRepositoryIssues(
+      '550e8400-e29b-41d4-a716-446655440001',
+    );
+
+    expect(result.total).toBe(1);
+    expect(result.items[0]!.title).toBe('Test Issue');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/repos/550e8400-e29b-41d4-a716-446655440001/issues?per_page=100',
+      expect.objectContaining({ credentials: 'same-origin' }),
+    );
+  });
+
+  it('adds the state filter when one is selected', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            items: [],
+            total: 0,
+            page: 1,
+            per_page: 30,
+            total_pages: 0,
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchRepositoryIssues('repo-id', 'open');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/repos/repo-id/issues?per_page=100&state=open',
+      expect.objectContaining({ credentials: 'same-origin' }),
+    );
   });
 });

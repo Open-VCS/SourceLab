@@ -60,8 +60,9 @@ test('mobile shell makes no operational requests and closes its menu on navigati
   await page.getByRole('link', { name: 'Explore', exact: true }).click();
   await expect(page).toHaveURL(/\/explore$/);
   await expect(page).toHaveTitle(/Explore/);
-  await page.goto('/sourcelab/sourcelab');
-  await expect(page).toHaveTitle(/sourcelab\/sourcelab/);
+  await expect(page.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
+  await page.goto('/register');
+  await expect(page).toHaveTitle(/Register/);
   await expect(page.locator('main')).toHaveCount(1);
   await page.getByRole('button', { name: 'Open menu' }).click();
   await expect(page.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('href', '/');

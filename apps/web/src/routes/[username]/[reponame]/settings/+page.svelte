@@ -339,7 +339,9 @@
   <main class="settings-page">
     <header class="settings-header">
       <p class="breadcrumb">
-        <a href="/{settings.owner.username}/{settings.repository.slug}">{settings.owner.username}/{settings.repository.slug}</a>
+        <a href={`/explore?owner=${encodeURIComponent(settings.owner.username)}`}>{settings.owner.username}</a>
+        <span aria-hidden="true">/</span>
+        <a href="/{settings.owner.username}/{settings.repository.slug}">{settings.repository.slug}</a>
       </p>
       <h1><Icon name="settings" /> Repository settings</h1>
       <p class="settings-subtitle">
