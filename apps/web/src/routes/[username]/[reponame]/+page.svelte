@@ -7,13 +7,10 @@ import {
   type RepositoryPermissions,
 } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import Icon from '$lib/components/Icon.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import RepositoryBrowser from './RepositoryBrowser.svelte';
 import CodeDropdown from './CodeDropdown.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import RepositoryNav from '$lib/components/RepositoryNav.svelte';
 import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
@@ -21,11 +18,8 @@ initialiseAuth();
 
 const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let loading = $state(true);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let error = $state<string | null>(null);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let repository = $state<{
   id: string;
   slug: string;
@@ -40,28 +34,19 @@ let repository = $state<{
   lore_remote_url: string | null;
   created_at: string;
 } | null>(null);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let latestCommit = $state<HistoryEntry | null>(null);
 let historyTotal = $state(0);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let readme = $state<string | null>(null);
 let fileSelected = $state(false);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let contentWarning = $state<string | null>(null);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let permissions = $state<RepositoryPermissions | null>(null);
 
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const commitCount = $derived(historyTotal);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const issuesEnabled = $derived(
   permissions?.issues_enabled ?? repository?.issues_enabled ?? true,
 );
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const canAdmin = $derived(permissions?.can_admin === true);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const isArchived = $derived(repository?.archived === true || permissions?.archived === true);
 
 $effect(() => {

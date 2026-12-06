@@ -2,12 +2,10 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import { authenticate, authState } from '$lib/auth.svelte';
 
   let email = $state('');
   let password = $state('');
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let pending = $state(false);
 
   // Only same-origin absolute paths are accepted so the query cannot bounce
@@ -21,7 +19,6 @@
       : '/',
   );
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handleSubmit = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault();
     pending = true;

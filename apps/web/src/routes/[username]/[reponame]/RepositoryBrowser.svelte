@@ -3,7 +3,6 @@ import { onMount, tick } from 'svelte';
 import type { FileResponse, TreeEntry } from '$lib/api/lore';
 import { fetchFile, fetchTree, rawFileUrl } from '$lib/api/lore';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import Icon from '$lib/components/Icon.svelte';
 import CodeLines from '$lib/components/CodeLines.svelte';
 import { maxVisibleSourceLines, parseSourceLine, restoreSourceRange, type SourceLineRange } from '$lib/repositories/source-lines';
@@ -21,16 +20,11 @@ type Props = {
   readonly onFileSelection?: (selected: boolean) => void;
 };
 
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let { repoId, commitCount, commitsHref, latestCommit, onFileSelection }: Props = $props();
 let currentPath = $state('');
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let entries = $state<readonly TreeEntry[]>([]);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let selectedFile = $state<FileResponse | null>(null);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let status = $state<'loading' | 'ready' | 'error'>('loading');
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let error = $state<string | null>(null);
 let requestNumber = 0;
 let selectedLines = $state<SourceLineRange | null>(null);
@@ -140,14 +134,12 @@ const jumpToLine = (event: SubmitEvent): void => {
 
 const copyText = async (text: string): Promise<void> => { await navigator.clipboard.writeText(text); };
 
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const openDirectory = (path: string, event: MouseEvent): void => {
   event.preventDefault();
   setLocation(path);
   void loadTree(path);
 };
 
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const openFile = (path: string, event: MouseEvent): void => {
   event.preventDefault();
   setLocation(currentPath, path);
@@ -166,14 +158,12 @@ const restoreLocation = (): void => {
   }
 };
 
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const breadcrumbPath = (index: number): string =>
   currentPath
     .split('/')
     .slice(0, index + 1)
     .join('/');
 
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const fileName = (path: string): string => path.split('/').at(-1) ?? path;
 let showSource = $state(false);
 const isMarkdown = $derived(/\.md$/i.test(selectedFile?.path ?? ''));
@@ -240,10 +230,13 @@ onMount(() => {
           <button type="button" onclick={() => copyText(selectedFile?.content ?? '')}>Copy file</button>
           <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision)}>Raw</a>
           <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download</a>
-          {#if isMarkdown}<div class="file-content__views" role="group" aria-label="File view">
-            <button type="button" aria-pressed={!showSource} onclick={() => showSource = false}>Preview</button>
-            <button type="button" aria-pressed={showSource} onclick={() => showSource = true}>Source</button>
-          </div>{/if}
+          {#if isMarkdown}
+            <!-- biome-ignore lint/a11y/useSemanticElements: role="group" with an accessible name is valid ARIA for the view toggles; <fieldset> implies form-control grouping. -->
+            <div class="file-content__views" role="group" aria-label="File view">
+              <button type="button" aria-pressed={!showSource} onclick={() => showSource = false}>Preview</button>
+              <button type="button" aria-pressed={showSource} onclick={() => showSource = true}>Source</button>
+            </div>
+          {/if}
         </div>
         {#if selectedFile.truncated}
           <p class="file-status">This file is too large to show completely. Download the full file to view the rest.</p>

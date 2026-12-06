@@ -4,7 +4,6 @@
   import { createRepository } from '$lib/api/create-repo';
   import { fetchUserDefaultProject } from '$lib/api/projects';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from '$lib/components/Icon.svelte';
 
   export const prerender = false;
@@ -12,12 +11,9 @@
   initialiseAuth();
 
   let projectName = $state('');
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let description = $state('');
   let visibility = $state<'public' | 'private'>('private');
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let loading = $state(false);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let error = $state<string | null>(null);
   let defaultProject = $state<{ id: string; name: string } | null>(null);
 
@@ -41,7 +37,6 @@
   );
   const isValid = $derived(slug.length > 0 && slug.length <= 255);
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handleSubmit = async (): Promise<void> => {
     if (!defaultProject || !isValid) return;
     loading = true;

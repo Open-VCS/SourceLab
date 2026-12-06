@@ -6,14 +6,11 @@
   import { fetchUserPulls, type PullRequest } from '$lib/api/pulls';
   import { fetchUserRepos, type Repository } from '$lib/api/repos';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from '$lib/components/Icon.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import DashboardSidebar from '$lib/dashboard/DashboardSidebar.svelte';
   import {
     computeDashboardStats,
     findRepositoryByQuery,
-    // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
     formatRelativeTime,
     isOpenState,
     repositoryLabel,
@@ -24,9 +21,7 @@
 
   initialiseAuth();
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const username = $derived(authState.user?.username ?? 'there');
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const greeting = $derived.by(() => {
     const hour = new Date().getHours();
     if (hour < 12) return 'Good morning';
@@ -37,30 +32,19 @@
   let repos = $state<Repository[]>([]);
   let issues = $state<Issue[]>([]);
   let pullRequests = $state<PullRequest[]>([]);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let reposLoading = $state(false);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let issuesLoading = $state(false);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let pullsLoading = $state(false);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let reposError = $state<string | null>(null);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let issuesError = $state<string | null>(null);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let pullsError = $state<string | null>(null);
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let readiness = $state<ReadinessResponse | null>(null);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let readinessLoading = $state(false);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let readinessError = $state<string | null>(null);
 
   let promptQuery = $state('');
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let promptMessage = $state<string | null>(null);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let promptError = $state(false);
   let promptInput = $state<HTMLInputElement | null>(null);
 
@@ -129,26 +113,21 @@
     }
   });
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const stats = $derived(computeDashboardStats(repos, issues, pullRequests));
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const repositoryById = $derived(
     new Map(repos.map((repository) => [repository.id, repository])),
   );
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const newestRepository = $derived(
     [...repos].sort(
       (left, right) => Date.parse(right.created_at) - Date.parse(left.created_at),
     )[0] ?? null,
   );
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handlePromptInput = (): void => {
     promptMessage = null;
     promptError = false;
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handlePromptSubmit = (event: SubmitEvent): void => {
     event.preventDefault();
     if (promptQuery.trim().length === 0) {
@@ -175,7 +154,6 @@
     void goto(repositoryPath(repository));
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handleShortcut = (event: KeyboardEvent): void => {
     if (
       (event.metaKey || event.ctrlKey) &&
@@ -211,6 +189,7 @@
           Jump straight to one of your repositories, or start a new thread of source work.
         </p>
 
+        <!-- biome-ignore lint/a11y/useSemanticElements: <form role="search"> is a valid search landmark; wrapping it in <search> would only duplicate the landmark. -->
         <form class="prompt-form" role="search" aria-label="Find a repository" onsubmit={handlePromptSubmit}>
           <label class="prompt-label" for="dashboard-prompt">Jump to a repository</label>
           <div class="prompt-field">
@@ -604,6 +583,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    /* biome-ignore lint/complexity/noImportantStyles: The reduced-motion override must beat component transitions, which the universal selector cannot do without !important. */
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
   }
 </style>

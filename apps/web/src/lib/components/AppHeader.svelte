@@ -2,11 +2,8 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import { authState, initialiseAuth, signOut } from '$lib/auth.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import BrandMark from './BrandMark.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from './Icon.svelte';
 
   let menuOpen = $state(false);
@@ -14,7 +11,6 @@
   let searchTerm = $state('');
   let menuButton: HTMLButtonElement;
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const links = [
     { label: 'Home', href: resolve('/') },
     { label: 'Explore', href: resolve('/explore') },
@@ -22,7 +18,6 @@
 
   initialiseAuth();
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const isCurrent = (href: string): boolean => {
     const path = href.startsWith('/') ? href : new URL(href, 'http://localhost').pathname;
     return path === (page.url.pathname || '/');
@@ -33,13 +28,11 @@
     if (returnFocus) menuButton?.focus();
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handleSignOut = async (): Promise<void> => {
     await signOut();
     closeMenu();
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte form event usage is not visible to Biome.
   const handleSearch = (event: SubmitEvent): void => {
     event.preventDefault();
     const term = searchTerm.trim();
@@ -47,7 +40,6 @@
     goto(term === '' ? '/search' : `/search?q=${encodeURIComponent(term)}`);
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte window action usage is not visible to Biome.
   const handleKeydown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape' && menuOpen) {
       event.preventDefault();
@@ -72,8 +64,8 @@
       {/each}
       <div class="nav-auth">
         {#if authState.isAuthenticated}
-          <span class="auth-username" aria-label="Signed in as {authState.user?.username}">
-            {authState.user?.username}
+          <span class="auth-username">
+            <span class="sr-only">Signed in as </span>{authState.user?.username}
           </span>
           <button
             class="sign-out"
@@ -87,6 +79,7 @@
       </div>
     </nav>
     <div class="app-header__actions">
+      <!-- biome-ignore lint/a11y/useSemanticElements: <form role="search"> is a valid search landmark; wrapping it in <search> would only duplicate the landmark. -->
       <form class="header-search" role="search" onsubmit={handleSearch}>
         <label class="sr-only" for="header-search-input">Search repositories</label>
         <input
@@ -129,8 +122,8 @@
         </div>
       {/if}
       {#if authState.isAuthenticated}
-        <span class="auth-username auth-username--desktop" aria-label="Signed in as {authState.user?.username}">
-          {authState.user?.username}
+        <span class="auth-username auth-username--desktop">
+          <span class="sr-only">Signed in as </span>{authState.user?.username}
         </span>
         <button
           class="sign-out sign-out--desktop"

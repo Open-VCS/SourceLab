@@ -6,18 +6,14 @@
     repositorySearchQuerySchema,
   } from '$lib/api/search';
   import type { RepositoryResponse } from '$lib/api/repos';
-  // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
   import Icon from '$lib/components/Icon.svelte';
 
   type SearchStatus = 'idle' | 'loading' | 'ready' | 'error';
 
   const query = $derived((page.url.searchParams.get('q') ?? '').trim());
   let draft = $state('');
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   let results = $state<RepositoryResponse[]>([]);
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   let status = $state<SearchStatus>('idle');
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   let errorMessage = $state<string | null>(null);
   let requestID = 0;
 
@@ -62,7 +58,6 @@
       });
   });
 
-  // biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
   const submitSearch = (event: SubmitEvent): void => {
     event.preventDefault();
     const term = draft.trim();
@@ -83,6 +78,7 @@
     </p>
   </header>
 
+  <!-- biome-ignore lint/a11y/useSemanticElements: <form role="search"> is a valid search landmark; wrapping it in <search> would only duplicate the landmark. -->
   <form class="search-form" role="search" onsubmit={submitSearch}>
     <label class="sr-only" for="repository-search-input">Search repositories</label>
     <span class="search-form__icon" aria-hidden="true"><Icon name="search" /></span>

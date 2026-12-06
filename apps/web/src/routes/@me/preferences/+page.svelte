@@ -26,12 +26,9 @@ let loaded = $state(false);
   let scope = $state<LoreScope>('lore:read');
   let expiresInDays = $state<30 | 90 | 365>(90);
   let loading = $state(false);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let error = $state<string | null>(null);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let copied = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let cmdCopied = $state(false);
   let cmdCopyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -95,7 +92,6 @@ let loaded = $state(false);
     }
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const copyToken = async (): Promise<void> => {
     if (!tokenData || !navigator.clipboard) return;
     try {
@@ -111,7 +107,6 @@ let loaded = $state(false);
     }
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const copyCommand = async (): Promise<void> => {
     if (!tokenData || !navigator.clipboard) return;
     try {
@@ -254,11 +249,11 @@ let loaded = $state(false);
   .token-label { display: block; margin-bottom: var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .token-form { display: grid; gap: var(--space-2); margin-bottom: var(--space-6); }
   input, select { min-height: 40px; box-sizing: border-box; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
-  .token-form .primary-button { justify-self: start; margin-top: var(--space-2); }
   .token-value { display: block; width: 100%; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; white-space: pre-wrap; resize: vertical; padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); line-height: 1.6; }
   .token-value:focus { outline: 2px solid var(--color-signal-1); outline-offset: var(--space-1); }
   button { min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }
   .primary-button { border: 1px solid var(--color-signal-1); color: var(--color-canvas); background: var(--color-signal-1); }
+  .token-form .primary-button { justify-self: start; margin-top: var(--space-2); }
   .primary-button:hover { border-color: var(--color-signal-2); background: var(--color-signal-2); }
   .secondary-button { border: 1px solid var(--color-line-2); color: var(--color-ink-1); background: var(--color-surface-3); }
   .secondary-button:hover { border-color: var(--color-signal-1); color: var(--color-signal-1); }
@@ -287,5 +282,6 @@ let loaded = $state(false);
     .panel-heading { display: grid; }
     .status { justify-self: start; }
   }
+  /* biome-ignore lint/complexity/noImportantStyles lint/style/noDescendingSpecificity: The reduced-motion override must beat component transitions, which the universal selector cannot do without !important. */
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; } }
 </style>

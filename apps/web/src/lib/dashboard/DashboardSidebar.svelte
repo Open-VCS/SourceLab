@@ -2,21 +2,16 @@
   import { tick } from 'svelte';
 
   import type { Repository } from '$lib/api/repos';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from '$lib/components/Icon.svelte';
   import {
     filterRepositories,
-    // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
     repositoryPath,
   } from '$lib/dashboard/format';
 
   let {
     repositories,
-    // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
     username,
-    // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
     loading = false,
-    // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
     error = null,
   }: {
     readonly repositories: readonly Repository[];
@@ -29,12 +24,10 @@
   let query = $state('');
   let searchInput = $state<HTMLInputElement | null>(null);
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const filteredRepositories = $derived(
     filterRepositories(repositories, query),
   );
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const toggleSearch = async (): Promise<void> => {
     searchOpen = !searchOpen;
     if (searchOpen) {

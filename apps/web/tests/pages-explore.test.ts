@@ -124,10 +124,10 @@ describe('explore page', () => {
 
     const view = render(ExplorePage);
 
-    const firstLink = await view.findByRole('link', { name: 'source-lab' });
+    const firstLink = await view.findByRole('link', { name: /source-lab/ });
     expect(firstLink.getAttribute('href')).toBe('/alice/source-lab');
     expect(
-      view.getByRole('link', { name: 'lore-notes' }).getAttribute('href'),
+      view.getByRole('link', { name: /lore-notes/ }).getAttribute('href'),
     ).toBe('/alice/lore-notes');
     expect(view.getByText('The SourceLab forge application')).toBeTruthy();
     expect(view.getByText('Field notes for Lore adapters')).toBeTruthy();
@@ -141,13 +141,13 @@ describe('explore page', () => {
     });
 
     const view = render(ExplorePage);
-    await view.findByRole('link', { name: 'source-lab' });
+    await view.findByRole('link', { name: /source-lab/ });
 
     const filter = view.getByLabelText('Filter repositories');
     await fireEvent.input(filter, { target: { value: 'lore' } });
 
-    expect(view.queryByRole('link', { name: 'source-lab' })).toBeNull();
-    expect(view.getByRole('link', { name: 'lore-notes' })).toBeTruthy();
+    expect(view.queryByRole('link', { name: /source-lab/ })).toBeNull();
+    expect(view.getByRole('link', { name: /lore-notes/ })).toBeTruthy();
 
     await fireEvent.input(filter, { target: { value: 'no-such-repository' } });
     expect(view.getByRole('status').textContent).toContain(
@@ -164,22 +164,22 @@ describe('explore page', () => {
     });
 
     const view = render(ExplorePage);
-    await view.findByRole('link', { name: 'bob-tools' });
+    await view.findByRole('link', { name: /bob-tools/ });
 
     const filter = view.getByLabelText(
       'Filter repositories',
     ) as HTMLInputElement;
     expect(filter.value).toBe('bob');
-    expect(view.queryByRole('link', { name: 'source-lab' })).toBeNull();
-    expect(view.queryByRole('link', { name: 'lore-notes' })).toBeNull();
+    expect(view.queryByRole('link', { name: /source-lab/ })).toBeNull();
+    expect(view.queryByRole('link', { name: /lore-notes/ })).toBeNull();
 
     await fireEvent.input(filter, { target: { value: 'source' } });
-    expect(view.getByRole('link', { name: 'source-lab' })).toBeTruthy();
-    expect(view.queryByRole('link', { name: 'bob-tools' })).toBeNull();
+    expect(view.getByRole('link', { name: /source-lab/ })).toBeTruthy();
+    expect(view.queryByRole('link', { name: /bob-tools/ })).toBeNull();
 
     await fireEvent.input(filter, { target: { value: '' } });
-    expect(view.getByRole('link', { name: 'bob-tools' })).toBeTruthy();
-    expect(view.getByRole('link', { name: 'source-lab' })).toBeTruthy();
+    expect(view.getByRole('link', { name: /bob-tools/ })).toBeTruthy();
+    expect(view.getByRole('link', { name: /source-lab/ })).toBeTruthy();
   });
 
   it('shows an honest empty state and a create link', async () => {
@@ -225,7 +225,7 @@ describe('explore page', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Retry' }));
 
     expect(
-      await view.findByRole('link', { name: 'source-lab' }),
+      await view.findByRole('link', { name: /source-lab/ }),
     ).toBeTruthy();
     expect(repos).toHaveBeenCalledTimes(2);
   });

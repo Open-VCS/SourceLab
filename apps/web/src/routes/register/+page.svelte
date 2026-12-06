@@ -1,16 +1,13 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import { authState, registerUser } from '$lib/auth.svelte';
 
   let username = $state('');
   let email = $state('');
   let password = $state('');
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let pending = $state(false);
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handleSubmit = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault();
     pending = true;

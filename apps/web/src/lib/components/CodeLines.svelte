@@ -52,6 +52,7 @@
   };
 </script>
 
+<!-- biome-ignore lint/a11y/useSemanticElements: <form role="search"> is a valid search landmark; wrapping it in <search> would only duplicate the landmark. -->
 <form class="source-find" role="search" aria-label="Find in this file" onsubmit={submitSearch}>
   <label class="source-find__query">
     <span>Find in file</span>
@@ -87,12 +88,12 @@
   .source-find input { width: 20ch; max-width: 100%; }
   .source-find button:not(:disabled) { cursor: pointer; }
   .source-find button:disabled, .source-find__status { color: var(--color-ink-3); }
-  .code-line--match .line-number { box-shadow: inset 3px 0 var(--color-signal-1); color: var(--color-signal-1); font-weight: 600; }
 
   .code-view { max-height: 75vh; overflow: auto; padding: var(--space-3) 0; color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); }
   .code-line { display: flex; min-height: 1.6em; white-space: pre; }
-  .code-view--wrap .code-line { white-space: pre-wrap; overflow-wrap: anywhere; }
   .line-number { position: sticky; left: 0; width: 4.5em; flex: 0 0 4.5em; border: 0; padding: 0 var(--space-3); color: var(--color-ink-3); background: var(--color-surface-2); text-align: right; cursor: pointer; }
+  .code-line--match .line-number { box-shadow: inset 3px 0 var(--color-signal-1); color: var(--color-signal-1); font-weight: 600; }
+  .code-view--wrap .code-line { white-space: pre-wrap; overflow-wrap: anywhere; }
   .code-line--selected, .code-line--selected .line-number { background: var(--color-surface-selected); }
   :global(.token-keyword) { color: var(--color-signal-1); font-weight: 600; }
   :global(.token-comment) { color: var(--color-ink-3); font-style: italic; }

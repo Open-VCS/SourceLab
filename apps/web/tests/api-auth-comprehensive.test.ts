@@ -392,7 +392,8 @@ describe('listLoreTokens', () => {
 
     const result = await listLoreTokens();
     expect(result).toHaveLength(1);
-    const item = result[0]!;
+    const [item] = result;
+    if (!item) throw new Error('expected one Lore token');
     expect(item.name).toBe('my-token');
     expect(item.scopes).toBe('lore:read');
   });
@@ -654,7 +655,8 @@ describe('parseLoreTokenList', () => {
   it('returns typed array from valid payload', () => {
     const result = parseLoreTokenList([validLoreTokenMetadataPayload]);
     expect(result).toHaveLength(1);
-    const item = result[0]!;
+    const [item] = result;
+    if (!item) throw new Error('expected one parsed Lore token');
     expect(item.name).toBe('my-token');
   });
 
