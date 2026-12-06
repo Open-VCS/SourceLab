@@ -242,6 +242,39 @@ SOURCELAB_LORE_AUTH_OIDC_RESOURCE_TEMPLATE
 
 The effective values are rendered into Lore's `[server.auth]` configuration. See `Docs/LORE_INTEGRATION.md`.
 
+## Lore telemetry
+
+Lore 0.15.0 creates OpenTelemetry `ObservableGauge` instruments for server, IO
+pool, and runtime counters. A stock SourceLab deployment configures no OTLP
+exporter, so the OpenTelemetry SDK has no meter reader to invoke those
+gauge callbacks. On startup the child therefore logs an `ERROR` event with
+`log.logger=opentelemetry_sdk`, `name=InstrumentCreationFailed`, and the
+message `Callbacks for this ObservableGauge will not be invoked. Check View
+Configuration.` for instruments such as
+`lore.server.open_file_descriptors` and `lore.io.pool.queued`. This is an
+upstream diagnostic, not a SourceLab startup failure: the server still becomes
+ready, and **no metrics are emitted without a collector**.
+
+SourceLab drops exactly those events from the forwarded child logs when no
+exporter is configured. All other child lines, levels, and ordering are
+preserved, and an inherited `RUST_LOG` is left untouched. No Rust logging is
+disabled.
+
+To collect Lore metrics, point the managed child at an OTLP collector:
+
+```text
+SOURCELAB_LORE_OTLP_ENDPOINT=http://otel-collector:4317
+SOURCELAB_LORE_OTLP_QUEUE_SIZE=2048
+SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS=10000
+```
+
+`SOURCELAB_LORE_OTLP_ENDPOINT` enables the exporter; the queue size and
+timeout are optional and default to `2048` and `10000` milliseconds. When the
+endpoint is set, SourceLab renders the complete upstream `[telemetry.exporter]`
+table (`endpoint`, `queue_size`, and `timeout` are all required), the gauge
+callbacks run, and the diagnostic is no longer filtered so any remaining
+export failure stays visible. Without a collector, leave the endpoint unset.
+
 ## Application image
 
 Use a multi-stage build:

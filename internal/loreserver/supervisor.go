@@ -456,11 +456,22 @@ func (s *Supervisor) consume(readers *sync.WaitGroup, r io.Reader) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
-		s.record(scanner.Text())
+		s.forward(scanner.Text())
 	}
 	if err := scanner.Err(); err != nil {
 		s.record("log stream error: " + err.Error())
 	}
+}
+
+// forward passes one child log line through unless it is the known upstream
+// ObservableGauge diagnostic and no OTLP exporter is configured. Every other
+// line is written unchanged and in order; RUST_LOG filtering is still applied
+// by the child, and SourceLab never overrides or duplicates it.
+func (s *Supervisor) forward(line string) {
+	if !s.cfg.OTLP.Configured() && isLoreTelemetryDiagnostic(line) {
+		return
+	}
+	s.record(line)
 }
 
 func (s *Supervisor) record(line string) {

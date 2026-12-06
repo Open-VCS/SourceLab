@@ -38,6 +38,11 @@ const (
 	DefaultEnvironment = "sourcelab"
 
 	defaultBindHost = "127.0.0.1"
+
+	// defaultOTLPQueueSize and defaultOTLPTimeout mirror the values Lore's
+	// telemetry documentation uses for the export batch queues and timeout.
+	defaultOTLPQueueSize = 2048
+	defaultOTLPTimeout   = 10 * time.Second
 )
 
 // DefaultExpectedVersion pins the official release SourceLab is built against.
@@ -184,6 +189,25 @@ func (a AuthConfig) perRepository() bool {
 	return strings.TrimSpace(a.ResourceClaim) != "" || strings.TrimSpace(a.AuthURL) != ""
 }
 
+// OTLPConfig configures the optional OpenTelemetry collector export that the
+// supervised Lore child performs. Lore's [telemetry.exporter] table requires
+// all three fields when it is present, so SourceLab renders the complete table
+// or none at all.
+type OTLPConfig struct {
+	// Endpoint is the OTLP collector endpoint, for example
+	// "http://collector:4317". Empty disables the exporter.
+	Endpoint string
+	// QueueSize is the export batch queue size. Zero uses the default.
+	QueueSize int
+	// Timeout bounds one export attempt. Zero uses the default.
+	Timeout time.Duration
+}
+
+// Configured reports whether an OTLP endpoint was supplied.
+func (o OTLPConfig) Configured() bool {
+	return strings.TrimSpace(o.Endpoint) != ""
+}
+
 // Config is the complete supervisor configuration. Zero values select the
 // documented defaults; use ConfigFromEnv to apply SourceLab environment names.
 type Config struct {
@@ -228,6 +252,10 @@ type Config struct {
 	ReadinessProbe ReadinessProbe
 	// ProbeTimeout bounds one authenticated readiness probe. Defaults to 5s.
 	ProbeTimeout time.Duration
+	// OTLP optionally exports Lore's runtime metrics and traces to an
+	// OpenTelemetry collector. Without it Lore emits no metrics and logs an
+	// upstream ObservableGauge diagnostic that SourceLab filters.
+	OTLP OTLPConfig
 
 	// RefreshInterval is how often WaitReady polls the health endpoint.
 	RefreshInterval time.Duration
@@ -274,6 +302,13 @@ func (c Config) normalized() (Config, error) {
 	}
 	if c.ProbeTimeout <= 0 {
 		c.ProbeTimeout = 5 * time.Second
+	}
+	c.OTLP.Endpoint = strings.TrimSpace(c.OTLP.Endpoint)
+	if c.OTLP.QueueSize <= 0 {
+		c.OTLP.QueueSize = defaultOTLPQueueSize
+	}
+	if c.OTLP.Timeout <= 0 {
+		c.OTLP.Timeout = defaultOTLPTimeout
 	}
 	if c.StopGrace <= 0 {
 		c.StopGrace = c.ConnectionCloseTimeout + c.RuntimeShutdownTimeout + 5*time.Second
@@ -392,6 +427,11 @@ func ConfigFromEnv() Config {
 			RepositoryCatalog:    firstEnv("", "SOURCELAB_LORE_AUTH_REPOSITORY_CATALOG"),
 			RepositoryCatalogURL: firstEnv("", "SOURCELAB_LORE_AUTH_REPOSITORY_CATALOG_URL"),
 		},
+		OTLP: OTLPConfig{
+			Endpoint:  firstEnv("", "SOURCELAB_LORE_OTLP_ENDPOINT"),
+			QueueSize: envPositiveInt(defaultOTLPQueueSize, "SOURCELAB_LORE_OTLP_QUEUE_SIZE"),
+			Timeout:   time.Duration(envPositiveInt(int(defaultOTLPTimeout/time.Millisecond), "SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS")) * time.Millisecond,
+		},
 		AllowUnscopedPublicGrants: envBool("SOURCELAB_LORE_ALLOW_UNSCOPED_PUBLIC_GRANTS"),
 	}
 	if raw := os.Getenv("SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID"); raw != "" {
@@ -431,6 +471,19 @@ func envInt(fallback int, name string) int {
 	}
 	value, err := strconv.Atoi(raw)
 	if err != nil || value <= 0 || value > 65535 {
+		return fallback
+	}
+	return value
+}
+
+// envPositiveInt reads a positive integer without the port range clamp.
+func envPositiveInt(fallback int, name string) int {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value <= 0 {
 		return fallback
 	}
 	return value
