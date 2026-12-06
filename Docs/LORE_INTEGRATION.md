@@ -100,13 +100,18 @@ that combination at startup. Use `SOURCELAB_LORE_AUTH_URL` only to point both
 parties at an equivalent proxy address.
 
 **Native token login:** Generate a Lore token in SourceLab and store it with
-`lore auth login <repository-url> --token-type lore --token <token>` (or
-supply the token through `LORE_TOKEN` for the login command only). This is
+`lore auth login <repository-url> --token-type lore --token <token>`, or
+outside a repository with `--auth-url <SOURCELAB_PUBLIC_URL>`. Supplying the
+token through `LORE_TOKEN` for the login command only also works. This is
 distinct from `LORE_ACCESS_TOKEN`, which overrides the credential used for a
 repository operation and is not needed here. Use normal
-`lore clone`, `lore push`, and `lore sync @LATEST` commands afterward. Preferred
-OIDC without resource or scope templates lets Lore use the stored login JWT
-directly. The server still checks repository grants and revocation with SourceLab.
+`lore clone`, `lore push`, and `lore sync @LATEST` commands afterward. OIDC
+discovery without resource or scope templates lets Lore use the stored login
+JWT directly. SourceLab advertises OIDC but does not mark it preferred, so a
+token stored under an explicit `--auth-url` is the identity later remote
+operations select; preferring OIDC would look under `oidc+<issuer>` instead
+and report `Not authenticated`. The server still checks repository grants and
+revocation with SourceLab.
 
 **Interactive authentication and existing tokens:** The discovery document
 advertises the issuer and JWKS; it is not a browser sign-in provider. The OIDC
@@ -165,9 +170,9 @@ SOURCELAB_LORE_TLS_INSECURE
 SOURCELAB_LORE_SHUTDOWN_GRACE_SECONDS
 ```
 
-Managed mode fixes OIDC preference on and leaves scope and resource templates
-unset. It does not honor claim, template, or OIDC scope overrides from the
-standalone supervisor configuration. Native token recipient domains include
+Managed mode advertises OIDC discovery without preference and leaves scope and
+resource templates unset. It does not honor claim, template, or OIDC scope
+overrides from the standalone supervisor configuration. Native token recipient domains include
 the configured public Lore host; Lore also matches its subdomains, regardless
 of port. This is a credential recipient restriction, not a repository grant.
 

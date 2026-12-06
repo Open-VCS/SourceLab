@@ -119,7 +119,7 @@ func TestResolveLoreEndpointsWithoutPublicURLWarnsAndUsesInternal(t *testing.T) 
 	}
 }
 
-func TestSupervisorConfigUsesPreferredOIDCWithoutTemplates(t *testing.T) {
+func TestSupervisorConfigAdvertisesOIDCWithoutTemplates(t *testing.T) {
 	cfg := config{loreAudience: []string{"lore"}, loreOIDCClientID: "sourcelab"}
 	endpoints := loreEndpoints{
 		Discovery: "https://code.example.com",
@@ -138,7 +138,7 @@ func TestSupervisorConfigUsesPreferredOIDCWithoutTemplates(t *testing.T) {
 	if loreConfig.Auth.AuthURL != endpoints.Auth {
 		t.Fatalf("auth_url = %q, want %q", loreConfig.Auth.AuthURL, endpoints.Auth)
 	}
-	if loreConfig.Auth.OIDC == nil || !loreConfig.Auth.OIDC.Preferred || loreConfig.Auth.OIDC.ClientID != "sourcelab" {
+	if loreConfig.Auth.OIDC == nil || loreConfig.Auth.OIDC.Preferred || loreConfig.Auth.OIDC.ClientID != "sourcelab" {
 		t.Fatalf("OIDC config = %+v", loreConfig.Auth.OIDC)
 	}
 	if loreConfig.Auth.OIDC.ResourceTemplate != "" || loreConfig.Auth.OIDC.ScopeTemplate != "" {

@@ -242,7 +242,11 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.cfg.TLS = preparedTLS
 	prepared := s.cfg
+	onTransportTLS := s.cfg.OnTransportTLS
 	s.mu.Unlock()
+	if onTransportTLS != nil && preparedTLS.RootCAFile != "" {
+		onTransportTLS(preparedTLS.RootCAFile, preparedTLS.Generated)
+	}
 	if preparedTLS.Fingerprint != "" {
 		s.logf("transport TLS certificate %s sha256=%s", preparedTLS.CertFile, preparedTLS.Fingerprint)
 	}

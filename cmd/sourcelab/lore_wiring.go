@@ -171,11 +171,15 @@ func supervisorConfig(
 		AuthURL:      endpoints.Auth,
 		OIDC: &loreserver.OIDCConfig{
 			// Tier 1: no resource or scope template, so a native client keeps
-			// the token SourceLab issued instead of exchanging it. Preferred
-			// routes clients to the OIDC path rather than the loopback gRPC
-			// auth service, which stays available for server-side callbacks.
+			// the token SourceLab issued instead of exchanging it. OIDC is
+			// advertised (discovery and JWKS) but not preferred: a PAT stored
+			// with `lore auth login --token-type lore --auth-url <public URL>`
+			// is keyed by that auth URL, and preferring OIDC makes later remote
+			// operations look under `oidc+<issuer>` and report "Not
+			// authenticated". Both login forms therefore resolve through the
+			// advertised auth URL.
 			ClientID:  cfg.loreOIDCClientID,
-			Preferred: true,
+			Preferred: false,
 		},
 	}
 	loreConfig.ReadinessProbe = newAuthenticatedReadinessProbe(authService, endpoints.Signing, cfg.loreAudience)

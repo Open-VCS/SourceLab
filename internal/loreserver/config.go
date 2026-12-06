@@ -259,6 +259,11 @@ type Config struct {
 	// health endpoint passes. It is required when any listener is public:
 	// unauthenticated health alone does not prove native clients can operate.
 	ReadinessProbe ReadinessProbe
+	// OnTransportTLS, when set, receives the public transport trust anchor as
+	// soon as it is prepared and before the child starts. Callers that must
+	// scope the generated CA to their own CLI subprocesses use this so no
+	// request reaching the server can observe an unprepared trust anchor.
+	OnTransportTLS func(rootCAFile string, generated bool)
 	// ProbeTimeout bounds one authenticated readiness probe. Defaults to 5s.
 	ProbeTimeout time.Duration
 	// OTLP optionally exports Lore's runtime metrics and traces to an
