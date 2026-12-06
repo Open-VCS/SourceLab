@@ -75,6 +75,7 @@ const installMocks = (): void => {
         reponame: 'demo-repository',
         issue_id: issueId,
       },
+      url: new URL('http://localhost/alice/demo-repository/issues'),
     },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
