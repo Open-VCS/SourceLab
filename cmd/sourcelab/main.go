@@ -37,6 +37,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/adminapi"
 	"github.com/Open-VCS/SourceLab/internal/apidocs"
 	"github.com/Open-VCS/SourceLab/internal/authapi"
+	"github.com/Open-VCS/SourceLab/internal/deviceapi"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/issueapi"
 	"github.com/Open-VCS/SourceLab/internal/lore"
@@ -396,6 +397,8 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		Tokens:          credentials,
 		Users:           loreauth.SQLUserDirectory{DB: db},
 		Repositories:    loreauth.SQLRepositoryAccess{DB: db},
+		Devices:         loreauth.SQLDeviceStore{DB: db},
+		OIDCClientID:    cfg.loreOIDCClientID,
 		PublicURL:       cfg.publicURL,
 		LorePublicURL:   cfg.lorePublicURL,
 		DiscoveryIssuer: endpoints.Discovery,
@@ -429,6 +432,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		Tokens:              credentials,
 	})
 	mux := http.NewServeMux()
+	deviceapi.Register(mux, db, authService)
 	mux.Handle("/", app)
 	mountLoreAuth(mux, authService)
 
@@ -509,6 +513,9 @@ func shutdownHTTP(server *http.Server) error {
 func mountLoreAuth(mux *http.ServeMux, service *loreauth.Service) {
 	mux.Handle("GET "+loreauth.JWKSPath, service)
 	mux.Handle("GET "+loreauth.DiscoveryPath, service)
+	mux.Handle("POST "+loreauth.DeviceAuthorizationPath, http.HandlerFunc(service.ServeDeviceAuthorization))
+	mux.Handle("POST "+loreauth.DeviceTokenPath, http.HandlerFunc(service.ServeDeviceToken))
+	mux.Handle("POST "+loreauth.DeviceRevocationPath, http.HandlerFunc(service.ServeDeviceRevocation))
 	mux.Handle("/epic_urc.UrcAuthApi/", service)
 	mux.Handle("/ucs.auth.RebacApi/", service)
 }
@@ -751,7 +758,10 @@ func authenticationExemptPath(path string) bool {
 		"/register",
 		"/register/",
 		loreauth.JWKSPath,
-		loreauth.DiscoveryPath:
+		loreauth.DiscoveryPath,
+		loreauth.DeviceAuthorizationPath,
+		loreauth.DeviceTokenPath,
+		loreauth.DeviceRevocationPath:
 		return true
 	}
 	// Lore's native auth exchange (and the legacy alias) is mounted outside the

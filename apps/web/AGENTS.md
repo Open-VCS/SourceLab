@@ -13,6 +13,8 @@ mutations.
 - `src/routes/explore/+page.svelte` — authenticated repository directory
   backed by `/api/v1/user/repos` with client-side filtering.
 - `src/routes/sign-in/+page.svelte`, `register/+page.svelte` — auth forms.
+- `src/routes/device/+page.svelte` — signed-in approval for RFC 8628 device
+  logins, backed by `/api/v1/auth/device` and its approve/deny actions.
 - `src/routes/[username]/[reponame]/+page.svelte` — repository code view;
   `/sourcelab/sourcelab` resolves through this dynamic route.
 - `src/routes/[username]/[reponame]/issues/+page.svelte` — repository issue

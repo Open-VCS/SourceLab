@@ -1,7 +1,8 @@
-import { render, fireEvent, waitFor } from '@testing-library/svelte';
+import { cleanup, render, fireEvent, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 afterEach(() => {
+  cleanup();
   vi.clearAllMocks();
   vi.doUnmock('$app/navigation');
   vi.doUnmock('$app/paths');
@@ -17,19 +18,28 @@ const authState: { status: string; isAuthenticated: boolean; error: string | nul
   error: null,
 };
 
-const loadPage = async (error: string | null = null) => {
-  authState.error = error;
-  vi.doMock('$app/navigation', () => ({ goto }));
-  vi.doMock('$app/paths', () => ({ resolve: (path: string) => path }));
-  vi.doMock('$app/state', () => ({}));
-  vi.doMock('$lib/auth.svelte', () => ({
-    authState,
-    authenticate,
-    registerUser: vi.fn(),
-    initialiseAuth: vi.fn(),
-  }));
+const pageState = { url: new URL('http://localhost/sign-in') };
 
-  const { default: SignInPage } = await import('../src/routes/sign-in/+page.svelte');
+vi.doMock('$app/navigation', () => ({ goto }));
+vi.doMock('$app/paths', () => ({ resolve: (path: string) => path }));
+vi.doMock('$app/state', () => ({ page: pageState }));
+vi.doMock('$lib/auth.svelte', () => ({
+  authState,
+  authenticate,
+  registerUser: vi.fn(),
+  initialiseAuth: vi.fn(),
+}));
+
+const signInImport = import('../src/routes/sign-in/+page.svelte');
+
+const loadPage = async (
+  error: string | null = null,
+  url = 'http://localhost/sign-in',
+) => {
+  authState.error = error;
+  pageState.url = new URL(url);
+
+  const { default: SignInPage } = await signInImport;
   return render(SignInPage);
 };
 
@@ -88,5 +98,37 @@ describe('sign-in page', () => {
     expect(view.getByRole('button', { name: 'Signing in…' }).hasAttribute('disabled')).toBe(true);
     expect(view.getByLabelText('Email').hasAttribute('disabled')).toBe(true);
     resolveSubmission(false);
+  });
+
+  it('returns to the requested same-origin page after sign-in', async () => {
+    authenticate.mockResolvedValue(true);
+    const view = await loadPage(
+      null,
+      'http://localhost/sign-in?return_to=%2Fdevice%3Fuser_code%3DABCD-EFGH',
+    );
+    const form = view.getByRole('button', { name: 'Sign in' }).closest('form');
+
+    if (!(form instanceof HTMLFormElement)) throw new Error('Sign-in form was not rendered');
+
+    await fireEvent.submit(form);
+
+    await waitFor(() =>
+      expect(goto).toHaveBeenCalledWith('/device?user_code=ABCD-EFGH', { replaceState: true }),
+    );
+  });
+
+  it('ignores an off-site return URL', async () => {
+    authenticate.mockResolvedValue(true);
+    const view = await loadPage(
+      null,
+      'http://localhost/sign-in?return_to=%2F%2Fevil.example%2Fphish',
+    );
+    const form = view.getByRole('button', { name: 'Sign in' }).closest('form');
+
+    if (!(form instanceof HTMLFormElement)) throw new Error('Sign-in form was not rendered');
+
+    await fireEvent.submit(form);
+
+    await waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replaceState: true }));
   });
 });
