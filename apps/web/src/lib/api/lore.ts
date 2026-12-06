@@ -43,6 +43,28 @@ export const historyResponseSchema = z.object({
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;
 export type HistoryResponse = z.infer<typeof historyResponseSchema>;
 
+// Revision comparison schemas
+export const compareFileSchema = z.object({
+  path: z.string(),
+  action: z.enum(['add', 'delete', 'keep', 'move']),
+  patch: z.string(),
+  binary: z.boolean(),
+  additions: z.number().int().nonnegative(),
+  deletions: z.number().int().nonnegative(),
+});
+
+export const compareResponseSchema = z.object({
+  base: z.string(),
+  head: z.string(),
+  files: z.array(compareFileSchema),
+  files_changed: z.number().int().nonnegative(),
+  additions: z.number().int().nonnegative(),
+  deletions: z.number().int().nonnegative(),
+});
+
+export type CompareFile = z.infer<typeof compareFileSchema>;
+export type CompareResponse = z.infer<typeof compareResponseSchema>;
+
 // README schema
 export const readmeResponseSchema = z.object({
   content: z.string(),
@@ -137,4 +159,18 @@ export const commitFiles = async (
     body: JSON.stringify(request),
   });
   return commitResponseSchema.parse(payload);
+};
+
+/**
+ * Compare two revisions and return the per-file unified patches.
+ */
+export const fetchCompare = async (
+  repoId: string,
+  base: string,
+  head?: string,
+): Promise<CompareResponse> => {
+  const params = new URLSearchParams({ base });
+  if (head) params.set('head', head);
+  const payload = await requestJson(`/api/v1/repos/${repoId}/compare?${params.toString()}`);
+  return compareResponseSchema.parse(payload);
 };
