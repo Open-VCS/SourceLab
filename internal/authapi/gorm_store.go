@@ -24,6 +24,8 @@ type userRow struct {
 	Username     string `gorm:"column:username"`
 	Email        string `gorm:"column:email"`
 	PasswordHash string `gorm:"column:password_hash"`
+	IsAdmin      bool   `gorm:"column:is_admin"`
+	Suspended    bool   `gorm:"column:suspended"`
 	CreatedAt    string `gorm:"column:created_at"`
 }
 

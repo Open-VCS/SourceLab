@@ -31,8 +31,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/adminapi"
 	"github.com/Open-VCS/SourceLab/internal/apidocs"
 	"github.com/Open-VCS/SourceLab/internal/authapi"
+	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/issueapi"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
@@ -563,6 +565,13 @@ func openMigratedDatabase(ctx context.Context, databaseURL string) (*sql.DB, err
 		_ = db.Close()
 		return nil, err
 	}
+	// Promote the earliest existing account exactly once on deployments that
+	// predate instance administration. Fresh installs with no users are a
+	// no-op; the first registration claims the bootstrap marker instead.
+	if _, err := instance.EnsureBootstrapAdmin(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("bootstrap instance administrator: %w", err)
+	}
 	return db, nil
 }
 
@@ -613,6 +622,23 @@ func applicationWithRepoOptions(
 	mux.HandleFunc("GET /api/v1/diagnostics", diagnostics(db, cli))
 	userID := func(r *http.Request) (string, error) { return authapi.UserID(r, db) }
 	authapi.Register(mux, db)
+	adminapi.Register(mux, db, userID, adminapi.Options{
+		Version: version,
+		LoreStatus: func(ctx context.Context) adminapi.LoreStatus {
+			message, err := cli.Version(ctx)
+			if err != nil {
+				return adminapi.LoreStatus{
+					Status:  "not_configured",
+					Message: "Lore CLI unavailable",
+				}
+			}
+			return adminapi.LoreStatus{
+				Status:  "available",
+				Version: message,
+				Message: "Lore CLI available",
+			}
+		},
+	})
 	projectapi.Register(mux, db, userID)
 	issues := http.NewServeMux()
 	issueapi.Register(issues, db, userID)
