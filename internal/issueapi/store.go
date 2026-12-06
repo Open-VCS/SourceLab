@@ -26,6 +26,7 @@ const (
 	permViewRepository permission = iota
 	permCreateIssue
 	permCommentOnIssue
+	permWriteRepository
 	permAdministerRepository
 )
 
@@ -540,6 +541,8 @@ func roleAllows(role string, required permission) bool {
 		return validRole(role)
 	case permCreateIssue, permCommentOnIssue:
 		return validRole(role) && role != "guest"
+	case permWriteRepository:
+		return role == "developer" || role == "maintainer" || role == "owner"
 	case permAdministerRepository:
 		return role == "maintainer" || role == "owner"
 	default:
