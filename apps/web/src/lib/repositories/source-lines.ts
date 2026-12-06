@@ -28,3 +28,20 @@ export const restoreSourceRange = (
   const end = endValue === null ? start : parseSourceLine(endValue, maximum);
   return start === null || end === null || end < start ? null : { start, end };
 };
+
+export const findSourceLines = (
+  lines: readonly string[],
+  query: string,
+): readonly number[] => {
+  if (!query.trim()) return [];
+  const needle = query.toLowerCase();
+  const matches: number[] = [];
+  for (
+    let index = 0;
+    index < Math.min(lines.length, maxVisibleSourceLines);
+    index += 1
+  ) {
+    if (lines[index]?.toLowerCase().includes(needle)) matches.push(index + 1);
+  }
+  return matches;
+};
