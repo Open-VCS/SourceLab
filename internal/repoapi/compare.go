@@ -47,7 +47,7 @@ type limitedRunner interface {
 }
 
 func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
-	callerID, ok := s.caller(w, r, true)
+	callerID, ok := s.caller(w, r, false)
 	if !ok {
 		return
 	}

@@ -442,7 +442,7 @@ func (s *Server) workspaceLoreID(ctx context.Context, workspace string) (string,
 // requires one. An empty token is useful for loopback tests that run without
 // authentication; production must configure a TokenProvider.
 func (s *Server) accessToken(ctx context.Context, userID string) (string, error) {
-	if s.tokens == nil {
+	if s.tokens == nil || userID == "" {
 		return "", nil
 	}
 	return s.tokens.LoreAccessToken(ctx, userID)

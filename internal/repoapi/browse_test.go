@@ -3,6 +3,7 @@ package repoapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -40,6 +41,16 @@ type revisionFake struct {
 func (f *revisionFake) Run(_ context.Context, _ string, _ bool, args ...string) (string, error) {
 	joined := strings.Join(args, " ")
 	switch {
+	case strings.Contains(joined, "repository dump"):
+		lines := make([]string, 0, len(f.byPath)+1)
+		for name := range f.byPath {
+			lines = append(lines, fmt.Sprintf(
+				`{"tagName":"repositoryStateDumpNode","data":{"name":%q,"mode":0,"flags":89,"typeData":"addr abc"}}`,
+				name,
+			))
+		}
+		lines = append(lines, `{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`)
+		return strings.Join(lines, "\n"), nil
 	case strings.Contains(joined, "history"):
 		f.histCalls++
 		return strings.Join([]string{
@@ -55,6 +66,9 @@ func (f *revisionFake) Run(_ context.Context, _ string, _ bool, args ...string) 
 			return "", errors.New("missing --output")
 		}
 		f.fileCalls = append(f.fileCalls, filePath+"@"+revision)
+		if revision == "" {
+			revision = f.latest
+		}
 		content, ok := f.byPath[filePath][revision]
 		if !ok {
 			return "", errors.New("unknown file revision")
@@ -62,6 +76,8 @@ func (f *revisionFake) Run(_ context.Context, _ string, _ bool, args ...string) 
 		if err := os.WriteFile(output, content, 0o600); err != nil {
 			return "", err
 		}
+		return `{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`, nil
+	case strings.Contains(joined, "diff"):
 		return `{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`, nil
 	default:
 		return "", errors.New("unexpected lore args: " + joined)
@@ -287,7 +303,7 @@ func TestFileEndpointsEnforceReadPermissions(t *testing.T) {
 	mux := newTestMux(t, db, fake, root)
 
 	for _, endpoint := range []string{"/file?path=secret.txt", "/raw?path=secret.txt"} {
-		if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, "", nil); rec.Code != http.StatusUnauthorized {
+		if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, "", nil); rec.Code != http.StatusNotFound {
 			t.Fatalf("anonymous %s = %d", endpoint, rec.Code)
 		}
 		if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, seed.OutsiderID, nil); rec.Code != http.StatusNotFound {
@@ -295,6 +311,27 @@ func TestFileEndpointsEnforceReadPermissions(t *testing.T) {
 		}
 		if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, seed.OwnerID, nil); rec.Code != http.StatusOK {
 			t.Fatalf("owner %s = %d", endpoint, rec.Code)
+		}
+	}
+}
+
+func TestPublicRepositoryBrowsingAllowsAnonymous(t *testing.T) {
+	_, _, repoID, mux := newBrowseFixture(t, "public", map[string]map[string][]byte{
+		"README.md": {latestRevision: []byte("# Public\n")},
+		"main.go":   {latestRevision: []byte("package main\n")},
+	})
+
+	endpoints := []string{
+		"/tree",
+		"/file?path=main.go",
+		"/raw?path=README.md",
+		"/history",
+		"/readme",
+		"/compare?base=" + olderRevision + "&head=" + latestRevision,
+	}
+	for _, endpoint := range endpoints {
+		if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, "", nil); rec.Code != http.StatusOK {
+			t.Fatalf("anonymous public %s = %d: %s", endpoint, rec.Code, rec.Body.String())
 		}
 	}
 }

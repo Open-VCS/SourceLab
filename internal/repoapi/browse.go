@@ -118,7 +118,7 @@ func (s *Server) pushToRemote(ctx context.Context, workspace, callerID string) e
 }
 
 func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
-	callerID, ok := s.caller(w, r, true)
+	callerID, ok := s.caller(w, r, false)
 	if !ok {
 		return
 	}
@@ -232,7 +232,7 @@ func (s *Server) resolveRevision(ctx context.Context, workspace, callerID, reque
 // returns a temporary file holding the content. The caller must remove the
 // returned path. Shared by the JSON file view and the raw download surface.
 func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request) (tmpName, filePath, revision string, ok bool) {
-	callerID, ok := s.caller(w, r, true)
+	callerID, ok := s.caller(w, r, false)
 	if !ok {
 		return "", "", "", false
 	}
@@ -485,7 +485,7 @@ func rawDisposition(filePath string, isBinary, download bool) string {
 }
 
 func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
-	callerID, ok := s.caller(w, r, true)
+	callerID, ok := s.caller(w, r, false)
 	if !ok {
 		return
 	}
@@ -589,7 +589,7 @@ func (s *Server) historyEvents(ctx context.Context, workspace, callerID string, 
 }
 
 func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
-	callerID, ok := s.caller(w, r, true)
+	callerID, ok := s.caller(w, r, false)
 	if !ok {
 		return
 	}

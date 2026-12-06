@@ -29,7 +29,14 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 		`CREATE TABLE organisations (id TEXT PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
-		`CREATE TABLE repositories (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, issues_enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)`,
+		`CREATE TABLE repositories (
+			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, owner_id TEXT NOT NULL,
+			slug TEXT NOT NULL, name TEXT NOT NULL, visibility TEXT NOT NULL DEFAULT 'private',
+			issues_enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)`,
+		`CREATE TABLE repository_collaborators (
+			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, user_id TEXT NOT NULL,
+			role TEXT NOT NULL, created_at TEXT NOT NULL,
+			UNIQUE(repository_id, user_id))`,
 		`CREATE TABLE issues (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL,
@@ -73,7 +80,7 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 	}{
 		{`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, ?, ?, ?)`, []any{seed.orgID, "acme", "Acme", now}},
 		{`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`, []any{seed.projectID, seed.orgID, "core", "Core", now}},
-		{`INSERT INTO repositories (id, project_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`, []any{seed.repository, seed.projectID, "repo", "Repo", now}},
+		{`INSERT INTO repositories (id, project_id, owner_id, slug, name, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, []any{seed.repository, seed.projectID, "repo-owner-1", "repo", "Repo", "private", now}},
 		{`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"m-owner", seed.orgID, "owner-1", "owner", now}},
 		{`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"m-guest", seed.orgID, "guest-1", "guest", now}},
 	}
@@ -100,6 +107,124 @@ func TestSQLStoreAuthorization(t *testing.T) {
 	}
 	if err := st.authorizeRepositoryPermission(ctx, seed.repository, "guest-1", permCreateIssue); !errors.Is(err, errForbidden) {
 		t.Fatalf("guest create = %v, want forbidden", err)
+	}
+}
+
+func insertIssueRepository(t *testing.T, st *sqlStore, seed issueTestSeed, id, visibility string) {
+	t.Helper()
+	if _, err := st.db.Exec(
+		`INSERT INTO repositories (id, project_id, owner_id, slug, name, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, seed.projectID, "repo-owner-1", "repo-"+id[:8], "Repo", visibility, storedTime(time.Now().UTC()),
+	); err != nil {
+		t.Fatalf("insert repository: %v", err)
+	}
+}
+
+func insertIssueCollaborator(t *testing.T, st *sqlStore, repositoryID, userID, role string) {
+	t.Helper()
+	if _, err := st.db.Exec(
+		`INSERT INTO repository_collaborators (id, repository_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+		"collab-"+userID+"-"+repositoryID, repositoryID, userID, role, storedTime(time.Now().UTC()),
+	); err != nil {
+		t.Fatalf("insert collaborator: %v", err)
+	}
+}
+
+func TestSQLStoreRepositoryGrantAuthorization(t *testing.T) {
+	ctx := context.Background()
+	st, seed := newIssueTestStore(t)
+	privateRepo := seed.repository
+	publicRepo := "00000000-0000-4000-8000-000000000040"
+	insertIssueRepository(t, st, seed, publicRepo, "public")
+
+	for user, role := range map[string]string{
+		"reader-1": "read",
+		"writer-1": "write",
+		"admin-1":  "admin",
+		"viewer-1": "viewer",
+		"dev-1":    "developer",
+		"maint-1":  "maintainer",
+	} {
+		insertIssueCollaborator(t, st, privateRepo, user, role)
+	}
+
+	checks := []struct {
+		name     string
+		repo     string
+		user     string
+		required permission
+		want     error
+	}{
+		{"repository owner inherits org role", privateRepo, "repo-owner-1", permAdministerRepository, nil},
+		{"organisation owner remains valid", privateRepo, "owner-1", permAdministerRepository, nil},
+		{"organisation guest can view", privateRepo, "guest-1", permViewRepository, nil},
+		{"organisation guest cannot create", privateRepo, "guest-1", permCreateIssue, errForbidden},
+		{"collaborator read can view", privateRepo, "reader-1", permViewRepository, nil},
+		{"collaborator read cannot create", privateRepo, "reader-1", permCreateIssue, errForbidden},
+		{"collaborator write can create", privateRepo, "writer-1", permCreateIssue, nil},
+		{"collaborator write can comment", privateRepo, "writer-1", permCommentOnIssue, nil},
+		{"collaborator write cannot administer", privateRepo, "writer-1", permAdministerRepository, errForbidden},
+		{"collaborator admin can administer", privateRepo, "admin-1", permAdministerRepository, nil},
+		{"viewer alias can view", privateRepo, "viewer-1", permViewRepository, nil},
+		{"developer alias can create", privateRepo, "dev-1", permCreateIssue, nil},
+		{"maintainer alias can administer", privateRepo, "maint-1", permAdministerRepository, nil},
+		{"outsider cannot view private", privateRepo, "outsider", permViewRepository, errForbidden},
+		{"outsider can view public", publicRepo, "outsider", permViewRepository, nil},
+		{"outsider cannot create on public", publicRepo, "outsider", permCreateIssue, errForbidden},
+		{"anonymous can view public", publicRepo, "", permViewRepository, nil},
+		{"anonymous cannot create on public", publicRepo, "", permCreateIssue, errForbidden},
+		{"anonymous private is concealed", privateRepo, "", permViewRepository, errNotFound},
+		{"missing repository", "00000000-0000-4000-8000-00000000dead", "owner-1", permViewRepository, errNotFound},
+	}
+	for _, check := range checks {
+		t.Run(check.name, func(t *testing.T) {
+			err := st.authorizeRepositoryPermission(ctx, check.repo, check.user, check.required)
+			if check.want == nil {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, check.want) {
+				t.Fatalf("error = %v, want %v", err, check.want)
+			}
+		})
+	}
+
+	// Issue point lookups use the same grant resolution.
+	publicIssue, err := st.createIssue(ctx, publicRepo, "repo-owner-1", "Public issue", "Body")
+	if err != nil {
+		t.Fatalf("create public issue: %v", err)
+	}
+	if _, err := st.getIssue(ctx, publicIssue.ID, ""); err != nil {
+		t.Fatalf("anonymous public issue read: %v", err)
+	}
+	privateIssue, err := st.createIssue(ctx, privateRepo, "repo-owner-1", "Private issue", "Body")
+	if err != nil {
+		t.Fatalf("create private issue: %v", err)
+	}
+	if _, err := st.getIssue(ctx, privateIssue.ID, ""); !errors.Is(err, errNotFound) {
+		t.Fatalf("anonymous private issue read = %v, want not found", err)
+	}
+	if _, err := st.getIssue(ctx, privateIssue.ID, "reader-1"); err != nil {
+		t.Fatalf("collaborator private issue read: %v", err)
+	}
+
+	comment, err := st.createComment(ctx, privateIssue.ID, "writer-1", "Body")
+	if err != nil {
+		t.Fatalf("create collaborator comment: %v", err)
+	}
+	if _, err := st.updateComment(ctx, comment.ID, "writer-1", "Edited"); err != nil {
+		t.Fatalf("collaborator edit own comment: %v", err)
+	}
+	if _, err := st.db.Exec(
+		`DELETE FROM repository_collaborators WHERE repository_id = ? AND user_id = ?`,
+		privateRepo, "writer-1",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.updateComment(ctx, comment.ID, "writer-1", "After removal"); !errors.Is(err, errForbidden) {
+		t.Fatalf("removed collaborator edit = %v, want forbidden", err)
 	}
 }
 
