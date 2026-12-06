@@ -75,6 +75,34 @@ describe('issueResponseSchema', () => {
       issueResponseSchema.parse({ ...validIssue, repository_id: 123 }),
     ).toThrow();
   });
+
+  it('defaults missing relation fields for older payloads', () => {
+    const parsed = issueResponseSchema.parse(validIssue);
+    expect(parsed.labels).toEqual([]);
+    expect(parsed.assignees).toEqual([]);
+    expect(parsed.milestone).toBeNull();
+    expect(parsed.comments_count).toBe(0);
+  });
+
+  it('parses embedded labels, assignees, and milestone summaries', () => {
+    const parsed = issueResponseSchema.parse({
+      ...validIssue,
+      labels: [
+        { id: '550e8400-e29b-41d4-a716-446655440010', name: 'bug', color: '#d73a4a' },
+      ],
+      assignees: [
+        { id: '550e8400-e29b-41d4-a716-446655440011', username: 'alice' },
+      ],
+      milestone: {
+        id: '550e8400-e29b-41d4-a716-446655440012',
+        title: 'v1.0',
+        state: 'open',
+      },
+    });
+    expect(parsed.labels[0]?.name).toBe('bug');
+    expect(parsed.assignees[0]?.username).toBe('alice');
+    expect(parsed.milestone?.title).toBe('v1.0');
+  });
 });
 
 describe('userIssuesResponseSchema', () => {
@@ -278,6 +306,28 @@ describe('input schemas', () => {
     });
   });
 
+  it('accepts optional create relations', () => {
+    const parsed = createIssueInputSchema.parse({
+      title: 'Title',
+      body: '',
+      label_ids: ['550e8400-e29b-41d4-a716-446655440010'],
+      milestone_id: null,
+      assignee_ids: ['550e8400-e29b-41d4-a716-446655440011'],
+    });
+    expect(parsed.label_ids).toHaveLength(1);
+    expect(parsed.milestone_id).toBeNull();
+  });
+
+  it('rejects non-uuid create relations', () => {
+    expect(() =>
+      createIssueInputSchema.parse({
+        title: 'Title',
+        body: '',
+        label_ids: ['bug'],
+      }),
+    ).toThrow();
+  });
+
   it('rejects an empty or overlong issue title', () => {
     expect(() =>
       createIssueInputSchema.parse({ title: '', body: '' }),
@@ -316,6 +366,42 @@ describe('repository issue client', () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       `/api/v1/repos/${repositoryId}/issues?state=open&page=2&per_page=10`,
+      expect.objectContaining({ credentials: 'same-origin' }),
+    );
+  });
+
+  it('serialises search, label, milestone, assignee, sort, and order filters', async () => {
+    const fetchMock = stubFetch(issuePage);
+    const labelId = '550e8400-e29b-41d4-a716-446655440020';
+    const milestoneId = '550e8400-e29b-41d4-a716-446655440021';
+    const assigneeId = '550e8400-e29b-41d4-a716-446655440022';
+
+    await listRepositoryIssues(repositoryId, {
+      state: 'closed',
+      q: 'login bug',
+      labels: [labelId],
+      milestone: milestoneId,
+      assignee: assigneeId,
+      sort: 'title',
+      order: 'asc',
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/repos/${repositoryId}/issues?state=closed&q=login+bug&labels=${labelId}&milestone=${milestoneId}&assignee=${assigneeId}&sort=title&order=asc`,
+      expect.objectContaining({ credentials: 'same-origin' }),
+    );
+  });
+
+  it('serialises none milestone and assignee filters', async () => {
+    const fetchMock = stubFetch(issuePage);
+
+    await listRepositoryIssues(repositoryId, {
+      milestone: 'none',
+      assignee: 'none',
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/repos/${repositoryId}/issues?milestone=none&assignee=none`,
       expect.objectContaining({ credentials: 'same-origin' }),
     );
   });

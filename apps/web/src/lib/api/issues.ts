@@ -1,9 +1,16 @@
 import { z } from 'zod';
 
 import { mutationHeaders } from './csrf';
+import {
+  assigneeSummarySchema,
+  labelSummarySchema,
+  milestoneSummarySchema,
+} from './labels';
 import { requestJson } from './request';
 
 export const issueStateSchema = z.enum(['open', 'closed']);
+export const issueSortSchema = z.enum(['created', 'title']);
+export const issueOrderSchema = z.enum(['asc', 'desc']);
 
 export const issueResponseSchema = z.object({
   id: z.uuid(),
@@ -12,9 +19,14 @@ export const issueResponseSchema = z.object({
   body: z.string(),
   state: issueStateSchema,
   author_id: z.uuid(),
+  author_username: z.string().default(''),
   created_at: z.string(),
   updated_at: z.string(),
   closed_at: z.string().nullable().optional(),
+  labels: z.array(labelSummarySchema).default([]),
+  milestone: milestoneSummarySchema.nullable().default(null),
+  assignees: z.array(assigneeSummarySchema).default([]),
+  comments_count: z.number().int().nonnegative().default(0),
 });
 
 export const issuePageSchema = z.object({
@@ -45,6 +57,9 @@ export const userIssuesResponseSchema = z.array(issueResponseSchema);
 export const createIssueInputSchema = z.object({
   title: z.string().min(1).max(255),
   body: z.string(),
+  label_ids: z.array(z.uuid()).max(100).optional(),
+  milestone_id: z.uuid().nullable().optional(),
+  assignee_ids: z.array(z.uuid()).max(100).optional(),
 });
 
 export const updateIssueInputSchema = z.object({
@@ -69,6 +84,8 @@ export type UserIssuesResponse = z.infer<typeof userIssuesResponseSchema>;
 export type Issue = IssueResponse;
 export type IssueComment = CommentResponse;
 export type IssueState = z.infer<typeof issueStateSchema>;
+export type IssueSort = z.infer<typeof issueSortSchema>;
+export type IssueOrder = z.infer<typeof issueOrderSchema>;
 export type CreateIssueInput = z.infer<typeof createIssueInputSchema>;
 export type UpdateIssueInput = z.infer<typeof updateIssueInputSchema>;
 export type CreateCommentInput = z.infer<typeof createCommentInputSchema>;
@@ -76,6 +93,12 @@ export type UpdateCommentInput = z.infer<typeof updateCommentInputSchema>;
 
 export type IssueListOptions = {
   state?: IssueState;
+  q?: string;
+  labels?: string[];
+  milestone?: string | 'none';
+  assignee?: string | 'none';
+  sort?: IssueSort;
+  order?: IssueOrder;
   page?: number;
   perPage?: number;
 };
@@ -102,6 +125,18 @@ const paginationQuery = (
 ): string => {
   const query = new URLSearchParams();
   if ('state' in options && options.state) query.set('state', options.state);
+  if ('q' in options && options.q) query.set('q', options.q);
+  if ('labels' in options && options.labels && options.labels.length > 0) {
+    query.set('labels', options.labels.join(','));
+  }
+  if ('milestone' in options && options.milestone) {
+    query.set('milestone', options.milestone);
+  }
+  if ('assignee' in options && options.assignee) {
+    query.set('assignee', options.assignee);
+  }
+  if ('sort' in options && options.sort) query.set('sort', options.sort);
+  if ('order' in options && options.order) query.set('order', options.order);
   if (options.page !== undefined) query.set('page', String(options.page));
   if (options.perPage !== undefined) {
     query.set('per_page', String(options.perPage));

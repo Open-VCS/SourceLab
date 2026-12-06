@@ -153,6 +153,20 @@ beforeAll(() => {
     transferRepository: vi.fn(),
     deleteRepository: vi.fn(),
   }));
+  vi.doMock('$lib/api/labels', () => ({
+    listRepositoryLabels: vi.fn().mockResolvedValue([]),
+    listRepositoryMilestones: vi.fn().mockResolvedValue([]),
+    createRepositoryLabel: vi.fn(),
+    updateRepositoryLabel: vi.fn(),
+    deleteRepositoryLabel: vi.fn(),
+    createRepositoryMilestone: vi.fn(),
+    updateRepositoryMilestone: vi.fn(),
+    deleteRepositoryMilestone: vi.fn(),
+    replaceIssueLabels: vi.fn(),
+    replaceIssueAssignees: vi.fn(),
+    setIssueMilestone: vi.fn(),
+    searchAssigneeCandidates: vi.fn().mockResolvedValue([]),
+  }));
 });
 
 afterEach(() => {
