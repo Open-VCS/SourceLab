@@ -416,6 +416,14 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
+	internalAuth, err := startInternalAuth(loreConfig.DataRoot, endpoints, authService)
+	if err != nil {
+		return err
+	}
+	if internalAuth != nil {
+		defer internalAuth.Close()
+		loreConfig.AuthEnvironment = internalAuth.env
+	}
 	// Install the generated transport CA for in-process CLI subprocesses as
 	// soon as the supervisor prepares it. Waiting until Start returns leaves a
 	// window where /ready (or an early API request) can provision a repository
@@ -480,6 +488,10 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		supervisor.Status().Version, remoteScheme, supervisor.GRPCAddress(), transport, endpoints.Auth)
 
 	var runErr error
+	var internalErr <-chan error
+	if internalAuth != nil {
+		internalErr = internalAuth.done
+	}
 	serverStopped := false
 	select {
 	case err := <-serveErr:
@@ -488,6 +500,8 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 			runErr = fmt.Errorf("serve HTTP: %w", err)
 		}
 	case <-ctx.Done():
+	case err := <-internalErr:
+		runErr = fmt.Errorf("serve internal auth HTTPS: %w", err)
 	case <-supervisor.Done():
 		runErr = fmt.Errorf("Lore child exited unexpectedly: %w", supervisor.Err())
 	}

@@ -236,6 +236,8 @@ type Config struct {
 	AllowUnscopedPublicGrants bool
 	// Auth makes Lore verify SourceLab-issued tokens.
 	Auth AuthConfig
+	// AuthEnvironment contains child-only resolver and trust settings.
+	AuthEnvironment []string
 	// TLS configures the public gRPC and QUIC transport certificates.
 	TLS TLSConfig
 

@@ -256,7 +256,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 
 	cmd := exec.Command(binary, "--config", configDir, "--env", s.cfg.Environment)
 	cmd.Dir = s.cfg.DataRoot
-	cmd.Env = managedEnvironment(os.Environ())
+	cmd.Env = append(managedEnvironment(os.Environ()), s.cfg.AuthEnvironment...)
 	configureProcess(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
