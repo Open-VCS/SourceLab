@@ -153,41 +153,103 @@ func newSQLStore(db *sql.DB) *sqlStore {
 	return &sqlStore{db: db, orm: orm}
 }
 
-// repositoryRole resolves the caller's organisation role for a repository.
-// A missing repository is reported as not found; a missing membership or an
-// unusable role is reported as forbidden.
-func (s *sqlStore) repositoryRole(ctx context.Context, repositoryID, userID string) (string, error) {
-	var row struct {
-		Role *string `gorm:"column:role"`
+// repositoryGrant is the resolved access a caller holds on a repository.
+// Access precedence matches internal/repoapi: owner, then explicit
+// collaborator, then organisation membership. An empty caller is anonymous and
+// may only read public repositories.
+type repositoryGrant struct {
+	owner            bool
+	visibility       string
+	collaboratorRole string
+	organisationRole string
+}
+
+func (g repositoryGrant) allows(required permission) bool {
+	if g.owner {
+		return true
+	}
+	if g.visibility == "public" && required == permViewRepository {
+		return true
+	}
+	if collaboratorAllows(g.collaboratorRole, required) {
+		return true
+	}
+	return roleAllows(g.organisationRole, required)
+}
+
+// resolveRepositoryGrant loads the repository and resolves every grant that
+// may apply to userID. A missing repository is reported as not found.
+func (s *sqlStore) resolveRepositoryGrant(ctx context.Context, repositoryID, userID string) (repositoryGrant, error) {
+	var repo struct {
+		OwnerID    string `gorm:"column:owner_id"`
+		Visibility string `gorm:"column:visibility"`
+		ProjectID  string `gorm:"column:project_id"`
 	}
 	err := s.orm.WithContext(ctx).
 		Table("repositories").
-		Select("m.role").
-		Joins("JOIN projects p ON p.id = repositories.project_id").
-		Joins("LEFT JOIN memberships m ON m.organisation_id = p.organisation_id AND m.user_id = ?", userID).
-		Where("repositories.id = ?", repositoryID).
-		Take(&row).Error
+		Select("owner_id, visibility, project_id").
+		Where("id = ?", repositoryID).
+		Take(&repo).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", fmt.Errorf("%w: repository %s", errNotFound, repositoryID)
+		return repositoryGrant{}, fmt.Errorf("%w: repository %s", errNotFound, repositoryID)
 	}
 	if err != nil {
-		return "", err
+		return repositoryGrant{}, err
 	}
-	if row.Role == nil {
-		return "", fmt.Errorf("%w: repository %s", errForbidden, repositoryID)
+
+	grant := repositoryGrant{
+		owner:      userID != "" && repo.OwnerID == userID,
+		visibility: repo.Visibility,
 	}
-	return *row.Role, nil
+	if userID == "" {
+		return grant, nil
+	}
+
+	var collaborator struct {
+		Role *string `gorm:"column:role"`
+	}
+	err = s.orm.WithContext(ctx).
+		Table("repository_collaborators").
+		Select("role").
+		Where("repository_id = ? AND user_id = ?", repositoryID, userID).
+		Take(&collaborator).Error
+	if err == nil && collaborator.Role != nil {
+		grant.collaboratorRole = *collaborator.Role
+	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return repositoryGrant{}, err
+	}
+
+	var membership struct {
+		Role *string `gorm:"column:role"`
+	}
+	err = s.orm.WithContext(ctx).
+		Table("projects").
+		Select("memberships.role").
+		Joins("LEFT JOIN memberships ON memberships.organisation_id = projects.organisation_id AND memberships.user_id = ?", userID).
+		Where("projects.id = ?", repo.ProjectID).
+		Take(&membership).Error
+	if err == nil && membership.Role != nil {
+		grant.organisationRole = *membership.Role
+	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return repositoryGrant{}, err
+	}
+	return grant, nil
 }
 
 func (s *sqlStore) authorizeRepositoryPermission(ctx context.Context, repositoryID, userID string, required permission) error {
-	role, err := s.repositoryRole(ctx, repositoryID, userID)
+	grant, err := s.resolveRepositoryGrant(ctx, repositoryID, userID)
 	if err != nil {
 		return err
 	}
-	if !roleAllows(role, required) {
-		return fmt.Errorf("%w: repository %s", errForbidden, repositoryID)
+	if grant.allows(required) {
+		return nil
 	}
-	return nil
+	// Conceal private repositories from anonymous callers, matching the
+	// repository metadata surface.
+	if userID == "" && grant.visibility != "public" {
+		return fmt.Errorf("%w: repository %s", errNotFound, repositoryID)
+	}
+	return fmt.Errorf("%w: repository %s", errForbidden, repositoryID)
 }
 
 func (s *sqlStore) issueRepository(ctx context.Context, issueID string) (string, error) {
@@ -475,11 +537,16 @@ func (s *sqlStore) authorizeCommentChange(ctx context.Context, commentID, userID
 	if err != nil {
 		return commentRecord{}, err
 	}
-	role, err := s.repositoryRole(ctx, record.repositoryID, userID)
+	grant, err := s.resolveRepositoryGrant(ctx, record.repositoryID, userID)
 	if err != nil {
 		return commentRecord{}, err
 	}
-	if record.authorID != userID && !roleAllows(role, permAdministerRepository) {
+	// Removing a caller's access must also revoke comment editing on private
+	// repositories, even for the original author.
+	if !grant.allows(permViewRepository) {
+		return commentRecord{}, fmt.Errorf("%w: comment %s", errForbidden, commentID)
+	}
+	if record.authorID != userID && !grant.allows(permAdministerRepository) {
 		return commentRecord{}, fmt.Errorf("%w: comment %s", errForbidden, commentID)
 	}
 	return record, nil
@@ -544,6 +611,36 @@ func roleAllows(role string, required permission) bool {
 		return role == "maintainer" || role == "owner"
 	default:
 		return false
+	}
+}
+
+// collaboratorAllows maps repository collaborator roles to issue permissions.
+// read/viewer may view; write/developer may also create issues and comment;
+// admin/maintainer may additionally administer the repository.
+func collaboratorAllows(role string, required permission) bool {
+	rank := collaboratorRank(role)
+	switch required {
+	case permViewRepository:
+		return rank >= 1
+	case permCreateIssue, permCommentOnIssue:
+		return rank >= 2
+	case permAdministerRepository:
+		return rank >= 3
+	default:
+		return false
+	}
+}
+
+func collaboratorRank(role string) int {
+	switch role {
+	case "read", "viewer":
+		return 1
+	case "write", "developer":
+		return 2
+	case "admin", "maintainer", "owner":
+		return 3
+	default:
+		return 0
 	}
 }
 

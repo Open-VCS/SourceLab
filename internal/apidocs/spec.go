@@ -713,11 +713,14 @@ const openAPISpecJSON = `{
         "tags": ["system"],
         "summary": "Build, database, and Lore integration diagnostics",
         "operationId": "getDiagnostics",
-        "security": [],
         "responses": {
           "200": {
             "description": "Diagnostics snapshot.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiagnosticsResponse" } } }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
           },
           "500": {
             "description": "The database is unavailable.",
@@ -1398,11 +1401,12 @@ const openAPISpecJSON = `{
         "tags": ["browse"],
         "summary": "List a repository tree",
         "operationId": "getTree",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" } ],
         "responses": {
           "200": { "description": "Tree entries.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TreeResponse" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -1413,11 +1417,12 @@ const openAPISpecJSON = `{
         "tags": ["browse"],
         "summary": "Read a repository file",
         "operationId": "getFile",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" } ],
         "responses": {
           "200": { "description": "File contents (binary files are abbreviated, text over 1MB is truncated).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FileResponse" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or file path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -1428,11 +1433,12 @@ const openAPISpecJSON = `{
         "tags": ["browse"],
         "summary": "Read or download a repository file's raw bytes",
         "operationId": "getRawFile",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" }, { "$ref": "#/components/parameters/Download" } ],
         "responses": {
           "200": { "description": "Raw file bytes. Text is served as text/plain, supported raster images with their image type, other binaries as application/octet-stream; X-Content-Type-Options is always nosniff.", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or file path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -1443,11 +1449,12 @@ const openAPISpecJSON = `{
         "tags": ["browse"],
         "summary": "List repository history",
         "operationId": "getHistory",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/HistoryLimit" } ],
         "responses": {
           "200": { "description": "History entries.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HistoryResponse" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -1458,6 +1465,7 @@ const openAPISpecJSON = `{
         "tags": ["browse"],
         "summary": "Compare two revisions",
         "operationId": "getCompare",
+        "security": [],
         "parameters": [
           { "$ref": "#/components/parameters/RepoID" },
           { "name": "base", "in": "query", "required": true, "description": "Source revision hash.", "schema": { "type": "string" } },
@@ -1465,8 +1473,8 @@ const openAPISpecJSON = `{
         ],
         "responses": {
           "200": { "description": "Two-way unified diff between the revisions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CompareResponse" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "413": { "description": "Comparison exceeds the renderable size.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or revision.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -1478,12 +1486,12 @@ const openAPISpecJSON = `{
         "tags": ["browse"],
         "summary": "Read the repository README",
         "operationId": "getReadme",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
         "responses": {
           "200": { "description": "README contents.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReadmeResponse" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "404": { "description": "README not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private, or README absent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -1513,12 +1521,13 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "List repository issues",
         "operationId": "listRepositoryIssues",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueState" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
         "responses": {
           "200": { "description": "Paginated issues.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssuePage" } } } },
           "400": { "description": "Invalid pagination.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       },
@@ -1545,10 +1554,10 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "Get an issue",
         "operationId": "getIssue",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" } ],
         "responses": {
           "200": { "description": "Issue.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issue" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Issue not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid issue ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
@@ -1617,12 +1626,13 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "List comments on an issue",
         "operationId": "listIssueComments",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
         "responses": {
           "200": { "description": "Paginated comments.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CommentPage" } } } },
           "400": { "description": "Invalid pagination.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Issue not found or repository private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid issue ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       },
@@ -1649,10 +1659,10 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "Get a comment",
         "operationId": "getComment",
+        "security": [],
         "parameters": [ { "$ref": "#/components/parameters/CommentID" } ],
         "responses": {
           "200": { "description": "Comment.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Comment" } } } },
-          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Comment not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid comment ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
