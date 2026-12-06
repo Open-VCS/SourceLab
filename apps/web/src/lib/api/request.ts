@@ -7,13 +7,20 @@ const apiErrorSchema = z.object({
 interface RequestOptions extends RequestInit {
   allowNonOk?: boolean;
   rawResponse?: boolean;
+  /** Prefix for the status fallback when the error envelope is unusable. */
+  errorLabel?: string;
 }
 
 export const requestJson = async (
   path: string,
   options: RequestOptions = {},
 ): Promise<unknown> => {
-  const { allowNonOk = false, rawResponse = false, ...init } = options;
+  const {
+    allowNonOk = false,
+    rawResponse = false,
+    errorLabel = 'Repository API',
+    ...init
+  } = options;
   const response = await fetch(path, {
     credentials: 'same-origin',
     ...init,
@@ -29,7 +36,9 @@ export const requestJson = async (
     const body = await response.json().catch(() => null);
     const parsed = apiErrorSchema.safeParse(body);
     throw new Error(
-      parsed.success ? parsed.data.error : `Repository API returned ${response.status}`,
+      parsed.success
+        ? parsed.data.error
+        : `${errorLabel} returned ${response.status}`,
     );
   }
 

@@ -1,6 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  closeRepositoryIssue,
+  commentPageSchema,
+  commentResponseSchema,
+  createIssueComment,
+  createIssueInputSchema,
+  createRepositoryIssue,
+  deleteIssueComment,
+  deleteRepositoryIssue,
+  getIssueComment,
+  getRepositoryIssue,
   issueResponseSchema,
+  issuePageSchema,
+  listIssueComments,
+  listRepositoryIssues,
+  updateIssueComment,
+  updateIssueInputSchema,
+  updateRepositoryIssue,
   userIssuesResponseSchema,
   fetchUserIssues,
 } from '../src/lib/api/issues';
@@ -62,7 +78,10 @@ describe('issueResponseSchema', () => {
 
 describe('userIssuesResponseSchema', () => {
   it('parses an array of valid issues', () => {
-    const payload = [validIssue, { ...validIssue, id: '550e8400-e29b-41d4-a716-446655440003' }];
+    const payload = [
+      validIssue,
+      { ...validIssue, id: '550e8400-e29b-41d4-a716-446655440003' },
+    ];
     const result = userIssuesResponseSchema.parse(payload);
     expect(result).toHaveLength(2);
     expect(result[0]!.id).toBe('550e8400-e29b-41d4-a716-446655440000');
@@ -92,7 +111,11 @@ describe('fetchUserIssues', () => {
   it('fetches user issues and returns parsed response', async () => {
     const issues = [
       validIssue,
-      { ...validIssue, id: '550e8400-e29b-41d4-a716-446655440003', title: 'Second Issue' },
+      {
+        ...validIssue,
+        id: '550e8400-e29b-41d4-a716-446655440003',
+        title: 'Second Issue',
+      },
     ];
     vi.stubGlobal(
       'fetch',
@@ -125,7 +148,9 @@ describe('fetchUserIssues', () => {
       'fetch',
       vi.fn(() =>
         Promise.resolve(
-          new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 }),
+          new Response(JSON.stringify({ error: 'Unauthorized' }), {
+            status: 401,
+          }),
         ),
       ),
     );
@@ -163,11 +188,305 @@ describe('fetchUserIssues', () => {
   it('rejects with server error when error body is malformed JSON', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(() =>
-        Promise.resolve(new Response('not json', { status: 400 })),
-      ),
+      vi.fn(() => Promise.resolve(new Response('not json', { status: 400 }))),
     );
 
     await expect(fetchUserIssues()).rejects.toThrow('Issue API returned 400');
+  });
+});
+
+const validComment: Record<string, unknown> = {
+  id: '550e8400-e29b-41d4-a716-446655440010',
+  issue_id: '550e8400-e29b-41d4-a716-446655440000',
+  body: 'A comment',
+  created_at: '2026-07-27T11:00:00Z',
+};
+
+const issuePage = {
+  items: [validIssue],
+  total: 1,
+  page: 1,
+  per_page: 20,
+  total_pages: 1,
+};
+
+const commentPage = {
+  items: [validComment],
+  total: 1,
+  page: 1,
+  per_page: 20,
+  total_pages: 1,
+};
+
+const stubFetch = (
+  payload: unknown,
+  status = 200,
+): ReturnType<typeof vi.fn> => {
+  const fetchMock = vi.fn(() =>
+    Promise.resolve(new Response(JSON.stringify(payload), { status })),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+};
+
+afterEach(() => {
+  document.cookie = 'sourcelab_csrf=; Max-Age=0; path=/';
+});
+
+describe('issuePageSchema', () => {
+  it('parses a valid issue page', () => {
+    const parsed = issuePageSchema.parse(issuePage);
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.total_pages).toBe(1);
+  });
+
+  it('rejects a page with invalid items', () => {
+    expect(() =>
+      issuePageSchema.parse({ ...issuePage, items: [{ id: 'bad' }] }),
+    ).toThrow();
+  });
+
+  it('rejects negative totals', () => {
+    expect(() => issuePageSchema.parse({ ...issuePage, total: -1 })).toThrow();
+  });
+});
+
+describe('comment schemas', () => {
+  it('parses a valid comment', () => {
+    const parsed = commentResponseSchema.parse(validComment);
+    expect(parsed.body).toBe('A comment');
+  });
+
+  it('rejects a comment with a non-uuid issue_id', () => {
+    expect(() =>
+      commentResponseSchema.parse({ ...validComment, issue_id: 'nope' }),
+    ).toThrow();
+  });
+
+  it('parses a valid comment page', () => {
+    const parsed = commentPageSchema.parse(commentPage);
+    expect(parsed.items[0]?.id).toBe(validComment.id);
+  });
+});
+
+describe('input schemas', () => {
+  it('accepts a valid create issue input', () => {
+    expect(createIssueInputSchema.parse({ title: 'Title', body: '' })).toEqual({
+      title: 'Title',
+      body: '',
+    });
+  });
+
+  it('rejects an empty or overlong issue title', () => {
+    expect(() =>
+      createIssueInputSchema.parse({ title: '', body: '' }),
+    ).toThrow();
+    expect(() =>
+      createIssueInputSchema.parse({ title: 'x'.repeat(256), body: '' }),
+    ).toThrow();
+  });
+
+  it('requires an issue state when updating', () => {
+    expect(() =>
+      updateIssueInputSchema.parse({ title: 'Title', body: '' }),
+    ).toThrow();
+    expect(
+      updateIssueInputSchema.parse({
+        title: 'Title',
+        body: '',
+        state: 'closed',
+      }).state,
+    ).toBe('closed');
+  });
+});
+
+describe('repository issue client', () => {
+  const repositoryId = '550e8400-e29b-41d4-a716-446655440001';
+  const issueId = '550e8400-e29b-41d4-a716-446655440000';
+
+  it('lists issues with state and pagination query parameters', async () => {
+    const fetchMock = stubFetch(issuePage);
+
+    await listRepositoryIssues(repositoryId, {
+      state: 'open',
+      page: 2,
+      perPage: 10,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/repos/${repositoryId}/issues?state=open&page=2&per_page=10`,
+      expect.objectContaining({ credentials: 'same-origin' }),
+    );
+  });
+
+  it('gets one issue by repository and issue id', async () => {
+    const fetchMock = stubFetch(validIssue);
+
+    const result = await getRepositoryIssue(repositoryId, issueId);
+
+    expect(result.title).toBe('Test Issue');
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/repos/${repositoryId}/issues/${issueId}`,
+      expect.any(Object),
+    );
+  });
+
+  it('creates an issue with the CSRF header', async () => {
+    document.cookie = 'sourcelab_csrf=csrf-token';
+    const fetchMock = stubFetch(validIssue, 201);
+
+    await createRepositoryIssue(repositoryId, {
+      title: 'Test Issue',
+      body: 'Issue body text',
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/repos/${repositoryId}/issues`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ title: 'Test Issue', body: 'Issue body text' }),
+        headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf-token' }),
+        credentials: 'same-origin',
+      }),
+    );
+  });
+
+  it('updates an issue with a PATCH body', async () => {
+    const fetchMock = stubFetch({ ...validIssue, state: 'closed' });
+
+    await updateRepositoryIssue(repositoryId, issueId, {
+      title: 'Test Issue',
+      body: 'Issue body text',
+      state: 'closed',
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/repos/${repositoryId}/issues/${issueId}`,
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: 'Test Issue',
+          body: 'Issue body text',
+          state: 'closed',
+        }),
+      }),
+    );
+  });
+
+  it('closes an issue through the close endpoint', async () => {
+    const fetchMock = stubFetch({ ...validIssue, state: 'closed' });
+
+    const result = await closeRepositoryIssue(repositoryId, issueId);
+
+    expect(result.state).toBe('closed');
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/repos/${repositoryId}/issues/${issueId}/close`,
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
+  it('deletes an issue and accepts 204', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(new Response(null, { status: 204 })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      deleteRepositoryIssue(repositoryId, issueId),
+    ).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/repos/${repositoryId}/issues/${issueId}`,
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+  });
+
+  it('throws the Issue API fallback for an unusable error body', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(null, { status: 500 }))),
+    );
+
+    await expect(getRepositoryIssue(repositoryId, issueId)).rejects.toThrow(
+      'Issue API returned 500',
+    );
+  });
+});
+
+describe('comment client', () => {
+  const issueId = '550e8400-e29b-41d4-a716-446655440000';
+  const commentId = '550e8400-e29b-41d4-a716-446655440010';
+
+  it('lists comments with pagination', async () => {
+    const fetchMock = stubFetch(commentPage);
+
+    const result = await listIssueComments(issueId, { page: 2, perPage: 5 });
+
+    expect(result.items).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/issues/${issueId}/comments?page=2&per_page=5`,
+      expect.any(Object),
+    );
+  });
+
+  it('creates a comment', async () => {
+    document.cookie = 'sourcelab_csrf=csrf-token';
+    const fetchMock = stubFetch(validComment, 201);
+
+    await createIssueComment(issueId, { body: 'A comment' });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/issues/${issueId}/comments`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ body: 'A comment' }),
+        headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf-token' }),
+      }),
+    );
+  });
+
+  it('gets a comment by id', async () => {
+    const fetchMock = stubFetch(validComment);
+
+    const result = await getIssueComment(commentId);
+
+    expect(result.id).toBe(commentId);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/comments/${commentId}`,
+      expect.any(Object),
+    );
+  });
+
+  it('updates a comment', async () => {
+    const fetchMock = stubFetch({ ...validComment, body: 'Edited' });
+
+    await updateIssueComment(commentId, { body: 'Edited' });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/comments/${commentId}`,
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ body: 'Edited' }),
+      }),
+    );
+  });
+
+  it('deletes a comment and accepts 204', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(new Response(null, { status: 204 })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(deleteIssueComment(commentId)).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/v1/comments/${commentId}`,
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+  });
+
+  it('rejects an empty comment before calling fetch', async () => {
+    const fetchMock = stubFetch(validComment, 201);
+
+    await expect(createIssueComment(issueId, { body: '' })).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
