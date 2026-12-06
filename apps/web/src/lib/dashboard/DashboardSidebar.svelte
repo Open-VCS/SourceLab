@@ -1,10 +1,16 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+
   import type { Repository } from '$lib/api/repos';
   // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from '$lib/components/Icon.svelte';
+  import {
+    filterRepositories,
+    // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
+    repositoryPath,
+  } from '$lib/dashboard/format';
 
   let {
-    // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
     repositories,
     // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
     username,
@@ -18,6 +24,24 @@
     readonly loading?: boolean;
     readonly error?: string | null;
   } = $props();
+
+  let searchOpen = $state(false);
+  let query = $state('');
+  let searchInput = $state<HTMLInputElement | null>(null);
+
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  const filteredRepositories = $derived(
+    filterRepositories(repositories, query),
+  );
+
+  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
+  const toggleSearch = async (): Promise<void> => {
+    searchOpen = !searchOpen;
+    if (searchOpen) {
+      await tick();
+      searchInput?.focus();
+    }
+  };
 </script>
 
 <aside class="dashboard-sidebar" aria-label="Personal navigation">
@@ -34,41 +58,63 @@
 
   <nav class="side-nav" aria-label="Dashboard sections">
     <a class="side-nav__link side-nav__link--active" href="/dashboard" aria-current="page">
-      <Icon name="home" label="Home" />
+      <Icon name="home" />
       <span>Home</span>
     </a>
     <a class="side-nav__link" href="/explore">
-      <Icon name="file-text" label="Feed" />
-      <span>Feed</span>
+      <Icon name="folder" />
+      <span>Repositories</span>
     </a>
   </nav>
 
   <section class="repository-list" aria-labelledby="repositories-title">
     <div class="section-label">
       <h2 id="repositories-title">Top repositories</h2>
-      <button class="icon-button" type="button" aria-label="Search repositories">
-        <Icon name="search" />
+      <button
+        class="icon-button"
+        type="button"
+        aria-label={searchOpen ? 'Close repository search' : 'Search repositories'}
+        aria-expanded={searchOpen}
+        aria-controls="repository-search"
+        onclick={toggleSearch}
+      >
+        <Icon name={searchOpen ? 'close' : 'search'} />
       </button>
     </div>
+    {#if searchOpen}
+      <div class="repository-search" id="repository-search">
+        <label class="visually-hidden" for="repository-filter">Filter repositories</label>
+        <input
+          bind:this={searchInput}
+          bind:value={query}
+          id="repository-filter"
+          type="search"
+          placeholder="Filter repositories"
+          autocomplete="off"
+        />
+      </div>
+    {/if}
     {#if loading}
       <p class="repository-state" aria-live="polite">Loading repositories…</p>
     {:else if error}
       <p class="repository-state repository-state--error" role="alert">{error}</p>
     {:else if repositories.length === 0}
       <p class="repository-state">No repositories yet.</p>
+    {:else if filteredRepositories.length === 0}
+      <p class="repository-state" role="status">No repositories match “{query}”.</p>
     {:else}
       <ul>
-      {#each repositories as repository}
-        <li>
-          <a class="repository-link" href="/{repository.owner}/{repository.slug}">
-            <span class="repository-mark" aria-hidden="true"><Icon name="folder" /></span>
-            <span class="repository-copy">
-              <strong>{repository.slug}</strong>
-              <small>{repository.visibility}</small>
-            </span>
-          </a>
-        </li>
-      {/each}
+        {#each filteredRepositories as repository (repository.id)}
+          <li>
+            <a class="repository-link" href={repositoryPath(repository)}>
+              <span class="repository-mark" aria-hidden="true"><Icon name="folder" /></span>
+              <span class="repository-copy">
+                <strong>{repository.slug}</strong>
+                <small>{repository.visibility}</small>
+              </span>
+            </a>
+          </li>
+        {/each}
       </ul>
     {/if}
     <a class="view-link" href="/explore">View all repositories <Icon name="arrow-right" /></a>
@@ -88,7 +134,9 @@
   .side-nav__link { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); color: var(--color-ink-2); font: 500 var(--type-body) var(--font-ui); text-decoration: none; }
   .side-nav__link:hover, .side-nav__link--active { color: var(--color-signal-1); background: var(--color-surface-selected); }
   .section-label { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-  .section-label h2 { color: var(--color-ink-1); font: 600 var(--type-caption) var(--font-ui); letter-spacing: .04em; text-transform: uppercase; }
+  .section-label h2 { color: var(--color-ink-1); font: 600 var(--type-caption) var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; }
+  .repository-search { margin-top: var(--space-3); }
+  .repository-search input { width: 100%; min-height: 36px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-meta) var(--font-ui); }
   .repository-list ul { display: grid; gap: var(--space-2); margin: var(--space-3) 0 0; padding: 0; list-style: none; }
   .repository-state { margin: var(--space-3) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .repository-state--error { color: var(--color-status-error); }
@@ -100,6 +148,7 @@
   .repository-copy small { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .view-link { display: inline-flex; align-items: center; gap: var(--space-2); margin-top: var(--space-4); color: var(--color-signal-1); font: 500 var(--type-meta) var(--font-ui); text-decoration: none; }
   .view-link:hover { color: var(--color-signal-2); text-decoration: underline; text-underline-offset: var(--space-1); }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
   @media (max-width: 768px) {
     .dashboard-sidebar { grid-template-columns: 1fr 1fr; gap: var(--space-4); }

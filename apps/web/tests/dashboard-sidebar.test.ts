@@ -1,4 +1,4 @@
-import { cleanup, render, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import DashboardSidebar from '../src/lib/dashboard/DashboardSidebar.svelte';
@@ -94,6 +94,59 @@ describe('DashboardSidebar', () => {
 
     // Then the repository link preserves its owner and slug.
     expect(link.getAttribute('href')).toBe('/bob/shared-lore');
+  });
+
+  it('filters the repository list from the search control', async () => {
+    const secondRepository = {
+      ...repository,
+      id: '33333333-3333-4333-8333-333333333333',
+      slug: 'lore-notes',
+      visibility: 'public',
+    };
+    const view = render(DashboardSidebar, {
+      repositories: [repository, secondRepository],
+      username: 'alice',
+    });
+
+    const searchButton = view.getByRole('button', {
+      name: 'Search repositories',
+    });
+    expect(searchButton.getAttribute('aria-expanded')).toBe('false');
+
+    await fireEvent.click(searchButton);
+
+    expect(searchButton.getAttribute('aria-expanded')).toBe('true');
+    const filter = view.getByLabelText('Filter repositories');
+    expect(document.activeElement).toBe(filter);
+
+    await fireEvent.input(filter, { target: { value: 'lore' } });
+
+    expect(view.queryByRole('link', { name: /source-lab/i })).toBeNull();
+    expect(
+      view.getByRole('link', { name: /lore-notes public/i }),
+    ).toBeTruthy();
+
+    await fireEvent.input(filter, { target: { value: 'nothing-matches' } });
+    expect(view.getByRole('status').textContent).toContain(
+      'No repositories match',
+    );
+  });
+
+  it('links the primary navigation to real destinations', () => {
+    const view = render(DashboardSidebar, {
+      repositories: [repository],
+      username: 'alice',
+    });
+
+    expect(view.getByRole('link', { name: 'Home' }).getAttribute('href')).toBe(
+      '/dashboard',
+    );
+    expect(
+      view.getByRole('link', { name: 'Repositories' }).getAttribute('href'),
+    ).toBe('/explore');
+    expect(
+      view.getByRole('link', { name: 'Account settings' }).getAttribute('href'),
+    ).toBe('/@me/preferences');
   });
 
   it('renders a loading indicator while repositories are being fetched', async () => {
