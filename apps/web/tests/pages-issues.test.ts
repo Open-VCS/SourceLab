@@ -185,7 +185,8 @@ const renderListPage = async (
   const { default: IssuesPage } = await import(
     '../src/routes/[username]/[reponame]/issues/+page.svelte'
   );
-  return render(IssuesPage);
+  const { default: RepositoryRoute } = await import('./fixtures/RepositoryRoute.svelte');
+  return render(RepositoryRoute, { props: { Page: IssuesPage } });
 };
 
 const pageComments = (items: Array<typeof comment>) => ({

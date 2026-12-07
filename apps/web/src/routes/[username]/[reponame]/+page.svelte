@@ -8,19 +8,21 @@ import {
   type HistoryEntry,
   type ReadmeResponse,
 } from '$lib/api/lore';
-import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
-import { fetchRepositoryPermissions, type RepositoryPermissions } from '$lib/api/settings';
+import type { Repository } from '$lib/api/repos';
 import { setWorkStar } from '$lib/api/work';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 import Icon from '$lib/components/Icon.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
-import RepositoryNav from '$lib/components/RepositoryNav.svelte';
+
 import { recordViewedWork } from '$lib/dashboard/record-work-visit';
 import CodeDropdown from './CodeDropdown.svelte';
 import RepositoryBrowser from './RepositoryBrowser.svelte';
 import RepositoryPulls from './RepositoryPulls.svelte';
 
+import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
+
 initialiseAuth();
+const workspace = useRepositoryWorkspace();
 
 const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
@@ -35,7 +37,6 @@ let historyTotal = $state<number | null>(null);
 let readme = $state<ReadmeResponse | null>(null);
 let fileSelected = $state(false);
 let contentWarning = $state<string | null>(null);
-let permissions = $state<RepositoryPermissions | null>(null);
 let branches = $state<Awaited<ReturnType<typeof fetchRepositoryBranches>>['branches']>([]);
 let star = $state<Awaited<ReturnType<typeof fetchRepositoryStar>> | null>(null);
 let starPending = $state(false);
@@ -46,9 +47,7 @@ let branchMenu = $state<HTMLDetailsElement>();
 const repositoryHref = $derived(`/${encodeURIComponent(repository?.owner ?? username ?? '')}/${encodeURIComponent(repository?.slug ?? reponame ?? '')}`);
 const commitsHref = $derived(`${repositoryHref}/commits`);
 
-const issuesEnabled = $derived(permissions?.issues_enabled ?? repository?.issues_enabled ?? true);
-const canAdmin = $derived(permissions?.can_admin === true);
-const isArchived = $derived(repository?.archived === true || permissions?.archived === true);
+const isArchived = $derived(repository?.archived === true);
 const formatCount = new Intl.NumberFormat();
 const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 const createdDate = $derived(repository && !Number.isNaN(Date.parse(repository.created_at)) ? formatDate.format(new Date(repository.created_at)) : null);
@@ -64,20 +63,14 @@ $effect(() => {
   loading = true;
   error = null;
   repository = null;
-  permissions = null;
   branches = [];
   star = null;
   starError = false;
   starPending = false;
-  fetchRepositoryByOwnerAndSlug(username, reponame)
+  workspace.repository(username, reponame)
     .then(async (data) => {
       if (!current) return;
-      if (signedIn) {
-        recordViewedWork('repository', data.id);
-        void fetchRepositoryPermissions(data.id).then((result) => {
-          if (current) permissions = result;
-        }).catch(() => { /* Code remains readable if permissions fail to load. */ });
-      }
+      if (signedIn) recordViewedWork('repository', data.id);
       void fetchRepositoryStar(data.id).then((result) => {
         if (current) star = result;
       }).catch(() => { /* Do not present unknown star counts. */ });
@@ -185,17 +178,7 @@ async function toggleStar(): Promise<void> {
     <a href="/dashboard">Back to dashboard</a>
   </div>
 {:else if repository}
-  <div class="repo-workbench">
-    <aside class="repo-navigation" aria-label="Project">
-      <RepositoryNav owner={repository.owner} repo={repository.slug} active={showingPulls ? 'pulls' : 'code'} {issuesEnabled} pullsEnabled={repository.pulls_enabled} {canAdmin} variant="sidebar" />
-    </aside>
-
-    <section class="repo-workspace" aria-labelledby="repo-title">
-      <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <a href={`/explore?owner=${encodeURIComponent(repository.owner)}`}>{repository.owner}</a>
-        <span aria-hidden="true">/</span>
-        <a href={repositoryHref} aria-current="page">{repository.slug}</a>
-      </nav>
+  <section aria-labelledby="repo-title">
       <header class="repo-header">
         <div class="project-title">
           <div class="project-avatar" aria-hidden="true">{repository.slug.slice(0, 2).toUpperCase()}</div>
@@ -307,17 +290,10 @@ async function toggleStar(): Promise<void> {
           {/if}
         </aside>
       </div>
-    </section>
-  </div>
+  </section>
 {/if}
 
 <style>
-  .repo-workbench { --repo-border: var(--color-line-1); display: grid; grid-template-columns: clamp(160px, 10vw, 218px) minmax(0, 1fr); gap: var(--space-3); min-height: 82vh; padding: var(--space-3); }
-  .repo-navigation { align-self: start; position: sticky; top: var(--space-4); padding: var(--space-2) 0; min-width: 0; }
-  .repo-workspace { min-width: 0; border: 1px solid var(--repo-border); border-radius: var(--radius-panel); background: var(--color-surface-1); padding: var(--space-3); }
-  .breadcrumbs { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; min-width: 0; font: var(--type-caption) var(--font-ui); color: var(--color-ink-3); overflow-wrap: anywhere; }
-  .breadcrumbs a:not([aria-current]) { color: var(--color-ink-2); }
-  .breadcrumbs a[aria-current] { color: var(--color-ink-1); }
   .repo-header, .project-title, .project-title-text { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
   .repo-header { justify-content: space-between; flex-wrap: wrap; margin: var(--space-3) 0; }
   .project-title-text { flex-wrap: wrap; gap: var(--space-2); }
@@ -360,14 +336,9 @@ async function toggleStar(): Promise<void> {
   .repo-notice { margin: 0 0 var(--space-3); padding: var(--space-3); border: 1px solid var(--color-status-attention); border-radius: var(--radius-control); color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   .repo-error, .repo-loading { margin: var(--space-8) auto; padding: var(--space-6); text-align: center; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .repo-error h1 { color: var(--color-ink-1); }
-  .repo-workbench :is(a, button, summary):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
+
   @media (max-width: 1050px) {
     .repo-layout { gap: var(--space-3); grid-template-columns: minmax(0, 1fr) 165px; }
-  }
-  @media (max-width: 840px) {
-    .repo-workbench { display: block; padding: var(--space-2); }
-    .repo-navigation { position: static; }
-    .repo-workspace { padding: var(--space-2); }
   }
   @media (max-width: 620px) {
     .repo-layout { display: block; }

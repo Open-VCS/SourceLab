@@ -22,20 +22,19 @@ import {
   searchAssigneeCandidates,
   setIssueMilestone,
 } from '$lib/api/labels';
-import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
-import {
-  fetchRepositoryPermissions,
-  type RepositoryPermissions,
-} from '$lib/api/settings';
+import type { Repository } from '$lib/api/repos';
+import type { RepositoryPermissions } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
-import RepositoryNav from '$lib/components/RepositoryNav.svelte';
+
 import TodoAction from '$lib/dashboard/TodoAction.svelte';
 import { recordViewedWork } from '$lib/dashboard/record-work-visit';
-import { repositorySectionFromPath } from '$lib/repositories/navigation';
+
+import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
 initialiseAuth();
+const workspace = useRepositoryWorkspace();
 
 const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
@@ -66,8 +65,7 @@ let assigneeSearchAttempted = $state(false);
 
 const isClosed = $derived(issue?.state === 'closed');
 const issuesHref = $derived(`/${username}/${reponame}/issues`);
-const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
-const canAdmin = $derived(repository?.owner === authState.user?.username);
+
 const isAuthenticated = $derived(authState.isAuthenticated);
 const canEdit = $derived(
   isAuthenticated && permissions?.can_write === true,
@@ -106,7 +104,7 @@ const load = async (): Promise<void> => {
   loading = true;
   error = null;
   try {
-    const repositoryData = await fetchRepositoryByOwnerAndSlug(
+    const repositoryData = await workspace.repository(
       username ?? '',
       reponame ?? '',
     );
@@ -117,7 +115,7 @@ const load = async (): Promise<void> => {
     const [permissionData, issueData, commentData, labelData, milestoneData] =
       await Promise.all([
         isAuthenticated
-          ? fetchRepositoryPermissions(repositoryData.id).catch(() => null)
+          ? workspace.permissions(repositoryData.id).catch(() => null)
           : Promise.resolve(null),
         getRepositoryIssue(repositoryData.id, requestedIssue ?? ''),
         listIssueComments(requestedIssue ?? '', { perPage: 100 }),
@@ -311,14 +309,7 @@ const changeMilestone = async (value: string): Promise<void> => {
     <a href={issuesHref}>Back to issues</a>
   </div>
 {:else if issue && repository}
-  <div class="issue-page">
-    <RepositoryNav
-      owner={repository.owner}
-      repo={repository.slug}
-      active={activeSection}
-      issuesEnabled={repository.issues_enabled}
-      canAdmin={canAdmin}
-    />
+  <div>
 
     <article class="issue-detail" aria-labelledby="issue-title">
       <header class="issue-detail__header">
@@ -567,7 +558,6 @@ const changeMilestone = async (value: string): Promise<void> => {
   .issue-status--error { gap: var(--space-3); text-align: center; }
   .issue-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .issue-status--error a { color: var(--color-signal-1); }
-  .issue-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-8) auto var(--space-16); }
   .issue-detail { margin-top: var(--space-4); overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .issue-detail__header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; padding: var(--space-5); border-bottom: 1px solid var(--color-line-1); background: var(--color-surface-1); }
   .issue-detail__header h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
@@ -617,5 +607,4 @@ const changeMilestone = async (value: string): Promise<void> => {
   .message--error { color: var(--color-status-error); }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   @media (max-width: 900px) { .issue-relations { grid-template-columns: 1fr; } }
-  @media (max-width: 640px) { .issue-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } }
 </style>

@@ -15,6 +15,9 @@ mutations.
 - `src/routes/sign-in/+page.svelte`, `register/+page.svelte` — auth forms.
 - `src/routes/device/+page.svelte` — signed-in approval for RFC 8628 device
   logins, backed by `/api/v1/auth/device` and its approve/deny actions.
+- `src/routes/[username]/[reponame]/+layout.svelte` owns the repository shell,
+  breadcrumb, responsive sidebar and shared repository requests. New repository
+  routes inherit it; do not render a second repository navigation or shell.
 - `src/routes/[username]/[reponame]/+page.svelte` — repository code view;
   `/sourcelab/sourcelab` resolves through this dynamic route.
 - `src/routes/[username]/[reponame]/issues/+page.svelte` — repository issue
