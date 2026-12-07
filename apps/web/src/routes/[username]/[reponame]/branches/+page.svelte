@@ -2,14 +2,17 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { fetchBranchCatalog, fetchBranchTip, publishRepositoryBranch, type BranchTip, type RepositoryBranch } from '$lib/api/lore';
-  import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
-  import { fetchRepositoryPermissions, type RepositoryPermissions } from '$lib/api/settings';
+  import type { Repository } from '$lib/api/repos';
+  import type { RepositoryPermissions } from '$lib/api/settings';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import RepositoryNav from '$lib/components/RepositoryNav.svelte';
+
   import { branchActivity, branchAge, branchName, branchViews, detailBatchSize, filterBranches, overviewSize, type BranchView } from '$lib/repositories/branches';
 
+  import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
+
   initialiseAuth();
+  const workspace = useRepositoryWorkspace();
 
   const labels = { overview: 'Overview', active: 'Active', stale: 'Stale', all: 'All' };
   const username = $derived(page.params.username ?? '');
@@ -104,10 +107,10 @@
     permissions = null;
     void (async () => {
       try {
-        const data = await fetchRepositoryByOwnerAndSlug(owner, name);
+        const data = await workspace.repository(owner, name);
         if (signal.aborted) return;
         repo = data;
-        if (signedIn) void fetchRepositoryPermissions(data.id).then((result) => {
+        if (signedIn) void workspace.permissions(data.id).then((result) => {
           if (!signal.aborted) permissions = result;
         }).catch(() => {});
         if (data.provisioning_state !== 'active') return;
@@ -210,12 +213,7 @@
 {#if !repo && loading}<p class="standalone" role="status">Loading repository…</p>
 {:else if !repo}<p class="standalone" role="alert">{loadError || 'Repository unavailable.'} <a href={repoHref}>Back to repository</a></p>
 {:else}
-  <div class="branches-shell">
-    <aside>
-      <RepositoryNav owner={repo.owner} repo={repo.slug} active="branches" issuesEnabled={repo.issues_enabled} pullsEnabled={repo.pulls_enabled} canAdmin={permissions?.can_admin === true} variant="sidebar" />
-    </aside>
-    <section class="workspace" aria-labelledby="branches-title">
-      <nav class="breadcrumbs" aria-label="Breadcrumb"><a href={`/explore?owner=${encodeURIComponent(repo.owner)}`}>{repo.owner}</a> / <a href={repoHref}>{repo.slug}</a> / <span aria-current="page">Branches</span></nav>
+  <section aria-labelledby="branches-title">
       <header>
         <h1 id="branches-title"><Icon name="branch" /> Branches</h1>
         {#if writable && canPublish && branches.length > 0}<button type="button" class="button primary" onclick={openCreate}><Icon name="plus" /> New branch</button>{/if}
@@ -258,8 +256,7 @@
         {/if}
       {/if}
       {#if notice}<p class="notice" role="status">{notice}</p>{/if}
-    </section>
-  </div>
+  </section>
   <dialog bind:this={createDialog} aria-labelledby="new-branch-title" oncancel={(event) => { if (creating) event.preventDefault(); }}>
     <form class="create" onsubmit={create}>
       <header><h2 id="new-branch-title">New branch</h2><button class="button" type="button" aria-label="Close" disabled={creating} onclick={() => createDialog?.close()}><Icon name="close" /></button></header>
@@ -273,11 +270,6 @@
 {/if}
 
 <style>
-  .branches-shell { display: grid; grid-template-columns: clamp(160px, 10vw, 218px) minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3); min-height: 82vh; }
-  aside { align-self: start; position: sticky; top: var(--space-4); padding: var(--space-2) 0; min-width: 0; }
-  .workspace { min-width: 0; padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
-  .breadcrumbs { display: flex; flex-wrap: wrap; gap: var(--space-2); overflow-wrap: anywhere; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .breadcrumbs a { color: var(--color-ink-2); }
   header, .name, .revision, .row-actions, .search, .tabs, .dialog-actions { display: flex; align-items: center; gap: var(--space-2); }
   header { justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-3) 0; }
   h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 700 var(--type-title) var(--font-ui); }
@@ -319,6 +311,5 @@
   .create header, .create p { margin: 0; }
   .dialog-actions { justify-content: flex-end; }
   .error { color: var(--color-status-error); }
-  @media (max-width: 840px) { .branches-shell { display: block; } aside { position: static; padding: 0 0 var(--space-2); } }
   @media (max-width: 640px) { li { align-items: flex-start; flex-direction: column; } .row-actions { justify-content: flex-start; } .button { min-height: 36px; } }
 </style>

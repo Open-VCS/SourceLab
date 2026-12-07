@@ -1,0 +1,78 @@
+import { expect, test } from '@playwright/test';
+
+const repoId = '00000000-0000-4000-8000-000000000040';
+const repositoryPath = '/river/renderer';
+const repo = {
+  id: repoId, project_id: '00000000-0000-4000-8000-000000000041',
+  owner: 'river', slug: 'renderer', description: 'Layout fixture',
+  visibility: 'private', archived: false, issues_enabled: true, pulls_enabled: true,
+  provisioning_state: 'active', lore_remote_name: 'river/renderer', lore_remote_url: null,
+  created_at: '2026-12-01T00:00:00Z',
+};
+
+test('production surface keeps one repository layout through Issues, Branches and pull requests', async ({ page }) => {
+  let repoRequests = 0;
+  let permissionRequests = 0;
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: {
+    id: '00000000-0000-4000-8000-000000000042', username: 'river', email: 'river@example.test',
+  } } }));
+  await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
+    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+  } }));
+  await page.route(`**/api/v1/repos/by-path${repositoryPath}`, (route) => {
+    repoRequests++;
+    return route.fulfill({ json: repo });
+  });
+  await page.route(`**/api/v1/repos/${repoId}/permissions`, (route) => {
+    permissionRequests++;
+    return route.fulfill({ json: {
+      can_view: true, can_write: true, can_admin: true, can_create_issue: true,
+      archived: false, issues_enabled: true, pulls_enabled: true,
+    } });
+  });
+  await page.route(`**/api/v1/repos/${repoId}/branch-catalog*`, (route) => route.fulfill({ json: {
+    branches: [], default_id: '', can_publish: false,
+  } }));
+  await page.route(`**/api/v1/repos/${repoId}/history*`, (route) => route.fulfill({ json: {
+    entries: [], has_more: false, total: 0,
+  } }));
+  await page.route(`**/api/v1/repos/${repoId}/readme*`, (route) => route.fulfill({ status: 404, json: { error: 'No README' } }));
+  await page.route(`**/api/v1/repos/${repoId}/tree*`, (route) => route.fulfill({ json: { entries: [], revision: 'aaaa' } }));
+  await page.route(`**/api/v1/repos/${repoId}/branches`, (route) => route.fulfill({ json: { branches: [] } }));
+  await page.route(`**/api/v1/repos/${repoId}/star`, (route) => route.fulfill({ json: { starred: false, count: 0 } }));
+  await page.route(`**/api/v1/repos/${repoId}/issues*`, (route) => route.fulfill({ json: {
+    items: [], total: 0, page: 1, per_page: 20, total_pages: 1,
+  } }));
+  await page.route(`**/api/v1/repos/${repoId}/pulls*`, (route) => route.fulfill({ json: { items: [], next_offset: null } }));
+  await page.route(`**/api/v1/repos/${repoId}/labels*`, (route) => route.fulfill({ json: [] }));
+  await page.route(`**/api/v1/repos/${repoId}/milestones*`, (route) => route.fulfill({ json: [] }));
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(repositoryPath);
+  const nav = page.getByRole('navigation', { name: 'Repository navigation' });
+  await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible();
+  const workspace = page.locator('.repository-workspace');
+  const desktopBounds = await workspace.boundingBox();
+  expect(desktopBounds?.x).toBeLessThan(200);
+  expect(desktopBounds?.width).toBeGreaterThan(1150);
+  await nav.evaluate((element) => { element.dataset.layoutTest = 'persistent'; });
+
+  for (const [label, heading] of [['Issues', 'Issues'], ['Branches', 'Branches'], ['Pull requests', 'Pull requests']]) {
+    await nav.getByRole('link', { name: label, exact: true }).click();
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    await expect(nav).toHaveAttribute('data-layout-test', 'persistent');
+    await expect(nav.getByRole('link', { name: label, exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveCount(1);
+    expect((await workspace.boundingBox())?.x).toBe(desktopBounds?.x);
+  }
+  expect(repoRequests).toBe(1);
+  expect(permissionRequests).toBe(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await nav.getByRole('link', { name: 'Issues', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Issues', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  const mobileBounds = await workspace.boundingBox();
+  expect(mobileBounds?.x).toBeLessThanOrEqual(12);
+  expect(mobileBounds?.width).toBeGreaterThanOrEqual(366);
+});

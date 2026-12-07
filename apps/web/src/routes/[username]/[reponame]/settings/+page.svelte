@@ -2,7 +2,6 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
 
-  import { fetchRepositoryByOwnerAndSlug } from '$lib/api/repos';
   import {
     createRepositoryLabel,
     createRepositoryMilestone,
@@ -34,10 +33,11 @@
   } from '$lib/api/settings';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import RepositoryNav from '$lib/components/RepositoryNav.svelte';
-  import { repositorySectionFromPath } from '$lib/repositories/navigation';
+
+  import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
   initialiseAuth();
+  const workspace = useRepositoryWorkspace();
 
   const username = $derived(page.params.username);
   const reponame = $derived(page.params.reponame);
@@ -119,7 +119,6 @@
   const storageLabel = $derived(formatBytes(settings?.storage.storage_bytes ?? 0));
   const slugIsValid = $derived(slug.trim().length > 0 && slug.length <= 255);
   const isRepositoryArchived = $derived(settings?.repository.archived === true);
-  const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
 
   $effect(() => {
     if (authState.status === 'anonymous') {
@@ -144,7 +143,7 @@
     loading = true;
     error = null;
     try {
-      const repository = await fetchRepositoryByOwnerAndSlug(
+      const repository = await workspace.repository(
         username ?? '',
         reponame ?? '',
       );
@@ -168,6 +167,7 @@
 
   const refreshSettings = async (): Promise<void> => {
     settings = await fetchRepositorySettings(repositoryId);
+    workspace.reportSettings(settings.repository);
   };
 
   const saveGeneral = async (): Promise<void> => {
@@ -557,15 +557,7 @@
     <a class="text-link" href="/dashboard">Back to dashboard</a>
   </div>
 {:else if settings}
-  <main class="settings-page">
-    <RepositoryNav
-      owner={settings.owner.username}
-      repo={settings.repository.slug}
-      active={activeSection}
-      issuesEnabled={settings.repository.issues_enabled}
-      canAdmin={true}
-    />
-
+  <div>
     <header class="settings-header">
       <h1><Icon name="settings" /> Repository settings</h1>
       <p class="settings-subtitle">
@@ -919,7 +911,7 @@
         </section>
       </div>
     </div>
-  </main>
+  </div>
 {/if}
 
 {#if dialog}
@@ -992,7 +984,6 @@
   .state-page h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .state-page--error { color: var(--color-status-error); }
   .text-link { color: var(--color-signal-1); }
-  .settings-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-8) auto var(--space-16); }
   .settings-header { margin-top: var(--space-4); padding-bottom: var(--space-5); border-bottom: 1px solid var(--color-line-1); }
   .settings-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .settings-header h1 :global(svg) { color: var(--color-signal-1); }
@@ -1069,5 +1060,5 @@
   .settings-form--inline .field--color input { width: 56px; padding: 2px; }
   .settings-form--inline .button { flex: 0 0 auto; }
   @media (max-width: 900px) { .settings-layout { grid-template-columns: 1fr; } .settings-sidebar { position: static; display: flex; flex-wrap: wrap; } .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 640px) { .settings-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } .settings-section { padding: var(--space-4); } .meta-grid, .stat-grid { grid-template-columns: 1fr; } .danger-row, .search-row { align-items: stretch; flex-direction: column; } .modal-actions { display: grid; grid-template-columns: 1fr; } }
+  @media (max-width: 640px) { .settings-section { padding: var(--space-4); } .meta-grid, .stat-grid { grid-template-columns: 1fr; } .danger-row, .search-row { align-items: stretch; flex-direction: column; } .modal-actions { display: grid; grid-template-columns: 1fr; } }
 </style>
