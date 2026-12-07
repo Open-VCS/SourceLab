@@ -95,11 +95,6 @@ const hasActiveFilters = $derived(
     milestoneFilter.length > 0 ||
     assigneeFilter !== null,
 );
-$effect(() => {
-  if (repository && !loading && !error && !hasActiveFilters && stateFilter === 'open') {
-    workspace.reportOpenIssueCount(repository.id, total);
-  }
-});
 const emptyMessage = $derived(
   hasActiveFilters
     ? 'No issues match the selected filters.'

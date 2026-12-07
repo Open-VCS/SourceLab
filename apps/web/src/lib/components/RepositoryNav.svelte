@@ -3,7 +3,7 @@
   import type { IconName } from '$lib/components/icon';
   import { repositorySections, repositorySectionLabels, type RepositorySection } from '$lib/repositories/navigation';
 
-  let { owner, repo, active, issuesEnabled, canAdmin, pullsEnabled = false, openIssuesCount }: {
+  let { owner, repo, active, issuesEnabled, canAdmin, pullsEnabled = false, openIssuesCount, openPullsCount }: {
     owner: string;
     repo: string;
     active: RepositorySection;
@@ -11,8 +11,10 @@
     canAdmin: boolean;
     pullsEnabled?: boolean;
     openIssuesCount?: number;
+    openPullsCount?: number;
   } = $props();
 
+  const id = $props.id();
   const repositoryHref = $derived(`/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`);
   const icons: Record<RepositorySection, IconName> = {
     code: 'folder', issues: 'file-text', pulls: 'arrow-right', branches: 'branch',
@@ -36,11 +38,15 @@
   </a>
   <nav class="repo-tabs" aria-label="Repository navigation">
     {#each tabs as section (section)}
-      <a class="repo-tab" class:repo-tab--active={active === section} aria-current={active === section ? 'page' : undefined} href={href(section)}>
+      {@const count = section === 'issues' ? openIssuesCount : section === 'pulls' ? openPullsCount : undefined}
+      {@const hasCount = count !== undefined && count > 0}
+      {@const descriptionId = `${id}-${section}-count`}
+      <a class="repo-tab" class:repo-tab--active={active === section} aria-current={active === section ? 'page' : undefined} href={href(section)} aria-describedby={hasCount ? descriptionId : undefined}>
         <Icon name={icons[section]} />
         <span>{repositorySectionLabels[section]}</span>
-        {#if section === 'issues' && openIssuesCount !== undefined && openIssuesCount > 0}
-          <span class="tab-count">{openIssuesCount} <span class="visually-hidden">open issues</span></span>
+        {#if hasCount}
+          <span class="tab-count" aria-hidden="true">{count}</span>
+          <span id={descriptionId} class="visually-hidden" aria-hidden="true">{count} open {section === 'issues' ? (count === 1 ? 'issue' : 'issues') : (count === 1 ? 'pull request' : 'pull requests')}</span>
         {/if}
       </a>
     {/each}
@@ -53,7 +59,7 @@
   .repo-tab { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 34px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); color: var(--color-ink-2); font: 500 var(--type-body) var(--font-ui); text-decoration: none; }
   .repo-tab:hover { color: var(--color-ink-1); background: var(--color-surface-2); }
   .repo-tab--active, .repo-tab--active:hover { color: var(--color-signal-1); background: var(--color-surface-selected); font-weight: 650; }
-  .tab-count { padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); color: var(--color-ink-2); background: var(--color-surface-3); font: var(--type-caption) var(--font-mono); }
+  .tab-count { margin-inline-start: auto; padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); color: var(--color-ink-2); background: var(--color-surface-3); font: var(--type-caption) var(--font-mono); }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .repo-sidebar-label { color: var(--color-ink-3); font: 650 var(--type-caption) var(--font-ui); }
   .repo-sidebar-project { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); background: var(--color-surface-2); border-radius: var(--radius-control); color: var(--color-ink-1); font: 650 var(--type-body) var(--font-ui); text-decoration: none; min-width: 0; }

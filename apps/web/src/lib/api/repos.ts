@@ -43,3 +43,15 @@ export const fetchRepositoryByOwnerAndSlug = async (
   const payload = await requestJson(`/api/v1/repos/by-path/${owner}/${slug}`);
   return repositoryResponseSchema.parse(payload);
 };
+
+const repositoryOpenCounts = z.object({
+  open_issues: z.int().nonnegative().nullable(),
+  open_pull_requests: z.int().nonnegative().nullable(),
+});
+export type RepositoryOpenCounts = z.infer<typeof repositoryOpenCounts>;
+
+export async function fetchRepositoryOpenCounts(id: string, signal?: AbortSignal): Promise<RepositoryOpenCounts> {
+  return repositoryOpenCounts.parse(await requestJson(
+    `/api/v1/repos/${encodeURIComponent(id)}/open-counts`, { cache: 'no-store', signal },
+  ));
+}
