@@ -1,0 +1,192 @@
+<script lang="ts">
+  import { onDestroy, tick } from 'svelte';
+  import { checkPullMerge, mergeWorkPull, type WorkPullDetail, type WorkPullMergeStatus } from '$lib/api/work';
+  import WorkIcon from './WorkIcon.svelte';
+
+  let { pull, refresh, busyChanged, externalBusy = false }: {
+    pull: WorkPullDetail;
+    refresh: () => Promise<void>;
+    busyChanged: (busy: boolean) => void;
+    externalBusy?: boolean;
+  } = $props();
+
+  let result = $state<WorkPullMergeStatus>();
+  let operation = $state<'check' | 'merge'>();
+  let warning = $state('');
+  let detailWarning = $state('');
+  let postedMerge = $state(false);
+  let checkedFacts = $state('');
+  let confirmation = $state<HTMLDialogElement>();
+  let cancelFocus = $state<HTMLButtonElement>();
+  let attempt = 0;
+
+  const merged = $derived(pull.state === 'merged' || postedMerge);
+  const canCheck = $derived(Boolean(pull.can_merge && !merged));
+  const facts = $derived(JSON.stringify([pull.id, pull.state, pull.source_branch, pull.target_branch, pull.head_revision, pull.base_revision]));
+  const canProceed = $derived(Boolean(
+    canCheck && checkedFacts === facts && result && result.state !== 'blocked'
+      && (result.state !== 'ready' || (pull.state === 'open' && pull.base_revision && pull.head_revision))
+      && !(operation || externalBusy),
+  ));
+  const revision = $derived(pull.merged_revision ?? result?.revision);
+  const recording = $derived(!merged && result?.state === 'merged');
+
+  $effect(() => {
+    if (checkedFacts && checkedFacts !== facts && !merged) result = undefined;
+  });
+
+  onDestroy(() => { attempt++; });
+
+  function setOperation(next?: 'check' | 'merge'): void {
+    operation = next;
+    busyChanged(next !== undefined);
+  }
+
+  async function syncDetail(): Promise<void> {
+    detailWarning = '';
+    try {
+      await refresh();
+    } catch {
+      detailWarning = 'Could not refresh pull request details. The merge result below is still current.';
+    }
+  }
+
+  async function runCheck(): Promise<void> {
+    if (!canCheck || operation || externalBusy) return;
+    const request = ++attempt;
+    const currentFacts = facts;
+    warning = '';
+    result = undefined;
+    setOperation('check');
+    try {
+      const next = await checkPullMerge(pull.repository_id, pull.id);
+      if (request !== attempt || currentFacts !== facts) return;
+      checkedFacts = currentFacts;
+      result = next;
+      if (next.state === 'merged') await syncDetail();
+    } catch (cause) {
+      if (request === attempt) warning = cause instanceof Error ? cause.message : 'Could not verify merge status.';
+    } finally {
+      if (request === attempt) setOperation();
+    }
+  }
+
+  async function openConfirmation(): Promise<void> {
+    if (!canProceed) return;
+    confirmation?.showModal();
+    await tick();
+    cancelFocus?.focus();
+  }
+
+  async function confirm(): Promise<void> {
+    if (!canProceed) return;
+    const request = ++attempt;
+    warning = '';
+    detailWarning = '';
+    setOperation('merge');
+    confirmation?.close();
+    result = undefined;
+    try {
+      const next = await mergeWorkPull(pull.repository_id, pull.id);
+      if (request !== attempt) return;
+      result = next;
+      if (next.state === 'merged') {
+        postedMerge = true;
+        await syncDetail();
+      }
+    } catch (cause) {
+      if (request !== attempt) return;
+      const message = cause instanceof Error ? cause.message : 'The server did not confirm the outcome.';
+      warning = `${message} Check merge status before retrying.`;
+    } finally {
+      if (request === attempt) setOperation();
+    }
+  }
+</script>
+
+{#if merged || canCheck || result || warning}
+<section class="merge" aria-labelledby="pull-merge-title">
+  <div class="heading">
+    <h2 id="pull-merge-title"><WorkIcon kind="pull" /> Merge</h2>
+    {#if merged}<span class="pill success">Merged</span>
+    {:else if result?.state === 'ready'}<span class="pill success">Ready</span>
+    {:else if result?.state === 'blocked'}<span class="pill blocked">Blocked</span>
+    {:else if result?.state === 'pending' || recording}<span class="pill blocked">Pending confirmation</span>{/if}
+  </div>
+  {#if merged}
+    <p>This pull request was merged into <code>{pull.target_branch}</code>.</p>
+  {:else if recording}
+    <p>Lore reports the merge revision on the remote. Finish recording the merge in SourceLab.</p>
+  {:else if result?.state === 'ready'}
+    <p>The pinned revisions are ready to merge. The server checks them again before pushing.</p>
+  {:else if result?.state === 'pending'}
+    <p>An earlier merge is not yet confirmed. Resuming checks the previous attempt before doing any further work.</p>
+  {:else if result?.state === 'blocked' && !result.reason}
+    <p>This pull request cannot be merged in its current state.</p>
+  {:else if !result && !operation}
+    <p>Check that the pinned source and target revisions can still be merged on the Lore remote.</p>
+  {/if}
+  {#if result?.reason}<p class="reason">{result.reason}</p>{/if}
+  {#if revision}<p class="revision">Merge revision <code>{revision}</code></p>{/if}
+  {#if warning}<p class="warning" role="alert">{warning}</p>{/if}
+  {#if detailWarning}
+    <p class="warning" role="alert">{detailWarning}</p>
+    <button type="button" onclick={() => void syncDetail()}>Refresh pull request</button>
+  {/if}
+  {#if operation}<p role="status">{operation === 'check' ? 'Checking merge status…' : 'Verifying and merging…'}</p>{/if}
+  {#if canCheck}
+    <div class="actions">
+      <button type="button" disabled={Boolean(operation) || externalBusy} onclick={() => void runCheck()}>
+        {result || warning ? 'Check merge status' : 'Check merge'}
+      </button>
+      {#if result && result.state !== 'blocked'}
+        <button type="button" class="primary" disabled={!canProceed} onclick={() => void openConfirmation()}>
+          {recording ? 'Finish recording merge' : result.state === 'pending' ? 'Resume merge' : 'Merge pull request'}
+        </button>
+      {/if}
+    </div>
+  {/if}
+</section>
+{/if}
+
+<dialog bind:this={confirmation} aria-labelledby="merge-confirmation-title" aria-describedby="merge-confirmation-copy">
+  <div class="confirm-content">
+    <h2 id="merge-confirmation-title">{recording ? 'Finish recording merge?' : result?.state === 'pending' ? 'Resume merge?' : 'Merge this pull request?'}</h2>
+    <p id="merge-confirmation-copy">{recording ? 'SourceLab will verify the remote result before recording it.'
+      : 'SourceLab will verify the pinned Lore revisions before updating the target.'}</p>
+    <dl>
+      <dt>Source</dt><dd><strong>{pull.source_branch}</strong><code>{pull.head_revision || 'Not available'}</code></dd>
+      <dt>Target</dt><dd><strong>{pull.target_branch}</strong><code>{pull.base_revision || 'Not available'}</code></dd>
+    </dl>
+    <div class="actions">
+      <button bind:this={cancelFocus} type="button" onclick={() => confirmation?.close()}>Cancel</button>
+      <button type="button" class="primary" disabled={!canProceed} onclick={() => void confirm()}>
+        {recording ? 'Confirm recording' : result?.state === 'pending' ? 'Confirm resume' : 'Confirm merge'}
+      </button>
+    </div>
+  </div>
+</dialog>
+
+<style>
+  .merge { min-width: 0; margin-block: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .heading, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+  h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
+  p { margin: var(--space-2) 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); overflow-wrap: anywhere; }
+  .pill { padding: 2px 7px; border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font: 650 var(--type-caption) var(--font-ui); }
+  .success { color: var(--color-signal-1); background: var(--color-surface-selected); }
+  .blocked { color: var(--color-status-attention); background: var(--color-surface-2); }
+  .warning { color: var(--color-status-error); }
+  .reason, .revision { color: var(--color-ink-1); }
+  .actions { margin-top: var(--space-3); }
+  button { min-height: 36px; padding: var(--space-1) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; font: 600 var(--type-meta) var(--font-ui); }
+  button:not(:disabled):hover { background: var(--color-surface-3); }
+  button:disabled { opacity: .6; cursor: not-allowed; }
+  button.primary { border-color: var(--color-signal-1); color: var(--color-signal-1); background: var(--color-surface-selected); }
+  dialog { width: min(500px, calc(100vw - var(--space-6))); max-height: calc(100dvh - var(--space-6)); padding: var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); color: var(--color-ink-1); background: var(--color-surface-2); }
+  dialog::backdrop { background: var(--glass-scrim); }
+  dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2) var(--space-3); margin: var(--space-3) 0 0; }
+  dt, dd { margin: 0; font: var(--type-meta) var(--font-ui); }
+  dd strong, dd code { display: block; overflow-wrap: anywhere; }
+  dd code { margin-top: 2px; color: var(--color-ink-2); }
+  .confirm-content .actions { justify-content: end; }
+</style>

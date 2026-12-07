@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
+	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
 // TestOfficialLoreTLSDiscoveryPATClonePushAndScope is the host-side release
@@ -305,6 +306,11 @@ signing_key_directory = %q
 	}
 	t.Logf("clone without the generated CA refused:\n%s", untrustedOutput)
 
+	const nativeActivity = "/api/v1/user/work/activity?scope=repositories&kind=revisions"
+	code, body = owner.request(t, http.MethodGet, nativeActivity, nil)
+	if code != http.StatusOK || strings.Contains(string(body), "lore_revision_observed") {
+		t.Fatalf("first observation should be a quiet baseline: %d: %s", code, body)
+	}
 	// A SourceLab pull request is opened against actual remote Lore branches,
 	// not fixture branch names. Compare the stock native listing with the web
 	// choices, then exercise the authenticated persistent pull API.
@@ -314,6 +320,24 @@ signing_key_directory = %q
 	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "stage", "review.txt")
 	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "commit", "candidate change")
 	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "branch", "push", "review-preview")
+
+	// Expire the opportunity-to-poll timer without sleeping in CI.
+	db, err := store.Open(context.Background(), "sqlite://"+dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	res, err := db.Exec("UPDATE work_lore_native_cursors SET last_attempt=0 WHERE repository_id = ? AND initialized=TRUE", created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		t.Fatalf("native branch baseline not established (rows=%d): %v", n, err)
+	}
+	code, body = owner.request(t, http.MethodGet, nativeActivity, nil)
+	if code != http.StatusOK || !strings.Contains(string(body), "lore_revision_observed") || !strings.Contains(string(body), "review-preview") {
+		t.Fatalf("native branch push not reflected in Activity: %d: %s", code, body)
+	}
 	code, body = owner.request(t, http.MethodGet, "/api/v1/repos/"+created.ID+"/pull-branches", nil)
 	var branches []struct {
 		ID   string `json:"id"`
@@ -339,6 +363,37 @@ signing_key_directory = %q
 	code, body = owner.request(t, http.MethodGet, "/api/v1/user/work/pulls/"+pull.ID, nil)
 	if code != http.StatusOK || !strings.Contains(string(body), "Review candidate") || !strings.Contains(string(body), "review-preview") {
 		t.Fatalf("pull detail = %d: %s", code, body)
+	}
+
+	path := "/api/v1/repos/" + created.ID + "/pulls/" + pull.ID + "/merge"
+	code, body = owner.request(t, http.MethodGet, path, nil)
+	if code != http.StatusOK || !strings.Contains(string(body), `"state":"ready"`) {
+		t.Fatalf("native merge readiness = %d: %s", code, body)
+	}
+	code, body = owner.request(t, http.MethodPost, path, nil)
+	var merge struct {
+		State    string `json:"state"`
+		Revision string `json:"revision"`
+	}
+	if code != http.StatusOK || json.Unmarshal(body, &merge) != nil || merge.State != "merged" || len(merge.Revision) != 64 {
+		t.Fatalf("native merge = %d: %s", code, body)
+	}
+	code, body = owner.request(t, http.MethodGet, "/api/v1/user/work/pulls/"+pull.ID, nil)
+	if code != http.StatusOK || !strings.Contains(string(body), `"state":"merged"`) || !strings.Contains(string(body), merge.Revision) {
+		t.Fatalf("persisted merge state = %d: %s", code, body)
+	}
+	code, body = owner.request(t, http.MethodPost, path, nil)
+	if code != http.StatusOK || !strings.Contains(string(body), merge.Revision) {
+		t.Fatalf("retry did not return the recorded merge: %d: %s", code, body)
+	}
+	code, body = owner.request(t, http.MethodGet, "/api/v1/user/work/activity?scope=mine&kind=pulls", nil)
+	if code != http.StatusOK || !strings.Contains(string(body), "pull_request_merged") {
+		t.Fatalf("verified merge not reflected in Activity: %d: %s", code, body)
+	}
+	mergedClone := filepath.Join(root, "merged-clone")
+	e2eLoreRun(t, loreCLI, root, writeHome, caFile, "clone", remote, mergedClone)
+	if text := e2eReadFile(t, filepath.Join(mergedClone, "review.txt")); text != "review preview\n" {
+		t.Fatalf("native clone did not include the merged revision: %q", text)
 	}
 
 }

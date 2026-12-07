@@ -36,6 +36,7 @@ var applicationTables = []string{
 	"user_work_stars",
 	"user_work_todos",
 	"work_lore_revisions",
+	"work_lore_native_cursors",
 	"repository_collaborators",
 	"lore_tokens",
 	"lore_device_codes",

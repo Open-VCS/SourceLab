@@ -1,6 +1,6 @@
 // Package workfeed projects persisted collaboration activity without claiming
-// to be a complete event log. It never infers native Lore pushes, review
-// requests, the author of a state transition, or historical repo ownership.
+// to be a complete event log. Remote observations never infer push actors or
+// exact push times from repository metadata.
 package workfeed
 
 import (
@@ -48,7 +48,11 @@ type activityRow struct {
 
 // Register exposes activity to authenticated users. Repository visibility is
 // decided inside the query before event selection and paging.
-func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (string, error)) {
+func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (string, error), readers ...RemoteHeadReader) {
+	observer := nativeObserver{active: make(chan struct{}, 1)}
+	if len(readers) != 0 {
+		observer.reader = readers[0]
+	}
 	mux.HandleFunc("GET /api/v1/user/work/activity", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if userID == nil {
@@ -68,6 +72,9 @@ func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (strin
 		if db == nil {
 			writeError(w, http.StatusServiceUnavailable, "work activity unavailable")
 			return
+		}
+		if query.scope != "mine" && query.offset == 0 && (query.kind == "all" || query.kind == "revisions") {
+			observer.refresh(r.Context(), db, caller, time.Now())
 		}
 		result, err := load(r.Context(), db, caller, query)
 		if err != nil {
@@ -155,6 +162,11 @@ var openedPulls = eventSource{
 	actorID: "p.author_id", title: "p.title", occurredAt: "p.created_at", subjectID: "p.id",
 	condition: "e.pulls_enabled = TRUE",
 }
+var mergedPulls = eventSource{
+	kind: "pull_request_merged", group: "pulls", table: "pull_requests p", eventID: "p.id", repositoryID: "p.repository_id",
+	actorID: "COALESCE(p.merged_by, '')", title: "p.title", occurredAt: "p.merged_at", subjectID: "p.id",
+	condition: "e.pulls_enabled = TRUE AND p.state = 'merged' AND p.merged_at IS NOT NULL AND p.merged_at <> ''",
+}
 var commentedPulls = pullDiscussionSource("pull_request_commented", "comments", "d.kind = 'comment' AND d.verdict = 'comment'")
 var reviewedPulls = pullDiscussionSource("pull_request_reviewed", "reviews", "d.kind = 'review' AND d.verdict IN ('comment', 'approve', 'request_changes')")
 
@@ -170,7 +182,11 @@ func pullDiscussionSource(kind, group, condition string) eventSource {
 
 var recordedLoreRevisions = eventSource{
 	kind: "lore_revision", group: "revisions", table: "work_lore_revisions l", eventID: "l.id", repositoryID: "l.repository_id",
-	actorID: "l.actor_id", title: "l.title", occurredAt: "l.occurred_at", subjectID: "l.revision",
+	actorID: "l.actor_id", title: "l.title", occurredAt: "l.occurred_at", subjectID: "l.revision", condition: "l.origin = 'web'",
+}
+var observedLoreRevisions = eventSource{
+	kind: "lore_revision_observed", group: "revisions", table: "work_lore_revisions l", eventID: "l.id", repositoryID: "l.repository_id",
+	actorID: "''", title: "l.title", occurredAt: "l.occurred_at", subjectID: "l.revision", condition: "l.origin = 'observed'",
 }
 var closedIssues = eventSource{
 	kind: "issue_closed", group: "issues", table: "issues i", eventID: "i.id", repositoryID: "i.repository_id",
@@ -195,11 +211,11 @@ func load(ctx context.Context, db *gorm.DB, caller string, query activityQuery) 
 		predicate += " AND EXISTS (SELECT 1 FROM user_work_stars s WHERE s.repository_id = r.id AND s.user_id = ?)"
 		args = append(args, caller)
 	}
-	sources := []eventSource{openedIssues, issueComments, openedPulls, commentedPulls, reviewedPulls, recordedLoreRevisions}
+	sources := []eventSource{openedIssues, issueComments, openedPulls, mergedPulls, commentedPulls, reviewedPulls, recordedLoreRevisions}
 	// Existing storage does not retain repository creators or issue closers.
 	// Those events are still real, but cannot be attributed to the current user.
 	if scope != "mine" {
-		sources = append(sources, closedIssues, createdRepositories)
+		sources = append(sources, observedLoreRevisions, closedIssues, createdRepositories)
 	}
 	if query.kind != "all" {
 		matching := sources[:0]
@@ -293,11 +309,11 @@ func (row activityRow) asItem() (item, error) {
 		if id := pathSegment(row.SubjectID); id != "" {
 			href += "/issues/" + id
 		}
-	case "lore_revision":
+	case "lore_revision", "lore_revision_observed":
 		if validRevision(row.SubjectID) {
 			href += "/commits?revision=" + url.QueryEscape(row.SubjectID)
 		}
-	case "pull_request_opened", "pull_request_commented", "pull_request_reviewed":
+	case "pull_request_opened", "pull_request_merged", "pull_request_commented", "pull_request_reviewed":
 		if id := pathSegment(row.SubjectID); id != "" {
 			href = "/dashboard/pulls/" + id
 		}

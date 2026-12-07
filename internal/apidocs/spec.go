@@ -2509,6 +2509,10 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/pulls/{id}/merge": {
+      "get": {"tags": ["work"],"summary": "Check native merge readiness and recorded result","operationId": "getPullMerge","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string"}}],"responses": {"200": {"description": "Check native merge readiness and recorded result","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}},
+      "post": {"tags": ["work"],"summary": "Merge the reviewed Lore revisions or reconcile the same candidate","operationId": "mergePull","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"}],"responses": {"200": {"description": "Merge the reviewed Lore revisions or reconcile the same candidate","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."},"409": {"description": "Merge blocked or awaiting confirmation.","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"}}}}}}}}
+    },
     "/api/v1/repos/{repo_id}/labels": {
       "get": {
         "tags": ["issues"],

@@ -348,3 +348,19 @@ test('production surface filters the dedicated activity timeline by audience and
   await expect(scopes.getByRole('link', { name: 'Starred repositories' })).toHaveAttribute('aria-current', 'true');
   await expect(kinds.getByRole('link', { name: 'Comments' })).toHaveAttribute('aria-current', 'true');
 });
+
+test('production surface expands signed-in chrome to the wide viewport gutters', async ({ page }) => {
+  await page.setViewportSize({ width: 2048, height: 1020 });
+  await workspace(page);
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'river' })).toBeVisible();
+  const measure = await page.evaluate(() => {
+    const header = document.querySelector('.app-header__inner')?.getBoundingClientRect();
+    const footer = document.querySelector('.app-footer')?.getBoundingClientRect();
+    return [header?.left, header?.right, footer?.left, footer?.right, document.documentElement.clientWidth];
+  });
+  expect(measure[0]).toBeLessThan(48);
+  expect(measure[0]).toBe(measure[2]);
+  expect(measure[1]).toBe(measure[3]);
+  expect((measure[4] ?? 0) - (measure[1] ?? 0)).toBeLessThan(48);
+});

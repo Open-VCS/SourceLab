@@ -18,8 +18,9 @@ remembers its collapse state for this user in this browser.
   the official Lore CLI. An authorised reviewer can approve or request
   changes. The summary counts the most recent decisive verdict from each
   eligible reviewer. The author or permitted maintainers can close or reopen
-  the request without changing either branch. Reviewing does not push or
-  merge anything in Lore.
+  the request without changing either branch. Reviewing does not push anything.
+  With a managed Lore remote, eligible writers can check and merge an
+  unchanged reviewed pair. The result is a real native Lore revision.
 - **To-do list** stores personal work for later. Add an issue or pull request
   and complete it from the list. Stars and recently viewed resources are
   also saved to the signed-in account, not shared with other users.
@@ -37,10 +38,24 @@ remembers its collapse state for this user in this browser.
 
 ## Boundaries and upgrades
 
-The dashboard does not invent CI, conflict status, inline review threads or
-one-click merging. The activity feed is not a native Lore audit log: branch
-changes, direct CLI pushes, and externally performed merges are not inferred
-from branch pointers. Existing pull requests without captured revision hashes
+The dashboard does not invent CI, inline review threads or a complete audit
+log. For managed repositories, opening or refreshing **Activity** in a
+repository scope establishes a quiet baseline and checks a bounded set of
+remote branch tips on subsequent visits. A changed tip not otherwise recorded
+appears once, as observed Activity without a claimed pusher, push timestamp,
+or guarantee of intermediates. Branch creation/deletion and merges done
+externally are not inferred from the tip. Use the recorded PR merge event for
+merges made in SourceLab.
+
+Web merge uses unchanged pinned revisions, an isolated checkout, and stock
+Lore's non-force conditional push. It does not include a newer source commit
+that wins a concurrent push. Lore rejects an outdated target. Linked
+repositories and oversized source/target views are not merged here. Resolve
+conflicts or update stale branches in Lore and open a new request for the
+new hashes; older requests may need recreation to capture stable branch IDs.
+SourceLab records a specific candidate before pushing and verifies it at the
+target before marking the request merged; a retry reconciles that same
+candidate, not a newly generated merge. Existing pull requests without captured revision hashes
 retain their discussion but do not show a misleading comparison.
 
 Personal queues, reviews and the web revision ledger use additive SQL
@@ -67,3 +82,8 @@ real Lore branch request after someone else submitted an approval.
 
 See also [Milestones](visual/your-work/milestones.webp) and
 [Activity](visual/your-work/activity.webp) with the same local data.
+
+Later browser verification (stock Lore 0.15.0): [merge confirmation](visual/lore-parity/merge-confirm-light-mobile.webp),
+[recorded merge](visual/lore-parity/merge-result-dark-desktop.webp),
+[native Activity](visual/lore-parity/native-activity-dark-desktop.webp),
+and [full-width signed-in header and footer](visual/lore-parity/your-work-dark-2048.webp).

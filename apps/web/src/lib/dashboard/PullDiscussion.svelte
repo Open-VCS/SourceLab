@@ -10,7 +10,7 @@
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import WorkIcon from './WorkIcon.svelte';
 
-  let { pullId }: { pullId: string } = $props();
+  let { pullId, pullState }: { pullId: string; pullState?: string } = $props();
 
   let events = $state<PullDiscussionEvent[]>([]);
   let submitted = $state<PullDiscussionEvent[]>([]);
@@ -26,7 +26,9 @@
   let status = $state('');
   let staleSummary = $state(false);
   let generation = 0;
+  let currentPull = '';
 
+  const thread = $derived({ id: pullId, state: pullState });
   const latestUnloaded = $derived(submitted.filter((event) => !events.some((item) => event.id === item.id)));
 
   function applyMetadata(page: PullDiscussionPage): void {
@@ -53,15 +55,18 @@
   }
 
   $effect(() => {
-    const id = pullId;
+    const { id } = thread;
     const epoch = ++generation;
     events = [];
     submitted = [];
     nextOffset = null;
     permissions = undefined;
     summary = undefined;
-    body = '';
-    preview = false;
+    if (currentPull !== id) {
+      body = '';
+      preview = false;
+      currentPull = id;
+    }
     submitting = false;
     mutationError = '';
     status = '';
@@ -205,6 +210,12 @@
       {#if submitting}<p class="notice" role="status">Submitting…</p>
       {:else if status}<p class="notice" role="status">{status}</p>{/if}
     </form>
+  {:else if !loading && body.trim()}
+    <div class="composer">
+      <label for="pull-discussion-text">Unsent Markdown draft</label>
+      <p class="notice">This pull request no longer accepts your submission. You can copy your draft below.</p>
+      <textarea id="pull-discussion-text" readonly value={body} rows="4"></textarea>
+    </div>
   {/if}
 </section>
 
