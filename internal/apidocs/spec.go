@@ -2116,6 +2116,7 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "Create an issue",
         "operationId": "createIssue",
+        "description": "Creates an issue and any supplied labels, assignees and milestone atomically. Setting relations requires repository write permission. Archived repositories do not accept new issues.",
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "requestBody": {
           "required": true,
