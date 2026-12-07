@@ -33,6 +33,8 @@ export type FileResponse = z.infer<typeof fileResponseSchema>;
 export const historyEntrySchema = z.object({
   revision: z.string(),
   summary: z.string(),
+  author: z.string().optional(),
+  committed_at: z.string().optional(),
 });
 
 export const historyResponseSchema = z.object({
@@ -131,9 +133,11 @@ export const rawFileUrl = (repoId: string, path: string, revision: string, downl
 export const fetchHistory = async (
   repoId: string,
   limit?: number,
+  revision?: string,
 ): Promise<HistoryResponse> => {
   const params = new URLSearchParams();
   if (limit) params.set('limit', limit.toString());
+  if (revision) params.set('revision', revision);
   const query = params.toString() ? `?${params.toString()}` : '';
   const payload = await requestJson(`/api/v1/repos/${repoId}/history${query}`);
   return historyResponseSchema.parse(payload);
@@ -142,8 +146,9 @@ export const fetchHistory = async (
 /**
  * Fetch README content from a repository.
  */
-export const fetchReadme = async (repoId: string): Promise<ReadmeResponse> => {
-  const payload = await requestJson(`/api/v1/repos/${repoId}/readme`);
+export const fetchReadme = async (repoId: string, revision?: string): Promise<ReadmeResponse> => {
+  const query = revision ? `?${new URLSearchParams({revision})}` : '';
+  const payload = await requestJson(`/api/v1/repos/${repoId}/readme${query}`);
   return readmeResponseSchema.parse(payload);
 };
 
@@ -238,3 +243,49 @@ export const denyDevice = async (userCode: string): Promise<DeviceDecision> => {
   });
   return deviceDecisionSchema.parse(payload);
 };
+
+const repositoryBranchSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  category: z.string(),
+  revision: z.string().regex(/^[a-f\d]{64}$/i),
+  current: z.boolean(),
+});
+export type RepositoryBranch = z.infer<typeof repositoryBranchSchema>;
+
+export async function fetchRepositoryBranches(repoId: string) {
+  return z.object({ branches: z.array(repositoryBranchSchema) }).parse(
+    await requestJson(`/api/v1/repos/${encodeURIComponent(repoId)}/branches`, { cache: 'no-store' }),
+  );
+}
+
+export async function findRepositoryFiles(repoId: string, q: string, revision?: string) {
+  const params = new URLSearchParams({ q });
+  if (revision) params.set('revision', revision);
+  return z.object({ items: z.array(treeEntrySchema), truncated: z.boolean() }).parse(
+    await requestJson(`/api/v1/repos/${encodeURIComponent(repoId)}/find-files?${params}`, { cache: 'no-store' }),
+  );
+}
+
+export async function fetchRepositoryStar(repoId: string) {
+  return z.object({ starred: z.boolean(), count: z.int().nonnegative() }).parse(
+    await requestJson(`/api/v1/repos/${encodeURIComponent(repoId)}/star`, { cache: 'no-store' }),
+  );
+}
+
+const repositoryPull = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  state: z.string(),
+  source_branch: z.string(),
+  target_branch: z.string(),
+  updated_at: z.string(),
+  href: z.string().startsWith('/dashboard/pulls/'),
+});
+export type RepositoryPull = z.infer<typeof repositoryPull>;
+
+export async function fetchRepositoryPulls(repoId: string, offset = 0) {
+  return z.object({ items: z.array(repositoryPull), next_offset: z.int().nonnegative().nullable() }).parse(
+    await requestJson(`/api/v1/repos/${encodeURIComponent(repoId)}/pulls?offset=${offset}`, { cache: 'no-store' }),
+  );
+}

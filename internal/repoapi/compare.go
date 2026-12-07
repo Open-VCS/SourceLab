@@ -160,7 +160,11 @@ func (s *Server) runLoreLimited(ctx context.Context, workspace, callerID string,
 	jsonArgs := make([]string, 0, len(args)+3)
 	jsonArgs = append(jsonArgs, "--json")
 	if !offline {
-		if token, err := s.accessToken(ctx, callerID); err == nil && token != "" {
+		token, err := s.accessToken(ctx, callerID)
+		if err != nil {
+			return nil, errors.New("native Lore credential unavailable")
+		}
+		if token != "" {
 			jsonArgs = append(jsonArgs, "--access-token", token)
 		}
 	}
