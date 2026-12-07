@@ -257,6 +257,7 @@ describe('repository navigation across repository routes', () => {
       expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
         'Code',
         'Issues',
+        'Branches',
         'Commits',
         'Compare',
         'Settings',

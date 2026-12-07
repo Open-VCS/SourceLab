@@ -35,11 +35,12 @@ func (s *Server) workbenchRepo(w http.ResponseWriter, r *http.Request) (string, 
 }
 
 type workbenchBranch struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Category string `json:"category"`
-	Revision string `json:"revision"`
-	Current  bool   `json:"current"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Category  string `json:"category"`
+	Revision  string `json:"revision"`
+	Current   bool   `json:"current"`
+	CreatedAt string `json:"created_at,omitempty"`
 }
 
 func (s *Server) listWorkbenchBranches(w http.ResponseWriter, r *http.Request) {
@@ -52,14 +53,24 @@ func (s *Server) listWorkbenchBranches(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "repository storage is unavailable")
 		return
 	}
+	list, err := s.readWorkbenchBranches(r.Context(), dir, user)
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "unable to list readable Lore branches")
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Branches []workbenchBranch `json:"branches"`
+	}{list})
+}
+
+func (s *Server) readWorkbenchBranches(ctx context.Context, dir, user string) ([]workbenchBranch, error) {
 	args := []string{"branch", "list"}
 	if s.remote != "" {
 		args = []string{"--remote", "branch", "list"}
 	}
-	events, err := s.runLoreLimited(r.Context(), dir, user, s.remote == "", args...)
+	events, err := s.runLoreLimited(ctx, dir, user, s.remote == "", args...)
 	if err != nil {
-		fail(w, r, http.StatusServiceUnavailable, "unable to list readable Lore branches")
-		return
+		return nil, err
 	}
 	list := make([]workbenchBranch, 0)
 	for _, event := range events {
@@ -68,13 +79,14 @@ func (s *Server) listWorkbenchBranches(w http.ResponseWriter, r *http.Request) {
 		}
 		var raw struct {
 			pullBranch
-			Current bool `json:"isCurrent"`
+			Current bool  `json:"isCurrent"`
+			Created int64 `json:"created"`
 		}
 		if json.Unmarshal(event.Data, &raw) != nil || raw.Archived || raw.Name == "" || raw.ID == "" ||
 			len(raw.Latest) != 64 || !isRevisionHash(raw.Latest) || strings.Trim(raw.Latest, "0") == "" {
 			continue
 		}
-		list = append(list, workbenchBranch{raw.ID, raw.Name, raw.Category, raw.Latest, raw.Current})
+		list = append(list, workbenchBranch{ID: raw.ID, Name: raw.Name, Category: raw.Category, Revision: raw.Latest, Current: raw.Current, CreatedAt: loreMillis(raw.Created)})
 	}
 	sort.SliceStable(list, func(i, j int) bool {
 		if list[i].Current != list[j].Current {
@@ -85,9 +97,7 @@ func (s *Server) listWorkbenchBranches(w http.ResponseWriter, r *http.Request) {
 		}
 		return list[i].Name < list[j].Name
 	})
-	writeJSON(w, http.StatusOK, struct {
-		Branches []workbenchBranch `json:"branches"`
-	}{list})
+	return list, nil
 }
 
 func (s *Server) findWorkbenchFiles(w http.ResponseWriter, r *http.Request) {

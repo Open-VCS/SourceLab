@@ -1,0 +1,324 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { fetchBranchCatalog, fetchBranchTip, publishRepositoryBranch, type BranchTip, type RepositoryBranch } from '$lib/api/lore';
+  import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
+  import { fetchRepositoryPermissions, type RepositoryPermissions } from '$lib/api/settings';
+  import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import Icon from '$lib/components/Icon.svelte';
+  import RepositoryNav from '$lib/components/RepositoryNav.svelte';
+  import { branchActivity, branchAge, branchName, branchViews, detailBatchSize, filterBranches, overviewSize, type BranchView } from '$lib/repositories/branches';
+
+  initialiseAuth();
+
+  const labels = { overview: 'Overview', active: 'Active', stale: 'Stale', all: 'All' };
+  const username = $derived(page.params.username ?? '');
+  const slug = $derived(page.params.reponame ?? '');
+  const repoHref = $derived(`/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`);
+  const requestedView = $derived(page.url.searchParams.get('view'));
+  const view = $derived(branchViews.find((item) => item === requestedView) ?? 'overview');
+  const query = $derived(page.url.searchParams.get('q') ?? '');
+  let search = $state('');
+  $effect(() => { search = query; });
+  let repo = $state<Repository | null>(null);
+  let permissions = $state<RepositoryPermissions | null>(null);
+  let branches = $state<RepositoryBranch[]>([]);
+  let defaultID = $state('');
+  let canPublish = $state(false);
+  let loading = $state(true);
+  let loadError = $state('');
+  let reload = $state(0);
+  let tips = $state<Record<string, BranchTip>>({});
+  let attempted = $state<string[]>([]);
+  let fetching = $state(false);
+  let abort: AbortController | undefined;
+  const now = Date.now();
+  const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+  const defaultBranch = $derived(branches.find((branch) => branch.id === defaultID));
+  const matching = $derived(filterBranches(branches, query).sort((a, b) => Number(b.id === defaultID) - Number(a.id === defaultID) || branchActivity(b, tips[b.id]) - branchActivity(a, tips[a.id]) || branchName(a).localeCompare(branchName(b))));
+  const active = $derived(matching.filter((branch) => branchAge(branch, tips[branch.id], defaultID, now) === 'active'));
+  const stale = $derived(matching.filter((branch) => branchAge(branch, tips[branch.id], defaultID, now) === 'stale'));
+  const unknown = $derived(matching.filter((branch) => branchAge(branch, tips[branch.id], defaultID, now) === 'unknown'));
+  const unattempted = $derived(matching.filter((branch) => !attempted.includes(branch.id)));
+  const writable = $derived(permissions?.can_write === true && !repo?.archived && repo?.provisioning_state === 'active');
+  const canPull = $derived(writable && repo?.pulls_enabled && defaultBranch);
+  let copied = $state('');
+  let notice = $state('');
+  let createDialog = $state<HTMLDialogElement>();
+  let newName = $state('');
+  let source = $state('');
+  let createError = $state('');
+  let creating = $state(false);
+  let shown = $state(30);
+  $effect(() => { void view; void query; shown = 30; });
+
+  function viewHref(next: BranchView, filter = query): string {
+    const params = new URLSearchParams();
+    if (next !== 'overview') params.set('view', next);
+    if (filter) params.set('q', filter);
+    return `${repoHref}/branches${params.size ? `?${params}` : ''}`;
+  }
+
+  function browseHref(branch: RepositoryBranch): string {
+    return `${repoHref}?${new URLSearchParams({ branch: branch.id, revision: branch.revision })}`;
+  }
+  function pullHref(branch: RepositoryBranch, target: RepositoryBranch): string {
+    return `/dashboard/pulls/new?${new URLSearchParams({ repository: repo?.id ?? '', source: branch.id, target: target.id })}`;
+  }
+  function compareHref(branch: RepositoryBranch, target: RepositoryBranch): string {
+    return `${repoHref}/compare?${new URLSearchParams({ base: target.revision, head: branch.revision, pinned: '1' })}`;
+  }
+
+  async function loadTips(id: string, rows: RepositoryBranch[]) {
+    if (!abort || fetching || !rows.length) return;
+    const signal = abort.signal;
+    fetching = true;
+    // One command at a time: these reads share Lore's workspace lock.
+    for (const branch of rows.slice(0, detailBatchSize)) {
+      if (signal.aborted) return;
+      try {
+        const metadata = await fetchBranchTip(id, branch, signal);
+        if (!signal.aborted && metadata.revision === branch.revision) tips = { ...tips, [branch.id]: metadata };
+      } catch { /* Do not infer staleness from unavailable metadata. */ }
+      if (!signal.aborted) attempted = [...attempted, branch.id];
+    }
+    if (!signal.aborted) fetching = false;
+  }
+
+  $effect(() => {
+    if (authState.status === 'loading' || !username || !slug) return;
+    void reload;
+    const owner = username;
+    const name = slug;
+    const signedIn = authState.isAuthenticated;
+    const controller = new AbortController();
+    abort = controller;
+    const { signal } = controller;
+    loading = true;
+    loadError = '';
+    branches = [];
+    tips = {};
+    attempted = [];
+    fetching = false;
+    repo = null;
+    permissions = null;
+    void (async () => {
+      try {
+        const data = await fetchRepositoryByOwnerAndSlug(owner, name);
+        if (signal.aborted) return;
+        repo = data;
+        if (signedIn) void fetchRepositoryPermissions(data.id).then((result) => {
+          if (!signal.aborted) permissions = result;
+        }).catch(() => {});
+        if (data.provisioning_state !== 'active') return;
+        const result = await fetchBranchCatalog(data.id, page.url.searchParams.get('published') ?? '');
+        if (signal.aborted) return;
+        branches = result.branches;
+        defaultID = result.default_id;
+        canPublish = result.can_publish;
+        void loadTips(data.id, filterBranches(result.branches, page.url.searchParams.get('q') ?? '').sort((a, b) =>
+          Number(b.id === result.default_id) - Number(a.id === result.default_id) || branchActivity(b) - branchActivity(a)));
+      } catch (cause) {
+        if (!signal.aborted) loadError = cause instanceof Error ? cause.message : 'Branches could not be loaded.';
+      } finally { if (!signal.aborted) loading = false; }
+    })();
+    return () => controller.abort();
+  });
+
+  async function copy(branch: RepositoryBranch) {
+    try {
+      await navigator.clipboard.writeText(branchName(branch));
+      copied = branch.id;
+      notice = `Copied ${branchName(branch)}.`;
+    } catch {
+      notice = 'Could not copy the branch name.';
+    }
+  }
+
+  function openCreate() {
+    newName = '';
+    source = defaultBranch?.id ?? branches[0]?.id ?? '';
+    createError = '';
+    createDialog?.showModal();
+  }
+
+  async function create(event: SubmitEvent) {
+    event.preventDefault();
+    const repoID = repo?.id;
+    const selected = branches.find((branch) => branch.id === source);
+    if (!repoID || !selected || creating) return;
+    creating = true;
+    createError = '';
+    try {
+      const branch = await publishRepositoryBranch(repoID, newName.trim(), selected);
+      if (repo?.id !== repoID) return;
+      branches = [branch, ...branches.filter((item) => item.id !== branch.id)];
+      notice = `Created ${branchName(branch)}.`;
+      createDialog?.close();
+      search = '';
+      await goto(`${viewHref('all', '')}&published=${encodeURIComponent(branch.id)}`);
+    } catch (cause) {
+      if (repo?.id === repoID) createError = cause instanceof Error ? cause.message : 'Unable to publish branch.';
+    } finally { creating = false; }
+  }
+</script>
+
+<svelte:head><title>Branches · {username}/{slug} — SourceLab</title></svelte:head>
+
+{#snippet rows(title: string, items: RepositoryBranch[], more?: BranchView)}
+  <section class="branch-group" aria-label={title}>
+    <h2>{title} <span>{items.length}</span></h2>
+    {#if items.length > 0}
+      <ul>
+        {#each items.slice(0, more ? overviewSize : shown) as branch (branch.id)}
+          {@const committedAt = tips[branch.id]?.committed_at}
+          <li>
+            <div class="branch-main">
+              <div class="name">
+                <a href={browseHref(branch)}>{branchName(branch)}</a>
+                <button class="copy" type="button" aria-label={`Copy ${branchName(branch)}`} onclick={() => { void copy(branch); }}><Icon name={copied === branch.id ? 'check' : 'copy'} /></button>
+                {#if branch.id === defaultID}<span class="badge">Default</span>{/if}
+              </div>
+              <div class="revision">
+                <a href={browseHref(branch)} aria-label={`Browse revision ${branch.revision.slice(0, 8)}`}>{branch.revision.slice(0, 8)}</a>
+                {#if tips[branch.id]?.summary}<span>· {tips[branch.id]?.summary}</span>{/if}
+                {#if committedAt}
+                  <time datetime={committedAt}>{date.format(new Date(committedAt))}</time>
+                {:else if branch.created_at}
+                  <time datetime={branch.created_at}>Created {date.format(new Date(branch.created_at))}</time>
+                {/if}
+              </div>
+            </div>
+            <div class="row-actions">
+              {#if canPull && defaultBranch && defaultID !== branch.id && branch.revision !== defaultBranch.revision}
+                <a class="button" href={pullHref(branch, defaultBranch)}><Icon name="plus" /> Pull request</a>
+              {/if}
+              {#if defaultBranch && defaultID !== branch.id && branch.revision !== defaultBranch.revision}
+                <a class="button" href={compareHref(branch, defaultBranch)}>Compare</a>
+              {/if}
+              <a class="button" href={browseHref(branch)}>Browse <Icon name="arrow-right" /></a>
+            </div>
+          </li>
+        {/each}
+      </ul>
+      {#if more && items.length > overviewSize}<a class="more" href={viewHref(more)}>Show more {labels[more].toLowerCase()} branches</a>
+      {:else if !more && items.length > shown}<button class="more" type="button" onclick={() => { shown += 30; }}>Show more branches</button>{/if}
+    {:else}<p class="empty">{query ? 'No matching branches.' : 'No branches to show.'}</p>{/if}
+  </section>
+{/snippet}
+
+{#if !repo && loading}<p class="standalone" role="status">Loading repository…</p>
+{:else if !repo}<p class="standalone" role="alert">{loadError || 'Repository unavailable.'} <a href={repoHref}>Back to repository</a></p>
+{:else}
+  <div class="branches-shell">
+    <aside>
+      <RepositoryNav owner={repo.owner} repo={repo.slug} active="branches" issuesEnabled={repo.issues_enabled} pullsEnabled={repo.pulls_enabled} canAdmin={permissions?.can_admin === true} variant="sidebar" />
+    </aside>
+    <section class="workspace" aria-labelledby="branches-title">
+      <nav class="breadcrumbs" aria-label="Breadcrumb"><a href={`/explore?owner=${encodeURIComponent(repo.owner)}`}>{repo.owner}</a> / <a href={repoHref}>{repo.slug}</a> / <span aria-current="page">Branches</span></nav>
+      <header>
+        <h1 id="branches-title"><Icon name="branch" /> Branches</h1>
+        {#if writable && canPublish && branches.length > 0}<button type="button" class="button primary" onclick={openCreate}><Icon name="plus" /> New branch</button>{/if}
+      </header>
+      {#if repo.provisioning_state !== 'active'}
+        <p class="empty">Branches will be available once repository provisioning finishes.</p>
+      {:else if loadError}
+        <p class="empty" role="alert">{loadError} <button class="button" type="button" onclick={() => { reload += 1; }}>Try again</button></p>
+      {:else}
+        <nav class="tabs" aria-label="Branch views">
+          {#each branchViews as item (item)}
+            <a href={viewHref(item)} aria-current={item === view ? 'page' : undefined}>{labels[item]}</a>
+          {/each}
+        </nav>
+        <form class="search" action={`${repoHref}/branches`} onsubmit={(event) => { event.preventDefault(); void goto(viewHref(view, search.trim())); }}>
+          {#if view !== 'overview'}<input type="hidden" name="view" value={view} />{/if}
+          <input type="search" aria-label="Filter by branch name" name="q" bind:value={search} placeholder="Filter by branch name" maxlength="128" />
+          <button type="submit" class="button" aria-label="Search branches"><Icon name="search" /></button>
+          {#if query}<a class="button" href={viewHref(view, '')}>Clear</a>{/if}
+        </form>
+        {#if loading}<p role="status" class="empty">Loading Lore branches…</p>
+        {:else if branches.length === 0}<p role="status" class="empty">No branches yet. Push a commit using the Lore client to get started.</p>
+        {:else}
+          <div class="groups">
+            {#if view === 'overview'}
+              {@render rows('Active branches', active, 'active')}
+              {@render rows('Stale branches', stale, 'stale')}
+            {:else if view === 'active'}{@render rows('Active branches', active)}
+            {:else if view === 'stale'}{@render rows('Stale branches', stale)}
+            {:else}{@render rows('All branches', matching)}{/if}
+            {#if view !== 'all' && unknown.length > 0}
+              <p class="note">{unknown.length} {unknown.length === 1 ? 'branch has' : 'branches have'} no known activity date. <a href={viewHref('all')}>View all branches</a></p>
+            {/if}
+            {#if fetching}<p role="status" class="note">Loading branch details…</p>
+            {:else if unattempted.length > 0}
+              <button class="button load-details" type="button" onclick={() => { if (repo) void loadTips(repo.id, unattempted); }}>Load more branch details</button>
+            {/if}
+            <p class="note">Branches without activity for 90 days are stale. The default branch is always active.</p>
+          </div>
+        {/if}
+      {/if}
+      {#if notice}<p class="notice" role="status">{notice}</p>{/if}
+    </section>
+  </div>
+  <dialog bind:this={createDialog} aria-labelledby="new-branch-title" oncancel={(event) => { if (creating) event.preventDefault(); }}>
+    <form class="create" onsubmit={create}>
+      <header><h2 id="new-branch-title">New branch</h2><button class="button" type="button" aria-label="Close" disabled={creating} onclick={() => createDialog?.close()}><Icon name="close" /></button></header>
+      <label>Branch name<input bind:value={newName} placeholder="Feature/my-branch" maxlength="128" required disabled={creating} /></label>
+      <label>Create from<select bind:value={source} required disabled={creating}>{#each branches as branch (branch.id)}<option value={branch.id}>{branchName(branch)} · {branch.revision.slice(0, 8)}</option>{/each}</select></label>
+      <p>The new branch starts at the selected revision. The source branch is not changed.</p>
+      {#if createError}<p class="error" role="alert">{createError}</p>{/if}
+      <div class="dialog-actions"><button type="button" class="button" disabled={creating} onclick={() => createDialog?.close()}>Cancel</button><button type="submit" class="button primary" disabled={creating || !newName.trim()}>{creating ? 'Creating…' : 'Create branch'}</button></div>
+    </form>
+  </dialog>
+{/if}
+
+<style>
+  .branches-shell { display: grid; grid-template-columns: clamp(160px, 10vw, 218px) minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3); min-height: 82vh; }
+  aside { align-self: start; position: sticky; top: var(--space-4); padding: var(--space-2) 0; min-width: 0; }
+  .workspace { min-width: 0; padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .breadcrumbs { display: flex; flex-wrap: wrap; gap: var(--space-2); overflow-wrap: anywhere; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+  .breadcrumbs a { color: var(--color-ink-2); }
+  header, .name, .revision, .row-actions, .search, .tabs, .dialog-actions { display: flex; align-items: center; gap: var(--space-2); }
+  header { justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-3) 0; }
+  h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 700 var(--type-title) var(--font-ui); }
+  .tabs { flex-wrap: wrap; padding-inline: var(--space-1); border-bottom: 1px solid var(--color-line-2); }
+  .tabs a { padding: var(--space-2) var(--space-3); border-bottom: 2px solid transparent; color: var(--color-ink-2); text-decoration: none; }
+  .tabs a[aria-current] { border-color: var(--color-signal-1); color: var(--color-ink-1); font-weight: 650; }
+  .search { padding: var(--space-3); border: 1px solid var(--color-line-1); border-top: 0; border-radius: 0 0 var(--radius-control) var(--radius-control); background: var(--color-surface-2); }
+  input, select { min-width: 0; max-width: 100%; min-height: 36px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: var(--type-meta) var(--font-ui); }
+  .search input { flex: 1; }
+  .groups { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+  .branch-group { min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); overflow: hidden; }
+  h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
+  .branch-group h2 { padding: var(--space-2) var(--space-3); font: 650 var(--type-meta) var(--font-ui); }
+  h2 span, .badge { margin-inline-start: var(--space-1); border-radius: var(--radius-pill); padding: 1px var(--space-2); background: var(--color-surface-selected); color: var(--color-signal-1); font: 600 var(--type-caption) var(--font-ui); }
+  ul { margin: 0; padding: 0; list-style: none; background: var(--color-surface-1); }
+  li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--color-line-1); }
+  .branch-main { min-width: 0; display: grid; gap: 1px; }
+  .name, .revision, .row-actions { flex-wrap: wrap; }
+  .name a { color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-mono); overflow-wrap: anywhere; }
+  .revision { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); overflow-wrap: anywhere; }
+  .revision a { font-family: var(--font-mono); }
+  .row-actions { justify-content: flex-end; }
+  .copy { display: inline-grid; place-items: center; padding: 2px; border: 0; background: transparent; color: var(--color-ink-2); cursor: pointer; }
+  .button, .more { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); text-decoration: none; cursor: pointer; min-height: 32px; }
+  .button:hover, .copy:hover { color: var(--color-signal-1); }
+  .primary { background: var(--color-signal-1); color: var(--color-surface-1); border-color: var(--color-signal-1); }
+  .primary:hover { background: var(--color-signal-2); color: var(--color-surface-1); }
+  button:disabled { cursor: not-allowed; opacity: 0.65; }
+  .more { margin: var(--space-1) var(--space-3); color: var(--color-signal-1); padding-inline: 0; border-color: transparent; }
+  .load-details { justify-self: start; }
+  .empty, .standalone, .note, .notice { color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
+  .empty, .standalone { padding: var(--space-3); }
+  .note, .notice { margin: 0; }
+  .notice { padding: var(--space-2) 0; color: var(--color-signal-1); }
+  dialog { width: min(28rem, calc(100% - var(--space-4) * 2)); max-height: calc(100dvh - var(--space-4) * 2); padding: var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-2); color: var(--color-ink-1); }
+  dialog::backdrop { background: rgb(0 0 0 / 65%); }
+  .create, .create label { display: grid; gap: var(--space-2); }
+  .create { gap: var(--space-3); font: var(--type-meta) var(--font-ui); }
+  .create header, .create p { margin: 0; }
+  .dialog-actions { justify-content: flex-end; }
+  .error { color: var(--color-status-error); }
+  @media (max-width: 840px) { .branches-shell { display: block; } aside { position: static; padding: 0 0 var(--space-2); } }
+  @media (max-width: 640px) { li { align-items: flex-start; flex-direction: column; } .row-actions { justify-content: flex-start; } .button { min-height: 36px; } }
+</style>
