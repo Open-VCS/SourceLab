@@ -16,6 +16,17 @@
   --color-status-attention: #e9b872;
   --color-status-error: #f07878;
   --color-status-info: #8bb8e8;
+  --glass-tint: rgb(13 25 32 / 56%);
+  --glass-exposure: 0.75;
+  --glass-secondary: #dce6eb;
+  --glass-accent: #b3f4ee;
+  --glass-edge: rgb(145 194 201 / 45%);
+  --glass-shadow: rgb(0 0 0 / 34%);
+  --glass-scrim: rgb(4 8 13 / 24%);
+  --z-popover: 20;
+  --z-header: 30;
+  --z-modal: 50;
+  color-scheme: dark;
   --font-ui: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --type-display: 48px / 1.08;
@@ -50,7 +61,7 @@
   --marketing-teal: #0c6970;
   --marketing-glow: rgba(79, 220, 214, 0.24);
   --marketing-blue-glow: rgba(44, 125, 207, 0.28);
-  --marketing-gradient: radial-gradient(circle at 50% -10%, #123f59 0, #0a253d 34%, var(--color-canvas) 74%);
+  --marketing-gradient: radial-gradient(circle at 50% -10%, #123f59 0, #0a253d 34%, #0b0d10 74%);
   --marketing-panel: linear-gradient(145deg, rgba(12, 61, 76, 0.72), rgba(7, 20, 34, 0.92));
   font-family: var(--font-ui);
   color: var(--color-ink-1);
@@ -76,4 +87,75 @@ a { color: inherit; }
 @media (max-width: 640px) {
   .shell { width: calc(100% - var(--space-6) * 2); }
   .topbar { padding: var(--space-4) 0; }
+}
+
+/* Overlays tint the already-painted page, never their own contents. Keep an
+   opaque fallback when filtered backdrops are unavailable or unwanted. */
+.overlay-glass {
+  --color-ink-2: var(--glass-secondary);
+  --color-signal-1: var(--glass-accent);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-3);
+  box-shadow: 0 12px 28px var(--glass-shadow);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .overlay-glass {
+    background: var(--glass-tint);
+    -webkit-backdrop-filter: blur(5px) saturate(125%) brightness(var(--glass-exposure));
+    backdrop-filter: blur(5px) saturate(125%) brightness(var(--glass-exposure));
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --color-canvas: #f5f7fa;
+    --color-surface-1: #ffffff;
+    --color-surface-2: #f0f4f7;
+    --color-surface-3: #e9eff3;
+    --color-surface-selected: #d7eeed;
+    --color-ink-1: #15232d;
+    --color-ink-2: #334953;
+    --color-ink-3: #4c626e;
+    --color-ink-disabled: #697f8a;
+    --color-line-1: #c8d5dc;
+    --color-line-2: #a0b5bf;
+    --color-signal-1: #075e58;
+    --color-signal-2: #086b65;
+    --color-signal-subtle: #d3ece9;
+    --color-status-attention: #7a4905;
+    --color-status-error: #a02c37;
+    --color-status-info: #275e86;
+    --glass-tint: rgb(249 253 253 / 70%);
+    --glass-exposure: 1;
+    --glass-secondary: #2b414b;
+    --glass-accent: #044d49;
+    --glass-edge: rgb(75 122 135 / 46%);
+    --glass-shadow: rgb(38 68 82 / 20%);
+    --glass-scrim: rgb(43 76 91 / 16%);
+  }
+
+  /* The marketing landing has a deliberately dark illustration palette. */
+  .landing {
+    color-scheme: dark;
+    color: #f0f3f5;
+    --color-canvas: #0b0d10;
+    --color-ink-1: #f0f3f5;
+    --color-ink-2: #b1bcc3;
+    --color-ink-3: #7d8992;
+    --color-line-1: #242b32;
+    --color-line-2: #34414a;
+    --color-signal-1: #64d8cb;
+    --color-signal-2: #8be7de;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .overlay-glass {
+    background: var(--color-surface-3);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }

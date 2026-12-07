@@ -24,7 +24,13 @@
     const items = menuItems();
     if (items.length === 0) return;
     const bounded = ((index % items.length) + items.length) % items.length;
-    items[bounded]?.focus();
+    const item = items[bounded];
+    if (!item || !menu) return;
+    item.focus({ preventScroll: true });
+    const panel = menu.getBoundingClientRect();
+    const row = item.getBoundingClientRect();
+    if (row.bottom > panel.bottom) menu.scrollTop += row.bottom - panel.bottom + 4;
+    else if (row.top < panel.top) menu.scrollTop -= panel.top - row.top + 4;
   };
 
   const openMenu = async (focus: 'first' | 'last' | 'none' = 'first'): Promise<void> => {
@@ -133,7 +139,7 @@
     <div
       bind:this={menu}
       id="user-menu"
-      class="user-menu__panel"
+      class="user-menu__panel overlay-glass"
       role="menu"
       tabindex="-1"
       aria-labelledby="user-menu-trigger"
@@ -253,25 +259,11 @@
     top: calc(100% + var(--space-2));
     right: 0;
     z-index: var(--z-popover);
-    min-width: 240px;
+    inline-size: min(16rem, calc(100vw - var(--space-6)));
+    max-block-size: min(28rem, calc(100dvh - 5.5rem));
+    overflow: auto;
+    overscroll-behavior: contain;
     padding: var(--space-2);
-    border: 1px solid rgba(255, 255, 255, 0.42);
-    border-radius: var(--radius-panel);
-    background:
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E"),
-      linear-gradient(160deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.07) 48%, rgba(255, 255, 255, 0.06) 100%),
-      rgba(34, 46, 60, 0.29);
-    -webkit-backdrop-filter: blur(40px) saturate(180%) brightness(1.12);
-    backdrop-filter: blur(40px) saturate(180%) brightness(1.12);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.5),
-      inset 0 0 24px rgba(255, 255, 255, 0.05),
-      0 18px 44px rgba(0, 0, 0, 0.42),
-      0 2px 10px rgba(0, 0, 0, 0.24);
-  }
-
-  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .user-menu__panel { background: var(--color-surface-3); }
   }
 
   .user-menu__identity {
@@ -291,7 +283,7 @@
 
   .user-menu__identity-email {
     overflow: hidden;
-    color: var(--color-ink-3);
+    color: var(--color-ink-2);
     font: var(--type-caption) var(--font-ui);
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -333,7 +325,10 @@
   }
 
   @media (max-width: 640px) {
-    .user-menu__name {
+    .user-menu { position: static; }
+    .user-menu__panel { top: calc(100% + var(--space-1)); }
+
+    .user-menu__name, .user-menu__chevron {
       display: none;
     }
 
