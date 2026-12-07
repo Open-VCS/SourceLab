@@ -250,6 +250,7 @@ const repositoryBranchSchema = z.object({
   category: z.string(),
   revision: z.string().regex(/^[a-f\d]{64}$/i),
   current: z.boolean(),
+  created_at: z.string().optional(),
 });
 export type RepositoryBranch = z.infer<typeof repositoryBranchSchema>;
 
@@ -257,6 +258,33 @@ export async function fetchRepositoryBranches(repoId: string) {
   return z.object({ branches: z.array(repositoryBranchSchema) }).parse(
     await requestJson(`/api/v1/repos/${encodeURIComponent(repoId)}/branches`, { cache: 'no-store' }),
   );
+}
+
+export async function fetchBranchCatalog(repoId: string, include = '') {
+  const params = include ? `?${new URLSearchParams({ include })}` : '';
+  return z.object({
+    branches: z.array(repositoryBranchSchema),
+    default_id: z.string(),
+    can_publish: z.boolean(),
+  }).parse(await requestJson(`/api/v1/repos/${encodeURIComponent(repoId)}/branch-catalog${params}`, { cache: 'no-store' }));
+}
+
+const branchTipSchema = z.object({ revision: z.string(), summary: z.string(), committed_at: z.string() });
+export type BranchTip = z.infer<typeof branchTipSchema>;
+
+export async function fetchBranchTip(repoId: string, branch: RepositoryBranch, signal: AbortSignal) {
+  return branchTipSchema.parse(await requestJson(
+    `/api/v1/repos/${encodeURIComponent(repoId)}/branches/${encodeURIComponent(branch.id)}/tip?revision=${encodeURIComponent(branch.revision)}`,
+    { cache: 'no-store', signal },
+  ));
+}
+
+export async function publishRepositoryBranch(repoId: string, name: string, from: RepositoryBranch) {
+  return repositoryBranchSchema.parse(await requestJson(`/api/v1/repos/${encodeURIComponent(repoId)}/branches`, {
+    method: 'POST',
+    headers: mutationHeaders(),
+    body: JSON.stringify({ name, from: from.id, revision: from.revision }),
+  }));
 }
 
 export async function findRepositoryFiles(repoId: string, q: string, revision?: string) {

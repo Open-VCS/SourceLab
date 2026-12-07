@@ -201,6 +201,11 @@ const openAPISpecJSON = `{
       }
     },
     "schemas": {
+      "WorkbenchBranch": {
+        "type": "object",
+        "required": ["id", "name", "category", "revision", "current"],
+        "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "category": {"type": "string"}, "revision": {"type": "string"}, "current": {"type": "boolean"}, "created_at": {"type": "string", "format": "date-time"}}
+      },
       "Error": {
         "type": "object",
         "required": ["error"],
@@ -2017,7 +2022,22 @@ const openAPISpecJSON = `{
       }
     },
     "/api/v1/repos/{repo_id}/branches": {
-      "get": {"tags": ["work"],"summary": "List native branches visible to the caller","operationId": "listRepositoryBranches","parameters": [{"$ref": "#/components/parameters/RepoID"}],"responses": {"200": {"description": "List native branches visible to the caller","content": {"application/json": {"schema": {"type": "object","required": ["branches"],"properties": {"branches": {"type": "array","items": {"type": "object","required": ["id","name","category","revision","current"],"properties": {"id": {"type": "string"},"name": {"type": "string"},"category": {"type": "string"},"revision": {"type": "string"},"current": {"type": "boolean"}}}}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}}
+      "parameters": [{"$ref": "#/components/parameters/RepoID"}],
+      "get": {"tags": ["work"], "summary": "List native branches visible to the caller", "operationId": "listRepositoryBranches", "responses": {"200": {"description": "Readable native branches", "content": {"application/json": {"schema": {"type": "object", "required": ["branches"], "properties": {"branches": {"type": "array", "items": {"$ref": "#/components/schemas/WorkbenchBranch"}}}}}}}, "404": {"description": "Repository not available."}}},
+      "post": {"tags": ["work"], "summary": "Publish a new Lore branch from a pinned source tip", "operationId": "publishRepositoryBranch", "parameters": [{"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["name", "from", "revision"], "properties": {"name": {"type": "string", "maxLength": 128}, "from": {"type": "string", "pattern": "^[a-fA-F0-9]{32}$"}, "revision": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"}}}}}},
+        "responses": {"201": {"description": "Confirmed native branch", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkbenchBranch"}}}}, "401": {"description": "Sign-in required."}, "403": {"description": "Write permission or remote publication is unavailable."}, "404": {"description": "Repository not available."}, "409": {"description": "Source moved, duplicate branch, or native publication did not confirm."}, "422": {"description": "Invalid branch options."}, "503": {"description": "Native Lore is unavailable."}}
+      }
+    },
+    "/api/v1/repos/{repo_id}/branch-catalog": {
+      "get": {"tags": ["work"], "summary": "List readable Lore branches and the native default", "operationId": "getRepositoryBranchCatalog", "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"name": "include", "in": "query", "schema": {"type": "string"}, "description": "Check this exact native branch ID if absent from the cached list."}],
+        "responses": {"200": {"description": "Native branch catalog", "content": {"application/json": {"schema": {"type": "object", "required": ["branches","default_id","can_publish"], "properties": {"branches": {"type": "array", "items": {"$ref": "#/components/schemas/WorkbenchBranch"}}, "default_id": {"type": "string", "description": "Native default branch ID; empty when unknown."}, "can_publish": {"type": "boolean", "description": "Whether a native remote is configured, not caller authorization."}}}}}}, "404": {"description": "Repository not available."}, "503": {"description": "Native Lore is unavailable."}}
+      }
+    },
+    "/api/v1/repos/{repo_id}/branches/{branch_id}/tip": {
+      "get": {"tags": ["work"], "summary": "Read metadata for a specific native branch revision", "operationId": "getRepositoryBranchTip", "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"name": "branch_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "revision", "in": "query", "required": true, "schema": {"type": "string"}}],
+        "responses": {"200": {"description": "Pinned revision metadata", "content": {"application/json": {"schema": {"type": "object", "required": ["revision","summary","committed_at"], "properties": {"revision": {"type": "string"}, "summary": {"type": "string"}, "committed_at": {"type": "string", "description": "RFC3339 timestamp or empty if unavailable."}}}}}}, "404": {"description": "Repository not available."}, "422": {"description": "Invalid branch ID or revision."}, "503": {"description": "Native metadata is unavailable."}}
+      }
     },
     "/api/v1/repos/{repo_id}/find-files": {
       "get": {"tags": ["work"],"summary": "Find paths in the tracked Lore tree","operationId": "findRepositoryFiles","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "q","in": "query","schema": {"type": "string"}},{"name": "revision","in": "query","schema": {"type": "string"}}],"responses": {"200": {"description": "Find paths in the tracked Lore tree","content": {"application/json": {"schema": {"type": "object","required": ["items","truncated"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["path","kind"],"properties": {"path": {"type": "string"},"kind": {"type": "string"}}}},"truncated": {"type": "boolean"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}}

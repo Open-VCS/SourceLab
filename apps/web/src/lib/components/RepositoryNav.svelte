@@ -29,6 +29,7 @@
     `/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
   );
   const issuesHref = $derived(`${repositoryHref}/issues`);
+  const branchesHref = $derived(`${repositoryHref}/branches`);
   const commitsHref = $derived(`${repositoryHref}/commits`);
   const compareHref = $derived(`${repositoryHref}/compare`);
   const settingsHref = $derived(`${repositoryHref}/settings`);
@@ -81,6 +82,10 @@
         <span>Pull requests</span>
       </a>
     {/if}
+    <a class="repo-tab" class:repo-tab--active={active === 'branches'} aria-current={active === 'branches' ? 'page' : undefined} href={branchesHref}>
+      <Icon name="branch" />
+      <span>Branches</span>
+    </a>
     <a
       class="repo-tab"
       class:repo-tab--active={active === 'commits'}

@@ -171,6 +171,9 @@ func RegisterWithOptions(
 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/tree", server.getTree)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches", server.listWorkbenchBranches)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branch-catalog", server.branchCatalog)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches/{branch_id}/tip", server.branchTip)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/branches", server.createWorkbenchBranch)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/find-files", server.findWorkbenchFiles)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/star", server.workbenchStar)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls", server.listWorkbenchPulls)

@@ -55,35 +55,50 @@ $effect(() => {
   comparison = null;
   compareError = null;
 
+  let current = true;
+  const requestedBase = page.url.searchParams.get('base') ?? '';
+  const requestedHead = page.url.searchParams.get('head') ?? '';
+  const pin = page.url.searchParams.get('pinned') === '1';
   const requestedOwner = username;
   const requestedSlug = reponame;
   fetchRepositoryByOwnerAndSlug(username, reponame)
     .then(async (data) => {
+      if (!current) return;
       repository = data;
       if (username === requestedOwner && reponame === requestedSlug)
         recordViewedWork('repository', data.id);
       if (data.provisioning_state !== 'active') return;
       const history = await fetchHistory(data.id, 200);
-      const revisions = new Set(history.entries.map((entry) => entry.revision));
-      const requestedBase = page.url.searchParams.get('base') ?? '';
-      const requestedHead = page.url.searchParams.get('head') ?? '';
-
+      if (!current) return;
+      const entries = new Map(history.entries.map((entry) => [entry.revision, entry]));
+      if (pin) {
+        for (const revision of new Set([requestedBase, requestedHead])) {
+          if (!/^[a-f0-9]{64}$/i.test(revision)) throw new Error('A selected branch revision is invalid.');
+          if (!entries.has(revision)) {
+            const selected = await fetchHistory(data.id, 1, revision);
+            const entry = selected.entries.find((item) => item.revision === revision);
+            if (!entry) throw new Error('A selected branch revision is unavailable.');
+            entries.set(revision, entry);
+          }
+        }
+      }
+      if (!current) return;
       repoId = data.id;
-      commits = history.entries;
-      base = revisions.has(requestedBase)
+      commits = [...entries.values()];
+      base = entries.has(requestedBase)
         ? requestedBase
         : (history.entries[1]?.revision ?? history.entries[0]?.revision ?? '');
-      head = revisions.has(requestedHead)
+      head = entries.has(requestedHead)
         ? requestedHead
         : (history.entries[0]?.revision ?? '');
     })
     .catch((cause: unknown) => {
-      error =
-        cause instanceof Error ? cause.message : 'Failed to load commits';
+      if (current) error = cause instanceof Error ? cause.message : 'Failed to load commits';
     })
     .finally(() => {
-      loading = false;
+      if (current) loading = false;
     });
+  return () => { current = false; };
 });
 
 $effect(() => {

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { fetchRepository } from '$lib/api/repos';
   import { resolve } from '$app/paths';
   import { createPull, fetchPullBranches, fetchWorkAccess, type PullBranch, type WorkAccess } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
@@ -9,6 +11,8 @@
   let repositories = $state<WorkAccess[]>([]);
   let next = $state<number | null>(null);
   let repository = $state('');
+  let preset = $state<{ id: string; label: string } | null>(null);
+  const initial = $derived({ repo: page.url.searchParams.get('repository') ?? '', source: page.url.searchParams.get('source') ?? '', target: page.url.searchParams.get('target') ?? '' });
   let branches = $state<PullBranch[]>([]);
   let source = $state('');
   let target = $state('');
@@ -35,7 +39,7 @@
     } finally { if (alive) loading = false; }
   }
 
-  async function selectRepository(id: string) {
+  async function selectRepository(id: string, sourceId = '', targetId = '') {
     const request = ++branchGeneration;
     branches = [];
     source = '';
@@ -46,7 +50,11 @@
     if (!id) return;
     try {
       const data = await fetchPullBranches(id);
-      if (alive && request === branchGeneration) branches = data;
+      if (alive && request === branchGeneration) {
+        branches = data;
+        source = data.some((item) => item.id === sourceId) ? sourceId : '';
+        target = source !== targetId && data.some((item) => item.id === targetId) ? targetId : '';
+      }
     } catch (cause: unknown) {
       if (alive && request === branchGeneration) branchError = cause instanceof Error ? cause.message : 'Unable to load Lore branches.';
     } finally { if (alive && request === branchGeneration) branchLoading = false; }
@@ -68,7 +76,20 @@
   $effect(() => {
     alive = true;
     if (authState.status === 'anonymous') void goto(resolve('/sign-in'), { replaceState: true });
-    else if (authState.isAuthenticated) void loadRepos();
+    else if (authState.isAuthenticated) {
+      const { repo, source: sourceId, target: targetId } = initial;
+      let current = true;
+      void loadRepos();
+      if (/^[a-f0-9-]{36}$/i.test(repo)) {
+        void fetchRepository(repo).then((data) => {
+          if (!current || repository) return;
+          preset = { id: data.id, label: `${data.owner}/${data.slug}` };
+          repository = data.id;
+          void selectRepository(data.id, sourceId, targetId);
+        }).catch(() => { if (current) error = 'Could not open the requested repository. Choose one below.'; });
+      }
+      return () => { current = false; alive = false; };
+    }
     return () => { alive = false; };
   });
 </script>
@@ -82,6 +103,7 @@
       <select id="pull-repository" bind:value={repository} disabled={saving || (loading && !repositories.length)} required
         onchange={(event) => { void selectRepository(event.currentTarget.value); }}>
         <option value="">{loading && !repositories.length ? 'Loading repositories…' : 'Choose a repository'}</option>
+        {#if preset && !repositories.some((row) => row.repository_id === preset?.id)}<option value={preset.id}>{preset.label}</option>{/if}
         {#each repositories as row (row.id)}<option value={row.repository_id}>{row.repository}</option>{/each}
       </select>
       {#if next !== null}<button type="button" disabled={loading || saving} onclick={() => { void loadRepos(next ?? 0); }}>Load more repositories</button>{/if}
