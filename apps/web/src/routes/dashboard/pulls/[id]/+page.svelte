@@ -1,0 +1,163 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
+  import { fetchCompare, type CompareResponse } from '$lib/api/lore';
+  import { fetchWorkPull, recordWorkVisit, setPullState, type WorkPullDetail } from '$lib/api/work';
+  import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import PullPeople from '$lib/dashboard/PullPeople.svelte';
+  import TodoAction from '$lib/dashboard/TodoAction.svelte';
+  import DiffView from '$lib/components/DiffView.svelte';
+  import MarkdownView from '$lib/components/MarkdownView.svelte';
+  import PullDiscussion from '$lib/dashboard/PullDiscussion.svelte';
+  import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
+
+  initialiseAuth();
+  let detail = $state<WorkPullDetail>();
+  let error = $state('');
+  let pending = $state(true);
+  let generation = 0;
+  let showChanges = $state(false);
+  let changes = $state<CompareResponse>();
+  let changesLoading = $state(false);
+  let changesError = $state('');
+  let stateError = $state('');
+  let stateBusy = $state(false);
+
+  async function changeState(pull: WorkPullDetail) {
+    const request = generation;
+    stateError = '';
+    stateBusy = true;
+    try {
+      await setPullState(pull.id, pull.state === 'open' ? 'closed' : 'open');
+      const updated = await fetchWorkPull(pull.id);
+      if (request === generation) detail = updated;
+    } catch (cause: unknown) {
+      if (request === generation) stateError = cause instanceof Error ? cause.message : 'Unable to change pull request state.';
+    } finally {
+      if (request === generation) stateBusy = false;
+    }
+  }
+
+  async function loadChanges(pull: WorkPullDetail) {
+    if (!pull.base_revision || !pull.head_revision) return;
+    changesLoading = true;
+    changesError = '';
+    const request = generation;
+    try {
+      const result = await fetchCompare(pull.repository_id, pull.base_revision, pull.head_revision);
+      if (request === generation) changes = result;
+    } catch (cause: unknown) {
+      if (request === generation) changesError = cause instanceof Error ? cause.message : 'Unable to load changes.';
+    } finally {
+      if (request === generation) changesLoading = false;
+    }
+  }
+
+  function switchView(next: boolean) {
+    showChanges = next;
+    if (next && detail && !changes && !changesLoading) void loadChanges(detail);
+  }
+
+  async function load(id: string) {
+    const request = ++generation;
+    pending = true;
+    try {
+      const pull = await fetchWorkPull(id);
+      if (request !== generation) return;
+      detail = pull;
+      void recordWorkVisit('pull', pull.id).catch(() => undefined);
+    } catch (cause: unknown) {
+      if (request === generation) error = cause instanceof Error ? cause.message : 'Unable to load the pull request.';
+    } finally {
+      if (request === generation) pending = false;
+    }
+  }
+
+  $effect(() => {
+    if (authState.status === 'anonymous') void goto(resolve('/sign-in'), { replaceState: true });
+    else if (authState.isAuthenticated && page.params.id) {
+      detail = undefined;
+      showChanges = false;
+      changes = undefined;
+      changesLoading = false;
+      changesError = '';
+      stateError = '';
+      stateBusy = false;
+      error = '';
+      void load(page.params.id);
+    }
+    return () => { generation++; };
+  });
+</script>
+
+<svelte:head><title>{detail?.title ?? 'Pull request'} · SourceLab</title></svelte:head>
+
+<DashboardSubpage title={detail?.title ?? 'Pull request'}>
+  {#if pending}
+    <p role="status">Loading pull request…</p>
+  {:else if error}
+    <p role="alert">{error}</p>
+    <button type="button" onclick={() => { error = ''; if (page.params.id) void load(page.params.id); }}>Try again</button>
+  {:else if detail}
+    <div class="meta">
+      <span class="state">{detail.state}</span>
+      <a href={detail.repository_href}>{detail.repository}</a>
+      <time datetime={detail.occurred_at}>{new Date(detail.occurred_at).toLocaleDateString()}</time>
+      {#if detail.can_change_state && (detail.state === 'open' || detail.state === 'closed')}
+        <button type="button" disabled={stateBusy} onclick={() => { if (detail) void changeState(detail); }}>
+          {detail.state === 'open' ? 'Close pull request' : 'Reopen pull request'}
+        </button>
+      {/if}
+    </div>
+    {#if stateError}<p role="alert">{stateError}</p>{/if}
+    <p class="branches"><code>{detail.source_branch}</code> into <code>{detail.target_branch}</code></p>
+    <fieldset aria-label="Pull request view" class="views">
+      <button type="button" aria-pressed={!showChanges} onclick={() => switchView(false)}>Conversation</button>
+      {#if detail.base_revision && detail.head_revision}
+        <button type="button" aria-pressed={showChanges} onclick={() => switchView(true)}>Changes</button>
+      {/if}
+    </fieldset>
+    {#if showChanges}
+      <div class="changes">
+        <p>Comparing the revisions captured when this pull request was opened.</p>
+        {#if changesLoading}<p role="status">Loading Lore changes…</p>
+        {:else if changesError}
+          <p role="alert">{changesError}</p>
+          <button type="button" onclick={() => { if (detail) void loadChanges(detail); }}>Try again</button>
+        {:else if changes?.files.length}
+          <DiffView files={changes.files} />
+        {:else}<p>No file changes between these revisions.</p>
+        {/if}
+      </div>
+    {/if}
+    <div hidden={showChanges}>
+      <div class="description">
+        {#if detail.description}<MarkdownView source={detail.description} />{:else}<p>No description provided.</p>{/if}
+      </div>
+      {#key detail.id}
+        <TodoAction kind="pull" id={detail.id} />
+        <PullPeople pull={detail} changed={async () => {
+          const id = detail?.id;
+          if (!id) return;
+          const updated = await fetchWorkPull(id);
+          if (page.params.id === id) detail = updated;
+        }} />
+        {#key detail.state}<PullDiscussion pullId={detail.id} />{/key}
+      {/key}
+    </div>
+  {/if}
+</DashboardSubpage>
+
+<style>
+  .meta { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+  .meta a { color: var(--color-signal-1); overflow-wrap: anywhere; }
+  .state { border: 1px solid var(--color-line-1); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); }
+  time { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  .branches { overflow-wrap: anywhere; }
+  .description, .changes { margin-block: var(--space-3); min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .changes, .description > p { padding: var(--space-4); }
+  .views { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  button { padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
+  button[aria-pressed='true'] { color: var(--color-signal-1); background: var(--color-surface-selected); }
+</style>
