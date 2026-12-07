@@ -32,10 +32,10 @@ func (h handler) changePullState(w http.ResponseWriter, r *http.Request) {
 
 	pullID := r.PathValue("id")
 	ctx := r.Context()
-	var current, authorID, previousUpdate string
+	var current, authorID, previousUpdate, mergeRevision string
 	var allowed bool
-	err := h.db.QueryRowContext(ctx, "SELECT work.state, work.author_id, work.updated_at, ("+pullStateGrant+")"+pullViewerScope+
-		" AND work.id = ?", userID, userID, userID, userID, pullID).Scan(&current, &authorID, &previousUpdate, &allowed)
+	err := h.db.QueryRowContext(ctx, "SELECT work.state, work.author_id, work.updated_at, COALESCE(work.merge_revision,''), ("+pullStateGrant+")"+pullViewerScope+
+		" AND work.id = ?", userID, userID, userID, userID, pullID).Scan(&current, &authorID, &previousUpdate, &mergeRevision, &allowed)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "pull request not found")
 		return
@@ -48,7 +48,7 @@ func (h handler) changePullState(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "you cannot change this pull request's state")
 		return
 	}
-	if current != "open" && current != "closed" {
+	if mergeRevision != "" || (current != "open" && current != "closed") {
 		writeError(w, http.StatusConflict, "this pull request's state cannot be changed")
 		return
 	}
@@ -62,7 +62,7 @@ func (h handler) changePullState(w http.ResponseWriter, r *http.Request) {
 	result, err := h.db.ExecContext(ctx, `
 		UPDATE pull_requests
 		SET state = ?, updated_at = ?
-		WHERE id = ? AND state = ? AND author_id = ? AND updated_at = ?
+		WHERE id = ? AND state = ? AND author_id = ? AND updated_at = ? AND COALESCE(merge_revision, '') = ''
 			AND EXISTS (
 				SELECT 1 FROM repositories r JOIN users u ON u.id = ? AND u.suspended = FALSE
 				WHERE r.id = pull_requests.repository_id AND r.pulls_enabled = TRUE

@@ -41,7 +41,7 @@ func database(t *testing.T) *gorm.DB {
 		"CREATE TABLE issues (id TEXT PRIMARY KEY, repository_id TEXT, author_id TEXT, title TEXT, body TEXT, state TEXT, created_at TEXT, closed_at TEXT)",
 		"CREATE TABLE user_work_stars (user_id TEXT, repository_id TEXT, PRIMARY KEY (user_id, repository_id))",
 		"CREATE TABLE issue_comments (id TEXT PRIMARY KEY, issue_id TEXT, author_id TEXT, body TEXT, created_at TEXT)",
-		"CREATE TABLE pull_requests (id TEXT PRIMARY KEY, repository_id TEXT, author_id TEXT, title TEXT, description TEXT, state TEXT, source_branch TEXT, target_branch TEXT, created_at TEXT, updated_at TEXT)",
+		"CREATE TABLE pull_requests (id TEXT PRIMARY KEY, repository_id TEXT, author_id TEXT, title TEXT, description TEXT, state TEXT, source_branch TEXT, target_branch TEXT, created_at TEXT, updated_at TEXT, merged_at TEXT, merged_by TEXT)",
 		"CREATE TABLE pull_request_discussion (id TEXT PRIMARY KEY, pull_request_id TEXT, author_id TEXT, body TEXT, kind TEXT, verdict TEXT, occurred_at TEXT)",
 	} {
 		exec(t, orm, stmt)

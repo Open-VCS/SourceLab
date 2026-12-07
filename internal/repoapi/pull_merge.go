@@ -1,0 +1,342 @@
+package repoapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+type mergePullRecord struct {
+	ID, State, SourceBranchID, TargetBranchID                 string
+	BaseRevision, HeadRevision, MergeRevision, MergedRevision string
+}
+
+type pullMergeResponse struct {
+	State    string `json:"state"`
+	Reason   string `json:"reason,omitempty"`
+	Revision string `json:"revision,omitempty"`
+}
+
+func blockedMerge(reason string) pullMergeResponse {
+	return pullMergeResponse{State: "blocked", Reason: reason}
+}
+func pendingMerge(reason, revision string) pullMergeResponse {
+	return pullMergeResponse{State: "pending", Reason: reason, Revision: revision}
+}
+func mergedPull(revision string) pullMergeResponse {
+	return pullMergeResponse{State: "merged", Revision: revision}
+}
+
+var mergePreparation = make(chan struct{}, 1)
+
+const mergeBlockingReviews = `
+	EXISTS (
+		SELECT 1 FROM pull_request_discussion d JOIN users reviewer ON reviewer.id = d.author_id
+		JOIN repositories rr ON rr.id = pull_requests.repository_id
+		WHERE d.pull_request_id = pull_requests.id AND d.author_id <> pull_requests.author_id
+			AND reviewer.suspended = FALSE AND d.kind = 'review' AND d.verdict = 'request_changes'
+			AND (rr.owner_id = reviewer.id
+			  OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = rr.id
+				AND c.user_id = reviewer.id AND c.role IN ('read','write','admin'))
+			  OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
+				WHERE p.id = rr.project_id AND m.user_id = reviewer.id
+					AND m.role IN ('guest','reporter','developer','maintainer','owner')))
+			AND NOT EXISTS (SELECT 1 FROM pull_request_discussion later
+			  WHERE later.pull_request_id = d.pull_request_id AND later.author_id = d.author_id
+			    AND later.kind = 'review' AND later.verdict IN ('approve', 'request_changes')
+			    AND (later.occurred_at > d.occurred_at OR (later.occurred_at = d.occurred_at AND later.id > d.id)))
+	)`
+
+const mergeRepoPermission = `
+	EXISTS (SELECT 1 FROM repositories r JOIN users u ON u.id = ? AND u.suspended = FALSE
+		WHERE r.id = pull_requests.repository_id AND r.archived = FALSE AND r.pulls_enabled = TRUE
+		  AND r.provisioning_state = 'active'
+		  AND (r.owner_id = u.id
+		    OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id
+		      AND c.user_id = u.id AND c.role IN ('write','admin'))
+		    OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
+		      WHERE p.id = r.project_id AND m.user_id = u.id AND m.role IN ('developer','maintainer','owner'))))
+`
+
+func (s *Server) readMergePull(ctx context.Context, repoID, id string) (mergePullRecord, bool, error) {
+	var pull mergePullRecord
+	res := s.orm.WithContext(ctx).Raw(`SELECT id, state,
+		COALESCE(source_branch_id,'') AS source_branch_id, COALESCE(target_branch_id,'') AS target_branch_id,
+		COALESCE(base_revision,'') AS base_revision, COALESCE(head_revision,'') AS head_revision,
+		COALESCE(merge_revision,'') AS merge_revision, COALESCE(merged_revision,'') AS merged_revision
+		FROM pull_requests WHERE id = ? AND repository_id = ?`, id, repoID).Scan(&pull)
+	return pull, res.RowsAffected != 0, res.Error
+}
+
+func (s *Server) pullForMerge(w http.ResponseWriter, r *http.Request) (string, *repository, mergePullRecord, bool) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	user, ok := s.caller(w, r, true)
+	if !ok {
+		return "", nil, mergePullRecord{}, false
+	}
+	id, repoID := r.PathValue("id"), r.PathValue("repo_id")
+	if !isUUID(id) || !isUUID(repoID) {
+		fail(w, r, http.StatusNotFound, "pull request not found")
+		return "", nil, mergePullRecord{}, false
+	}
+	repo, err := s.repositoryForView(r.Context(), repoID, user)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return "", nil, mergePullRecord{}, false
+	}
+	pull, found, err := s.readMergePull(r.Context(), repoID, id)
+	if err != nil {
+		fail(w, r, 500, "unable to read pull request")
+		return "", nil, mergePullRecord{}, false
+	}
+	if !found {
+		fail(w, r, 404, "pull request not found")
+		return "", nil, mergePullRecord{}, false
+	}
+	allowed, err := s.hasRepositoryPermission(r.Context(), repo, user, permPushRepository)
+	if err != nil {
+		fail(w, r, 500, "unable to check repository permissions")
+		return "", nil, mergePullRecord{}, false
+	}
+	if !allowed || !repo.PullsEnabled || repo.Archived || repo.ProvisioningState != "active" {
+		fail(w, r, 403, "repository write access and an active repository are required to merge")
+		return "", nil, mergePullRecord{}, false
+	}
+	return user, repo, pull, true
+}
+
+type mergeInspection struct {
+	status           pullMergeResponse
+	token, workspace string
+	confirmed        bool
+}
+
+func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *repository, pull mergePullRecord) (mergeInspection, error) {
+	var check mergeInspection
+	switch pull.State {
+	case "merged":
+		check.status = mergedPull(pull.MergedRevision)
+		return check, nil
+	case "open":
+	default:
+		check.status = blockedMerge("Reopen this pull request before merging.")
+		return check, nil
+	}
+	if s.remote == "" || s.lore == nil || repo.LoreRepositoryID == nil || !validLoreRemoteName(repo.LoreRemoteName) {
+		check.status = blockedMerge("Web merges require a managed native Lore repository.")
+		return check, nil
+	}
+	if !fullMergeHash(pull.BaseRevision, 64) || !fullMergeHash(pull.HeadRevision, 64) ||
+		!fullMergeHash(pull.SourceBranchID, 32) || !fullMergeHash(pull.TargetBranchID, 32) ||
+		strings.EqualFold(pull.SourceBranchID, pull.TargetBranchID) || strings.EqualFold(pull.BaseRevision, pull.HeadRevision) {
+		check.status = blockedMerge("This pull request does not have distinct, verified native branch identities and revisions. Open a new pull request.")
+		return check, nil
+	}
+	if pull.MergeRevision != "" && !fullMergeHash(pull.MergeRevision, 64) {
+		return check, errors.New("invalid recorded candidate")
+	}
+	var err error
+	check.workspace, err = s.repositoryWorkspace(ctx, repo)
+	if err != nil {
+		return check, err
+	}
+	check.token, err = s.accessToken(ctx, user)
+	if err != nil {
+		return check, err
+	}
+	target, err := s.actualMergeBranch(ctx, check.workspace, check.token, pull.TargetBranchID)
+	if err != nil {
+		return check, err
+	}
+	if pull.MergeRevision != "" && strings.EqualFold(target, pull.MergeRevision) {
+		check.confirmed = true
+		check.status = pendingMerge("Lore has the merge revision. Retry to finish updating this pull request.", pull.MergeRevision)
+		return check, nil
+	}
+	if !strings.EqualFold(target, pull.BaseRevision) {
+		if pull.MergeRevision != "" {
+			check.confirmed = s.hasRemoteMergeHistory(ctx, check.workspace, check.token, pull)
+			check.status = pendingMerge("The target advanced after the merge attempt. Retry to reconcile its native history.", pull.MergeRevision)
+		} else {
+			check.status = blockedMerge("The target has advanced. Open a pull request for the current revisions.")
+		}
+		return check, nil
+	}
+	source, err := s.actualMergeBranch(ctx, check.workspace, check.token, pull.SourceBranchID)
+	if err != nil {
+		return check, err
+	}
+	if !strings.EqualFold(source, pull.HeadRevision) {
+		check.status = blockedMerge("The source has advanced. Open a pull request for the current revisions.")
+		return check, nil
+	}
+	var changes bool
+	if err := s.orm.WithContext(ctx).Raw("SELECT "+mergeBlockingReviews+" FROM pull_requests WHERE id = ?", pull.ID).Row().Scan(&changes); err != nil {
+		return check, err
+	}
+	if changes {
+		check.status = blockedMerge("A current repository participant requested changes.")
+		return check, nil
+	}
+	if pull.MergeRevision != "" {
+		check.status = pendingMerge("A merge is prepared but not yet confirmed. Retry the same merge.", pull.MergeRevision)
+	} else {
+		check.status = pullMergeResponse{State: "ready"}
+	}
+	return check, nil
+}
+
+func (s *Server) pullMergeStatus(w http.ResponseWriter, r *http.Request) {
+	user, repo, pull, ok := s.pullForMerge(w, r)
+	if !ok {
+		return
+	}
+	check, err := s.inspectPullMerge(r.Context(), user, repo, pull)
+	if err != nil {
+		fail(w, r, 503, "unable to verify native Lore branches")
+		return
+	}
+	writeJSON(w, 200, check.status)
+}
+
+func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
+	user, repo, pull, ok := s.pullForMerge(w, r)
+	if !ok {
+		return
+	}
+	if r.Body != nil {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256))
+		var obj map[string]json.RawMessage
+		err := dec.Decode(&obj)
+		if !errors.Is(err, io.EOF) && (err != nil || obj == nil || len(obj) != 0 || !errors.Is(dec.Decode(new(any)), io.EOF)) {
+			fail(w, r, 400, "invalid merge request")
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	select {
+	case mergePreparation <- struct{}{}:
+		defer func() { <-mergePreparation }()
+	default:
+		fail(w, r, 503, "another web merge is currently running")
+		return
+	}
+	pull, found, err := s.readMergePull(ctx, repo.ID, pull.ID)
+	if err != nil {
+		fail(w, r, 500, "unable to read pull request")
+		return
+	}
+	if !found {
+		fail(w, r, 404, "pull request not found")
+		return
+	}
+	check, err := s.inspectPullMerge(ctx, user, repo, pull)
+	if err != nil {
+		fail(w, r, 503, "unable to verify native Lore branches")
+		return
+	}
+	switch check.status.State {
+	case "merged":
+		writeJSON(w, 200, check.status)
+		return
+	case "blocked":
+		writeJSON(w, 409, check.status)
+		return
+	}
+	if check.confirmed {
+		s.finishPullMerge(w, r, user, repo.ID, pull)
+		return
+	}
+	if pull.MergeRevision == "" {
+		revision, dir, err := s.preparePullMerge(ctx, check.workspace, check.token, repo, pull)
+		if err != nil {
+			writeJSON(w, 409, blockedMerge(err.Error()))
+			return
+		}
+		source, sourceErr := s.actualMergeBranch(ctx, check.workspace, check.token, pull.SourceBranchID)
+		target, targetErr := s.actualMergeBranch(ctx, check.workspace, check.token, pull.TargetBranchID)
+		if sourceErr != nil || targetErr != nil || !strings.EqualFold(source, pull.HeadRevision) ||
+			!strings.EqualFold(target, pull.BaseRevision) {
+			_ = os.RemoveAll(dir)
+			writeJSON(w, http.StatusConflict, blockedMerge("The native branch heads changed or could not be verified. No push was attempted."))
+			return
+		}
+		claim := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET merge_revision = ?
+			WHERE id = ? AND repository_id = ? AND state = 'open' AND COALESCE(merge_revision,'') = ''
+			AND base_revision = ? AND head_revision = ? AND source_branch_id = ? AND target_branch_id = ?
+			AND `+mergeRepoPermission+" AND NOT "+mergeBlockingReviews,
+			revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user)
+		if claim.Error != nil {
+			fail(w, r, 500, "unable to reserve the verified merge revision")
+			return
+		}
+		if claim.RowsAffected != 1 {
+			_ = os.RemoveAll(dir)
+			writeJSON(w, 409, blockedMerge("Pull request permissions, state, or reviews changed. Check again before merging."))
+			return
+		}
+		pull.MergeRevision = revision
+	}
+
+	dir := s.preparedMergePath(pull.ID, pull.MergeRevision)
+	if !s.validPreparedMerge(ctx, dir, repo, pull) {
+		writeJSON(w, 409, pendingMerge("The prepared merge workspace is unavailable or invalid. No new push was attempted.", pull.MergeRevision))
+		return
+	}
+	source, sourceErr := s.actualMergeBranch(ctx, check.workspace, check.token, pull.SourceBranchID)
+	target, targetErr := s.actualMergeBranch(ctx, check.workspace, check.token, pull.TargetBranchID)
+	if sourceErr != nil || targetErr != nil || !strings.EqualFold(source, pull.HeadRevision) || !strings.EqualFold(target, pull.BaseRevision) {
+		writeJSON(w, 409, pendingMerge("The native branch heads changed or could not be verified. No new push was attempted.", pull.MergeRevision))
+		return
+	}
+	var allowed bool
+	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND NOT "+mergeBlockingReviews+
+		" FROM pull_requests WHERE id = ? AND repository_id = ? AND state = 'open' AND merge_revision = ?",
+		user, pull.ID, repo.ID, pull.MergeRevision).Row().Scan(&allowed)
+	if err != nil || !allowed {
+		fail(w, r, 403, "repository access or reviews changed before the push")
+		return
+	}
+
+	// Plain push lets the stock server compare-and-swap the target. The source
+	// is immutable in this prepared commit; a racing source push is never included.
+	_, _ = s.mergeLore(ctx, dir, check.token, false, "push")
+	target, err = s.actualMergeBranch(ctx, check.workspace, check.token, pull.TargetBranchID)
+	if err != nil || (!strings.EqualFold(target, pull.MergeRevision) &&
+		(strings.EqualFold(target, pull.BaseRevision) || !s.hasRemoteMergeHistory(ctx, check.workspace, check.token, pull))) {
+		writeJSON(w, 409, pendingMerge("Lore did not confirm this exact merge revision. Retry to reconcile it safely.", pull.MergeRevision))
+		return
+	}
+	s.finishPullMerge(w, r, user, repo.ID, pull)
+}
+
+func (s *Server) finishPullMerge(w http.ResponseWriter, r *http.Request, user, repoID string, pull mergePullRecord) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cancel()
+	now := nowTimestamp()
+	result := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET state = 'merged', merge_revision = NULL,
+		merged_revision = ?, merged_at = ?, merged_by = ?, updated_at = ?
+		WHERE id = ? AND repository_id = ? AND state = 'open' AND merge_revision = ?`,
+		pull.MergeRevision, now, user, now, pull.ID, repoID, pull.MergeRevision)
+	if result.Error != nil || result.RowsAffected != 1 {
+		current, found, err := s.readMergePull(ctx, repoID, pull.ID)
+		if err != nil || !found || current.State != "merged" || current.MergedRevision != pull.MergeRevision {
+			writeJSON(w, 503, pendingMerge("Lore confirmed the merge but SourceLab still needs to record it. Retry safely.", pull.MergeRevision))
+			return
+		}
+	}
+	_ = os.RemoveAll(s.preparedMergePath(pull.ID, pull.MergeRevision))
+	writeJSON(w, 200, mergedPull(pull.MergeRevision))
+}
+
+func (s *Server) preparedMergePath(pullID, revision string) string {
+	return filepath.Join(s.root, ".sourcelab-merges", pullID+"-"+revision)
+}

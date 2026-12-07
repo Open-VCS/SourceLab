@@ -1,0 +1,290 @@
+package repoapi
+
+import (
+	"context"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/google/uuid"
+)
+
+type nativeMergeTrial struct {
+	t                          *testing.T
+	bin, home, root, remoteURL string
+}
+
+func newNativeMergeTrial(t *testing.T) nativeMergeTrial {
+	t.Helper()
+	cli, daemon := officialLoreBinary(t), officialLoreServerBinary(t)
+	supervisor, err := loreserver.New(loreserver.Config{
+		Binary: daemon, DataRoot: t.TempDir(), BindHost: "127.0.0.1",
+		PublicPort: repoFreeTCPPort(t), HealthPort: repoFreeTCPPort(t), LogWriter: io.Discard,
+		StartTimeout: 30 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
+	defer cancel()
+	if err := supervisor.Start(ctx); err != nil {
+		t.Fatalf("start official Lore: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), supervisor.ShutdownTimeout())
+		defer cancel()
+		_ = supervisor.Stop(ctx)
+	})
+	return nativeMergeTrial{t, cli, t.TempDir(), t.TempDir(), "lore://" + supervisor.GRPCAddress() + "/owner/native-merge"}
+}
+
+func (f nativeMergeTrial) cli(dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(f.t.Context(), f.bin, append([]string{"--non-interactive", "--json"}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "HOME="+f.home, "XDG_CONFIG_HOME="+filepath.Join(f.home, ".config"),
+		"XDG_DATA_HOME="+filepath.Join(f.home, ".local", "share"))
+	output, err := cmd.CombinedOutput()
+	return string(output), err
+}
+
+func (f nativeMergeTrial) run(dir string, args ...string) string {
+	f.t.Helper()
+	output, err := f.cli(dir, args...)
+	if err != nil {
+		f.t.Fatalf("Lore %s: %v\n%s", strings.Join(args, " "), err, output)
+	}
+	return output
+}
+
+func (f nativeMergeTrial) commit(dir, name, contents string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+	f.run(dir, "stage", name)
+	f.run(dir, "commit", "change "+name)
+	f.run(dir, "push")
+}
+
+func (f nativeMergeTrial) get(dir, name string, remote bool) pullBranch {
+	f.t.Helper()
+	mode := "--offline"
+	if remote {
+		mode = "--remote"
+	}
+	raw := f.run(dir, mode, "branch", "list")
+	for _, row := range pullBranches(parseLoreEvents(raw)) {
+		if row.label() == name || row.Name == name {
+			return row
+		}
+	}
+	f.t.Fatalf("no branch %s: %s", name, raw)
+	return pullBranch{}
+}
+
+func (f nativeMergeTrial) clone(name, branch string) string {
+	f.t.Helper()
+	dir := filepath.Join(f.root, name)
+	f.run(f.root, "clone", "--branch", branch, f.remoteURL, dir)
+	return dir
+}
+
+func TestOfficialRemotePlainPushRejectsMovedMergeTarget(t *testing.T) {
+	f := newNativeMergeTrial(t)
+	work := filepath.Join(f.root, "seed")
+	if err := os.Mkdir(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.run(work, "repository", "create", f.remoteURL)
+	f.commit(work, "base.txt", "base")
+	branches := pullBranches(parseLoreEvents(f.run(work, "--remote", "branch", "list")))
+	if len(branches) != 1 {
+		t.Fatalf("initial branches = %+v", branches)
+	}
+	target := branches[0].label()
+	f.run(work, "branch", "create", "feature", "--scope", "default")
+	f.run(work, "branch", "switch", "feature")
+	f.commit(work, "source.txt", "from feature")
+	feature := f.get(work, "feature", false)
+	f.run(work, "branch", "switch", target)
+	f.commit(work, "target.txt", "target branch")
+	base := f.get(work, target, true)
+	merger := f.clone("merger", base.ID)
+	f.run(merger, "--cache", "branch", "merge", "start", "--ignore-links", feature.ID, "--message", "merge feature")
+	candidate := f.get(merger, target, false)
+	if candidate.Latest == base.Latest || candidate.Latest == feature.Latest {
+		t.Fatalf("local merge did not create a distinct revision: %+v", candidate)
+	}
+	// Concurrent native client advances the target after merge preparation.
+	writer := f.clone("native-writer", target)
+	f.commit(writer, "other.txt", "concurrent native commit")
+	advanced := f.get(writer, target, false)
+	_, err := f.cli(merger, "push")
+	if err == nil || advanced.Latest == base.Latest || !strings.Contains(f.run(merger, "--remote", "branch", "info", base.ID), `"latestRemote":"`+advanced.Latest+`"`) {
+		t.Fatalf("plain push did not reject changed target: %v", err)
+	}
+}
+
+func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
+	f := newNativeMergeTrial(t)
+	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "merge.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	cli, err := lore.Open(f.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := seedBase(t, db)
+	mux := http.NewServeMux()
+	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	t.Setenv("HOME", f.home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
+	repoID, storageID := uuid.NewString(), uuid.NewString()
+	workspace := filepath.Join(f.root, storageID)
+	if err := os.Mkdir(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.run(workspace, "repository", "create", f.remoteURL)
+	repoIdentity, err := os.ReadFile(filepath.Join(workspace, ".lore", "id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO repositories (id,project_id,storage_id,owner_id,slug,visibility,lore_repository_id,
+		lore_remote_name,provisioning_state,created_at) VALUES (?,?,?,?,'native-merge','private',?,'owner/native-merge','active',?)`,
+		repoID, seed.ProjectID, storageID, seed.OwnerID, hex.EncodeToString(repoIdentity), nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	f.commit(workspace, "base.txt", "base")
+	target := f.get(workspace, "main", false)
+	f.run(workspace, "branch", "create", "feature", "--scope", "default")
+	f.run(workspace, "branch", "switch", "feature")
+	f.commit(workspace, "src.txt", "source content")
+	source := f.get(workspace, "feature", false)
+	f.run(workspace, "branch", "switch", target.Name)
+	f.commit(workspace, "target.txt", "target content")
+	target = f.get(workspace, "main", false)
+	id := uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO pull_requests
+		(id,repository_id,author_id,title,description,state,source_branch,target_branch,created_at,updated_at,
+			source_branch_id,target_branch_id,base_revision,head_revision)
+		VALUES (?,?,?,'Web merge','','open','feature','main',?,?,?,?,?,?)`,
+		id, repoID, seed.OwnerID, nowTimestamp(), nowTimestamp(), source.ID, target.ID, target.Latest, source.Latest); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := "/api/v1/repos/" + repoID + "/pulls/" + id + "/merge"
+	if _, err := db.Exec(`INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at)
+		VALUES (?,?,?,'read',?)`, uuid.NewString(), repoID, seed.OutsiderID, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	review := uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO pull_request_discussion (id,pull_request_id,author_id,body,kind,verdict,occurred_at)
+		VALUES (?,?,?,'Address this before merging','review','request_changes',?)`, review, id, seed.OutsiderID, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	blocked := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, nil)
+	if blocked.Code != http.StatusConflict || !strings.Contains(blocked.Body.String(), "requested changes") {
+		t.Fatalf("blocking review did not prevent merge: %d %s", blocked.Code, blocked.Body)
+	}
+	if _, err := db.Exec("DELETE FROM repository_collaborators WHERE repository_id = ? AND user_id = ?", repoID, seed.OutsiderID); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		method, user string
+		code         int
+	}{
+		{http.MethodGet, "", http.StatusUnauthorized}, {http.MethodGet, seed.OutsiderID, http.StatusNotFound},
+		{http.MethodGet, seed.OwnerID, http.StatusOK}, {http.MethodPost, seed.OwnerID, http.StatusOK},
+	} {
+		rec := request(t, mux, test.method, endpoint, test.user, nil)
+		if rec.Code != test.code {
+			t.Fatalf("%s merge = %d %s", test.method, rec.Code, rec.Body)
+		}
+	}
+	var state, revision string
+	if err := db.QueryRow("SELECT state, merged_revision FROM pull_requests WHERE id = ?", id).Scan(&state, &revision); err != nil {
+		t.Fatal(err)
+	}
+	if state != "merged" || !fullMergeHash(revision, 64) || revision == target.Latest || revision == source.Latest {
+		t.Fatalf("stored pull state, revision = %q %q", state, revision)
+	}
+	for range 2 {
+		rec := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, nil)
+		if rec.Code != http.StatusOK || decode[pullMergeResponse](t, rec).Revision != revision {
+			t.Fatalf("retry = %d %s", rec.Code, rec.Body)
+		}
+	}
+	clone := f.clone("verify", target.ID)
+	for name, want := range map[string]string{"src.txt": "source content", "target.txt": "target content"} {
+		got, err := os.ReadFile(filepath.Join(clone, name))
+		if err != nil || string(got) != want {
+			t.Fatalf("native clone %s = %s (%v)", name, got, err)
+		}
+	}
+	if _, err := os.Stat(safeTestMergePath(f.root, id, revision)); !os.IsNotExist(err) {
+		t.Fatalf("confirmed temporary workspace not removed: %v", err)
+	}
+	// Model a crash after native acceptance but before the SQL result was
+	// finalized, followed by an ordinary native advance. The accepted merge
+	// must be recognized from the target's exact history, without any replay.
+	if _, err := db.Exec("UPDATE pull_requests SET state = 'open', merge_revision = merged_revision, merged_revision = NULL WHERE id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	f.commit(clone, "later.txt", "native work after merge")
+	later := f.get(clone, "main", false)
+	rec := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, nil)
+	if rec.Code != http.StatusOK || decode[pullMergeResponse](t, rec).Revision != revision {
+		t.Fatalf("reconcile accepted native merge after advance = %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(f.run(clone, "--remote", "branch", "info", target.ID), `"latestRemote":"`+later.Latest+`"`) {
+		t.Fatal("recovery rewrote the newer native target")
+	}
+
+	// Both branches replace the same file with different binary payloads. The
+	// stock client cannot auto-resolve the conflict, and that's a no-push path.
+	f.run(clone, "branch", "create", "conflict", "--scope", "default")
+	f.run(clone, "branch", "switch", "conflict")
+	f.commit(clone, "target.txt", "\x00conflicting source")
+	conflictSource := f.get(clone, "conflict", false)
+	f.run(clone, "branch", "switch", "main")
+	f.commit(clone, "target.txt", "\x00conflicting target")
+	conflictTarget := f.get(clone, "main", false)
+	conflictID := uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO pull_requests
+		(id,repository_id,author_id,title,description,state,source_branch,target_branch,created_at,updated_at,
+			source_branch_id,target_branch_id,base_revision,head_revision)
+		VALUES (?,?,?,'Conflicting pull','','open','conflict','main',?,?,?,?,?,?)`,
+		conflictID, repoID, seed.OwnerID, nowTimestamp(), nowTimestamp(), conflictSource.ID, conflictTarget.ID, conflictTarget.Latest, conflictSource.Latest); err != nil {
+		t.Fatal(err)
+	}
+	conflict := request(t, mux, http.MethodPost, "/api/v1/repos/"+repoID+"/pulls/"+conflictID+"/merge", seed.OwnerID, nil)
+	if conflict.Code != http.StatusConflict || decode[pullMergeResponse](t, conflict).State != "blocked" {
+		t.Fatalf("conflict merge = %d %s", conflict.Code, conflict.Body)
+	}
+	if !strings.Contains(f.run(clone, "--remote", "branch", "info", target.ID), `"latestRemote":"`+conflictTarget.Latest+`"`) {
+		t.Fatal("conflicting merge changed native target")
+	}
+	var pending string
+	if err := db.QueryRow("SELECT state, COALESCE(merge_revision,'') FROM pull_requests WHERE id = ?", conflictID).Scan(&state, &pending); err != nil || state != "open" || pending != "" {
+		t.Fatalf("conflict mutated PR: state=%q prepared=%q (%v)", state, pending, err)
+	}
+
+}
+
+func safeTestMergePath(root, id, revision string) string {
+	return filepath.Join(root, ".sourcelab-merges", id+"-"+revision)
+}
