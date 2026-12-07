@@ -190,6 +190,7 @@ type repositoryGrant struct {
 	visibility       string
 	collaboratorRole string
 	organisationRole string
+	archived         bool
 }
 
 func (g repositoryGrant) allows(required permission) bool {
@@ -209,13 +210,14 @@ func (g repositoryGrant) allows(required permission) bool {
 // may apply to userID. A missing repository is reported as not found.
 func (s *sqlStore) resolveRepositoryGrant(ctx context.Context, repositoryID, userID string) (repositoryGrant, error) {
 	var repo struct {
+		Archived   bool   `gorm:"column:archived"`
 		OwnerID    string `gorm:"column:owner_id"`
 		Visibility string `gorm:"column:visibility"`
 		ProjectID  string `gorm:"column:project_id"`
 	}
 	err := s.orm.WithContext(ctx).
 		Table("repositories").
-		Select("owner_id, visibility, project_id").
+		Select("owner_id, visibility, project_id, archived").
 		Where("id = ?", repositoryID).
 		Take(&repo).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -228,6 +230,7 @@ func (s *sqlStore) resolveRepositoryGrant(ctx context.Context, repositoryID, use
 	grant := repositoryGrant{
 		owner:      userID != "" && repo.OwnerID == userID,
 		visibility: repo.Visibility,
+		archived:   repo.Archived,
 	}
 	if userID == "" {
 		return grant, nil
@@ -438,8 +441,19 @@ func (s *sqlStore) listUserPullRequests(ctx context.Context, userID string) ([]p
 }
 
 func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, title, body string, options issueCreateOptions) (issueDTO, error) {
-	if err := s.authorizeRepositoryPermission(ctx, repositoryID, authorID, permCreateIssue); err != nil {
+	grant, err := s.resolveRepositoryGrant(ctx, repositoryID, authorID)
+	if err != nil {
 		return issueDTO{}, err
+	}
+	if authorID == "" && grant.visibility != "public" {
+		return issueDTO{}, fmt.Errorf("%w: repository %s", errNotFound, repositoryID)
+	}
+	if grant.archived || !grant.allows(permCreateIssue) {
+		return issueDTO{}, fmt.Errorf("%w: repository %s", errForbidden, repositoryID)
+	}
+	hasRelations := len(options.LabelIDs) > 0 || options.MilestoneID != nil || len(options.AssigneeIDs) > 0
+	if hasRelations && !grant.allows(permWriteRepository) {
+		return issueDTO{}, fmt.Errorf("%w: cannot set issue relations in repository %s", errForbidden, repositoryID)
 	}
 	enabled, err := s.issuesEnabled(ctx, repositoryID)
 	if err != nil {
@@ -731,7 +745,7 @@ func collaboratorAllows(role string, required permission) bool {
 	switch required {
 	case permViewRepository:
 		return rank >= 1
-	case permCreateIssue, permCommentOnIssue:
+	case permCreateIssue, permCommentOnIssue, permWriteRepository:
 		return rank >= 2
 	case permAdministerRepository:
 		return rank >= 3

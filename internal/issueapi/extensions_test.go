@@ -668,3 +668,41 @@ func TestIssueResponseBackwardsCompatible(t *testing.T) {
 		t.Fatalf("comments_count = %v, want 0", body["comments_count"])
 	}
 }
+
+func TestCreateIssueRelationsRespectRepositoryWritePermission(t *testing.T) {
+	ctx := t.Context()
+	st, seed := newIssueTestStore(t)
+	addExtensionUser(t, st, "reporter-1", "reporter")
+	addExtensionUser(t, st, "writer-1", "writer")
+	if _, err := st.db.Exec(
+		`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+		"membership-reporter", seed.orgID, "reporter-1", "reporter", storedTime(time.Now().UTC()),
+	); err != nil {
+		t.Fatal(err)
+	}
+	insertIssueCollaborator(t, st, seed.repository, "writer-1", "write")
+	label, err := st.createLabel(ctx, seed.repository, "owner-1", "bug", "#ff0000", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.createIssue(ctx, seed.repository, "reporter-1", "Report", "Body", issueCreateOptions{}); err != nil {
+		t.Fatalf("reporter should be able to create title/body issue: %v", err)
+	}
+	before := countIssues(t, st)
+	if _, err := st.createIssue(ctx, seed.repository, "reporter-1", "Blocked", "Body", issueCreateOptions{LabelIDs: []string{label.ID}}); !errors.Is(err, errForbidden) {
+		t.Fatalf("reporter setting a label: %v, want forbidden", err)
+	}
+	if after := countIssues(t, st); after != before {
+		t.Fatalf("forbidden attempt created an issue: %d to %d", before, after)
+	}
+	issue, err := st.createIssue(ctx, seed.repository, "writer-1", "Labeled", "Body", issueCreateOptions{LabelIDs: []string{label.ID}})
+	if err != nil || len(issue.Labels) != 1 || issue.Labels[0].ID != label.ID {
+		t.Fatalf("write collaborator creation = %+v, %v", issue, err)
+	}
+	if _, err := st.db.Exec(`UPDATE repositories SET archived = TRUE WHERE id = ?`, seed.repository); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.createIssue(ctx, seed.repository, "owner-1", "Archived", "Body", issueCreateOptions{}); !errors.Is(err, errForbidden) {
+		t.Fatalf("archived creation: %v, want forbidden", err)
+	}
+}

@@ -1,6 +1,6 @@
 export type InlinePart =
   | { readonly kind: 'text'; readonly value: string }
-  | { readonly kind: 'code' | 'strong' | 'emphasis'; readonly value: string }
+  | { readonly kind: 'code' | 'strong' | 'emphasis' | 'strike'; readonly value: string }
   | { readonly kind: 'link'; readonly label: string; readonly href: string };
 
 export type MarkdownBlock =
@@ -9,6 +9,7 @@ export type MarkdownBlock =
   | { readonly kind: 'code'; readonly language: string; readonly value: string }
   | { readonly kind: 'quote'; readonly parts: readonly InlinePart[] }
   | { readonly kind: 'list'; readonly ordered: boolean; readonly items: readonly (readonly InlinePart[])[] }
+  | { readonly kind: 'table'; readonly headings: readonly (readonly InlinePart[])[]; readonly rows: readonly (readonly (readonly InlinePart[])[])[] }
   | { readonly kind: 'rule' };
 
 const safeHref = (raw: string): string | null => {
@@ -19,7 +20,7 @@ const safeHref = (raw: string): string | null => {
 
 export const parseInline = (source: string): readonly InlinePart[] => {
   const parts: InlinePart[] = [];
-  const pattern = /(`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(([^)]+)\))/g;
+  const pattern = /(`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(([^)]+)\)|~~([^~]+)~~)/g;
   let cursor = 0;
   for (const match of source.matchAll(pattern)) {
     const index = match.index ?? 0;
@@ -27,6 +28,7 @@ export const parseInline = (source: string): readonly InlinePart[] => {
     if (match[2]) parts.push({ kind: 'code', value: match[2] });
     else if (match[3]) parts.push({ kind: 'strong', value: match[3] });
     else if (match[4]) parts.push({ kind: 'emphasis', value: match[4] });
+    else if (match[7]) parts.push({ kind: 'strike', value: match[7] });
     else {
       const href = safeHref(match[6] ?? '');
       if (href) parts.push({ kind: 'link', label: match[5] ?? '', href });
@@ -36,6 +38,11 @@ export const parseInline = (source: string): readonly InlinePart[] => {
   }
   if (cursor < source.length) parts.push({ kind: 'text', value: source.slice(cursor) });
   return parts;
+};
+
+const tableCells = (line: string): string[] => {
+  const input = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+  return input.split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll('\\|', '|'));
 };
 
 export const renderMarkdown = (source: string): readonly MarkdownBlock[] => {
@@ -48,7 +55,8 @@ export const renderMarkdown = (source: string): readonly MarkdownBlock[] => {
     if (paragraph.length) blocks.push({ kind: 'paragraph', parts: parseInline(paragraph.join(' ')) });
     paragraph = [];
   };
-  for (const line of lines) {
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index] ?? '';
     const fence = line.match(/^```\s*([\w+-]*)\s*$/);
     if (fence) {
       flush();
@@ -63,6 +71,21 @@ export const renderMarkdown = (source: string): readonly MarkdownBlock[] => {
     if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) { flush(); blocks.push({ kind: 'rule' }); continue; }
     const quote = line.match(/^>\s?(.*)$/);
     if (quote) { flush(); blocks.push({ kind: 'quote', parts: parseInline(quote[1] ?? '') }); continue; }
+    if (line.includes('|')) {
+      const headingCells = tableCells(line);
+      const separatorCells = tableCells(lines[index + 1] ?? '');
+      if (headingCells.length <= 64 && headingCells.length === separatorCells.length && separatorCells.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+        flush();
+        const rows: (readonly InlinePart[])[][] = [];
+        index++;
+        while (rows.length < 500 && (lines[index + 1] ?? '').includes('|') && !/^\s*[`#>]/.test(lines[index + 1] ?? '')) {
+          const cells = tableCells(lines[++index] ?? '');
+          rows.push(headingCells.map((_, column) => parseInline(cells[column] ?? '')));
+        }
+        blocks.push({ kind: 'table', headings: headingCells.map(parseInline), rows });
+        continue;
+      }
+    }
     const item = line.match(/^\s*(?:([-+*])|(\d+)\.)\s+(.+)$/);
     if (item) {
       flush();
