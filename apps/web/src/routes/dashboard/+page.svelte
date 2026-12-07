@@ -493,7 +493,7 @@
   h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); letter-spacing: -0.04em; }
   .welcome-copy { max-width: 620px; margin: var(--space-3) 0 var(--space-6); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
 
-  .prompt-form { display: grid; gap: var(--space-2); max-width: 640px; }
+  .prompt-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); max-width: 640px; }
   .prompt-label { color: var(--color-ink-2); font: 600 var(--type-caption) var(--font-ui); }
   .prompt-field { display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-3); background: var(--color-surface-2); }
   .prompt-field input { min-width: 0; flex: 1; border: 0; outline: 0; color: var(--color-ink-1); background: transparent; font: var(--type-body) var(--font-ui); }
@@ -569,14 +569,14 @@
   }
 
   @media (max-width: 820px) {
-    .dashboard-shell { grid-template-columns: 1fr; width: calc(100% - var(--space-6) * 2); margin-top: var(--space-4); }
+    .dashboard-shell { grid-template-columns: minmax(0, 1fr); width: calc(100% - var(--space-6) * 2); margin-top: var(--space-4); }
     .dashboard-rail { grid-column: auto; }
   }
 
   @media (max-width: 640px) {
     h1 { font-size: var(--type-heading); }
     .stat-grid, .action-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .dashboard-rail { grid-template-columns: 1fr; }
+    .dashboard-rail { grid-template-columns: minmax(0, 1fr); }
     .activity-card { grid-template-columns: 28px minmax(0, 1fr); }
     .activity-card__meta { grid-column: 2; justify-content: space-between; }
     .prompt-field kbd { display: none; }

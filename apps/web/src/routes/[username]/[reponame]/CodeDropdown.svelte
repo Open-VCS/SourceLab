@@ -68,7 +68,7 @@
 
   {#if isOpen}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="code-menu" role="menu" tabindex="-1" onclick={close} onkeydown={handleKeydown}>
+    <div class="code-menu overlay-glass" role="menu" tabindex="-1" onclick={close} onkeydown={handleKeydown}>
       {#if loreRemoteUrl}
         <div class="code-menu__header" role="presentation">
           <span>Clone with Lore</span>
@@ -178,12 +178,10 @@
     top: calc(100% + var(--space-2));
     right: 0;
     z-index: var(--z-popover);
-    width: 400px;
+    width: min(400px, calc(100vw - var(--space-8)));
+    max-height: min(28rem, 55dvh);
+    overflow: auto;
     padding: var(--space-4);
-    border: 1px solid var(--color-line-1);
-    border-radius: var(--radius-panel);
-    background: var(--color-surface-3);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
   }
 
   .code-menu__header {
@@ -207,7 +205,7 @@
 
   .code-menu__hint {
     margin: var(--space-3) 0 0;
-    color: var(--color-ink-3);
+    color: var(--color-ink-2);
     font: var(--type-caption) var(--font-ui);
     line-height: 1.5;
   }
@@ -217,7 +215,7 @@
 
   .code-menu__unavailable {
     margin: 0;
-    color: var(--color-ink-3);
+    color: var(--color-ink-2);
     font: var(--type-body) var(--font-ui);
   }
 
@@ -257,6 +255,7 @@
 
   .clone-url-input {
     flex: 1;
+    min-width: 0;
     min-height: 40px;
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--color-line-1);
@@ -274,7 +273,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 40px;
+    flex: 0 0 40px;
     min-height: 40px;
     padding: 0;
     border: 1px solid var(--color-line-1);
