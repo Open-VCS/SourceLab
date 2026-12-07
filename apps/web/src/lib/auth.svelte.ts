@@ -30,6 +30,10 @@ export const authState = {
   get isAuthenticated(): boolean {
     return _status === 'authenticated';
   },
+  /** Instance administrator flag as reported by `/api/v1/auth/me`. */
+  get isAdmin(): boolean {
+    return _user?.is_admin === true;
+  },
   get isLoading(): boolean {
     return _status === 'loading';
   },

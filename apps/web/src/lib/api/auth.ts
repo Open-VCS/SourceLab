@@ -10,6 +10,9 @@ export const userProfileSchema = z.object({
   id: z.string().uuid(),
   username: z.string().min(1),
   email: z.string().email(),
+  // Optional for compatibility with older deployments that predate instance
+  // administration; the current backend always returns it on /auth/me.
+  is_admin: z.boolean().optional(),
   created_at: z.string().optional(),
 });
 
