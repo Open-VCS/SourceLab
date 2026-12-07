@@ -64,26 +64,6 @@ current repository access before returning rows or counts, so stale access
 cannot expose private titles or links. The feed and lists are paginated.
 No official Lore binaries are changed.
 
-## Visual checks
+## Browser verification
 
-Captures use a local SourceLab Go server serving the compiled web app,
-SQLite, and the stock Lore 0.15.0 server and client. The workbench shows
-disposable repositories, issues, comments and a pull request created in
-that instance; nothing was loaded from a production instance.
-
-| Viewport | Light | Dark |
-| --- | --- | --- |
-| 390 × 844 | [Mobile](visual/your-work/dashboard-light-390.webp) | [Mobile](visual/your-work/dashboard-dark-390.webp) |
-| 1440 × 1020 | [Desktop](visual/your-work/dashboard-light-1440.webp) | [Desktop](visual/your-work/dashboard-dark-1440.webp) |
-| 5120 × 1440 | [Ultrawide](visual/your-work/dashboard-light-5120.webp) | [Ultrawide](visual/your-work/dashboard-dark-5120.webp) |
-
-The [pull request screenshot](visual/your-work/pull-request.webp) shows a
-real Lore branch request after someone else submitted an approval.
-
-See also [Milestones](visual/your-work/milestones.webp) and
-[Activity](visual/your-work/activity.webp) with the same local data.
-
-Later browser verification (stock Lore 0.15.0): [merge confirmation](visual/lore-parity/merge-confirm-light-mobile.webp),
-[recorded merge](visual/lore-parity/merge-result-dark-desktop.webp),
-[native Activity](visual/lore-parity/native-activity-dark-desktop.webp),
-and [full-width signed-in header and footer](visual/lore-parity/your-work-dark-2048.webp).
+Browser verification covered the dashboard in both themes at mobile, desktop, and ultrawide sizes; milestones and linked issues; pull request review and merge; and native revision activity.
