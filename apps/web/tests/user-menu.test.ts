@@ -129,7 +129,7 @@ describe('UserMenu', () => {
     const serverSettings = admin.view.getByRole('menuitem', {
       name: 'Server settings',
     });
-    expect(serverSettings.getAttribute('href')).toBe('/@me/preferences');
+    expect(serverSettings.getAttribute('href')).toBe('/admin/settings');
     cleanup();
 
     const member = await renderUserMenu(false);

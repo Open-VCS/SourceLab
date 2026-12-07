@@ -95,22 +95,9 @@ COPY --from=lore-bin /out/loreserver /usr/local/bin/loreserver
 # SOURCELAB_LORE_TLS_KEY_FILE (mounted into the container) to use an operator
 # certificate instead. SourceLab always configures Lore authentication.
 # Override the public URLs and port mappings for a different hostname.
-ENV SOURCELAB_GO_ADDR=0.0.0.0:8080 \
-    SOURCELAB_PUBLIC_URL=http://localhost:8080 \
-    SOURCELAB_LORE_PUBLIC_URL=lores://localhost:41337 \
-    SOURCELAB_LORE_BIN=/usr/local/bin/lore \
-    SOURCELAB_LORE_SERVER_BINARY=/usr/local/bin/loreserver \
-    SOURCELAB_DATABASE_URL="sqlite:///data/sourcelab.db?mode=rwc" \
-    SOURCELAB_LORE_REPO_ROOT=/data/repos \
-    SOURCELAB_LORE_DATA_ROOT=/data/lore \
-    SOURCELAB_LORE_SIGNING_KEY_FILE=/data/lore-signing-key.pem \
-    SOURCELAB_LORE_BIND_HOST=0.0.0.0 \
-    SOURCELAB_LORE_PORT=41337 \
-    SOURCELAB_LORE_HEALTH_PORT=41339 \
-    SOURCELAB_LORE_TLS_DIR=/data/lore/tls \
-    SOURCELAB_LORE_TLS_GENERATE=true \
-    SOURCELAB_LORE_TLS_INSECURE=false \
-    SOURCELAB_WEB_DIR=/opt/sourcelab/web
+# Enable the container defaults from the same schema that generates TOML.
+# Operator-supplied legacy environment variables remain true overrides.
+ENV SOURCELAB_CONTAINER_DEFAULTS=1
 
 RUN mkdir -p /data/repos /data/lore
 VOLUME ["/data"]
@@ -122,5 +109,5 @@ EXPOSE 8080
 # automatically.
 EXPOSE 41337/tcp 41337/udp 41339/tcp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=5 \
-    CMD curl -fsS http://127.0.0.1:8080/health || exit 1
+    CMD ["sourcelab", "healthcheck"]
 CMD ["sourcelab"]

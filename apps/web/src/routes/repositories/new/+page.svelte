@@ -5,6 +5,7 @@
   import { fetchUserDefaultProject } from '$lib/api/projects';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import { instanceInfo } from '$lib/instance-info.svelte';
 
   export const prerender = false;
 
@@ -12,7 +13,8 @@
 
   let projectName = $state('');
   let description = $state('');
-  let visibility = $state<'public' | 'private'>('private');
+  let chosenVisibility = $state<'public' | 'private'>();
+  const visibility = $derived(chosenVisibility ?? instanceInfo.defaultRepositoryVisibility);
   let loading = $state(false);
   let error = $state<string | null>(null);
   let defaultProject = $state<{ id: string; name: string } | null>(null);
@@ -113,7 +115,9 @@
               <strong>Choose visibility *</strong>
               <span>Choose who can see and commit to this repository.</span>
             </span>
-            <select bind:value={visibility} aria-label="Repository visibility">
+            <select value={visibility} aria-label="Repository visibility" onchange={(event) => {
+              chosenVisibility = event.currentTarget.value === 'public' ? 'public' : 'private';
+            }}>
               <option value="public">Public</option>
               <option value="private">Private</option>
             </select>

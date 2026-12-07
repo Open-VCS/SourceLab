@@ -31,6 +31,9 @@ const API_PORT = process.env.SOURCELAB_API_BIND?.split(':')[1] || '8080';
 const WEB_PORT = '5173';
 const DATA_DIR = process.env.SOURCELAB_DATA_DIR || '.data';
 const BINARY = join(DATA_DIR, 'bin', 'sourcelab');
+const CONFIG_FILE = process.env.SOURCELAB_CONFIG_FILE
+  || process.env.SOURCELAB_CONFIG
+  || join(DATA_DIR, 'sourcelab.toml');
 const TIMEOUT_MS = 30_000;
 
 let serverProc = null;
@@ -138,7 +141,7 @@ try {
 
 // Run migrations
 log('Applying database migrations...');
-const migrate = spawnDetached(BINARY, ['migrate']);
+const migrate = spawnDetached(BINARY, ['migrate'], { SOURCELAB_CONFIG_FILE: CONFIG_FILE });
 const migrateResult = interpretExit(await once(migrate, 'exit'));
 if (!migrateResult.ok) {
   error(`Migrations failed (exit=${migrateResult.code}, signal=${migrateResult.signal})`);
@@ -151,6 +154,7 @@ log(`Starting SourceLab server on port ${API_PORT}...`);
 delete process.env.SOURCELAB_STATIC_ASSETS_PATH;
 delete process.env.SOURCELAB_WEB_DIR;
 serverProc = spawnDetached(BINARY, ['serve'], {
+  SOURCELAB_CONFIG_FILE: CONFIG_FILE,
   SOURCELAB_API_BIND: `127.0.0.1:${API_PORT}`,
   // The browser talks to Vite; Lore and native clients must reach the Go
   // listener directly, so the issuer and auth endpoint stay on the API port.

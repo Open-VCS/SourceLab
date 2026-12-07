@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createWriteStream, mkdirSync, rmSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { join } from 'node:path';
 
 const root = new URL('..', import.meta.url);
 const logDir = new URL('../../.omo/evidence/task-f3-sourcelab-dogfooding-mvp/', root);
@@ -41,6 +42,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     cwd: new URL('../../', root),
     env: {
       ...process.env,
+      SOURCELAB_CONFIG_FILE: join(loreDataRoot, 'sourcelab.toml'),
       SOURCELAB_API_BIND: '127.0.0.1:18080',
       SOURCELAB_PUBLIC_URL: 'http://127.0.0.1:18080',
       SOURCELAB_DATABASE_URL: `sqlite://${dbPath.pathname}?mode=rwc`,

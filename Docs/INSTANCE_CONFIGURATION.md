@@ -1,0 +1,145 @@
+# SourceLab instance configuration
+
+SourceLab stores instance-wide application settings in `/data/sourcelab.toml`.
+With the official container, persist the **directory** `/data` as a volume.
+Use `SOURCELAB_CONFIG_FILE` to pick a different path (the bootstrap alias
+`SOURCELAB_CONFIG` also works). This is especially useful for a native process
+without access to `/data`. The path itself is resolved before loading TOML.
+
+- [Complete official-container example](../config/sourcelab.container.example.toml)
+- [Complete native example](../config/sourcelab.example.toml)
+
+To print an example without opening a database or writing any configuration,
+run `sourcelab config-example` (add `--container` for the official image profile).
+
+## Precedence and defaults
+
+An explicit process environment setting wins over TOML, and TOML wins over
+built-in defaults. If a setting has multiple legacy environment aliases, the
+first active alias wins; generated comments list the accepted names. Empty
+values for most existing environment aliases continue to mean “not supplied.”
+Environment settings and mounted secrets are **never copied** into the file.
+The admin panel shows which environment variable is controlling a setting and
+disables web editing until it is removed and the process restarted.
+
+The official image uses built-in container defaults: web assets and official
+Lore binaries are installed in the image, and the SQLite database, repository
+storage, Lore data, signing key and managed TLS material stay at their
+existing `/data` paths. Those packaged defaults are not recurring environment
+overrides. An explicit `environment:` entry in your existing Compose file
+continues to take precedence. To hand a setting over to TOML, first store the
+intended value there, then remove the corresponding override when recreating
+the container. Do not change an existing database or repository path to
+“move” data; that selects different storage rather than migrating it.
+
+The schema documents settings the supervised SourceLab server actually uses.
+SourceLab controls the official Lore authorization exchange. Some old
+low-level `SOURCELAB_LORE_AUTH_*` knobs were always superseded by that exchange
+in the managed server; they are not exposed as editable no-op settings.
+SourceLab uses the official, unmodified Lore binaries and continues to pin
+their release version.
+
+## First start and upgrades
+
+- On a fresh start, the server writes a complete, commented file. Keep each
+  setting in its own section; the comments give defaults, allowed values or
+  ranges where applicable, and whether a restart is required.
+- At startup, SourceLab validates the syntax and types, applies numbered
+  `config_version` migrations, and inserts missing keys into their sections.
+  Existing values and unrelated comments are retained. Unknown keys are kept
+  and reported rather than deleted. Versioned renames and deletions are
+  backed up beside the configuration file first (`sourcelab.toml.bak-*`).
+  A document written by a newer unsupported schema, a malformed value, or a
+  failed write stops startup; SourceLab does not substitute a default file.
+- Files are written through a private temporary file in the same directory,
+  synchronized, then atomically installed. New files and backups use
+  restrictive filesystem permissions. A no-op reconciliation leaves the file
+  unchanged. Bind-mount the parent directory, not one file, so that atomic
+  replacement and migration backups can work.
+- On the first upgrade from database-backed instance policy, SourceLab imports
+  the display name, public registration, authentication requirement, and
+  default repository visibility **only for missing TOML keys**. Environment
+  overrides still win without changing the values stored in TOML. Accounts,
+  administrator bootstrap metadata, repository access, and all repository
+  data stay where they are. The old database rows are retained as an
+  archival rollback snapshot, but the running server no longer reads or
+  writes them as policy. A database marker is written after the configuration
+  reconciles successfully; repeat starts are safe if startup was interrupted
+  between those steps.
+- If that database has already migrated and the TOML file goes missing,
+  startup stops rather than reopening registration or anonymous access with
+  defaults. Restore the same TOML file (or restore it to a new path and point
+  `SOURCELAB_CONFIG_FILE` at it).
+- Keep a protected backup of TOML and mounted secrets in addition to the
+  database/repository backup. Restoring a database archive does not restore
+  TOML, external secret mounts or other operator files. Older SourceLab
+  binaries still read their old database settings; if rolling back, review
+  the archived settings before exposing the downgraded server.
+
+## Administration and live reload
+
+Open **Account menu → Server settings** as an administrator. It shows the
+current configuration, where each setting came from, and whether it is live
+or restart-only. Sensitive values (including the database URL, JWT/PEM secrets,
+and private key paths) are never returned by the API, even to administrators.
+Deployment-critical settings such as storage roots, secret sources and
+certificate paths are managed directly in TOML or by the deployment.
+
+Save server settings to apply live settings immediately or to stage restart
+settings. Changes are validated together and written transactionally from the
+panel's point of view: validation failure leaves the file and active policy as
+they were. Version checks prevent an outdated panel from overwriting another
+save or an operator edit. Authentication policy applies to the next request;
+the repository default only affects newly created repositories.
+
+For manual TOML edits on Unix, send `SIGHUP` to the SourceLab process
+(for example, `docker kill --signal=HUP sourcelab`). A successful reload
+applies only the live settings; restart settings are marked pending. The panel’s
+refresh action fetches the current snapshot and does not replace a process reload. Invalid
+edits are rejected and leave the running configuration intact. Changing
+process environment variables requires recreating/restarting the process.
+Before disabling public registration on a fresh installation, create the first
+administrator while the instance is isolated from untrusted networks.
+
+The existing administrator settings endpoints continue to work as aliases for
+the four legacy fields; their writes also go through validation and TOML.
+Only non-sensitive public presentation fields are exposed by `/api/v1/instance`.
+
+## Mounted secrets
+
+For a mounted database connection string or legacy JWT secret, set
+`SOURCELAB_DATABASE_URL_FILE` or `SOURCELAB_LORE_JWT_SECRET_FILE`, respectively.
+For a private signing key mount, use `SOURCELAB_LORE_SIGNING_KEY_SECRET_FILE`.
+The older `SOURCELAB_LORE_SIGNING_KEY_FILE` is intentionally different: it
+designates the persistent key path that SourceLab may create if absent.
+Equivalent file-path settings are in the generated TOML. Use absolute
+container paths and mount the secret files read-only. A direct environment
+value for a secret takes precedence over its corresponding mounted file.
+If a configured secret cannot be loaded, startup fails rather than silently
+using another value.
+
+## Adding a setting
+
+Define the key, typed default, help, validation, mutability, reload policy,
+and any legacy environment aliases together in
+`internal/instanceconfig/schema.go`. Use the typed configuration projection
+for consumers; do not add an independent call to `os.Getenv` for application
+settings. The schema table drives both first-start generation and reconciliation
+and the administrator API. Regenerate both checked-in examples with
+`sourcelab config-example` (pass `--container` for the container
+example). CI compares the examples with the live schema. For a rename or
+removal, add a numbered step to the same file’s `schemaMigrations` registry
+and a test proving preservation and backup.
+
+## Browser evidence
+
+These captures use the compiled SourceLab frontend served by the Go server
+with SQLite and the official Lore 0.15.0 process, not mocked settings. The
+“Northstar Forge” name was saved through the admin interface on an isolated
+test instance. Browser tests also cover the signed-in states, form changes,
+environment locks, authorization, and responsive bounds.
+
+| Viewport | Dark | Light |
+| --- | --- | --- |
+| 360 × 844 | [Mobile](visual/instance-configuration/dark-360.webp) | [Mobile](visual/instance-configuration/light-360.webp) |
+| 1280 × 900 | [Desktop](visual/instance-configuration/dark-1280.webp) | [Desktop](visual/instance-configuration/light-1280.webp) |
