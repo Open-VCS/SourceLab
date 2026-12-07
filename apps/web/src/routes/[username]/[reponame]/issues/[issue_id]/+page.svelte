@@ -28,6 +28,7 @@ import {
   type RepositoryPermissions,
 } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
+import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
 import RepositoryNav from '$lib/components/RepositoryNav.svelte';
 import TodoAction from '$lib/dashboard/TodoAction.svelte';
@@ -523,7 +524,7 @@ const changeMilestone = async (value: string): Promise<void> => {
               <p class="comment__meta">
                 {comment.id.slice(0, 7)} commented {formatDate(comment.created_at)}
               </p>
-              <p class="comment__body">{comment.body}</p>
+              <MarkdownView source={comment.body} compact />
             </li>
           {/each}
         </ol>
@@ -537,14 +538,8 @@ const changeMilestone = async (value: string): Promise<void> => {
             void submitComment();
           }}
         >
-          <label class="field">
-            <span>Add a comment</span>
-            <textarea
-              bind:value={commentBody}
-              rows="4"
-              placeholder="Leave a comment"
-            ></textarea>
-          </label>
+          <MarkdownComposer bind:value={commentBody} label="Add a comment" rows={4}
+            placeholder="Leave a comment" disabled={commentSubmitting} />
           {#if commentError}
             <p class="message message--error" role="alert">{commentError}</p>
           {/if}
@@ -608,13 +603,11 @@ const changeMilestone = async (value: string): Promise<void> => {
   .comment-list { display: grid; gap: var(--space-2); margin: 0 0 var(--space-4); padding: 0; list-style: none; }
   .comment { padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
   .comment__meta { margin: 0 0 var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .comment__body { margin: 0; color: var(--color-ink-1); font: var(--type-body) var(--font-ui); line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; }
   .comment-form { display: grid; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .comment-signin { margin: 0; padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .comment-signin a { color: var(--color-signal-1); font-weight: 600; }
   .field { display: grid; gap: var(--space-2); color: var(--color-ink-2); font: 500 var(--type-caption) var(--font-ui); }
-  .field textarea { min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); resize: vertical; }
-  .field textarea:focus-visible, .button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
+  .button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .actions { display: flex; justify-content: flex-end; }
   .button { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
   .button--primary { border-color: var(--color-signal-1); color: var(--color-surface-1); background: var(--color-signal-1); }
