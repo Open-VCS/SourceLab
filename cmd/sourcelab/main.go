@@ -435,7 +435,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		Tokens:              credentials,
 	}, cfg.configuration)
 	mux := http.NewServeMux()
-	deviceapi.Register(mux, db, authService)
+	deviceapi.Register(mux, db, authService, cfg.configuration)
 	mux.Handle("/", app)
 	mountLoreAuth(mux, authService)
 

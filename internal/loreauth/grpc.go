@@ -105,7 +105,11 @@ func (s *Service) handleUrcAuth(ctx context.Context, r *http.Request, method str
 	switch method {
 	case "HealthCheck":
 		return encodeStringField(1, "SERVING"), nil
-	case "StartAuthSession", "GetAuthSession", "RefreshAuthSession", "VerifyUser":
+	case "StartAuthSession":
+		return s.handleStartAuthSession(ctx, r, message)
+	case "GetAuthSession":
+		return s.handleGetAuthSession(ctx, message)
+	case "RefreshAuthSession", "VerifyUser":
 		return nil, rpcErrorf(grpcUnimplemented, "%s requires the SourceLab web login flow", method)
 	case "ExchangeExternalTokenForUserToken":
 		return s.handleExchangeExternalToken(ctx, message)
