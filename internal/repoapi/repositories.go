@@ -192,7 +192,16 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	if body.Visibility == "" {
 		// The administrator-configurable instance default applies when a
 		// client omits visibility; an explicit value always wins.
-		body.Visibility = instance.DefaultRepositoryVisibility(r.Context(), s.orm)
+		if s.configuration == nil {
+			body.Visibility = instance.DefaultRepositoryVisibility(r.Context(), s.orm)
+		} else {
+			settings, err := instance.Policy(r.Context(), s.orm, s.configuration)
+			if err != nil {
+				fail(w, r, http.StatusServiceUnavailable, "instance settings unavailable")
+				return
+			}
+			body.Visibility = settings.DefaultRepositoryVisibility
+		}
 	}
 	if !validVisibility(body.Visibility) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid visibility")

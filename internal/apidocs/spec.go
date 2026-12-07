@@ -9,7 +9,7 @@ const openAPISpecJSON = `{
   "info": {
     "title": "SourceLab API",
     "version": "0.1.0",
-    "description": "SourceLab web API. Authentication uses the HttpOnly sourcelab_session cookie. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the sourcelab_csrf cookie, and an Origin header in SOURCELAB_ALLOWED_ORIGINS. Reads of public repositories (metadata, tree, file, history, compare, README, issues, labels, and milestones) are available anonymously; private repositories remain concealed with 404 for callers without a view grant, and writes always require authentication."
+    "description": "SourceLab web API. Authentication uses the HttpOnly sourcelab_session cookie. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the sourcelab_csrf cookie, and an Origin header accepted by the configured allowed origins. Reads of public repositories (metadata, tree, file, history, compare, README, issues, labels, and milestones) are available anonymously; private repositories remain concealed with 404 for callers without a view grant, and writes always require authentication."
   },
   "servers": [
     { "url": "/" }
@@ -883,13 +883,72 @@ const openAPISpecJSON = `{
           }
         }
       },
+      "InstanceProfile": {
+        "type": "object",
+        "required": ["name", "allow_public_registration", "default_repository_visibility"],
+        "properties": {
+          "name": { "type": "string", "description": "Public name of this SourceLab instance." },
+          "allow_public_registration": { "type": "boolean" },
+          "default_repository_visibility": { "type": "string", "enum": ["public", "private"] }
+        }
+      },
+      "ConfigurationValue": {
+        "oneOf": [
+          { "type": "string" },
+          { "type": "boolean" },
+          { "type": "integer", "format": "int64" },
+          { "type": "array", "items": { "type": "string" } }
+        ]
+      },
+      "ConfigurationSetting": {
+        "type": "object",
+        "required": ["key", "section", "label", "description", "type", "source", "editable", "sensitive", "restart_required", "restart_pending"],
+        "properties": {
+          "key": { "type": "string", "description": "Canonical dotted TOML key, for example instance.name." },
+          "section": { "type": "string" },
+          "label": { "type": "string" },
+          "description": { "type": "string" },
+          "type": { "type": "string", "enum": ["string", "boolean", "integer", "list"] },
+          "value": { "$ref": "#/components/schemas/ConfigurationValue" },
+          "default": { "$ref": "#/components/schemas/ConfigurationValue" },
+          "constraints": { "type": "string" },
+          "source": { "type": "string", "enum": ["default", "toml", "environment"] },
+          "environment": { "type": "string", "description": "Name of the environment override, never its secret value." },
+          "editable": { "type": "boolean" },
+          "sensitive": { "type": "boolean", "description": "Sensitive settings omit value and default even for administrators." },
+          "restart_required": { "type": "boolean" },
+          "restart_pending": { "type": "boolean", "description": "A saved value will not take effect until SourceLab restarts." }
+        }
+      },
+      "InstanceConfiguration": {
+        "type": "object",
+        "required": ["revision", "settings"],
+        "properties": {
+          "revision": { "type": "string", "description": "Opaque revision to supply with the next PATCH." },
+          "settings": { "type": "array", "items": { "$ref": "#/components/schemas/ConfigurationSetting" } },
+          "warnings": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "InstanceConfigurationUpdate": {
+        "type": "object",
+        "required": ["revision", "changes"],
+        "additionalProperties": false,
+        "properties": {
+          "revision": { "type": "string", "minLength": 1 },
+          "changes": {
+            "type": "object",
+            "description": "Dotted setting keys and typed values. Only editable settings may be submitted.",
+            "additionalProperties": { "$ref": "#/components/schemas/ConfigurationValue" }
+          }
+        }
+      },
       "AdminSettings": {
         "type": "object",
         "required": ["instance_name", "allow_public_registration", "require_authentication", "default_repository_visibility"],
         "properties": {
           "instance_name": { "type": "string" },
           "allow_public_registration": { "type": "boolean", "description": "When false, /api/v1/auth/register returns 403." },
-          "require_authentication": { "type": "boolean", "description": "Instance preference for clients that gate anonymous browsing." },
+          "require_authentication": { "type": "boolean", "description": "When true, SourceLab requires authentication for anonymous browsing." },
           "default_repository_visibility": { "type": "string", "enum": ["public", "private"], "description": "Visibility applied when a repository is created without an explicit value." }
         }
       },
@@ -2227,11 +2286,57 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/instance": {
+      "get": {
+        "tags": ["system"],
+        "summary": "Read public instance information",
+        "operationId": "getInstanceProfile",
+        "description": "Public name and policies needed to render the SourceLab sign-in and repository creation screens. No credentials or internal settings are returned.",
+        "security": [],
+        "responses": {
+          "200": { "description": "Public instance information.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstanceProfile" } } } }
+        }
+      }
+    },
+    "/api/v1/admin/configuration": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Read the instance configuration",
+        "operationId": "getInstanceConfiguration",
+        "description": "Returns configured settings, their defaults, source and restart status. Sensitive values are omitted. Environment overrides cannot be edited.",
+        "responses": {
+          "200": { "description": "Configuration and revision.", "headers": { "Cache-Control": { "schema": { "type": "string", "example": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstanceConfiguration" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "patch": {
+        "tags": ["admin"],
+        "summary": "Save instance configuration changes",
+        "operationId": "updateInstanceConfiguration",
+        "description": "Validates and atomically saves a batch of TOML changes. Settings marked for restart remain pending; other changes apply immediately.",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstanceConfigurationUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Configuration after saving.", "headers": { "Cache-Control": { "schema": { "type": "string", "example": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstanceConfiguration" } } } },
+          "400": { "description": "Malformed request body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access, allowed Origin, and CSRF validation required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Stale revision or concurrent edit. Reload the current configuration and retry.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Unknown or invalid setting, or a setting that is not editable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "500": { "description": "Unable to save the configuration.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/api/v1/admin/settings": {
       "get": {
         "tags": ["admin"],
         "summary": "Read instance settings",
         "operationId": "getAdminSettings",
+        "description": "Compatibility view of the four original instance settings. Use /api/v1/admin/configuration for the full schema and source metadata.",
         "responses": {
           "200": { "description": "Current settings.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminSettings" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -2242,7 +2347,7 @@ const openAPISpecJSON = `{
         "tags": ["admin"],
         "summary": "Update instance settings",
         "operationId": "updateAdminSettings",
-        "description": "Changes take effect on the next request; no restart is required. Disabling public registration does not affect sign-in for existing accounts.",
+        "description": "Compatibility endpoint that saves the same TOML settings as /api/v1/admin/configuration. Environment-managed values are read-only. Changes take effect on the next request; disabling public registration does not affect sign-in for existing accounts.",
         "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
         "requestBody": {
           "required": true,
@@ -2253,7 +2358,8 @@ const openAPISpecJSON = `{
           "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Administrator access or CSRF validation required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "422": { "description": "Invalid setting value.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "409": { "description": "Configuration changed concurrently. Reload it and retry.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid setting value or environment-managed setting.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },

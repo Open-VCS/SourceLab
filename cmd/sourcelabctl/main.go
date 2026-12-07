@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/Open-VCS/SourceLab/internal/authapi"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"golang.org/x/term"
 )
@@ -118,25 +119,25 @@ func cmdPasswd(ctx context.Context, args []string, stdin *os.File, stdout, stder
 	return nil
 }
 
-func databaseURL() string {
-	if value := os.Getenv("SOURCELAB_DATABASE_URL"); value != "" {
-		return value
-	}
-	return store.DefaultDatabaseURL
-}
-
 func openDatabase(ctx context.Context) (*sql.DB, error) {
-	url := databaseURL()
+	manager, err := instanceconfig.Open(instanceconfig.PathFromEnv(), instanceconfig.Options{ReadOnly: true, Validate: instanceconfig.ValidateRuntime})
+	if err != nil {
+		return nil, fmt.Errorf("instance configuration: %w", err)
+	}
+	url := manager.Value("database.url").(string)
 	// Opening SQLite with mode=rwc would silently create an empty database at
-	// a mistyped path. Refuse a missing file instead so a typo cannot look like
-	// a successful connection followed by a confusing schema error.
+	// a mistyped path. Refuse a missing file instead.
 	if dialect, path, err := store.DatabaseLocation(url); err == nil &&
 		dialect == store.DialectSQLite && path != "" {
 		if _, statErr := os.Stat(path); errors.Is(statErr, os.ErrNotExist) {
-			return nil, fmt.Errorf("SQLite database %q does not exist; check SOURCELAB_DATABASE_URL", path)
+			return nil, errors.New("configured SQLite database does not exist; check database.url or SOURCELAB_DATABASE_URL")
 		}
 	}
-	return store.Open(ctx, url)
+	db, err := store.Open(ctx, url)
+	if err != nil {
+		return nil, store.RedactDatabaseError(url, err)
+	}
+	return db, nil
 }
 
 func readPassword(prompt string, stdin *os.File, stderr io.Writer) (string, error) {
