@@ -1,9 +1,9 @@
 <script lang="ts">
 import { page } from '$app/state';
 import {
+  type CompareResponse,
   fetchCompare,
   fetchHistory,
-  type CompareResponse,
   type HistoryEntry,
 } from '$lib/api/lore';
 import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
@@ -11,6 +11,7 @@ import { authState, initialiseAuth } from '$lib/auth.svelte';
 import DiffView from '$lib/components/DiffView.svelte';
 import Icon from '$lib/components/Icon.svelte';
 import RepositoryNav from '$lib/components/RepositoryNav.svelte';
+import { recordViewedWork } from '$lib/dashboard/record-work-visit';
 import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
 initialiseAuth();
@@ -54,9 +55,13 @@ $effect(() => {
   comparison = null;
   compareError = null;
 
+  const requestedOwner = username;
+  const requestedSlug = reponame;
   fetchRepositoryByOwnerAndSlug(username, reponame)
     .then(async (data) => {
       repository = data;
+      if (username === requestedOwner && reponame === requestedSlug)
+        recordViewedWork('repository', data.id);
       if (data.provisioning_state !== 'active') return;
       const history = await fetchHistory(data.id, 200);
       const revisions = new Set(history.entries.map((entry) => entry.revision));

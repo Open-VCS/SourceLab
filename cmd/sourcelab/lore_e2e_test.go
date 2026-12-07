@@ -304,6 +304,43 @@ signing_key_directory = %q
 		t.Fatalf("clone succeeded without the generated CA; certificate verification is disabled:\n%s", untrustedOutput)
 	}
 	t.Logf("clone without the generated CA refused:\n%s", untrustedOutput)
+
+	// A SourceLab pull request is opened against actual remote Lore branches,
+	// not fixture branch names. Compare the stock native listing with the web
+	// choices, then exercise the authenticated persistent pull API.
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "branch", "create", "review-preview")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "branch", "switch", "review-preview")
+	e2eWriteFile(t, filepath.Join(writeClone, "review.txt"), "review preview\n")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "stage", "review.txt")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "commit", "candidate change")
+	e2eLoreRun(t, loreCLI, writeClone, writeHome, caFile, "--repository", writeClone, "branch", "push", "review-preview")
+	code, body = owner.request(t, http.MethodGet, "/api/v1/repos/"+created.ID+"/pull-branches", nil)
+	var branches []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if code != http.StatusOK || json.Unmarshal(body, &branches) != nil || len(branches) < 2 {
+		t.Fatalf("stock remote branch listing = %d: %s", code, body)
+	}
+	byName := make(map[string]string)
+	for _, branch := range branches {
+		byName[branch.Name] = branch.ID
+	}
+	code, body = owner.request(t, http.MethodPost, "/api/v1/repos/"+created.ID+"/pulls", map[string]string{
+		"title": "Review candidate", "description": "A real Lore change",
+		"source": byName["review-preview"], "target": byName["main"],
+	})
+	var pull struct {
+		ID string `json:"id"`
+	}
+	if code != http.StatusCreated || json.Unmarshal(body, &pull) != nil || pull.ID == "" {
+		t.Fatalf("opening pull against real Lore branches = %d: %s", code, body)
+	}
+	code, body = owner.request(t, http.MethodGet, "/api/v1/user/work/pulls/"+pull.ID, nil)
+	if code != http.StatusOK || !strings.Contains(string(body), "Review candidate") || !strings.Contains(string(body), "review-preview") {
+		t.Fatalf("pull detail = %d: %s", code, body)
+	}
+
 }
 
 // loreAuthorizationDenied reports whether the CLI output describes an

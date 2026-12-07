@@ -1,589 +1,369 @@
 <script lang="ts">
+  import { getContext } from 'svelte';
   import { goto } from '$app/navigation';
-  import { fetchReadiness } from '$lib/api/client';
-  import type { ReadinessResponse } from '$lib/api/health';
-  import { fetchUserIssues, type Issue } from '$lib/api/issues';
-  import { fetchUserPulls, type PullRequest } from '$lib/api/pulls';
-  import { fetchUserRepos, type Repository } from '$lib/api/repos';
-  import { authState, initialiseAuth } from '$lib/auth.svelte';
-  import Icon from '$lib/components/Icon.svelte';
-  import DashboardSidebar from '$lib/dashboard/DashboardSidebar.svelte';
+  import { page } from '$app/state';
   import {
-    computeDashboardStats,
-    findRepositoryByQuery,
-    formatRelativeTime,
-    isOpenState,
-    repositoryLabel,
-    repositoryPath,
-  } from '$lib/dashboard/format';
+    fetchWorkAccess,
+    fetchWorkActivity,
+    fetchWorkItems,
+    fetchWorkTodos,
+    setWorkStar,
+    setWorkTodo,
+    type WorkAccess,
+    type WorkAccessFilter,
+    type WorkActivityKind,
+    type WorkActivityScope,
+    type WorkItem,
+    type WorkItemFilter,
+  } from '$lib/api/work';
+  import { authState } from '$lib/auth.svelte';
+  import Icon from '$lib/components/Icon.svelte';
+  import WorkFilters from '$lib/dashboard/WorkFilters.svelte';
+  import WorkIcon from '$lib/dashboard/WorkIcon.svelte';
+  import WorkPanel from '$lib/dashboard/WorkPanel.svelte';
+  import WorkRow from '$lib/dashboard/WorkRow.svelte';
 
-  export const prerender = false;
+  const username = $derived(authState.user?.username ?? '');
+  const avatar = $derived(username.trim().slice(0, 2).toUpperCase());
+  const views = {
+    home: 'Home',
+    issues: 'Issues',
+    pulls: 'Pull requests',
+    activity: 'Activity',
+    repositories: 'Repositories',
+    todo: 'To-do list',
+  } as const;
+  const activityOptions = [
+    ['mine', 'Your activity'],
+    ['repositories', 'Your repositories'],
+    ['starred', 'Starred repositories'],
+    ['all', 'All visible activity'],
+  ] as const;
+  const activityKindsOptions: ReadonlyArray<readonly [WorkActivityKind, string]> = [
+    ['all', 'All events'],
+    ['revisions', 'Lore revisions'],
+    ['pulls', 'Pull requests'],
+    ['issues', 'Issues'],
+    ['comments', 'Comments'],
+    ['reviews', 'Reviews'],
+    ['repositories', 'Repositories'],
+  ];
+  const accessOptions = [
+    ['recent', 'Recently viewed'],
+    ['repositories', 'Repositories'],
+    ['starred', 'Starred'],
+  ] as const;
 
-  initialiseAuth();
+  function pick<T extends string>(param: string, options: readonly T[], fallback: T): T {
+    return options.find((option) => option === page.url.searchParams.get(param)) ?? fallback;
+  }
+  const view = $derived(pick('view', Object.keys(views) as Array<keyof typeof views>, 'home'));
+  const attentionFilter = $derived<WorkItemFilter | 'todo'>(pick('attention', ['attention', 'review_requested', 'assigned_issues', 'assigned_pulls', 'todo'], 'attention'));
+  const issueFilter = $derived<WorkItemFilter>(pick('issues', ['assigned_issues', 'all_issues'], 'assigned_issues'));
+  const pullFilter = $derived<WorkItemFilter>(pick('pulls', ['assigned_pulls', 'review_requested', 'created_pulls', 'all_pulls'], view === 'home' ? 'assigned_pulls' : 'all_pulls'));
+  const activityScope = $derived<WorkActivityScope>(pick('scope', activityOptions.map(([key]) => key), 'mine'));
+  const activityKind = $derived<WorkActivityKind>(pick('kind', activityKindsOptions.map(([key]) => key), 'all'));
+  const accessFilter = $derived<WorkAccessFilter>(pick('access', accessOptions.map(([key]) => key), view === 'home' ? 'recent' : 'repositories'));
 
-  const username = $derived(authState.user?.username ?? 'there');
-  const greeting = $derived.by(() => {
-    const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 18) return 'Good afternoon';
-    return 'Good evening';
-  });
+  const workCounts = getContext<{ value: Record<string, number>; set(value: Record<string, number>): void; todo?: number; setTodo(value: number): void }>('work-counts');
+  const counts = $derived(workCounts?.value ?? {});
+  let starRevision = $state(0);
+  let starring = $state<string | null>(null);
+  let starError = $state('');
+  let starMessage = $state('');
+  let todoRevision = $state(0);
+  let todoError = $state('');
+  let todoMessage = $state('');
+  let updatingTodo = $state(false);
 
-  let repos = $state<Repository[]>([]);
-  let issues = $state<Issue[]>([]);
-  let pullRequests = $state<PullRequest[]>([]);
-  let reposLoading = $state(false);
-  let issuesLoading = $state(false);
-  let pullsLoading = $state(false);
-  let reposError = $state<string | null>(null);
-  let issuesError = $state<string | null>(null);
-  let pullsError = $state<string | null>(null);
+  async function loadTodos(offset: number) {
+    const result = await fetchWorkTodos(offset);
+    workCounts?.setTodo(result.total);
+    return result;
+  }
 
-  let readiness = $state<ReadinessResponse | null>(null);
-  let readinessLoading = $state(false);
-  let readinessError = $state<string | null>(null);
-
-  let promptQuery = $state('');
-  let promptMessage = $state<string | null>(null);
-  let promptError = $state(false);
-  let promptInput = $state<HTMLInputElement | null>(null);
-
-  const errorMessage = (cause: unknown, fallback: string): string =>
-    cause instanceof Error ? cause.message : fallback;
-
-  const loadRepos = async (): Promise<void> => {
-    reposLoading = true;
-    reposError = null;
+  async function toggleTodo(kind: string, id: string, title: string, enabled: boolean): Promise<void> {
+    if (updatingTodo) return;
+    updatingTodo = true;
+    todoError = '';
+    todoMessage = '';
     try {
-      repos = await fetchUserRepos();
-    } catch (cause: unknown) {
-      reposError = errorMessage(cause, 'Unable to load repositories');
+      await setWorkTodo(kind, id, enabled);
+      todoMessage = enabled ? `${title} added to your to-do list.` : `${title} marked done.`;
+      if (view === 'todo' || attentionFilter === 'todo') todoRevision++;
+      else workCounts?.setTodo((await fetchWorkTodos()).total);
+    } catch {
+      todoError = 'Could not update this to-do. Please try again.';
     } finally {
-      reposLoading = false;
+      updatingTodo = false;
     }
+  }
+
+  function todoKind(kind: string): string {
+    return kind === 'pull_request' ? 'pull' : kind;
+  }
+
+
+  function filterHref(param: string, key: string): string {
+    const params = new URLSearchParams(page.url.searchParams);
+    params.set(param, key);
+    return `/dashboard?${params.toString()}`;
+  }
+
+  function loadAttention(offset: number): Promise<{ items: Array<WorkItem | WorkAccess>; next_offset: number | null }> {
+    return attentionFilter === 'todo' ? loadTodos(offset) : loadItems(attentionFilter, offset);
+  }
+
+  async function loadItems(filter: WorkItemFilter, offset: number) {
+    const result = await fetchWorkItems(filter, offset);
+    workCounts?.set(result.counts);
+    return result;
+  }
+
+  async function toggleStar(repositoryID: string, title: string, enabled: boolean): Promise<void> {
+    if (starring !== null) return;
+    starring = repositoryID;
+    starMessage = '';
+    starError = '';
+    try {
+      await setWorkStar(repositoryID, enabled);
+      starMessage = enabled ? `${title} starred.` : `${title} unstarred.`;
+      starRevision++;
+    } catch {
+      starError = 'Could not update this star. Please try again.';
+    } finally {
+      starring = null;
+    }
+  }
+
+  const activityKinds: Record<string, string> = {
+    issue_opened: 'Opened an issue',
+    issue_commented: 'Commented on an issue',
+    issue_closed: 'Closed an issue',
+    pull_request_opened: 'Opened a pull request',
+    pull_request_commented: 'Commented on a pull request',
+    pull_request_reviewed: 'Reviewed a pull request',
+    lore_revision: 'Pushed a Lore revision',
+    repository_created: 'Created a repository',
   };
 
-  const loadIssues = async (): Promise<void> => {
-    issuesLoading = true;
-    issuesError = null;
-    try {
-      issues = await fetchUserIssues();
-    } catch (cause: unknown) {
-      issuesError = errorMessage(cause, 'Unable to load issues');
-    } finally {
-      issuesLoading = false;
-    }
-  };
-
-  const loadPulls = async (): Promise<void> => {
-    pullsLoading = true;
-    pullsError = null;
-    try {
-      pullRequests = await fetchUserPulls();
-    } catch (cause: unknown) {
-      pullsError = errorMessage(cause, 'Unable to load pull requests');
-    } finally {
-      pullsLoading = false;
-    }
-  };
-
-  const loadReadiness = async (): Promise<void> => {
-    readinessLoading = true;
-    readinessError = null;
-    try {
-      readiness = await fetchReadiness();
-    } catch (cause: unknown) {
-      readinessError = errorMessage(cause, 'Unable to load platform status');
-    } finally {
-      readinessLoading = false;
-    }
-  };
-
-  $effect(() => {
-    if (!authState.isAuthenticated) return;
-    void loadRepos();
-    void loadIssues();
-    void loadPulls();
-    void loadReadiness();
-  });
-
-  $effect(() => {
-    if (authState.status === 'anonymous') {
-      void goto('/sign-in', { replaceState: true });
-    }
-  });
-
-  const stats = $derived(computeDashboardStats(repos, issues, pullRequests));
-  const repositoryById = $derived(
-    new Map(repos.map((repository) => [repository.id, repository])),
+  const accessEmpty = $derived(
+    accessFilter === 'recent' ? 'No recent visits yet. Open a repository, issue, or pull request to add it here.'
+      : accessFilter === 'starred' ? 'No starred repositories yet. Star a repository to keep it within reach.'
+      : 'You do not have any repositories here yet.',
   );
-  const newestRepository = $derived(
-    [...repos].sort(
-      (left, right) => Date.parse(right.created_at) - Date.parse(left.created_at),
-    )[0] ?? null,
+  const activityEmpty = $derived(
+    activityScope === 'mine' ? 'Your recent activity will appear here.'
+      : activityScope === 'repositories' ? 'No recent activity in your repositories.'
+        : activityScope === 'starred' ? 'No matching activity in your starred repositories.'
+      : 'No visible activity yet.',
   );
-
-  const handlePromptInput = (): void => {
-    promptMessage = null;
-    promptError = false;
-  };
-
-  const handlePromptSubmit = (event: SubmitEvent): void => {
-    event.preventDefault();
-    if (promptQuery.trim().length === 0) {
-      promptError = true;
-      promptMessage =
-        repos.length === 0
-          ? 'You do not have any repositories to open yet.'
-          : 'Type a repository name to open it.';
-      return;
-    }
-
-    const repository = findRepositoryByQuery(repos, promptQuery);
-    if (!repository) {
-      promptError = true;
-      promptMessage =
-        repos.length === 0
-          ? 'You do not have any repositories to open yet.'
-          : `No repository matches “${promptQuery.trim()}”. Try another name.`;
-      return;
-    }
-
-    promptError = false;
-    promptMessage = null;
-    void goto(repositoryPath(repository));
-  };
-
-  const handleShortcut = (event: KeyboardEvent): void => {
-    if (
-      (event.metaKey || event.ctrlKey) &&
-      !event.altKey &&
-      event.key.toLowerCase() === 'k'
-    ) {
-      event.preventDefault();
-      promptInput?.focus();
-    }
-  };
 </script>
 
-<svelte:window onkeydown={handleShortcut} />
-
 <svelte:head>
-  <title>Dashboard — SourceLab</title>
-  <meta name="description" content="Your SourceLab repository dashboard." />
+  <title>{view === 'home' ? 'Dashboard' : views[view]} — SourceLab</title>
+  <meta name="description" content="Your SourceLab workspace and repository activity." />
 </svelte:head>
 
-{#if authState.status === 'loading'}
-  <section class="dashboard-loading" aria-live="polite" aria-busy="true">
-    <p>Loading your dashboard…</p>
-  </section>
-{:else if authState.isAuthenticated}
-  <div class="dashboard-shell">
-    <DashboardSidebar repositories={repos} {username} loading={reposLoading} error={reposError} />
+{#snippet attentionPanel()}
+  <WorkPanel queryKey={attentionFilter === 'todo' ? `todos:${todoRevision}` : attentionFilter} id="attention-title" title="Items that need your attention"
+    fetchPage={loadAttention}
+    empty="You're all caught up." emptyDetail={attentionFilter === 'todo' ? 'There are no open to-dos.' : 'There are no open assignments in this view.'}>
+    {#snippet filters()}
+      <WorkFilters label="Attention filters" active={attentionFilter} filters={[
+        { key: 'attention', label: 'All assignments', href: filterHref('attention', 'attention'), count: counts.attention },
+        { key: 'review_requested', label: 'Review requested', href: filterHref('attention', 'review_requested'), count: counts.review_requested },
+        { key: 'assigned_issues', label: 'Assigned issues', href: filterHref('attention', 'assigned_issues'), count: counts.assigned_issues },
+        { key: 'assigned_pulls', label: 'Assigned pulls', href: filterHref('attention', 'assigned_pulls'), count: counts.assigned_pulls },
+        { key: 'todo', label: 'To-dos', href: filterHref('attention', 'todo'), count: workCounts?.todo },
+      ]} />
+    {/snippet}
+    {#snippet row(item)}
+      <WorkRow kind={item.kind} href={item.href} title={item.title} context={item.repository} state={'state' in item ? item.state : undefined}>
+        {#snippet action()}{@render todoAction(todoKind(item.kind), item.id, item.title, attentionFilter !== 'todo')}{/snippet}
+      </WorkRow>
+    {/snippet}
+    {#snippet footer()}<a href="/dashboard?view=todo">Your to-do list</a>{/snippet}
+  </WorkPanel>
+{/snippet}
 
-    <div class="dashboard-main">
-      <section class="welcome-section" aria-labelledby="dashboard-title">
-        <p class="eyebrow">Your workspace</p>
-        <h1 id="dashboard-title">{greeting}, {username}!</h1>
-        <p class="welcome-copy">
-          Jump straight to one of your repositories, or start a new thread of source work.
-        </p>
+{#snippet activityPanel()}
+  <WorkPanel queryKey={`${activityScope}:${activityKind}`} id="activity-title" title={view === 'activity' ? 'Development timeline' : 'Latest updates'} timeline
+    fetchPage={(offset) => fetchWorkActivity(activityScope, offset, activityKind)}
+    empty={activityKind === 'all' ? activityEmpty : 'No events match these filters.'}>
+    {#snippet filters()}
+      {#if view === 'activity'}
+        <WorkFilters label="Activity scope" active={activityScope}
+          filters={activityOptions.map(([key,label]) => ({key,label,href:filterHref('scope',key)}))} />
+        <WorkFilters label="Event type" active={activityKind}
+          filters={activityKindsOptions.map(([key,label]) => ({key,label,href:filterHref('kind',key)}))} />
+      {:else}
+      <label class="scope">
+        <span class="visually-hidden">Activity scope</span>
+        <select value={activityScope} onchange={(event) => {
+          void goto(filterHref('scope', event.currentTarget.value), { noScroll: true, keepFocus: true });
+        }}>
+          {#each activityOptions as [key, label] (key)}
+            <option value={key}>{label}</option>
+          {/each}
+        </select>
+      </label>
+      {/if}
+    {/snippet}
+    {#snippet row(item)}
+      <WorkRow kind={item.kind} href={item.href} title={item.title} actor={view === 'activity' ? item.actor : undefined}
+        context={[activityKinds[item.kind], view === 'home' ? item.actor : '', item.repository].filter(Boolean).join(' · ')} occurredAt={item.occurred_at} timeline />
+    {/snippet}
+    {#snippet footer()}{#if view === 'home'}<a href="/dashboard?view=activity&scope=all">All activity</a>{/if}{/snippet}
+  </WorkPanel>
+{/snippet}
 
-        <!-- biome-ignore lint/a11y/useSemanticElements: <form role="search"> is a valid search landmark; wrapping it in <search> would only duplicate the landmark. -->
-        <form class="prompt-form" role="search" aria-label="Find a repository" onsubmit={handlePromptSubmit}>
-          <label class="prompt-label" for="dashboard-prompt">Jump to a repository</label>
-          <div class="prompt-field">
-            <Icon name="search" />
-            <input
-              id="dashboard-prompt"
-              bind:this={promptInput}
-              bind:value={promptQuery}
-              oninput={handlePromptInput}
-              type="search"
-              placeholder="Search by repository name"
-              autocomplete="off"
-              aria-describedby="dashboard-prompt-hint"
-              list="dashboard-repositories"
-            />
-            <datalist id="dashboard-repositories">
-              {#each repos as repository (repository.id)}
-                <option value={repositoryLabel(repository)}>{repository.description || repository.visibility}</option>
-              {/each}
-            </datalist>
-            <kbd aria-hidden="true">⌘K</kbd>
-            <button class="prompt-submit" type="submit">Open</button>
-          </div>
-          <p id="dashboard-prompt-hint" class="prompt-hint">
-            Enter a repository name such as owner/name. Press ⌘K or Ctrl K to focus this field.
-          </p>
-          {#if promptMessage}
-            <p
-              class="prompt-message"
-              class:prompt-message--error={promptError}
-              role={promptError ? 'alert' : 'status'}
-            >
-              {promptMessage}
-            </p>
+{#snippet pullsPanel()}
+  <WorkPanel queryKey={pullFilter} id="pulls-title" title="Pull requests" fetchPage={(offset) => loadItems(pullFilter, offset)}
+    empty={pullFilter === 'created_pulls' ? 'You have not created any pull requests yet.'
+      : pullFilter === 'assigned_pulls' ? 'No pull requests assigned to you.'
+      : pullFilter === 'review_requested' ? 'No open pull requests awaiting your review.'
+      : 'No visible pull requests yet.'}>
+    {#snippet filters()}
+      <WorkFilters label="Pull request filters" active={pullFilter} filters={[
+        { key: 'assigned_pulls', label: 'Assigned to you', href: filterHref('pulls', 'assigned_pulls'), count: counts.assigned_pulls },
+        { key: 'review_requested', label: 'Review requested', href: filterHref('pulls', 'review_requested'), count: counts.review_requested },
+        { key: 'created_pulls', label: 'Created by you', href: filterHref('pulls', 'created_pulls'), count: counts.created_pulls },
+        ...(view !== 'home' ? [{ key: 'all_pulls', label: 'All visible', href: filterHref('pulls', 'all_pulls'), count: counts.all_pulls }] : []),
+      ]} />
+    {/snippet}
+    {#snippet row(item)}
+      <WorkRow kind={item.kind} href={item.href} title={item.title} context={item.repository} state={item.state}>
+        {#snippet action()}{@render todoAction(todoKind(item.kind), item.id, item.title, true)}{/snippet}
+      </WorkRow>
+    {/snippet}
+    {#snippet footer()}{#if view === 'home'}<a href="/dashboard?view=pulls">All pull requests</a>{/if}{/snippet}
+  </WorkPanel>
+{/snippet}
+
+{#snippet issuesPanel()}
+  <WorkPanel queryKey={issueFilter} id="issues-title" title="Issues" fetchPage={(offset) => loadItems(issueFilter, offset)}
+    empty={issueFilter === 'assigned_issues' ? 'You have no assigned issues.' : 'No visible issues yet.'}>
+    {#snippet filters()}
+      <WorkFilters label="Issue filters" active={issueFilter} filters={[
+        { key: 'assigned_issues', label: 'Assigned to you', href: filterHref('issues', 'assigned_issues'), count: counts.assigned_issues },
+        { key: 'all_issues', label: 'All visible', href: filterHref('issues', 'all_issues'), count: counts.all_issues },
+      ]} />
+    {/snippet}
+    {#snippet row(item)}
+      <WorkRow kind={item.kind} href={item.href} title={item.title} context={item.repository} state={item.state} occurredAt={item.occurred_at}>
+        {#snippet action()}{@render todoAction(todoKind(item.kind), item.id, item.title, true)}{/snippet}
+      </WorkRow>
+    {/snippet}
+  </WorkPanel>
+{/snippet}
+
+{#snippet todoAction(kind: string, id: string, title: string, enabled: boolean)}
+  <button type="button" class="row-action" title={enabled ? 'Add to to-do list' : 'Mark done'}
+    aria-label={(enabled ? 'Add to to-do list: ' : 'Mark done: ') + title} disabled={updatingTodo}
+    onclick={() => void toggleTodo(kind, id, title, enabled)}>
+    <WorkIcon kind={enabled ? 'todo' : 'check'} />
+  </button>
+{/snippet}
+
+{#snippet todoPanel()}
+  <WorkPanel queryKey={`todos:${todoRevision}`} id="todo-title" title="Outstanding to-dos"
+    fetchPage={loadTodos} empty="Your to-do list is clear." emptyDetail="Add an issue or pull request from your workspace to come back to it later.">
+    {#snippet row(item)}
+      <WorkRow kind={item.kind} href={item.href} title={item.title} context={item.repository}>
+        {#snippet action()}{@render todoAction(todoKind(item.kind), item.id, item.title, false)}{/snippet}
+      </WorkRow>
+    {/snippet}
+  </WorkPanel>
+{/snippet}
+
+{#snippet accessPanel()}
+  {#if starError}<p class="star-error" role="alert">{starError}</p>{/if}
+  <p class="visually-hidden" role="status">{starMessage}</p>
+  <WorkPanel queryKey={`${accessFilter}:${starRevision}`} id="access-title" title={view === 'home' ? 'Quick access' : 'Repositories'}
+    fetchPage={(offset) => fetchWorkAccess(accessFilter, offset)} empty={accessEmpty}>
+    {#snippet filters()}
+      <WorkFilters label="Quick access filters" active={accessFilter} segmented
+        filters={accessOptions.map(([key, label]) => ({ key, label, href: filterHref('access', key) }))} />
+    {/snippet}
+    {#snippet row(item)}
+      <WorkRow kind={item.kind} href={item.href} title={item.title}
+        context={item.kind === 'repository' ? undefined : item.repository}>
+        {#snippet action()}
+          {#if item.kind === 'repository' && item.repository_id}
+            <button type="button" class="star" class:starred={item.starred}
+              aria-label={(item.starred ? 'Unstar ' : 'Star ') + item.title} title={item.starred ? 'Unstar repository' : 'Star repository'}
+              disabled={starring !== null}
+              onclick={() => void toggleStar(item.repository_id, item.title, !item.starred)}>
+              <WorkIcon kind="star" />
+            </button>
           {/if}
-        </form>
-      </section>
+        {/snippet}
+      </WorkRow>
+    {/snippet}
+    {#snippet footer()}<a href="/explore">Browse repositories <Icon name="arrow-right" /></a>{/snippet}
+  </WorkPanel>
+{/snippet}
 
-      <section class="stats-section" aria-labelledby="stats-title">
-        <div class="section-heading">
-          <h2 id="stats-title">At a glance</h2>
-          <span>Live from your workspace</span>
-        </div>
-        <dl class="stat-grid">
-          <div class="stat-card">
-            <dt>Repositories</dt>
-            <dd>{reposLoading || reposError ? '—' : stats.repositories}</dd>
-            <p>{reposError ? 'Unavailable' : `${stats.publicRepositories} public · ${stats.privateRepositories} private`}</p>
-          </div>
-          <div class="stat-card">
-            <dt>Open issues</dt>
-            <dd>{issuesLoading || issuesError ? '—' : stats.openIssues}</dd>
-            <p>{issuesError ? 'Unavailable' : `${issues.length} assigned in total`}</p>
-          </div>
-          <div class="stat-card">
-            <dt>Open pull requests</dt>
-            <dd>{pullsLoading || pullsError ? '—' : stats.openPullRequests}</dd>
-            <p>{pullsError ? 'Unavailable' : `${pullRequests.length} assigned in total`}</p>
-          </div>
-        </dl>
-      </section>
+  {#if todoError}<p class="star-error" role="alert">{todoError}</p>{/if}
+  <p class="visually-hidden" role="status">{todoMessage}</p>
 
-      <section class="quick-actions" aria-labelledby="quick-actions-title">
-        <div class="section-heading">
-          <h2 id="quick-actions-title">Quick actions</h2>
-          <span>Start with an intention</span>
-        </div>
-        <div class="action-grid">
-          <a class="action-button" href="/repositories/new">
-            <Icon name="plus" /><span>New repository</span>
-          </a>
-          <a class="action-button" href="/explore">
-            <Icon name="folder" /><span>Your repositories</span>
-          </a>
-          <a class="action-button" href="/@me/preferences">
-            <Icon name="settings" /><span>Account settings</span>
-          </a>
-        </div>
-      </section>
-
-      <section class="activity-section" aria-labelledby="pull-requests-title" aria-busy={pullsLoading}>
-        <div class="section-heading">
-          <h2 id="pull-requests-title">Pull requests</h2>
-          <span>{pullsLoading ? 'Loading' : `${pullRequests.length} assigned`}</span>
-        </div>
-        {#if pullsLoading}
-          <p class="state-message" aria-live="polite">Loading pull requests…</p>
-        {:else if pullsError}
-          <div class="state-message state-message--error" role="alert">
-            <p>{pullsError}</p>
-            <button class="retry-button" type="button" onclick={loadPulls} aria-label="Retry loading pull requests">
-              Retry
-            </button>
-          </div>
-        {:else if pullRequests.length === 0}
-          <p class="state-message">No pull requests assigned to you yet.</p>
-        {:else}
-          <ul class="activity-list">
-            {#each pullRequests as pullRequest (pullRequest.id)}
-              {@const repository = repositoryById.get(pullRequest.repository_id)}
-              <li>
-                <article class="activity-card">
-                  <div class="activity-card__icon activity-card__icon--review" aria-hidden="true">↗</div>
-                  <div class="activity-card__body">
-                    <h3>
-                      {#if repository}
-                        <a class="activity-link" href={repositoryPath(repository)}>{pullRequest.title}</a>
-                      {:else}
-                        {pullRequest.title}
-                      {/if}
-                    </h3>
-                    <p>
-                      <span class="mono">{repository ? repositoryLabel(repository) : `repo ${pullRequest.repository_id.slice(0, 8)}`}</span>
-                      ·
-                      <time datetime={pullRequest.updated_at}>{formatRelativeTime(pullRequest.updated_at)}</time>
-                    </p>
-                  </div>
-                  <div class="activity-card__meta">
-                    <span
-                      class="status"
-                      class:status--open={isOpenState(pullRequest.state)}
-                      class:status--closed={pullRequest.state.toLowerCase() === 'closed'}
-                    >{pullRequest.state}</span>
-                  </div>
-                </article>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
-
-      <section class="activity-section" aria-labelledby="issues-title" aria-busy={issuesLoading}>
-        <div class="section-heading">
-          <h2 id="issues-title">Issues</h2>
-          <span>{issuesLoading ? 'Loading' : `${issues.length} assigned`}</span>
-        </div>
-        {#if issuesLoading}
-          <p class="state-message" aria-live="polite">Loading issues…</p>
-        {:else if issuesError}
-          <div class="state-message state-message--error" role="alert">
-            <p>{issuesError}</p>
-            <button class="retry-button" type="button" onclick={loadIssues} aria-label="Retry loading issues">
-              Retry
-            </button>
-          </div>
-        {:else if issues.length === 0}
-          <p class="state-message">No issues assigned to you yet.</p>
-        {:else}
-          <ul class="activity-list">
-            {#each issues as issue (issue.id)}
-              {@const repository = repositoryById.get(issue.repository_id)}
-              <li>
-                <article class="activity-card">
-                  <div class="activity-card__icon activity-card__icon--issue" aria-hidden="true">#</div>
-                  <div class="activity-card__body">
-                    <h3>
-                      {#if repository}
-                        <a class="activity-link" href={repositoryPath(repository)}>{issue.title}</a>
-                      {:else}
-                        {issue.title}
-                      {/if}
-                    </h3>
-                    <p>
-                      <span class="mono">{repository ? repositoryLabel(repository) : `repo ${issue.repository_id.slice(0, 8)}`}</span>
-                      ·
-                      <time datetime={issue.created_at}>{formatRelativeTime(issue.created_at)}</time>
-                    </p>
-                  </div>
-                  <div class="activity-card__meta">
-                    <span
-                      class="status"
-                      class:status--open={isOpenState(issue.state)}
-                      class:status--closed={issue.state.toLowerCase() === 'closed'}
-                    >{issue.state}</span>
-                  </div>
-                </article>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
+  {#if view === 'home'}
+    <div class="welcome">
+      <span class="avatar" aria-hidden="true">{avatar}</span>
+      <div>
+        <h1>{username}</h1>
+        <p>What are you working on today?</p>
+      </div>
     </div>
-
-    <aside class="dashboard-rail" aria-label="Workspace status">
-      <section class="rail-card" aria-labelledby="platform-status-title">
-        <div class="section-heading">
-          <h2 id="platform-status-title">Platform status</h2>
-          {#if readiness && !readinessLoading && !readinessError}
-            <span class="readiness-badge readiness-badge--{readiness.status}">{readiness.status}</span>
-          {/if}
-        </div>
-        {#if readinessLoading}
-          <p class="rail-state" aria-live="polite">Checking platform status…</p>
-        {:else if readinessError}
-          <div class="rail-state rail-state--error" role="alert">
-            <p>{readinessError}</p>
-            <button class="retry-button" type="button" onclick={loadReadiness} aria-label="Retry loading platform status">
-              Retry
-            </button>
-          </div>
-        {:else if readiness}
-          <p class="rail-copy">SourceLab {readiness.version} reports a {readiness.status} service.</p>
-          {#if readiness.components.length > 0}
-            <ul class="component-list">
-              {#each readiness.components as component (component.name)}
-                <li>
-                  <span class="component-name">{component.name}</span>
-                  <span class="component-state component-state--{component.status}">
-                    {component.status === 'ready' ? 'Ready' : 'Not ready'}
-                  </span>
-                  {#if component.message}
-                    <small>{component.message}</small>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-          {:else}
-            <p class="rail-copy">No component diagnostics were reported.</p>
-          {/if}
-        {:else}
-          <p class="rail-state">No platform status is available.</p>
-        {/if}
-      </section>
-
-      <section class="rail-card" aria-labelledby="workspace-title">
-        <div class="section-heading">
-          <h2 id="workspace-title">Workspace</h2>
-        </div>
-        {#if reposLoading}
-          <p class="rail-state" aria-live="polite">Loading workspace summary…</p>
-        {:else if reposError}
-          <p class="rail-state rail-state--error">Repository summary unavailable.</p>
-        {:else if repos.length === 0}
-          <p class="rail-copy">You have not created a repository yet.</p>
-          <a class="rail-link" href="/repositories/new">Create your first repository <Icon name="arrow-right" /></a>
-        {:else}
-          <dl class="workspace-list">
-            <div>
-              <dt>Public</dt>
-              <dd>{stats.publicRepositories}</dd>
-            </div>
-            <div>
-              <dt>Private</dt>
-              <dd>{stats.privateRepositories}</dd>
-            </div>
-          </dl>
-          {#if newestRepository}
-            <p class="rail-copy">
-              Newest: <a class="rail-link" href={repositoryPath(newestRepository)}>{newestRepository.slug}</a>
-              <span class="rail-meta">created {formatRelativeTime(newestRepository.created_at)}</span>
-            </p>
-          {/if}
-          <a class="rail-link" href="/explore">Browse all repositories <Icon name="arrow-right" /></a>
-        {/if}
-      </section>
-    </aside>
-  </div>
-{/if}
+    <div class="work-columns">
+      <div class="column">
+        {@render attentionPanel()}
+        {@render activityPanel()}
+      </div>
+      <div class="column">
+        {@render pullsPanel()}
+        {@render accessPanel()}
+      </div>
+    </div>
+  {:else}
+    <div class="destination">
+      <h1>{views[view]}</h1>
+      {#if view === 'repositories'}<a href="/repositories/new"><Icon name="plus" />New repository</a>
+      {:else if view === 'pulls'}<a href="/dashboard/pulls/new"><Icon name="plus" />New pull request</a>{/if}
+    </div>
+    <div class="single" class:full-timeline={view === 'activity'}>
+      {#if view === 'issues'}{@render issuesPanel()}
+      {:else if view === 'pulls'}{@render pullsPanel()}
+      {:else if view === 'activity'}{@render activityPanel()}
+      {:else if view === 'todo'}{@render todoPanel()}
+      {:else}{@render accessPanel()}{/if}
+    </div>
+  {/if}
 
 <style>
-  .dashboard-loading {
-    display: grid;
-    min-height: 50vh;
-    place-items: center;
-    color: var(--color-ink-3);
-    font: var(--type-body) var(--font-ui);
-  }
-
-  .dashboard-shell {
-    display: grid;
-    grid-template-columns: 220px minmax(0, 1fr) 260px;
-    gap: var(--space-8);
-    width: min(var(--layout-forge), calc(100% - var(--space-6) * 2));
-    margin: var(--space-8) auto var(--space-16);
-  }
-
-  .dashboard-main { min-width: 0; }
-  .dashboard-rail { display: grid; align-self: start; gap: var(--space-6); }
-
-  .section-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-  }
-  .section-heading h2 {
-    margin: 0;
-    color: var(--color-ink-1);
-    font: 600 var(--type-caption) var(--font-ui);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-  .section-heading span {
-    margin: 0;
-    color: var(--color-ink-3);
-    font: var(--type-caption) var(--font-mono);
-  }
-
-  .welcome-section { padding: var(--space-6) 0 var(--space-8); border-bottom: 1px solid var(--color-line-1); }
-  .eyebrow { margin: 0 0 var(--space-3); color: var(--color-signal-1); font: var(--type-overline) var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; }
-  h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); letter-spacing: -0.04em; }
-  .welcome-copy { max-width: 620px; margin: var(--space-3) 0 var(--space-6); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
-
-  .prompt-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); max-width: 640px; }
-  .prompt-label { color: var(--color-ink-2); font: 600 var(--type-caption) var(--font-ui); }
-  .prompt-field { display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-3); background: var(--color-surface-2); }
-  .prompt-field input { min-width: 0; flex: 1; border: 0; outline: 0; color: var(--color-ink-1); background: transparent; font: var(--type-body) var(--font-ui); }
-  .prompt-field input::placeholder { color: var(--color-ink-3); }
-  .prompt-field:focus-within { outline: 2px solid var(--color-signal-1); outline-offset: var(--space-1); }
-  kbd { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }
-  .prompt-submit { min-height: 32px; padding: var(--space-1) var(--space-3); border: 1px solid var(--color-signal-1); border-radius: var(--radius-control); color: var(--color-signal-1); background: transparent; font: 600 var(--type-caption) var(--font-ui); cursor: pointer; }
-  .prompt-submit:hover { color: var(--color-canvas); background: var(--color-signal-1); }
-  .prompt-hint, .prompt-message { margin: 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .prompt-message--error { color: var(--color-status-error); }
-
-  .stats-section, .quick-actions, .activity-section { padding-top: var(--space-8); }
-  .stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); margin: var(--space-4) 0 0; }
-  .stat-card { padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
-  .stat-card dt { color: var(--color-ink-3); font: 600 var(--type-caption) var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase; }
-  .stat-card dd { margin: var(--space-2) 0 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
-  .stat-card p { margin: var(--space-1) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-
-  .action-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); margin-top: var(--space-4); }
-  .action-button { display: grid; gap: var(--space-2); min-height: 72px; padding: var(--space-3); place-items: center; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-caption) var(--font-ui); cursor: pointer; text-decoration: none; text-align: center; }
-  .action-button:hover { border-color: var(--color-signal-1); color: var(--color-signal-1); background: var(--color-surface-selected); }
-
-  .activity-list { display: grid; gap: var(--space-2); margin: var(--space-4) 0 0; padding: 0; list-style: none; }
-  .state-message { margin: var(--space-4) 0 0; padding: var(--space-4); border: 1px dashed var(--color-line-2); border-radius: var(--radius-panel); color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
-  .state-message p { margin: 0 0 var(--space-3); }
-  .state-message--error { color: var(--color-status-error); }
-  .retry-button { min-height: 32px; padding: var(--space-1) var(--space-3); border: 1px solid currentColor; border-radius: var(--radius-control); color: var(--color-ink-1); background: transparent; font: 600 var(--type-caption) var(--font-ui); cursor: pointer; }
-  .retry-button:hover { background: var(--color-surface-3); }
-
-  .activity-card { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
-  .activity-card:hover { border-color: var(--color-line-2); background: var(--color-surface-3); }
-  .activity-card__icon { display: grid; width: 28px; height: 28px; place-items: center; border-radius: var(--radius-control); font: 600 var(--type-body) var(--font-mono); }
-  .activity-card__icon--review { color: var(--color-signal-1); background: var(--color-signal-subtle); }
-  .activity-card__icon--issue { color: var(--color-status-attention); background: var(--color-surface-selected); }
-  .activity-card__body { min-width: 0; }
-  .activity-card h3 { overflow: hidden; margin: 0; color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
-  .activity-link { color: inherit; text-decoration: none; }
-  .activity-link:hover { color: var(--color-signal-1); text-decoration: underline; text-underline-offset: var(--space-1); }
-  .activity-card p { margin: var(--space-1) 0 0; overflow: hidden; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
-  .mono { color: var(--color-ink-2); font-family: var(--font-mono); }
-  .activity-card__meta { display: flex; align-items: center; gap: var(--space-3); }
-  .status { padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); color: var(--color-ink-2); background: var(--color-surface-3); font: 500 var(--type-caption) var(--font-ui); white-space: nowrap; }
-  .status--open { color: var(--color-signal-1); background: var(--color-signal-subtle); }
-  .status--closed { color: var(--color-ink-2); background: var(--color-surface-3); }
-
-  .rail-card { padding: var(--space-5); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-3); }
-  .rail-state, .rail-copy { margin: var(--space-3) 0 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
-  .rail-state--error { color: var(--color-status-error); }
-  .rail-state p { margin: 0 0 var(--space-3); }
-  .rail-link { display: inline-flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); color: var(--color-signal-1); font: 500 var(--type-meta) var(--font-ui); text-decoration: none; }
-  .rail-link:hover { color: var(--color-signal-2); text-decoration: underline; text-underline-offset: var(--space-1); }
-  .rail-meta { display: block; margin-top: var(--space-1); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .readiness-badge { padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); color: var(--color-ink-2); background: var(--color-surface-1); font: 600 var(--type-caption) var(--font-ui); text-transform: capitalize; }
-  .readiness-badge--healthy { color: var(--color-signal-1); }
-  .readiness-badge--degraded { color: var(--color-status-attention); }
-  .readiness-badge--unhealthy { color: var(--color-status-error); }
-  .component-list { display: grid; gap: var(--space-2); margin: var(--space-4) 0 0; padding: 0; list-style: none; }
-  .component-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); align-items: center; padding: var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
-  .component-name { color: var(--color-ink-2); font: 500 var(--type-caption) var(--font-mono); }
-  .component-state { color: var(--color-signal-1); font: 600 var(--type-caption) var(--font-ui); }
-  .component-state--not_ready { color: var(--color-status-error); }
-  .component-list small { grid-column: 1 / -1; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .workspace-list { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin: var(--space-3) 0 0; }
-  .workspace-list div { padding: var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
-  .workspace-list dt { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .workspace-list dd { margin: var(--space-1) 0 0; color: var(--color-ink-1); font: 650 var(--type-subheading) var(--font-ui); }
-
-  :global(:focus-visible) { outline: 2px solid var(--color-signal-1); outline-offset: var(--space-1); }
-
-  @media (max-width: 1100px) {
-    .dashboard-shell { grid-template-columns: 200px minmax(0, 1fr); }
-    .dashboard-rail { grid-column: 2; grid-template-columns: 1fr 1fr; }
-  }
-
-  @media (max-width: 820px) {
-    .dashboard-shell { grid-template-columns: minmax(0, 1fr); width: calc(100% - var(--space-6) * 2); margin-top: var(--space-4); }
-    .dashboard-rail { grid-column: auto; }
-  }
-
-  @media (max-width: 640px) {
-    h1 { font-size: var(--type-heading); }
-    .stat-grid, .action-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .dashboard-rail { grid-template-columns: minmax(0, 1fr); }
-    .activity-card { grid-template-columns: 28px minmax(0, 1fr); }
-    .activity-card__meta { grid-column: 2; justify-content: space-between; }
-    .prompt-field kbd { display: none; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    /* biome-ignore lint/complexity/noImportantStyles: The reduced-motion override must beat component transitions, which the universal selector cannot do without !important. */
-    *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+  .welcome { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-6) 0 var(--space-5); min-width: 0; }
+  .avatar { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border: 1px solid var(--color-line-2); border-radius: 50%; background: var(--color-signal-subtle); color: var(--color-signal-1); font: 650 var(--type-subheading) var(--font-ui); }
+  h1 { margin: 0; overflow-wrap: anywhere; letter-spacing: -.02em; font: 650 var(--type-subheading) var(--font-ui); }
+  .welcome p { margin: 2px 0 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
+  .work-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(290px, 1fr); gap: var(--space-4); }
+  .column { display: grid; align-content: start; gap: var(--space-4); min-width: 0; }
+  .single { max-width: 1120px; }
+  .single.full-timeline { max-width: none; }
+  .destination { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); justify-content: space-between; margin: var(--space-5) 0 var(--space-4); }
+  a { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-signal-1); text-decoration: none; }
+  .destination > a { padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-selected); font: 600 var(--type-meta) var(--font-ui); }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  select { max-width: 100%; min-height: 32px; padding: 0 var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-caption) var(--font-ui); }
+  .star, .row-action { display: grid; place-items: center; min-width: 30px; min-height: 30px; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--color-ink-2); cursor: pointer; }
+  .star:hover, .row-action:hover { border-color: var(--color-line-2); background: var(--color-surface-3); }
+  .starred { color: var(--color-status-attention); background: var(--color-surface-selected); border-color: var(--color-line-1); }
+  .star:disabled, .row-action:disabled { cursor: progress; }
+  .star-error { margin: var(--space-2) 0; color: var(--color-status-error); font: var(--type-meta) var(--font-ui); }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  @media (max-width: 980px) { .work-columns { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 480px) {
+    .welcome { padding: var(--space-4) 0; }
+    .avatar { width: 42px; height: 42px; }
   }
 </style>
