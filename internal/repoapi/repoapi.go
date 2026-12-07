@@ -87,6 +87,7 @@ type Server struct {
 	publicRemote  string
 	tokens        TokenProvider
 	configuration *instanceconfig.Manager
+	browseSyncs   browseSyncs
 }
 
 // Register attaches repository, collaborator, and Lore browse/commit routes to
