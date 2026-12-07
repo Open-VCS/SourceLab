@@ -7,11 +7,13 @@
 export const repositorySections = [
   'code',
   'issues',
+  'milestones',
   'pulls',
   'branches',
   'commits',
   'compare',
   'settings',
+  'usage',
 ] as const;
 
 export type RepositorySection = (typeof repositorySections)[number];
@@ -19,17 +21,21 @@ export type RepositorySection = (typeof repositorySections)[number];
 export const repositorySectionLabels: Record<RepositorySection, string> = {
   code: 'Code',
   issues: 'Issues',
+  milestones: 'Milestones',
   pulls: 'Pull requests',
   branches: 'Branches',
   commits: 'Commits',
   compare: 'Compare',
   settings: 'Settings',
+  usage: 'Usage',
 };
 
 const sectionFromSegment = (segment: string | undefined): RepositorySection => {
   switch (segment) {
     case 'issues':
       return 'issues';
+    case 'milestones':
+      return 'milestones';
     case 'pulls':
       return 'pulls';
     case 'branches':
@@ -40,6 +46,8 @@ const sectionFromSegment = (segment: string | undefined): RepositorySection => {
       return 'compare';
     case 'settings':
       return 'settings';
+    case 'usage':
+      return 'usage';
     default:
       return 'code';
   }
@@ -57,4 +65,21 @@ export const repositorySectionFromPath = (
   const segments = pathname.split('/').filter((segment) => segment.length > 0);
   if (segments.length === 2 && view === 'pulls') return 'pulls';
   return sectionFromSegment(segments[2]);
+};
+
+export const repositorySettingsPages = [
+  { slug: '', label: 'General' },
+  { slug: 'repository', label: 'Repository' },
+  { slug: 'access', label: 'Collaborators' },
+  { slug: 'access-tokens', label: 'Access tokens' },
+  { slug: 'pulls', label: 'Pull request rules' },
+  { slug: 'labels', label: 'Labels' },
+] as const;
+
+export type RepositorySettingsSlug = (typeof repositorySettingsPages)[number]['slug'];
+
+export const repositorySettingsPageFromPath = (pathname: string) => {
+  const segments = pathname.split('/').filter(Boolean);
+  if (segments[2] !== 'settings') return undefined;
+  return repositorySettingsPages.find(({ slug }) => slug === (segments[3] ?? ''));
 };

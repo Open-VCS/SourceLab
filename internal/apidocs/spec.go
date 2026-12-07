@@ -423,6 +423,52 @@ const openAPISpecJSON = `{
           "pulls_enabled": { "type": "boolean" }
         }
       },
+      "RepositoryUsage": {
+        "type": "object",
+        "required": ["branch", "revision", "measured_at", "bytes", "files", "excluded_entries", "groups"],
+        "properties": {
+          "branch": { "type": "string", "description": "Name of the native Lore default branch." },
+          "revision": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+          "measured_at": { "type": "string", "format": "date-time" },
+          "bytes": { "type": "integer", "minimum": 0, "description": "Logical bytes of regular tracked files at the measured revision, not physical server storage." },
+          "files": { "type": "integer", "minimum": 0 },
+          "excluded_entries": { "type": "integer", "minimum": 0, "description": "Lore links or symlinks excluded from the measurement." },
+          "groups": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "required": ["kind", "name", "bytes", "files"],
+              "properties": {
+                "kind": { "type": "string", "enum": ["directory", "root", "other"] },
+                "name": { "type": "string", "description": "Top-level directory name, empty for root and other." },
+                "bytes": { "type": "integer", "minimum": 0 },
+                "files": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      },
+      "RepositoryPullSettings": {
+        "type": "object",
+        "required": ["pulls_enabled", "minimum_approvals", "merge_message_template"],
+        "additionalProperties": false,
+        "properties": {
+          "pulls_enabled": { "type": "boolean", "default": true },
+          "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
+          "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new SourceLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }
+        }
+      },
+      "RepositoryPullSettingsUpdate": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "pulls_enabled": { "type": "boolean", "default": true },
+          "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
+          "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new SourceLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }
+        }
+      },
       "RepositorySettings": {
         "type": "object",
         "required": ["repository", "owner", "collaborators", "storage", "default_branch_supported"],
@@ -739,7 +785,16 @@ const openAPISpecJSON = `{
           "due_date": { "type": "string", "format": "date-time", "nullable": true },
           "state": { "type": "string", "enum": ["open", "closed"] },
           "created_at": { "type": "string", "format": "date-time" },
-          "closed_at": { "type": "string", "format": "date-time", "nullable": true }
+          "closed_at": { "type": "string", "format": "date-time", "nullable": true },
+          "progress": {
+            "type": "object",
+            "description": "Current counts of linked issues. Present on the repository milestone list.",
+            "required": ["closed", "total"],
+            "properties": {
+              "closed": { "type": "integer", "minimum": 0 },
+              "total": { "type": "integer", "minimum": 0 }
+            }
+          }
         }
       },
       "MilestoneCreate": {
@@ -1825,17 +1880,99 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/access-tokens": {
+      "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+      "get": {
+        "tags": ["repositories"],
+        "summary": "List repository-scoped native Lore token metadata",
+        "description": "Requires repository administration. The bearer credential is never included.",
+        "operationId": "listRepositoryAccessTokens",
+        "responses": {
+          "200": { "description": "Token metadata and whether native token creation is available." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration permission required." },
+          "404": { "description": "Repository not found." }
+        }
+      },
+      "post": {
+        "tags": ["repositories"],
+        "summary": "Create a read-only native Lore access token",
+        "description": "Requires repository administration. Returns a signed bearer only this once; it is restricted to the repository and cannot authenticate to this web API.",
+        "operationId": "createRepositoryAccessToken",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "expires_in_days"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "expires_in_days": { "type": "integer", "minimum": 1, "maximum": 365 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Token metadata and one-time bearer in the token field." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration permission required." },
+          "404": { "description": "Repository not found." },
+          "409": { "description": "Native repository access is unavailable." },
+          "422": { "description": "Invalid token name, expiry or repository ID." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/access-tokens/{token_id}": {
+      "delete": {
+        "tags": ["repositories"],
+        "summary": "Revoke a repository-scoped native Lore token",
+        "operationId": "revokeRepositoryAccessToken",
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "token_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "204": { "description": "Revoked." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration permission required." },
+          "404": { "description": "Repository or active token not found." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/settings": {
       "get": {
         "tags": ["repositories"],
         "summary": "Get repository administration settings",
         "operationId": "getRepositorySettings",
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" },
+          { "name": "include_storage", "in": "query", "schema": { "type": "boolean", "default": true }, "description": "Set false to skip the legacy workspace probe. Use /usage to measure the pinned default-branch tree." } ],
         "responses": {
           "200": { "description": "Settings, collaborators, owner, and storage statistics.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositorySettings" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/usage": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Measure tracked file usage at the Lore default branch tip",
+        "description": "Repository administrators only. Each request measures fresh tree metadata from a pinned revision and does not alter the repository.",
+        "operationId": "getRepositoryUsage",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "responses": {
+          "200": { "description": "Logical bytes and file counts partitioned by top-level directory.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryUsage" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Repository administration permission required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Repository is not provisioned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "No measurable revision or the scan is unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },
@@ -2563,6 +2700,39 @@ const openAPISpecJSON = `{
     "/api/v1/user/work/pulls/{id}/discussion": {
       "get": {"tags": ["work"],"summary": "List a pull request discussion and effective review decisions","operationId": "listWorkPullDiscussion","responses": {"200": {"description": "List a pull request discussion and effective review decisions","content": {"application/json": {"schema": {"type": "object","required": ["items","next_offset","can_comment","can_review","summary"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["id","author_id","author","body","kind","verdict","occurred_at"],"properties": {"id": {"type": "string"},"author_id": {"type": "string"},"author": {"type": "string"},"body": {"type": "string"},"kind": {"type": "string","enum": ["comment","review"]},"verdict": {"type": "string","enum": ["comment","approve","request_changes"]},"occurred_at": {"type": "string"}}}},"next_offset": {"type": "integer","minimum": 0,"nullable": true},"can_comment": {"type": "boolean"},"can_review": {"type": "boolean"},"summary": {"type": "object","required": ["approved","changes_requested"],"properties": {"approved": {"type": "integer","minimum": 0},"changes_requested": {"type": "integer","minimum": 0}}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"name": "offset","in": "query","schema": {"type": "integer","minimum": 0}}]},
       "post": {"tags": ["work"],"summary": "Post a pull request comment or review","operationId": "postWorkPullDiscussion","responses": {"201": {"description": "Post a pull request comment or review","content": {"application/json": {"schema": {"type": "object","required": ["id","author_id","author","body","kind","verdict","occurred_at"],"properties": {"id": {"type": "string"},"author_id": {"type": "string"},"author": {"type": "string"},"body": {"type": "string"},"kind": {"type": "string","enum": ["comment","review"]},"verdict": {"type": "string","enum": ["comment","approve","request_changes"]},"occurred_at": {"type": "string"}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"}],"requestBody": {"required": true,"content": {"application/json": {"schema": {"type": "object","required": ["kind","verdict","body"],"properties": {"kind": {"type": "string","enum": ["comment","review"]},"verdict": {"type": "string","enum": ["comment","approve","request_changes"]},"body": {"type": "string"}}}}}}}
+    },
+    "/api/v1/repos/{repo_id}/pull-settings": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Get repository pull request settings",
+        "operationId": "getRepositoryPullSettings",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }],
+        "responses": {
+          "200": { "description": "Repository web merge policy and message template.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryPullSettings" } } } },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration permission required." },
+          "404": { "description": "Repository not found." },
+          "422": { "description": "Invalid repository ID." }
+        }
+      },
+      "patch": {
+        "tags": ["repositories"],
+        "summary": "Configure repository web merge approvals and message template",
+        "operationId": "updateRepositoryPullSettings",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryPullSettingsUpdate" } } }
+        },
+        "responses": {
+          "200": { "description": "Saved repository settings.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryPullSettings" } } } },
+          "400": { "description": "Malformed or incomplete settings." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration permission required." },
+          "404": { "description": "Repository not found." },
+          "422": { "description": "Invalid repository ID, minimum approval count, or message template." }
+        }
+      }
     },
     "/api/v1/repos/{repo_id}/pull-branches": {
       "get": {"tags": ["work"],"summary": "List eligible branches from the official Lore client","operationId": "listPullBranches","responses": {"200": {"description": "List eligible branches from the official Lore client","content": {"application/json": {"schema": {"type": "array","items": {"type": "object","required": ["id","name","category","latest","archived"],"properties": {"id": {"type": "string"},"name": {"type": "string"},"category": {"type": "string"},"latest": {"type": "string"},"archived": {"type": "boolean"}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"$ref": "#/components/parameters/RepoID"}]}

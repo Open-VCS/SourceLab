@@ -4,6 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const repositoryId = '550e8400-e29b-41d4-a716-446655440000';
 const ownerId = '550e8400-e29b-41d4-a716-446655440002';
 
+const bobCollaborator = {
+  id: '550e8400-e29b-41d4-a716-446655440003',
+  repository_id: repositoryId,
+  user_id: '550e8400-e29b-41d4-a716-446655440004',
+  username: 'bob',
+  role: 'read',
+  created_at: '2026-01-15T10:30:00Z',
+};
+
 const settings = {
   repository: {
     id: repositoryId,
@@ -21,14 +30,7 @@ const settings = {
   },
   owner: { id: ownerId, username: 'alice' },
   collaborators: [
-    {
-      id: '550e8400-e29b-41d4-a716-446655440003',
-      repository_id: repositoryId,
-      user_id: '550e8400-e29b-41d4-a716-446655440004',
-      username: 'bob',
-      role: 'read',
-      created_at: '2026-01-15T10:30:00Z',
-    },
+    bobCollaborator,
   ],
   storage: {
     storage_bytes: 2048,
@@ -43,10 +45,10 @@ const deleteMock = vi.fn().mockResolvedValue(undefined);
 const archiveMock = vi.fn().mockResolvedValue(undefined);
 const transferMock = vi.fn().mockResolvedValue(undefined);
 const searchUsersMock = vi.fn().mockResolvedValue([]);
+const updateSettingsMock = vi.fn().mockResolvedValue(settings);
 const gotoMock = vi.fn().mockResolvedValue(undefined);
 
 const labelId = '550e8400-e29b-41d4-a716-446655440010';
-const milestoneId = '550e8400-e29b-41d4-a716-446655440011';
 
 const labelFixture = {
   id: labelId,
@@ -57,19 +59,7 @@ const labelFixture = {
   created_at: '2026-01-15T10:30:00Z',
 };
 
-const milestoneFixture = {
-  id: milestoneId,
-  repository_id: repositoryId,
-  title: 'v1.0',
-  description: 'First release',
-  due_date: '2026-06-01T00:00:00Z',
-  state: 'open',
-  created_at: '2026-01-15T10:30:00Z',
-  closed_at: null,
-};
-
 const listLabelsMock = vi.fn().mockResolvedValue([labelFixture]);
-const listMilestonesMock = vi.fn().mockResolvedValue([milestoneFixture]);
 const createLabelMock = vi.fn().mockResolvedValue({
   ...labelFixture,
   id: '550e8400-e29b-41d4-a716-446655440012',
@@ -80,23 +70,24 @@ const updateLabelMock = vi.fn().mockResolvedValue({
   name: 'defect',
 });
 const deleteLabelMock = vi.fn().mockResolvedValue(undefined);
-const createMilestoneMock = vi.fn().mockResolvedValue({
-  ...milestoneFixture,
-  id: '550e8400-e29b-41d4-a716-446655440013',
-  title: 'v2.0',
-});
-const updateMilestoneMock = vi.fn().mockResolvedValue({
-  ...milestoneFixture,
-  state: 'closed',
-});
-const deleteMilestoneMock = vi.fn().mockResolvedValue(undefined);
+const addCollaboratorMock = vi.fn().mockResolvedValue(undefined);
+const updateCollaboratorMock = vi.fn().mockResolvedValue(undefined);
+const removeCollaboratorMock = vi.fn().mockResolvedValue(undefined);
+const settingsMock = vi.fn().mockResolvedValue(settings);
 
-const loadPage = async () => {
+const routeComponents = {
+  general: () => import('../src/routes/[username]/[reponame]/settings/+page.svelte'),
+  repository: () => import('../src/routes/[username]/[reponame]/settings/repository/+page.svelte'),
+  access: () => import('../src/routes/[username]/[reponame]/settings/access/+page.svelte'),
+  labels: () => import('../src/routes/[username]/[reponame]/settings/labels/+page.svelte'),
+};
+
+const loadPage = async (route: keyof typeof routeComponents = 'general') => {
   vi.doMock('$app/navigation', () => ({ goto: gotoMock }));
   vi.doMock('$app/state', () => ({
     page: {
       params: { username: 'alice', reponame: 'demo' },
-      url: new URL('http://localhost/alice/demo/settings'),
+      url: new URL(`http://localhost/alice/demo/settings${route === 'general' ? '' : `/${route}`}`),
     },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
@@ -116,12 +107,12 @@ const loadPage = async () => {
     }),
   }));
   vi.doMock('$lib/api/settings', () => ({
-    fetchRepositorySettings: vi.fn().mockResolvedValue(settings),
-    updateRepositorySettings: vi.fn().mockResolvedValue(settings),
+    fetchRepositorySettings: settingsMock,
+    updateRepositorySettings: updateSettingsMock,
     searchUsers: searchUsersMock,
-    addCollaborator: vi.fn(),
-    updateCollaborator: vi.fn(),
-    removeCollaborator: vi.fn(),
+    addCollaborator: addCollaboratorMock,
+    updateCollaborator: updateCollaboratorMock,
+    removeCollaborator: removeCollaboratorMock,
     archiveRepository: archiveMock,
     unarchiveRepository: vi.fn(),
     transferRepository: transferMock,
@@ -129,22 +120,17 @@ const loadPage = async () => {
   }));
   vi.doMock('$lib/api/labels', () => ({
     listRepositoryLabels: listLabelsMock,
-    listRepositoryMilestones: listMilestonesMock,
     createRepositoryLabel: createLabelMock,
     updateRepositoryLabel: updateLabelMock,
     deleteRepositoryLabel: deleteLabelMock,
-    createRepositoryMilestone: createMilestoneMock,
-    updateRepositoryMilestone: updateMilestoneMock,
-    deleteRepositoryMilestone: deleteMilestoneMock,
   }));
-  const { default: SettingsPage } = await import(
-    '../src/routes/[username]/[reponame]/settings/+page.svelte'
-  );
+  const { default: SettingsPage } = await routeComponents[route]();
   return render(SettingsPage);
 };
 
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   vi.doUnmock('$app/navigation');
   vi.doUnmock('$app/state');
   vi.doUnmock('$lib/auth.svelte');
@@ -154,28 +140,82 @@ afterEach(() => {
 });
 
 describe('repository settings page', () => {
-  it('renders general, access, labels, milestones, storage, and danger sections', async () => {
+  it('shows only general settings and patches only changed identity fields', async () => {
     const view = await loadPage();
-    expect(await view.findByRole('heading', { name: 'Repository settings' })).toBeTruthy();
-    expect(view.getByRole('heading', { name: 'General' })).toBeTruthy();
-    expect(view.getByRole('heading', { name: 'Access management' })).toBeTruthy();
-    expect(view.getByRole('heading', { name: 'Labels' })).toBeTruthy();
-    expect(view.getByRole('heading', { name: 'Milestones' })).toBeTruthy();
-    expect(view.getByRole('heading', { name: 'Storage' })).toBeTruthy();
-    expect(view.getByRole('heading', { name: 'Danger zone' })).toBeTruthy();
+    await view.findByRole('heading', { name: 'General settings' });
     expect(view.getByDisplayValue('demo')).toBeTruthy();
-    expect(view.getByDisplayValue('A demo repository')).toBeTruthy();
-    expect(view.getByText('bob')).toBeTruthy();
-    expect(view.getByText('2.0 KB')).toBeTruthy();
-    expect(view.getByText('bug')).toBeTruthy();
-    expect(view.getByText('v1.0')).toBeTruthy();
-    expect(view.queryByText('Pull requests enabled')).toBeNull();
+    expect(view.queryByRole('heading', { name: 'Danger zone' })).toBeNull();
+    expect(view.queryByRole('heading', { name: 'Milestones' })).toBeNull();
+    expect(view.queryByText('Provisioning')).toBeNull();
+    expect(view.queryByRole('heading', { name: 'Collaborators' })).toBeNull();
+    expect(listLabelsMock).not.toHaveBeenCalled();
+    const description = view.getByLabelText('Description');
+    await fireEvent.input(description, { target: { value: 'An updated description' } });
+    updateSettingsMock.mockResolvedValueOnce({
+      ...settings,
+      repository: { ...settings.repository, description: 'An updated description' },
+    });
+    await fireEvent.click(view.getByRole('button', { name: 'Save general settings' }));
+    expect(await view.findByText('Changes saved.')).toBeTruthy();
+    expect(updateSettingsMock).toHaveBeenCalledWith(repositoryId, { description: 'An updated description' });
+  });
+
+  it('renders repository-specific controls and saves visibility on the repository route', async () => {
+    const view = await loadPage('repository');
+    await view.findByRole('heading', { name: 'Repository settings' });
+    expect(view.getByRole('heading', { name: 'Danger zone' })).toBeTruthy();
+    expect(view.queryByLabelText('Description')).toBeNull();
+    expect(listLabelsMock).not.toHaveBeenCalled();
+    expect(view.getByRole('link', { name: 'Manage branches' }).getAttribute('href')).toBe('/alice/demo/branches');
+    const visibility = view.getByLabelText('Visibility', { exact: true });
+    await fireEvent.change(visibility, { target: { value: 'public' } });
+    updateSettingsMock.mockResolvedValueOnce({
+      ...settings,
+      repository: { ...settings.repository, visibility: 'public' },
+    });
+    await fireEvent.click(view.getByRole('button', { name: 'Save visibility and features' }));
+    expect(await view.findByText('Changes saved.')).toBeTruthy();
+    expect(updateSettingsMock).toHaveBeenCalledWith(repositoryId, { visibility: 'public' });
+  });
+
+  it('does not show any configuration controls when the API denies repository administration', async () => {
+    settingsMock.mockRejectedValueOnce(new Error('Repository administrator required'));
+    const view = await loadPage('repository');
+    expect(await view.findByRole('heading', { name: 'Repository settings unavailable' })).toBeTruthy();
+    expect(view.getByRole('alert').textContent).toContain('Repository administrator required');
+    expect(view.queryByLabelText('Visibility')).toBeNull();
+    expect(view.queryByRole('button', { name: 'Delete repository' })).toBeNull();
+    expect(listLabelsMock).not.toHaveBeenCalled();
+  });
+
+  it('preserves collaborator add, role changes and removal on the access route', async () => {
+    const carol = { id: '550e8400-e29b-41d4-a716-446655440099', username: 'carol' };
+    searchUsersMock.mockResolvedValueOnce([carol]);
+    const view = await loadPage('access');
+    await view.findByRole('heading', { name: 'Access management' });
+    await fireEvent.input(view.getByLabelText('Search registered users'), { target: { value: 'carol' } });
+    await fireEvent.click(view.getByRole('button', { name: 'Search users' }));
+    const row = await view.findByText('carol');
+    await fireEvent.click(within(row.closest('li') as HTMLLIElement).getByRole('button', { name: /Add/ }));
+    expect(addCollaboratorMock).toHaveBeenCalledWith(repositoryId, carol.id, 'read');
+    await vi.waitFor(() => expect(view.queryByText('carol')).toBeNull());
+    const bob = view.getByRole('row', { name: /bob/ });
+    const role = within(bob).getByRole('combobox');
+    settingsMock.mockResolvedValueOnce({
+      ...settings,
+      collaborators: [{ ...bobCollaborator, role: 'admin' }],
+    });
+    await fireEvent.change(role, { target: { value: 'admin' } });
+    expect(updateCollaboratorMock).toHaveBeenCalledWith(repositoryId, bobCollaborator.user_id, 'admin');
+    await vi.waitFor(() => expect((role as HTMLSelectElement).disabled).toBe(false));
+    await fireEvent.click(within(bob).getByRole('button', { name: 'Remove' }));
+    expect(removeCollaboratorMock).toHaveBeenCalledWith(repositoryId, bobCollaborator.user_id);
   });
 
   it('creates, edits, and deletes a label', async () => {
-    const view = await loadPage();
-    await view.findByRole('heading', { name: 'Labels' });
-    const section = view.getByRole('region', { name: 'Labels' });
+    const view = await loadPage('labels');
+    const section = await view.findByRole('region', { name: 'Repository labels' });
+    await within(section).findByText('bug');
 
     await fireEvent.input(within(section).getByLabelText('Name'), {
       target: { value: 'feature' },
@@ -221,46 +261,8 @@ describe('repository settings page', () => {
     );
   });
 
-  it('creates and edits a milestone', async () => {
-    const view = await loadPage();
-    await view.findByRole('heading', { name: 'Milestones' });
-    const section = view.getByRole('region', { name: 'Milestones' });
-
-    await fireEvent.input(within(section).getByLabelText('Title'), {
-      target: { value: 'v2.0' },
-    });
-    await fireEvent.input(within(section).getByLabelText('Due date'), {
-      target: { value: '2026-08-01' },
-    });
-    await fireEvent.click(
-      within(section).getByRole('button', { name: 'Create milestone' }),
-    );
-    await vi.waitFor(() =>
-      expect(createMilestoneMock).toHaveBeenCalledWith(repositoryId, {
-        title: 'v2.0',
-        description: '',
-        due_date: '2026-08-01',
-      }),
-    );
-
-    const row = within(section).getByRole('row', { name: /v1\.0/ });
-    await fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
-    const editForm = within(section).getByRole('form', { name: 'Edit milestone' });
-    await fireEvent.change(within(editForm).getByLabelText('Milestone state'), {
-      target: { value: 'closed' },
-    });
-    await fireEvent.click(within(editForm).getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() =>
-      expect(updateMilestoneMock).toHaveBeenCalledWith(
-        repositoryId,
-        milestoneId,
-        expect.objectContaining({ state: 'closed', title: 'v1.0' }),
-      ),
-    );
-  });
-
   it('requires the exact repository name before deletion', async () => {
-    const view = await loadPage();
+    const view = await loadPage('repository');
     await view.findByRole('heading', { name: 'Repository settings' });
     await fireEvent.click(view.getByRole('button', { name: 'Delete repository' }));
     const dialog = view.getByRole('dialog');
@@ -278,7 +280,7 @@ describe('repository settings page', () => {
   });
 
   it('opens the archive confirmation dialog', async () => {
-    const view = await loadPage();
+    const view = await loadPage('repository');
     await view.findByRole('heading', { name: 'Repository settings' });
     await fireEvent.click(view.getByRole('button', { name: 'Archive' }));
     const dialog = view.getByRole('dialog');
@@ -291,7 +293,7 @@ describe('repository settings page', () => {
     searchUsersMock.mockResolvedValueOnce([
       { id: '550e8400-e29b-41d4-a716-446655440099', username: 'carol' },
     ]);
-    const view = await loadPage();
+    const view = await loadPage('repository');
     await view.findByRole('heading', { name: 'Repository settings' });
     await fireEvent.click(view.getByRole('button', { name: 'Transfer' }));
     const dialog = view.getByRole('dialog');

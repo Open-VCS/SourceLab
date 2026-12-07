@@ -1,0 +1,142 @@
+package repoapi
+
+import (
+	"net/http"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/Open-VCS/SourceLab/internal/loreauth"
+	"github.com/google/uuid"
+)
+
+// The SQL model uses only metadata. The signed bearer is issued once and
+// never persisted, written to an audit log, or included in a projection.
+type repositoryAccessTokenRecord struct {
+	ID string
+	UserID string
+	RepositoryID string
+	LoreID string
+	Name string
+	JTI string
+	CreatedAt string
+	ExpiresAt string
+	RevokedAt *string
+}
+
+func (repositoryAccessTokenRecord) TableName() string { return "repository_lore_tokens" }
+
+type repositoryAccessTokenSummary struct {
+	ID string `json:"id"`
+	Name string `json:"name"`
+	CreatedAt string `json:"created_at"`
+	ExpiresAt string `json:"expires_at"`
+	RevokedAt *string `json:"revoked_at"`
+}
+
+func tokenSummary(t repositoryAccessTokenRecord) repositoryAccessTokenSummary {
+	return repositoryAccessTokenSummary{ID: t.ID, Name: t.Name, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, RevokedAt: t.RevokedAt}
+}
+
+func (s *Server) listRepositoryTokens(w http.ResponseWriter, r *http.Request) {
+	repo, _, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	var records []repositoryAccessTokenRecord
+	if err := s.orm.WithContext(r.Context()).Select("id", "name", "created_at", "expires_at", "revoked_at").
+		Where("repository_id = ?", repo.ID).Order("created_at DESC, id DESC").Find(&records).Error; err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not load repository access tokens")
+		return
+	}
+	tokens := make([]repositoryAccessTokenSummary, 0, len(records))
+	for _, t := range records {
+		tokens = append(tokens, tokenSummary(t))
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Tokens []repositoryAccessTokenSummary `json:"tokens"`
+		CanCreate bool `json:"can_create"`
+	}{tokens, s.canCreateRepositoryToken(repo)})
+}
+
+func (s *Server) canCreateRepositoryToken(repo *repository) bool {
+	return s.issueRepositoryToken != nil && repo.ProvisioningState == "active" &&
+		repo.LoreRepositoryID != nil && *repo.LoreRepositoryID != ""
+}
+
+func (s *Server) createRepositoryToken(w http.ResponseWriter, r *http.Request) {
+	repo, caller, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if !s.canCreateRepositoryToken(repo) {
+		fail(w, r, http.StatusConflict, "native repository access is not available")
+		return
+	}
+	var request struct {
+		Name string `json:"name"`
+		ExpiresInDays int `json:"expires_in_days"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := decodeJSON(r, &request); err != nil {
+		fail(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	name := strings.TrimSpace(request.Name)
+	if name == "" || utf8.RuneCountInString(name) > 100 || strings.ContainsFunc(name, unicode.IsControl) ||
+		request.ExpiresInDays < 1 || request.ExpiresInDays > 365 {
+		fail(w, r, http.StatusUnprocessableEntity, "provide a name of up to 100 characters and an expiry of 1–365 days")
+		return
+	}
+	username, err := s.usernameByID(r.Context(), caller)
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not issue repository access token")
+		return
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	expiry := now.AddDate(0, 0, request.ExpiresInDays)
+	id := uuid.NewString()
+	record := repositoryAccessTokenRecord{
+		ID: id, RepositoryID: repo.ID, LoreID: *repo.LoreRepositoryID, UserID: caller,
+		Name: name, JTI: loreauth.RepositoryTokenJTI(id),
+		CreatedAt: now.Format(time.RFC3339), ExpiresAt: expiry.Format(time.RFC3339),
+	}
+	secret, err := s.issueRepositoryToken(caller, username, record.JTI, expiry)
+	if err != nil || s.orm.WithContext(r.Context()).Create(&record).Error != nil {
+		fail(w, r, http.StatusInternalServerError, "could not issue repository access token")
+		return
+	}
+	s.audit(r.Context(), caller, repo.ID, "create-access-token")
+	writeJSON(w, http.StatusCreated, struct {
+		repositoryAccessTokenSummary
+		Token string `json:"token"`
+	}{tokenSummary(record), secret})
+}
+
+func (s *Server) revokeRepositoryToken(w http.ResponseWriter, r *http.Request) {
+	repo, caller, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("token_id")
+	if !isUUID(id) {
+		fail(w, r, http.StatusNotFound, "repository access token not found")
+		return
+	}
+	result := s.orm.WithContext(r.Context()).Model(&repositoryAccessTokenRecord{}).
+		Where("repository_id = ? AND id = ? AND revoked_at IS NULL", repo.ID, id).
+		Update("revoked_at", time.Now().UTC().Format(time.RFC3339))
+	if result.Error != nil {
+		fail(w, r, http.StatusInternalServerError, "could not revoke repository access token")
+		return
+	}
+	if result.RowsAffected == 0 {
+		fail(w, r, http.StatusNotFound, "active repository access token not found")
+		return
+	}
+	s.audit(r.Context(), caller, repo.ID, "revoke-access-token")
+	w.WriteHeader(http.StatusNoContent)
+}

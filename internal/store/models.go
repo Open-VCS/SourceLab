@@ -103,6 +103,10 @@ type repositoryModel struct {
 	LoreRemoteName    string  `gorm:"column:lore_remote_name;type:varchar(255);not null;uniqueIndex:idx_repositories_lore_remote_name"`
 	ProvisioningState string  `gorm:"column:provisioning_state;type:text;not null"`
 	CreatedAt         string  `gorm:"column:created_at;type:varchar(64);not null"`
+
+	// Web merge policy is optional and applies to this repository only.
+	MinimumPullApprovals int     `gorm:"column:minimum_pull_approvals;not null;default:0"`
+	MergeMessageTemplate *string `gorm:"column:merge_message_template;type:text"`
 }
 
 func (repositoryModel) TableName() string { return "repositories" }
@@ -226,6 +230,20 @@ type loreTokenModel struct {
 	LastUsedAt *string `gorm:"column:last_used_at;type:varchar(64)"`
 }
 
+type repositoryLoreTokenModel struct {
+	ID string `gorm:"column:id;type:varchar(36);primaryKey"`
+	UserID string `gorm:"column:user_id;type:varchar(36);not null;index"`
+	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;index"`
+	LoreID string `gorm:"column:lore_id;type:varchar(255);not null"`
+	Name string `gorm:"column:name;type:varchar(100);not null"`
+	JTI string `gorm:"column:jti;type:varchar(48);not null;uniqueIndex"`
+	CreatedAt string `gorm:"column:created_at;type:varchar(64);not null"`
+	ExpiresAt string `gorm:"column:expires_at;type:varchar(64);not null"`
+	RevokedAt *string `gorm:"column:revoked_at;type:varchar(64)"`
+}
+
+func (repositoryLoreTokenModel) TableName() string { return "repository_lore_tokens" }
+
 func (loreTokenModel) TableName() string { return "lore_tokens" }
 
 // deviceCodeModel is one RFC 8628 device authorization request. Only the hash
@@ -275,6 +293,7 @@ func schemaModels() []any {
 		&pullRequestModel{},
 		&repositoryCollaboratorModel{},
 		&loreTokenModel{},
+		&repositoryLoreTokenModel{},
 		&deviceCodeModel{},
 	}
 	base = append(base, workaccess.SchemaModels()...)

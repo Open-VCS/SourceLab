@@ -1,0 +1,71 @@
+:where(.repository-settings-page) .state-page { display: grid; min-height: 50vh; place-items: center; gap: var(--space-4); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); text-align: center; }
+:where(.repository-settings-page) .state-page h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
+:where(.repository-settings-page) .state-page--error { color: var(--color-status-error); }
+:where(.repository-settings-page) .text-link { color: var(--color-signal-1); }
+:where(.repository-settings-page) .settings-header { margin-top: var(--space-4); padding-bottom: var(--space-5); border-bottom: 1px solid var(--color-line-1); }
+:where(.repository-settings-page) .settings-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
+:where(.repository-settings-page) .settings-header h1 svg { color: var(--color-signal-1); }
+:where(.repository-settings-page) .settings-subtitle { margin: var(--space-2) 0 0; overflow-wrap: anywhere; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+:where(.repository-settings-page) .archived-pill { display: inline-block; margin-left: var(--space-2); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-status-attention); border-radius: var(--radius-pill); color: var(--color-status-attention); font: 500 var(--type-caption) var(--font-ui); }
+:where(.repository-settings-page) .settings-content { display: grid; gap: var(--space-4); min-width: 0; margin-top: var(--space-5); }
+:where(.repository-settings-page) .settings-form { display: grid; gap: var(--space-5); }
+:where(.repository-settings-page) .settings-form--inline { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4); }
+:where(.repository-settings-page) .edit-panel { padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
+:where(.repository-settings-page) .row-actions { display: flex; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap; }
+:where(.repository-settings-page) .color-swatch { display: inline-block; width: 18px; height: 18px; border: 1px solid var(--color-line-2); border-radius: 4px; }
+:where(.repository-settings-page) .field { display: grid; min-width: 0; gap: var(--space-2); }
+:where(.repository-settings-page) .field > span:first-child, :where(.repository-settings-page) .field legend { color: var(--color-ink-2); font: 500 var(--type-body) var(--font-ui); }
+:where(.repository-settings-page) .field input, :where(.repository-settings-page) .field textarea, :where(.repository-settings-page) .field select { min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); max-width: 100%; }
+:where(.repository-settings-page) .field textarea { resize: vertical; }
+:where(.repository-settings-page) .field--inline { flex: 1; }
+:where(.repository-settings-page) .field--checks { display: grid; gap: var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-4); }
+:where(.repository-settings-page) .check { display: flex; align-items: center; gap: var(--space-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
+:where(.repository-settings-page) .check input { min-height: 0; width: 16px; height: 16px; }
+:where(.repository-settings-page) .help { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+:where(.repository-settings-page) .meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+:where(.repository-settings-page) .meta-grid > div { display: grid; gap: var(--space-1); }
+:where(.repository-settings-page) .meta-grid span { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+:where(.repository-settings-page) .meta-grid strong, :where(.repository-settings-page) .meta-grid code { overflow-wrap: anywhere; color: var(--color-ink-1); font: var(--type-meta) var(--font-mono); }
+:where(.repository-settings-page) .message { margin: 0; font: var(--type-body) var(--font-ui); }
+:where(.repository-settings-page) .message--error { color: var(--color-status-error); }
+:where(.repository-settings-page) .message--ok { color: var(--color-signal-1); }
+:where(.repository-settings-page) .actions, :where(.repository-settings-page) .modal-actions { display: flex; justify-content: flex-end; gap: var(--space-3); }
+:where(.repository-settings-page) .button { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-2); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
+:where(.repository-settings-page) .button:hover:not(:disabled) { border-color: var(--color-line-2); background: var(--color-surface-3); }
+:where(.repository-settings-page) .button:disabled { color: var(--color-ink-disabled); cursor: not-allowed; }
+:where(.repository-settings-page) .button--primary { border-color: var(--color-signal-1); color: var(--color-canvas); background: var(--color-signal-1); }
+:where(.repository-settings-page) .button--primary:hover:not(:disabled) { background: var(--color-signal-2); }
+:where(.repository-settings-page) .button--primary:disabled { border-color: var(--color-line-1); background: var(--color-surface-2); }
+:where(.repository-settings-page) .button--danger { border-color: var(--color-status-error); color: var(--color-status-error); }
+:where(.repository-settings-page) .button--danger:hover:not(:disabled) { color: var(--color-canvas); background: var(--color-status-error); }
+:where(.repository-settings-page) .button--small { min-height: 30px; padding: var(--space-1) var(--space-3); font-size: var(--type-caption); }
+:where(.repository-settings-page) .search-row { display: flex; align-items: flex-end; gap: var(--space-3); margin-bottom: var(--space-4); }
+:where(.repository-settings-page) .search-results { display: grid; gap: var(--space-2); margin: 0 0 var(--space-4); padding: 0; list-style: none; }
+:where(.repository-settings-page) .search-results li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
+:where(.repository-settings-page) .table-wrap { overflow-x: auto; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
+:where(.repository-settings-page) .collaborator-table { width: 100%; border-collapse: collapse; font: var(--type-body) var(--font-ui); }
+:where(.repository-settings-page) .collaborator-table th, :where(.repository-settings-page) .collaborator-table td { padding: var(--space-3); border-bottom: 1px solid var(--color-line-1); text-align: left; }
+:where(.repository-settings-page) .collaborator-table tr:last-child td { border-bottom: 0; }
+:where(.repository-settings-page) .collaborator-table th { color: var(--color-ink-3); font: 500 var(--type-caption) var(--font-ui); }
+:where(.repository-settings-page) .collaborator-table td { color: var(--color-ink-1); }
+:where(.repository-settings-page) .collaborator-table select { min-height: 32px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+:where(.repository-settings-page) .empty { color: var(--color-ink-3); text-align: center; }
+:where(.repository-settings-page) .section-intro { margin: 0 0 var(--space-4); color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
+:where(.repository-settings-page) .danger-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) 0; border-bottom: 1px solid var(--color-line-1); }
+:where(.repository-settings-page) .danger-row:last-child { border-bottom: 0; padding-bottom: 0; }
+:where(.repository-settings-page) .danger-row strong { color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); }
+:where(.repository-settings-page) .danger-row p { margin: var(--space-1) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+:where(.repository-settings-page) .modal-backdrop { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: var(--space-4); background: var(--glass-scrim); }
+:where(.repository-settings-page) .modal { display: grid; gap: var(--space-4); width: min(480px, 100%); max-height: calc(100dvh - var(--space-8)); overflow-y: auto; padding: var(--space-6); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+:where(.repository-settings-page) .modal h2 { margin: 0; color: var(--color-ink-1); font: 600 var(--type-heading) var(--font-ui); }
+:where(.repository-settings-page) .modal p { margin: 0; }
+:where(.repository-settings-page) .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:where(.repository-settings-page) .settings-form--inline .field { flex: 0 1 auto; }
+:where(.repository-settings-page) .settings-form--inline .field--grow { flex: 1 1 180px; }
+:where(.repository-settings-page) .settings-form--inline .field--color input { width: 56px; padding: 2px; }
+:where(.repository-settings-page) .settings-form--inline .button { flex: 0 0 auto; }
+@media (max-width: 640px) {
+  :where(.repository-settings-page) .meta-grid { grid-template-columns: 1fr; }
+  :where(.repository-settings-page) :is(.danger-row, .search-row) { align-items: stretch; flex-direction: column; }
+  :where(.repository-settings-page) .modal-actions { display: grid; grid-template-columns: 1fr; }
+}
