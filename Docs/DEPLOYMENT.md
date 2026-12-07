@@ -90,6 +90,26 @@ The database layer configures connection pooling, backend detection, and dialect
 
 GORM's additive `AutoMigrate` builds a fresh schema from the current models. `migrate` is safe to repeat and does not start Lore.
 
+## Operator password reset
+
+`sourcelabctl` is a small operator CLI shipped in the application image beside
+`sourcelab`. It uses the same `SOURCELAB_DATABASE_URL` as the server, so it can
+reset an account without the old password or direct database edits:
+
+```bash
+docker exec -it sourcelab sourcelabctl passwd <username>
+```
+
+The identifier is matched case-insensitively against usernames and email
+addresses. The command prompts for the new password twice with terminal echo
+disabled, refuses an empty or mismatched value, and reports only success or
+failure. Passwords are never accepted as arguments or environment variables.
+Existing browser sessions for the account are invalidated.
+
+Run it from an interactive terminal (`-it` for Docker). For a native
+deployment, build `./cmd/sourcelabctl` and run it with the same environment
+used by the server.
+
 ## SQLite mode
 
 SQLite is supported for native development and lightweight single-node installations.
@@ -426,8 +446,8 @@ Use a multi-stage build:
 
 1. install frontend dependencies;
 2. build the SvelteKit application;
-3. build the Go binary from `./cmd/sourcelab`;
-4. copy the Go binary, frontend assets, and the official `lore` and `loreserver` binaries into a minimal runtime image;
+3. build the Go binaries from `./cmd/sourcelab` and `./cmd/sourcelabctl`;
+4. copy the Go binaries, frontend assets, and the official `lore` and `loreserver` binaries into a minimal runtime image;
 5. launch one SourceLab process.
 
 The final image should not include frontend development dependencies, the Go toolchain, source code, or a permanent Node.js runtime.
