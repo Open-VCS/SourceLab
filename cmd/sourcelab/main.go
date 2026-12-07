@@ -51,7 +51,7 @@ import (
 const (
 	version = "0.1.0"
 
-	defaultDatabaseURL = "sqlite://./.data/sourcelab.db?mode=rwc"
+	defaultDatabaseURL = store.DefaultDatabaseURL
 	defaultBindAddress = "127.0.0.1:8080"
 	defaultRepoRoot    = ".data/go-lore/repos"
 )
