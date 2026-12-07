@@ -11,6 +11,7 @@ type Repository = {
   lore_remote_url: string | null;
   created_at: string;
   description: string;
+  issues_enabled: boolean;
   pulls_enabled: boolean;
 };
 
@@ -24,6 +25,7 @@ const repository = (provisioningState: string): Repository => ({
   lore_remote_url: 'https://lore.example/demo-repository',
   created_at: '2026-01-01T00:00:00Z',
   description: 'Repository workbench test',
+  issues_enabled: true,
   pulls_enabled: true,
 });
 
@@ -86,7 +88,8 @@ const loadPage = async (
     const { default: RepositoryPage } = await import(
       '../src/routes/[username]/[reponame]/+page.svelte'
     );
-    return render(RepositoryPage);
+    const { default: RepositoryRoute } = await import('./fixtures/RepositoryRoute.svelte');
+    return render(RepositoryRoute, { props: { Page: RepositoryPage } });
   }
 
   vi.doMock('$app/navigation', () => ({ goto }));
@@ -145,7 +148,8 @@ const loadPage = async (
   const { default: RepositoryPage } = await import(
     '../src/routes/[username]/[reponame]/+page.svelte'
   );
-  return render(RepositoryPage);
+  const { default: RepositoryRoute } = await import('./fixtures/RepositoryRoute.svelte');
+  return render(RepositoryRoute, { props: { Page: RepositoryPage } });
 };
 
 describe('repository page', () => {
