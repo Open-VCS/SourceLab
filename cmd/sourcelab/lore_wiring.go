@@ -176,7 +176,7 @@ func supervisorConfig(
 			// with `lore auth login --token-type lore --auth-url <public URL>`
 			// is keyed by that auth URL, and preferring OIDC makes later remote
 			// operations look under `oidc+<issuer>` and report "Not
-			// authenticated". Both login forms therefore resolve through the
+			// authenticated". Browser approvals and PATs both resolve through the
 			// advertised auth URL.
 			ClientID:  cfg.loreOIDCClientID,
 			Preferred: false,
