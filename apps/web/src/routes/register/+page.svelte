@@ -10,9 +10,21 @@
 
   const handleSubmit = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault();
+    // Password managers can populate the inputs without dispatching the input
+    // events `bind:value` depends on, leaving the reactive state stale (often
+    // empty). Read the submitted form data so generated and autofilled
+    // credentials are submitted exactly as shown.
+    const form = event.currentTarget;
+    const data = form instanceof HTMLFormElement ? new FormData(form) : null;
+    const submittedUsername = String(data?.get('username') ?? username);
+    const submittedEmail = String(data?.get('email') ?? email);
+    const submittedPassword = String(data?.get('password') ?? password);
+    username = submittedUsername;
+    email = submittedEmail;
+    password = submittedPassword;
     pending = true;
 
-    const ok = await registerUser(username, email, password);
+    const ok = await registerUser(submittedUsername, submittedEmail, submittedPassword);
     if (ok) {
       void goto(resolve('/'), { replaceState: true });
     } else {
@@ -43,6 +55,9 @@
           type="text"
           name="username"
           autocomplete="username"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
           required
           bind:value={username}
           disabled={pending}
@@ -56,6 +71,10 @@
           type="email"
           name="email"
           autocomplete="email"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
+          inputmode="email"
           required
           bind:value={email}
           disabled={pending}
@@ -69,6 +88,9 @@
           type="password"
           name="password"
           autocomplete="new-password"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
           required
           minlength={8}
           bind:value={password}
