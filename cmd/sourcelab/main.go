@@ -39,6 +39,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/deviceapi"
 	"github.com/Open-VCS/SourceLab/internal/instance"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/issueapi"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
@@ -52,8 +53,8 @@ const (
 	version = "0.1.0"
 
 	defaultDatabaseURL = store.DefaultDatabaseURL
-	defaultBindAddress = "127.0.0.1:8080"
-	defaultRepoRoot    = ".data/go-lore/repos"
+	defaultBindAddress = instanceconfig.DefaultBindAddress
+	defaultRepoRoot    = instanceconfig.DefaultRepositoryRoot
 )
 
 var (
@@ -64,6 +65,9 @@ var (
 // config mirrors the Rust baseline's ServerConfig/DatabaseConfig inputs while
 // accepting both the Go-rewrite environment names and the original names.
 type config struct {
+	configuration     *instanceconfig.Manager
+	configurationPath string
+
 	bindAddress string
 	databaseURL string
 	webDir      string
@@ -79,55 +83,6 @@ type config struct {
 	loreSigningKeyPEM  string
 	loreJWTSecret      string
 	loreAudience       []string
-}
-
-// loadConfig reads the first non-empty alias for each setting. Go-specific
-// names take precedence so existing Go deployments keep working; the Rust
-// baseline names remain accepted for cutover parity.
-func loadConfig() config {
-	return config{
-		bindAddress: firstEnv(defaultBindAddress, "SOURCELAB_GO_ADDR", "SOURCELAB_API_BIND"),
-		databaseURL: firstEnv(defaultDatabaseURL, "SOURCELAB_DATABASE_URL"),
-		webDir:      firstEnv("", "SOURCELAB_WEB_DIR", "SOURCELAB_STATIC_ASSETS_PATH"),
-		repoRoot: firstEnv(defaultRepoRoot,
-			"SOURCELAB_LORE_REPO_ROOT",
-			"SOURCELAB_REPOSITORY_ROOT",
-			"SOURCELAB_LORE_DATA_ROOT",
-		),
-		loreBinary:       firstEnv("", "SOURCELAB_LORE_BIN", "SOURCELAB_LORE_CLI_BINARY"),
-		publicURL:        firstEnv("", "SOURCELAB_PUBLIC_URL"),
-		loreServerBinary: firstEnv("", "SOURCELAB_LORE_SERVER_BINARY", "SOURCELAB_LORE_SERVER_BIN"),
-		loreDataRoot:     firstEnv("", "SOURCELAB_LORE_DATA_ROOT"),
-		lorePublicURL:    firstEnv("", "SOURCELAB_LORE_PUBLIC_URL"),
-		loreOIDCClientID: firstEnv("sourcelab", "SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID"),
-		loreSigningKeyFile: firstEnv(
-			filepath.Join(firstEnv(".data", "SOURCELAB_DATA_DIR"), "lore-signing-key.pem"),
-			"SOURCELAB_LORE_SIGNING_KEY_FILE",
-		),
-		loreSigningKeyPEM: firstEnv("", "SOURCELAB_LORE_SIGNING_KEY"),
-		loreJWTSecret:     firstEnv("", "SOURCELAB_LORE_JWT_SECRET"),
-		loreAudience:      splitEnvList("lore", "SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"),
-	}
-}
-
-func splitEnvList(fallback string, names ...string) []string {
-	raw := firstEnv("", names...)
-	if raw == "" {
-		if fallback == "" {
-			return nil
-		}
-		return []string{fallback}
-	}
-	var values []string
-	for _, value := range strings.Split(raw, ",") {
-		if value = strings.TrimSpace(value); value != "" {
-			values = append(values, value)
-		}
-	}
-	if len(values) == 0 && fallback != "" {
-		return []string{fallback}
-	}
-	return values
 }
 
 func firstEnv(fallback string, names ...string) string {
@@ -157,7 +112,7 @@ func routes(cli lore.CLI, db *sql.DB, webDir string) *http.ServeMux {
 	return routesWithState(cli, db, webDir, nil)
 }
 
-func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState) *http.ServeMux {
+func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState, managers ...*instanceconfig.Manager) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version})
@@ -177,7 +132,7 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState)
 			// API-only mode: send browsers to the configured UI instead of a
 			// bare 404. A same-origin public URL would loop, so only redirect
 			// when the host actually differs.
-			if target := uiRedirectTarget(r); target != "" {
+			if target := uiRedirectTarget(r, managers...); target != "" {
 				http.Redirect(w, r, target, http.StatusTemporaryRedirect)
 				return
 			}
@@ -250,8 +205,12 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState)
 // uiRedirectTarget returns the browser UI URL for API-only mode, or "" when
 // no distinct public URL is configured. Redirecting to the same origin would
 // loop, so only a different host qualifies.
-func uiRedirectTarget(r *http.Request) string {
-	publicURL := firstEnv("", "SOURCELAB_PUBLIC_URL")
+func uiRedirectTarget(r *http.Request, managers ...*instanceconfig.Manager) string {
+	var manager *instanceconfig.Manager
+	if len(managers) != 0 {
+		manager = managers[0]
+	}
+	publicURL := lookupRuntimeSetting(manager, "server.public_url", "", "SOURCELAB_PUBLIC_URL")
 	if publicURL == "" {
 		return ""
 	}
@@ -274,7 +233,7 @@ func main() {
 	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		switch {
 		case errors.Is(err, errUsage):
-			fmt.Fprintln(os.Stderr, "Usage: sourcelab <serve|migrate|healthcheck|backup|restore|verify>")
+			fmt.Fprintln(os.Stderr, "Usage: sourcelab <serve|migrate|healthcheck|backup|restore|verify|config-example>")
 			os.Exit(1)
 		case errors.Is(err, errUnhealthy):
 			os.Exit(1)
@@ -292,20 +251,47 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		command = args[0]
 	}
 
-	cfg := loadConfig()
+	switch command {
+	case "verify":
+		return cmdVerify(ctx, args[1:], stdout)
+	case "config-example":
+		if len(args) > 2 || (len(args) == 2 && args[1] != "--container") {
+			return fmt.Errorf("%w: config-example accepts only --container", errUsage)
+		}
+		var example []byte
+		var err error
+		if len(args) == 2 {
+			example, err = instanceconfig.ContainerExample()
+		} else {
+			example, err = instanceconfig.Example()
+		}
+		if err != nil {
+			return err
+		}
+		_, err = stdout.Write(example)
+		return err
+	case "serve", "migrate", "healthcheck", "backup", "restore":
+	default:
+		return fmt.Errorf("%w: unknown command %q", errUsage, command)
+	}
+	cfg, err := loadPersistentConfig()
+	if err != nil {
+		return fmt.Errorf("instance configuration: %w", err)
+	}
 	switch command {
 	case "serve":
 		return serve(ctx, cfg, serveOptions{stdout: stdout, stderr: stderr})
 	case "migrate":
 		return cmdMigrate(ctx, cfg)
 	case "healthcheck":
-		return cmdHealthcheck(ctx, cfg, stdout, stderr)
+		if len(args) > 2 || (len(args) == 2 && args[1] != "--ready") {
+			return fmt.Errorf("%w: healthcheck accepts only --ready", errUsage)
+		}
+		return cmdHealthcheck(ctx, cfg, stdout, stderr, len(args) == 2)
 	case "backup":
 		return cmdBackup(ctx, cfg, args[1:], stdout, stderr)
 	case "restore":
 		return cmdRestore(ctx, cfg, args[1:], stdout, stderr)
-	case "verify":
-		return cmdVerify(ctx, args[1:], stdout)
 	default:
 		return fmt.Errorf("%w: unknown command %q", errUsage, command)
 	}
@@ -328,10 +314,6 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if opts.stderr == nil {
 		opts.stderr = os.Stderr
 	}
-	cli, err := lore.Open(cfg.loreBinary)
-	if err != nil {
-		return err
-	}
 	db, err := openMigratedDatabase(ctx, cfg.databaseURL)
 	if err != nil {
 		return err
@@ -341,6 +323,16 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 			retErr = closeErr
 		}
 	}()
+	cfg, err = reconcileConfiguration(ctx, db, cfg, opts.stderr)
+	if err != nil {
+		return err
+	}
+	stopReload := listenConfigurationReload(ctx, cfg.configuration, opts.stderr)
+	defer stopReload()
+	cli, err := lore.Open(cfg.loreBinary)
+	if err != nil {
+		return err
+	}
 	if removed, err := repoapi.CleanupIncompleteRepositories(ctx, db, cfg.repoRoot); err != nil {
 		fmt.Fprintf(opts.stderr, "sourcelab: incomplete repository cleanup: %v\n", err)
 	} else if removed > 0 {
@@ -357,7 +349,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	defer func() { _ = listener.Close() }()
 
 	internalBase := dialableBaseURL(listener.Addr())
-	endpoints, endpointWarnings, err := resolveLoreEndpoints(cfg.publicURL, internalBase)
+	endpoints, endpointWarnings, err := resolveLoreEndpoints(cfg.publicURL, internalBase, cfg.configuration)
 	if err != nil {
 		return err
 	}
@@ -370,17 +362,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return err
 	}
 	if cfg.loreJWTSecret == "" {
-		// Share one process-lifetime legacy secret between authapi's managed
-		// HS256 tokens and the Lore auth exchange. Tokens still do not survive
-		// a restart unless SOURCELAB_LORE_JWT_SECRET is set explicitly.
-		secret, err := newLegacySecret()
-		if err != nil {
-			return err
-		}
-		cfg.loreJWTSecret = secret
-		if err := os.Setenv("SOURCELAB_LORE_JWT_SECRET", secret); err != nil {
-			return err
-		}
+		cfg.loreJWTSecret = authapi.TemporaryLoreJWTSecret()
 	}
 	credentials := newManagedTokenStore(managedTokenStoreOptions{
 		Persistent:    loreauth.SQLTokenStore{DB: db},
@@ -416,7 +398,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
-	internalAuth, err := startInternalAuth(loreConfig.DataRoot, endpoints, authService)
+	internalAuth, err := startInternalAuth(loreConfig.DataRoot, endpoints, authService, cfg.configuration)
 	if err != nil {
 		return err
 	}
@@ -447,7 +429,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		RemoteBaseURL:       remoteScheme + "://" + supervisor.GRPCAddress(),
 		PublicRemoteBaseURL: cfg.lorePublicURL,
 		Tokens:              credentials,
-	})
+	}, cfg.configuration)
 	mux := http.NewServeMux()
 	deviceapi.Register(mux, db, authService)
 	mux.Handle("/", app)
@@ -603,27 +585,41 @@ func openMigratedDatabase(ctx context.Context, databaseURL string) (*sql.DB, err
 
 	db, err := store.Open(ctx, databaseURL)
 	if err != nil {
-		return nil, err
+		return nil, store.RedactDatabaseError(databaseURL, err)
 	}
 	if err := store.Migrate(ctx, db); err != nil {
 		_ = db.Close()
-		return nil, err
+		return nil, store.RedactDatabaseError(databaseURL, err)
 	}
 	// Promote the earliest existing account exactly once on deployments that
 	// predate instance administration. Fresh installs with no users are a
 	// no-op; the first registration claims the bootstrap marker instead.
 	if _, err := instance.EnsureBootstrapAdmin(ctx, db); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("bootstrap instance administrator: %w", err)
+		return nil, fmt.Errorf("bootstrap instance administrator: %w", store.RedactDatabaseError(databaseURL, err))
 	}
 	return db, nil
 }
 
-func cmdHealthcheck(ctx context.Context, cfg config, stdout, stderr io.Writer) error {
+func cmdHealthcheck(ctx context.Context, cfg config, stdout, stderr io.Writer, ready ...bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	url := "http://" + cfg.bindAddress + "/health"
+	path := "/health"
+	if len(ready) > 0 && ready[0] {
+		path = "/ready"
+	}
+	host, port, err := net.SplitHostPort(cfg.bindAddress)
+	if err != nil {
+		return err
+	}
+	switch host {
+	case "", "0.0.0.0":
+		host = "127.0.0.1"
+	case "::":
+		host = "::1"
+	}
+	url := "http://" + net.JoinHostPort(host, port) + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -661,13 +657,19 @@ func applicationWithRepoOptions(
 	webDir, repoRoot string,
 	state *serviceState,
 	repoOptions repoapi.Options,
+	managers ...*instanceconfig.Manager,
 ) http.Handler {
-	mux := routesWithState(cli, db, webDir, state)
-	userID := func(r *http.Request) (string, error) { return authapi.UserID(r, db) }
+	var manager *instanceconfig.Manager
+	if len(managers) != 0 {
+		manager = managers[0]
+	}
+	mux := routesWithState(cli, db, webDir, state, manager)
+	userID := func(r *http.Request) (string, error) { return authapi.UserID(r, db, manager) }
 	mux.HandleFunc("GET /api/v1/diagnostics", diagnostics(db, cli))
-	authapi.Register(mux, db)
+	authapi.Register(mux, db, manager)
 	adminapi.Register(mux, db, userID, adminapi.Options{
-		Version: version,
+		Version:       version,
+		Configuration: manager,
 		LoreStatus: func(ctx context.Context) adminapi.LoreStatus {
 			message, err := cli.Version(ctx)
 			if err != nil {
@@ -692,6 +694,7 @@ func applicationWithRepoOptions(
 	if repoOptions.Root == "" {
 		repoOptions.Root = repoRoot
 	}
+	repoOptions.Configuration = manager
 	repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
 	apidocs.Register(mux)
 	// The literal by-path route takes precedence over repository ID routes.
@@ -704,12 +707,11 @@ func applicationWithRepoOptions(
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return authenticationGate(db)(app)
+	return authenticationGate(db, manager)(app)
 }
 
 // authenticationGate enforces the instance-wide require_authentication policy.
-// The setting is read from app_metadata on every request so an administrator
-// can enable or disable the gate without restarting the process.
+// The current live TOML policy takes effect on the next request.
 //
 // Anonymous browser navigation is redirected to the sign-in page; anonymous API
 // requests receive the contract's 401 JSON envelope. Sign-in, registration,
@@ -717,7 +719,11 @@ func applicationWithRepoOptions(
 // and the static assets needed to render the web shell stay reachable so a
 // user can authenticate. Signed-in requests continue to their handlers, which
 // keep enforcing CSRF, Origin, and repository visibility rules unchanged.
-func authenticationGate(db *sql.DB) func(http.Handler) http.Handler {
+func authenticationGate(db *sql.DB, managers ...*instanceconfig.Manager) func(http.Handler) http.Handler {
+	var manager *instanceconfig.Manager
+	if len(managers) != 0 {
+		manager = managers[0]
+	}
 	orm, err := store.OpenGORMFromDB(db)
 	if err != nil {
 		// Without a database handle the gate cannot read policy; leave routing
@@ -730,7 +736,7 @@ func authenticationGate(db *sql.DB) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			settings, err := instance.LoadSettings(r.Context(), orm)
+			settings, err := instance.Policy(r.Context(), orm, manager)
 			if err != nil {
 				// Fail closed: a policy that cannot be read must not silently
 				// expose anonymous browsing.
@@ -745,7 +751,7 @@ func authenticationGate(db *sql.DB) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			if _, ok := authapi.SessionUserID(r, db); ok {
+			if _, ok := authapi.SessionUserID(r, db, manager); ok {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -771,6 +777,7 @@ func authenticationExemptPath(path string) bool {
 	switch path {
 	case "/health",
 		"/ready",
+		"/api/v1/instance",
 		"/api/v1/auth/login",
 		"/api/v1/auth/register",
 		"/sign-in",

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 )
 
 const (
@@ -85,6 +87,42 @@ func loadConfig() config {
 		loreAuthURL:    loreAuthURL,
 	}
 }
+
+func activeConfig(managers ...*instanceconfig.Manager) config {
+	if len(managers) == 0 || managers[0] == nil {
+		return loadConfig()
+	}
+	settings := managers[0]
+	publicURL := settings.Value("server.public_url").(string)
+	if publicURL == "" {
+		publicURL = "http://localhost:8080"
+	}
+	origins := append([]string(nil), settings.Value("security.allowed_origins").([]string)...)
+	if len(origins) == 0 {
+		origins = []string{publicURL}
+	}
+	for i := range origins {
+		origins[i] = strings.TrimRight(origins[i], "/")
+	}
+	loreJWTSecret := settings.Value("security.legacy_jwt_secret").(string)
+	if loreJWTSecret == "" {
+		loreJWTSecret = TemporaryLoreJWTSecret()
+	}
+	return config{
+		publicURL:      publicURL,
+		allowedOrigins: origins,
+		secureCookies:  !isInsecureLoopback(publicURL),
+		loreJWTSecret:  loreJWTSecret,
+		lorePort:       int(settings.Value("lore.port").(int64)),
+		lorePublicURL:  settings.Value("lore.public_url").(string),
+		loreAuthURL:    advertisedAuthURL(settings.Value("authentication.lore_auth_url").(string), publicURL),
+	}
+}
+
+// TemporaryLoreJWTSecret provides a shared process-lifetime fallback to the
+// web auth service and the supervised Lore auth exchange. It is never written
+// into the environment or TOML file.
+func TemporaryLoreJWTSecret() string { return processLoreJWTSecret() }
 
 // processLoreJWTSecret returns one random signing secret per process. It is
 // only used when SOURCELAB_LORE_JWT_SECRET is unset, so loadConfig can stay

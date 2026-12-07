@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
@@ -51,6 +52,7 @@ func (f TokenProviderFunc) LoreAccessToken(ctx context.Context, userID string) (
 
 // Options configures the repository HTTP surface.
 type Options struct {
+	Configuration *instanceconfig.Manager
 	// Root is the directory holding per-repository workspaces. Each workspace is
 	// named by the repository's generated storage UUID.
 	Root string
@@ -77,13 +79,14 @@ type Options struct {
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
-	orm          *gorm.DB
-	userID       func(*http.Request) (string, error)
-	lore         LoreCLI
-	root         string
-	remote       string
-	publicRemote string
-	tokens       TokenProvider
+	orm           *gorm.DB
+	userID        func(*http.Request) (string, error)
+	lore          LoreCLI
+	root          string
+	remote        string
+	publicRemote  string
+	tokens        TokenProvider
+	configuration *instanceconfig.Manager
 }
 
 // Register attaches repository, collaborator, and Lore browse/commit routes to
@@ -130,12 +133,13 @@ func RegisterWithOptions(
 	opts Options,
 ) {
 	server := &Server{
-		userID:       userID,
-		lore:         cli,
-		root:         opts.Root,
-		remote:       strings.TrimRight(strings.TrimSpace(opts.RemoteBaseURL), "/"),
-		publicRemote: strings.TrimRight(strings.TrimSpace(opts.PublicRemoteBaseURL), "/"),
-		tokens:       opts.Tokens,
+		userID:        userID,
+		lore:          cli,
+		root:          opts.Root,
+		remote:        strings.TrimRight(strings.TrimSpace(opts.RemoteBaseURL), "/"),
+		publicRemote:  strings.TrimRight(strings.TrimSpace(opts.PublicRemoteBaseURL), "/"),
+		tokens:        opts.Tokens,
+		configuration: opts.Configuration,
 	}
 	if db != nil {
 		orm, err := store.OpenGORMFromDB(db)

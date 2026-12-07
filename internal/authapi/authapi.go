@@ -29,13 +29,15 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/instance"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"gorm.io/gorm"
 )
 
 type server struct {
-	db  *sql.DB
-	orm *gorm.DB
-	cfg config
+	db              *sql.DB
+	orm             *gorm.DB
+	cfg             config
+	instanceManager *instanceconfig.Manager
 }
 
 type registerRequest struct {
@@ -71,10 +73,14 @@ func userResponseFrom(record userRecord) userResponse {
 	}
 }
 
-// Register installs the authentication routes on mux. Configuration is read
-// from SOURCELAB_PUBLIC_URL and SOURCELAB_ALLOWED_ORIGINS.
-func Register(mux *http.ServeMux, db *sql.DB) {
-	newServer(db, loadConfig()).routes(mux)
+// Register installs the authentication routes on mux. The serving process
+// supplies its validated instance configuration.
+func Register(mux *http.ServeMux, db *sql.DB, managers ...*instanceconfig.Manager) {
+	s := newServer(db, activeConfig(managers...))
+	if len(managers) > 0 {
+		s.instanceManager = managers[0]
+	}
+	s.routes(mux)
 }
 
 // LoreTokenIssuer mints the JWT handed to a native Lore client. cmd wires the
@@ -106,8 +112,8 @@ func (s *server) routes(mux *http.ServeMux) {
 // unsafe methods it also enforces the session CSRF token and Origin, matching
 // the previous authorize_request seam. Callers should map failures with
 // WriteError.
-func UserID(r *http.Request, db *sql.DB) (string, error) {
-	return newServer(db, loadConfig()).userID(r)
+func UserID(r *http.Request, db *sql.DB, managers ...*instanceconfig.Manager) (string, error) {
+	return newServer(db, activeConfig(managers...)).userID(r)
 }
 
 // SessionUserID reports whether the request carries a valid, unexpired session
@@ -115,8 +121,8 @@ func UserID(r *http.Request, db *sql.DB) (string, error) {
 // browsing gates: unlike UserID it deliberately skips unsafe-method CSRF and
 // Origin enforcement, which remains the responsibility of the endpoint that
 // performs the write. Any storage failure is treated as unauthenticated.
-func SessionUserID(r *http.Request, db *sql.DB) (string, bool) {
-	session, err := newServer(db, loadConfig()).authenticatedSession(r)
+func SessionUserID(r *http.Request, db *sql.DB, managers ...*instanceconfig.Manager) (string, bool) {
+	session, err := newServer(db, activeConfig(managers...)).authenticatedSession(r)
 	if err != nil {
 		return "", false
 	}
@@ -194,7 +200,7 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	settings, err := instance.LoadSettings(ctx, s.orm)
+	settings, err := instance.Policy(ctx, s.orm, s.instanceManager)
 	if err != nil {
 		WriteError(w, errInternal(err))
 		return

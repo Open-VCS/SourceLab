@@ -65,6 +65,12 @@ type TLSConfig struct {
 	generateSet bool
 }
 
+// SetGenerate overrides automatic TLS generation, including an explicit false.
+func (c *TLSConfig) SetGenerate(generate bool) {
+	c.Generate = generate
+	c.generateSet = true
+}
+
 const (
 	generatedCACertFile = "ca.crt"
 	generatedCAKeyFile  = "ca.key"
