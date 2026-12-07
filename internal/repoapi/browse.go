@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/Open-VCS/SourceLab/internal/workfeed"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"os"
@@ -718,6 +720,13 @@ func (s *Server) commitFiles(w http.ResponseWriter, r *http.Request) {
 		api := normalizeError(err)
 		fail(w, r, api.status, "commit recorded locally but push failed: "+api.message)
 		return
+	}
+	if len(revision) == 64 && isRevisionHash(revision) && strings.Trim(revision, "0") != "" {
+		if err := workfeed.RecordRevision(r.Context(), s.orm, repo.ID, callerID, revision, body.Message); err != nil {
+			// The commit already exists in Lore. Failing the HTTP operation at
+			// this point would invite a retry of an already published revision.
+			log.Print("sourcelab: unable to record a web revision in work activity")
+		}
 	}
 	writeJSON(w, http.StatusOK, commitResponse{Revision: revision, Message: body.Message})
 }

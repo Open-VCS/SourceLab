@@ -48,7 +48,11 @@ let milestones = $state<Milestone[]>([]);
 let searchDraft = $state('');
 let searchQuery = $state('');
 let labelFilters = $state<string[]>([]);
-let milestoneFilter = $state('');
+function initialMilestone(value: string | null): string {
+  return value && /^[a-f0-9-]{36}$/i.test(value) ? value : '';
+}
+
+let milestoneFilter = $state(initialMilestone(page.url.searchParams.get('milestone')));
 let assigneeFilter = $state<AssigneeCandidate | null>(null);
 let sortMode = $state<SortMode>('created-desc');
 let assigneeQuery = $state('');

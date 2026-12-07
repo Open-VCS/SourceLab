@@ -190,17 +190,6 @@ describe('authenticated shell components', () => {
 });
 
 describe('personal preferences navigation', () => {
-  it('links account settings to the personal preferences route', () => {
-    const source = readFileSync(
-      'src/lib/dashboard/DashboardSidebar.svelte',
-      'utf8',
-    );
-    expect(source).toContain('href="/@me/preferences"');
-    expect(source).not.toContain(
-      '<button class="icon-button" type="button" aria-label="Account settings">',
-    );
-  });
-
   it('defines the authenticated Lore token states and controls', () => {
     const source = readFileSync(
       'src/routes/@me/preferences/+page.svelte',

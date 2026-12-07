@@ -47,6 +47,10 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/projectapi"
 	"github.com/Open-VCS/SourceLab/internal/repoapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/workaccess"
+	"github.com/Open-VCS/SourceLab/internal/workdirectory"
+	"github.com/Open-VCS/SourceLab/internal/workfeed"
+	"github.com/Open-VCS/SourceLab/internal/workqueue"
 )
 
 const (
@@ -686,6 +690,12 @@ func applicationWithRepoOptions(
 		},
 	})
 	projectapi.Register(mux, db, userID)
+	workqueue.Register(mux, db, userID, authapi.WriteError)
+	if orm, err := store.OpenGORMFromDB(db); err == nil {
+		workaccess.Register(mux, orm, userID)
+		workdirectory.Register(mux, orm, userID)
+		workfeed.Register(mux, orm, userID)
+	}
 	issues := http.NewServeMux()
 	issueapi.Register(issues, db, userID)
 	if repoRoot == "" {

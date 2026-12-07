@@ -1,5 +1,11 @@
 package store
 
+import (
+	"github.com/Open-VCS/SourceLab/internal/workaccess"
+	"github.com/Open-VCS/SourceLab/internal/workfeed"
+	"github.com/Open-VCS/SourceLab/internal/workqueue"
+)
+
 // The models below are the single source of truth for the application schema
 // on every backend (SQLite, PostgreSQL, MySQL, MariaDB). They are intentionally
 // unexported: they exist so Migrate can create the schema with GORM, not to
@@ -176,16 +182,18 @@ type issueAssigneeModel struct {
 func (issueAssigneeModel) TableName() string { return "issue_assignees" }
 
 type pullRequestModel struct {
-	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;index:idx_pull_requests_repository_state,priority:1"`
-	AuthorID     string `gorm:"column:author_id;type:varchar(36);not null"`
-	Title        string `gorm:"column:title;type:varchar(255);not null"`
-	Description  string `gorm:"column:description;type:text;not null"`
-	State        string `gorm:"column:state;type:varchar(20);not null;index:idx_pull_requests_repository_state,priority:2"`
-	SourceBranch string `gorm:"column:source_branch;type:varchar(255);not null"`
-	TargetBranch string `gorm:"column:target_branch;type:varchar(255);not null"`
-	CreatedAt    string `gorm:"column:created_at;type:varchar(64);not null;index:idx_pull_requests_created_at"`
-	UpdatedAt    string `gorm:"column:updated_at;type:varchar(64);not null"`
+	ID           string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_pull_requests_repository_state,priority:1"`
+	AuthorID     string  `gorm:"column:author_id;type:varchar(36);not null"`
+	Title        string  `gorm:"column:title;type:varchar(255);not null"`
+	Description  string  `gorm:"column:description;type:text;not null"`
+	State        string  `gorm:"column:state;type:varchar(20);not null;index:idx_pull_requests_repository_state,priority:2"`
+	SourceBranch string  `gorm:"column:source_branch;type:varchar(255);not null"`
+	TargetBranch string  `gorm:"column:target_branch;type:varchar(255);not null"`
+	CreatedAt    string  `gorm:"column:created_at;type:varchar(64);not null;index:idx_pull_requests_created_at"`
+	UpdatedAt    string  `gorm:"column:updated_at;type:varchar(64);not null"`
+	BaseRevision *string `gorm:"column:base_revision;type:varchar(64)"`
+	HeadRevision *string `gorm:"column:head_revision;type:varchar(64)"`
 }
 
 func (pullRequestModel) TableName() string { return "pull_requests" }
@@ -242,7 +250,7 @@ func (deviceCodeModel) TableName() string { return "lore_device_codes" }
 // schemaModels is ordered parents-first so AutoMigrate can create the schema
 // on every backend without external DDL.
 func schemaModels() []any {
-	return []any{
+	base := []any{
 		&appMetadataModel{},
 		&appSchemaVersionModel{},
 		&userModel{},
@@ -263,4 +271,7 @@ func schemaModels() []any {
 		&loreTokenModel{},
 		&deviceCodeModel{},
 	}
+	base = append(base, workaccess.SchemaModels()...)
+	base = append(base, workfeed.SchemaModels()...)
+	return append(base, workqueue.SchemaModels()...)
 }

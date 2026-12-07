@@ -68,8 +68,14 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE pull_requests (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, description TEXT NOT NULL, state TEXT NOT NULL,
-			source_branch TEXT NOT NULL, target_branch TEXT NOT NULL,
+			source_branch TEXT NOT NULL, target_branch TEXT NOT NULL, base_revision TEXT, head_revision TEXT,
 			created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`CREATE TABLE pull_request_discussion (pull_request_id TEXT NOT NULL)`,
+		`CREATE TABLE pull_request_people (pull_request_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL)`,
+		`CREATE TABLE user_work_visits (repository_id TEXT NOT NULL)`,
+		`CREATE TABLE user_work_stars (repository_id TEXT NOT NULL)`,
+		`CREATE TABLE user_work_todos (repository_id TEXT NOT NULL)`,
+		`CREATE TABLE work_lore_revisions (repository_id TEXT NOT NULL)`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
 			t.Fatal(err)

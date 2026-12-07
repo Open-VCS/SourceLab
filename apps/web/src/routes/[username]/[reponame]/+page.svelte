@@ -8,11 +8,12 @@ import {
 } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 import Icon from '$lib/components/Icon.svelte';
-import RepositoryBrowser from './RepositoryBrowser.svelte';
-import CodeDropdown from './CodeDropdown.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
 import RepositoryNav from '$lib/components/RepositoryNav.svelte';
+import { recordViewedWork } from '$lib/dashboard/record-work-visit';
 import { repositorySectionFromPath } from '$lib/repositories/navigation';
+import CodeDropdown from './CodeDropdown.svelte';
+import RepositoryBrowser from './RepositoryBrowser.svelte';
 
 initialiseAuth();
 
@@ -59,9 +60,13 @@ $effect(() => {
   permissions = null;
 
   // Fetch repository metadata by owner and slug
+  const requestedOwner = username;
+  const requestedSlug = reponame;
   fetchRepositoryByOwnerAndSlug(username, reponame)
     .then(async (data) => {
       repository = data;
+      if (username === requestedOwner && reponame === requestedSlug)
+        recordViewedWork('repository', data.id);
       if (authState.isAuthenticated) {
         void fetchRepositoryPermissions(data.id)
           .then((result) => {

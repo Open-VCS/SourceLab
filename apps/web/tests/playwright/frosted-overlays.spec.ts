@@ -33,21 +33,40 @@ async function useWorkspace(page: Page): Promise<void> {
   await page.route('**/api/v1/user/repos', (route) =>
     route.fulfill({ json: [repository] }),
   );
-  await page.route('**/api/v1/user/issues', (route) =>
-    route.fulfill({ json: [] }),
-  );
-  await page.route('**/api/v1/user/pulls', (route) =>
-    route.fulfill({ json: [] }),
-  );
-  await page.route('**/ready', (route) =>
+  await page.route('**/api/v1/instance', (route) =>
     route.fulfill({
       json: {
-        status: 'healthy',
-        version: '0.1.0',
-        components: [
-          { name: 'database', status: 'ready' },
-          { name: 'Lore server', status: 'ready' },
+        name: 'SourceLab',
+        allow_public_registration: true,
+        default_repository_visibility: 'private',
+      },
+    }),
+  );
+  await page.route('**/api/v1/user/work/todos?*', (route) =>
+    route.fulfill({ json: { items: [], next_offset: null, total: 0 } }),
+  );
+  await page.route('**/api/v1/user/work/items?*', (route) =>
+    route.fulfill({ json: { items: [], next_offset: null, counts: {} } }),
+  );
+  await page.route('**/api/v1/user/work/activity?*', (route) =>
+    route.fulfill({ json: { items: [], next_offset: null } }),
+  );
+  await page.route('**/api/v1/user/work/access?*', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: repository.id,
+            repository_id: repository.id,
+            kind: 'repository',
+            title: 'river/sourcelab',
+            repository: 'river/sourcelab',
+            occurred_at: repository.created_at,
+            href: '/river/sourcelab',
+            starred: false,
+          },
         ],
+        next_offset: null,
       },
     }),
   );
