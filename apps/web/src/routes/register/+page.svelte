@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { authState, registerUser } from '$lib/auth.svelte';
+  import { instanceInfo } from '$lib/instance-info.svelte';
 
   let username = $state('');
   let email = $state('');
@@ -47,6 +48,7 @@
       </div>
     {/if}
 
+    {#if instanceInfo.allowPublicRegistration}
     <form onsubmit={handleSubmit} novalidate>
       <div class="auth-field">
         <label for="register-username">Username</label>
@@ -102,6 +104,9 @@
         {pending ? 'Creating account…' : 'Create account'}
       </button>
     </form>
+    {:else}
+      <p class="auth-alt" role="status">Registration is disabled on this instance. Contact an administrator if you need an account.</p>
+    {/if}
 
     <p class="auth-alt">
       Already have an account?

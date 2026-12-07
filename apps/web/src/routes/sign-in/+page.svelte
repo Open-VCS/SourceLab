@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -94,8 +95,11 @@
     </form>
 
     <p class="auth-alt">
-      Don't have an account?
-      <a href={resolve('/register')}>Create one</a>
+      {#if instanceInfo.allowPublicRegistration}
+        Don't have an account? <a href={resolve('/register')}>Create one</a>
+      {:else}
+        Registration is disabled on this instance.
+      {/if}
     </p>
   </div>
 </section>

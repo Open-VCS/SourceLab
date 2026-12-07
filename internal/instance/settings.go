@@ -1,10 +1,10 @@
 // Package instance owns instance-wide configuration and one-time bootstrap
 // policy shared by the authentication and administration surfaces.
 //
-// Settings are stored as individual rows in app_metadata so they can be read
-// and written without restarting the process. The bootstrap marker lives in the
-// same table and is the portable authority that makes exactly one user the
-// initial instance administrator, even under concurrent registrations.
+// Production instance policy comes from the persistent configuration manager;
+// app_metadata setting rows are retained solely for legacy imports and callers
+// embedding the old package API. Bootstrap metadata is separate and still
+// makes exactly one user the initial administrator under concurrent requests.
 package instance
 
 import (
@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -49,10 +50,10 @@ type Settings struct {
 // new repositories default to private.
 func DefaultSettings() Settings {
 	return Settings{
-		InstanceName:                "SourceLab",
-		AllowPublicRegistration:     true,
-		RequireAuthentication:       false,
-		DefaultRepositoryVisibility: "private",
+		InstanceName:                instanceconfig.DefaultValue(ConfigInstanceName).(string),
+		AllowPublicRegistration:     instanceconfig.DefaultValue(ConfigPublicRegistration).(bool),
+		RequireAuthentication:       instanceconfig.DefaultValue(ConfigAuthenticationRequired).(bool),
+		DefaultRepositoryVisibility: instanceconfig.DefaultValue(ConfigRepositoryVisibility).(string),
 	}
 }
 

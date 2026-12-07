@@ -2,7 +2,9 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import { onMount } from 'svelte';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { instanceInfo, refreshInstanceInfo } from '$lib/instance-info.svelte';
   import BrandMark from './BrandMark.svelte';
   import Icon from './Icon.svelte';
   import UserMenu from './UserMenu.svelte';
@@ -19,6 +21,7 @@
   ] as const;
 
   initialiseAuth();
+  onMount(() => { void refreshInstanceInfo(); });
 
   const isCurrent = (href: string): boolean => {
     const path = href.startsWith('/') ? href : new URL(href, 'http://localhost').pathname;
@@ -54,7 +57,7 @@
 
 <header class="app-header">
   <div class="app-header__inner">
-    <BrandMark />
+    <BrandMark label={instanceInfo.name} />
     <nav id="primary-navigation" class:app-header__nav--open={menuOpen} class:overlay-glass={menuOpen} class="app-header__nav" aria-label="Primary navigation">
       {#each links as link}
         <a
@@ -66,7 +69,9 @@
       {#if authState.status === 'anonymous'}
         <div class="nav-auth">
           <a class="auth-link" href={resolve('/sign-in')} onclick={() => closeMenu()}>Sign in</a>
-          <a class="auth-link auth-link--primary" href={resolve('/register')} onclick={() => closeMenu()}>Register</a>
+          {#if instanceInfo.allowPublicRegistration}
+            <a class="auth-link auth-link--primary" href={resolve('/register')} onclick={() => closeMenu()}>Register</a>
+          {/if}
         </div>
       {/if}
     </nav>
@@ -121,7 +126,9 @@
         <UserMenu onopen={() => { closeMenu(); showCreateMenu = false; }} />
       {:else if authState.status === 'anonymous'}
         <a class="auth-link auth-link--desktop" href={resolve('/sign-in')}>Sign in</a>
-        <a class="auth-link auth-link--primary auth-link--desktop" href={resolve('/register')}>Register</a>
+        {#if instanceInfo.allowPublicRegistration}
+          <a class="auth-link auth-link--primary auth-link--desktop" href={resolve('/register')}>Register</a>
+        {/if}
       {/if}
       <button
         bind:this={menuButton}

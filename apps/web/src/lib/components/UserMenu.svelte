@@ -173,7 +173,7 @@
           class="user-menu__item"
           role="menuitem"
           tabindex="-1"
-          href={resolve('/@me/preferences')}
+          href={resolve('/admin/settings')}
           onclick={() => closeMenu()}
         >Server settings</a>
       {/if}
