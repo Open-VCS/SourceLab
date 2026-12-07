@@ -32,11 +32,11 @@ type sessionRecord struct {
 }
 
 func (s *server) emailExists(ctx context.Context, email string) (bool, error) {
-	return s.rowExists(ctx, "LOWER(email) = ?", normalizedEmail(email))
+	return s.rowExists(ctx, "LOWER(email) = ?", normalizedIdentity(email))
 }
 
 func (s *server) usernameExists(ctx context.Context, username string) (bool, error) {
-	return s.rowExists(ctx, "username = ?", username)
+	return s.rowExists(ctx, "LOWER(username) = ?", normalizedIdentity(username))
 }
 
 func (s *server) rowExists(ctx context.Context, predicate string, arg any) (bool, error) {
@@ -74,26 +74,31 @@ func (s *server) createUser(ctx context.Context, username, email, passwordHash s
 	return record, nil
 }
 
-func (s *server) findUserByEmail(ctx context.Context, email string) (userRecord, error) {
-	// Addresses are matched case-insensitively and without surrounding
-	// whitespace. Password managers and mobile keyboards routinely change the
-	// case of an address, and an exact match would otherwise surface as
-	// "invalid credentials" for a correct password.
-	return s.findUser(ctx, "LOWER(email) = ?", normalizedEmail(email))
+func (s *server) findUserByLogin(ctx context.Context, identifier string) (userRecord, error) {
+	// Password managers replay whichever identifier the registration form used
+	// (often the username) and mobile keyboards can change the case or add
+	// surrounding whitespace. Resolve either identifier case-insensitively so
+	// those variants do not surface as "invalid credentials" for a correct
+	// password.
+	normalized := normalizedIdentity(identifier)
+	return s.findUser(ctx,
+		"LOWER(email) = ? OR LOWER(username) = ?",
+		normalized, normalized)
 }
 
-// normalizedEmail is the comparison form used for every email lookup.
-func normalizedEmail(email string) string {
-	return strings.ToLower(strings.TrimSpace(email))
+// normalizedIdentity is the comparison form used for username and email
+// lookups.
+func normalizedIdentity(value string) string {
+	return strings.ToLower(strings.TrimSpace(value))
 }
 
 func (s *server) findUserByID(ctx context.Context, id string) (userRecord, error) {
 	return s.findUser(ctx, "id = ?", id)
 }
 
-func (s *server) findUser(ctx context.Context, predicate string, arg any) (userRecord, error) {
+func (s *server) findUser(ctx context.Context, predicate string, args ...any) (userRecord, error) {
 	var row userRow
-	err := s.orm.WithContext(ctx).Where(predicate, arg).Take(&row).Error
+	err := s.orm.WithContext(ctx).Where(predicate, args...).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return userRecord{}, errInvalidCredentials()
 	}
