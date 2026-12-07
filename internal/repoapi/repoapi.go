@@ -153,6 +153,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("POST /api/v1/projects/{project_id}/repos", server.createRepository)
 	mux.HandleFunc("GET /api/v1/repos/by-path/{owner}/{slug}", server.getRepositoryByPath)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}", server.getRepository)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/open-counts", server.repositoryNavigationCounts)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}", server.updateRepository)
 	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}", server.deleteRepository)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/permissions", server.getRepositoryPermissions)

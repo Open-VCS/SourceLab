@@ -98,6 +98,7 @@ beforeAll(() => {
   }));
   vi.doMock('$lib/api/repos', () => ({
     fetchRepositoryByOwnerAndSlug: vi.fn().mockResolvedValue(repository),
+    fetchRepositoryOpenCounts: vi.fn().mockResolvedValue({ open_issues: 0, open_pull_requests: 0 }),
   }));
   vi.doMock('$lib/api/lore', () => ({
     fetchHistory: vi.fn().mockResolvedValue(history),
@@ -330,7 +331,7 @@ describe('repository navigation gating', () => {
         openIssuesCount: 0,
       },
     });
-    expect(view.queryByRole('link', { name: /0 open issues/ })).toBeNull();
+    expect(view.getByRole('link', { name: 'Issues' }).hasAttribute('aria-describedby')).toBe(false);
 
     cleanup();
 
@@ -342,10 +343,14 @@ describe('repository navigation gating', () => {
         issuesEnabled: true,
         canAdmin: false,
         openIssuesCount: 7,
+        pullsEnabled: true,
+        openPullsCount: 2,
       },
     });
-    expect(
-      withIssues.getByRole('link', { name: /Issues.*7 open issues/ }),
-    ).toBeTruthy();
+    expect(withIssues.getByRole('link', { name: 'Issues' }).textContent?.trim()).toContain('7');
+    for (const [label, value] of [['Issues', '7 open issues'], ['Pull requests', '2 open pull requests']]) {
+      const description = withIssues.getByRole('link', { name: label }).getAttribute('aria-describedby');
+      expect(description && document.getElementById(description)?.textContent).toBe(value);
+    }
   });
 });

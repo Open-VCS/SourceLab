@@ -13,7 +13,7 @@ export function createRepositoryWorkspace() {
   let accessKey = '';
   let accessRequest: Promise<RepositoryPermissions> | undefined;
   let details = $state<Details>();
-  let openIssues = $state<{ repositoryId: string; count: number }>();
+  let countsRevision = $state(0);
 
   function identity() {
     return authState.isAuthenticated ? authState.user?.id ?? 'signed-in' : 'anonymous';
@@ -27,7 +27,6 @@ export function createRepositoryWorkspace() {
         repoRequest = undefined;
         accessRequest = undefined;
         details = undefined;
-        openIssues = undefined;
       }
       if (!repoRequest) {
         const pending = fetchRepositoryByOwnerAndSlug(owner, slug).catch((cause: unknown) => {
@@ -76,11 +75,11 @@ export function createRepositoryWorkspace() {
         description: value.description,
       };
     },
-    reportOpenIssueCount(repositoryId: string, count: number) {
-      openIssues = { repositoryId, count };
+    invalidateOpenCounts() {
+      countsRevision++;
     },
-    openIssueCount(repositoryId: string) {
-      return openIssues?.repositoryId === repositoryId ? openIssues.count : undefined;
+    get openCountsRevision() {
+      return countsRevision;
     },
     get settings() {
       return details;
