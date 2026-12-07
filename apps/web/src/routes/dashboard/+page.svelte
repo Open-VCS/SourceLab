@@ -61,7 +61,8 @@
   const attentionFilter = $derived<WorkItemFilter | 'todo'>(pick('attention', ['attention', 'review_requested', 'assigned_issues', 'assigned_pulls', 'todo'], 'attention'));
   const issueFilter = $derived<WorkItemFilter>(pick('issues', ['assigned_issues', 'all_issues'], 'assigned_issues'));
   const pullFilter = $derived<WorkItemFilter>(pick('pulls', ['assigned_pulls', 'review_requested', 'created_pulls', 'all_pulls'], view === 'home' ? 'assigned_pulls' : 'all_pulls'));
-  const activityScope = $derived<WorkActivityScope>(pick('scope', activityOptions.map(([key]) => key), 'mine'));
+  const activityScope = $derived<WorkActivityScope>(pick('scope', activityOptions.map(([key]) => key), view === 'activity' ? 'repositories' : 'mine'));
+  let activityRefresh = $state(0);
   const activityKind = $derived<WorkActivityKind>(pick('kind', activityKindsOptions.map(([key]) => key), 'all'));
   const accessFilter = $derived<WorkAccessFilter>(pick('access', accessOptions.map(([key]) => key), view === 'home' ? 'recent' : 'repositories'));
 
@@ -143,7 +144,9 @@
     pull_request_opened: 'Opened a pull request',
     pull_request_commented: 'Commented on a pull request',
     pull_request_reviewed: 'Reviewed a pull request',
+    pull_request_merged: 'Merged a pull request',
     lore_revision: 'Pushed a Lore revision',
+    lore_revision_observed: 'New native Lore revision observed',
     repository_created: 'Created a repository',
   };
 
@@ -188,7 +191,7 @@
 {/snippet}
 
 {#snippet activityPanel()}
-  <WorkPanel queryKey={`${activityScope}:${activityKind}`} id="activity-title" title={view === 'activity' ? 'Development timeline' : 'Latest updates'} timeline
+  <WorkPanel queryKey={`${activityScope}:${activityKind}:${activityRefresh}`} id="activity-title" title={view === 'activity' ? 'Development timeline' : 'Latest updates'} timeline
     fetchPage={(offset) => fetchWorkActivity(activityScope, offset, activityKind)}
     empty={activityKind === 'all' ? activityEmpty : 'No events match these filters.'}>
     {#snippet filters()}
@@ -197,6 +200,7 @@
           filters={activityOptions.map(([key,label]) => ({key,label,href:filterHref('scope',key)}))} />
         <WorkFilters label="Event type" active={activityKind}
           filters={activityKindsOptions.map(([key,label]) => ({key,label,href:filterHref('kind',key)}))} />
+        <button type="button" class="refresh-activity" onclick={() => activityRefresh++}>Refresh activity</button>
       {:else}
       <label class="scope">
         <span class="visually-hidden">Activity scope</span>
@@ -355,6 +359,7 @@
   .destination > a { padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-selected); font: 600 var(--type-meta) var(--font-ui); }
   a:hover { text-decoration: underline; text-underline-offset: 3px; }
   select { max-width: 100%; min-height: 32px; padding: 0 var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-caption) var(--font-ui); }
+  .refresh-activity { min-height: 32px; padding-inline: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; }
   .star, .row-action { display: grid; place-items: center; min-width: 30px; min-height: 30px; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--color-ink-2); cursor: pointer; }
   .star:hover, .row-action:hover { border-color: var(--color-line-2); background: var(--color-surface-3); }
   .starred { color: var(--color-status-attention); background: var(--color-surface-selected); border-color: var(--color-line-1); }

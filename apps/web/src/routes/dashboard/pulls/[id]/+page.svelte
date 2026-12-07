@@ -2,15 +2,16 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { fetchCompare, type CompareResponse } from '$lib/api/lore';
+  import { type CompareResponse, fetchCompare } from '$lib/api/lore';
   import { fetchWorkPull, recordWorkVisit, setPullState, type WorkPullDetail } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
-  import PullPeople from '$lib/dashboard/PullPeople.svelte';
-  import TodoAction from '$lib/dashboard/TodoAction.svelte';
   import DiffView from '$lib/components/DiffView.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
-  import PullDiscussion from '$lib/dashboard/PullDiscussion.svelte';
   import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
+  import PullDiscussion from '$lib/dashboard/PullDiscussion.svelte';
+  import PullMerge from '$lib/dashboard/PullMerge.svelte';
+  import PullPeople from '$lib/dashboard/PullPeople.svelte';
+  import TodoAction from '$lib/dashboard/TodoAction.svelte';
 
   initialiseAuth();
   let detail = $state<WorkPullDetail>();
@@ -23,15 +24,24 @@
   let changesError = $state('');
   let stateError = $state('');
   let stateBusy = $state(false);
+  let mergeBusy = $state(false);
+
+  async function refreshDetail(): Promise<void> {
+    const id = detail?.id;
+    const request = generation;
+    if (!id) return;
+    const updated = await fetchWorkPull(id);
+    if (request === generation) detail = updated;
+  }
 
   async function changeState(pull: WorkPullDetail) {
+    if (stateBusy || mergeBusy) return;
     const request = generation;
     stateError = '';
     stateBusy = true;
     try {
       await setPullState(pull.id, pull.state === 'open' ? 'closed' : 'open');
-      const updated = await fetchWorkPull(pull.id);
-      if (request === generation) detail = updated;
+      if (request === generation) await refreshDetail();
     } catch (cause: unknown) {
       if (request === generation) stateError = cause instanceof Error ? cause.message : 'Unable to change pull request state.';
     } finally {
@@ -84,6 +94,7 @@
       changesError = '';
       stateError = '';
       stateBusy = false;
+      mergeBusy = false;
       error = '';
       void load(page.params.id);
     }
@@ -105,7 +116,7 @@
       <a href={detail.repository_href}>{detail.repository}</a>
       <time datetime={detail.occurred_at}>{new Date(detail.occurred_at).toLocaleDateString()}</time>
       {#if detail.can_change_state && (detail.state === 'open' || detail.state === 'closed')}
-        <button type="button" disabled={stateBusy} onclick={() => { if (detail) void changeState(detail); }}>
+        <button type="button" disabled={stateBusy || mergeBusy} onclick={() => { if (detail) void changeState(detail); }}>
           {detail.state === 'open' ? 'Close pull request' : 'Reopen pull request'}
         </button>
       {/if}
@@ -137,13 +148,9 @@
       </div>
       {#key detail.id}
         <TodoAction kind="pull" id={detail.id} />
-        <PullPeople pull={detail} changed={async () => {
-          const id = detail?.id;
-          if (!id) return;
-          const updated = await fetchWorkPull(id);
-          if (page.params.id === id) detail = updated;
-        }} />
-        {#key detail.state}<PullDiscussion pullId={detail.id} />{/key}
+        <PullMerge pull={detail} refresh={refreshDetail} busyChanged={(busy) => mergeBusy = busy} externalBusy={stateBusy} />
+        <PullPeople pull={detail} changed={refreshDetail} />
+        <PullDiscussion pullId={detail.id} pullState={detail.state} />
       {/key}
     </div>
   {/if}
