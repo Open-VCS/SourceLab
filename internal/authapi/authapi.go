@@ -270,7 +270,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	user, err := s.findUserByEmail(ctx, req.Email)
+	user, err := s.findUserByLogin(ctx, req.Email)
 	if err != nil {
 		WriteError(w, err)
 		return
