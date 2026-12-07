@@ -254,6 +254,7 @@ async function toggleStar(): Promise<void> {
                             <strong>{branch.name}</strong><small>{branch.category || branch.revision.slice(0, 8)}</small>
                           </a>
                         {/each}
+                        <a class="all-branches" href={`${repositoryHref}/branches`}>View all branches</a>
                       </div>
                     </details>
                   {:else}
@@ -294,7 +295,7 @@ async function toggleStar(): Promise<void> {
                 <a href={commitsHref}><Icon name="commit" /><span><strong>{formatCount.format(historyTotal)}</strong> {historyTotal === 1 ? 'Commit' : 'Commits'}</span></a>
               {/if}
               {#if branches.length > 0}
-                <span><Icon name="branch" /><span><strong>{formatCount.format(branches.length)}</strong> {branches.length === 1 ? 'Branch' : 'Branches'}</span></span>
+                <a href={`${repositoryHref}/branches`}><Icon name="branch" /><span><strong>{formatCount.format(branches.length)}</strong> {branches.length === 1 ? 'Branch' : 'Branches'}</span></a>
               {/if}
               {#if readme && !fileSelected}
                 <a href="#readme-heading"><Icon name="file-text" /><span>README</span></a>
@@ -332,7 +333,7 @@ async function toggleStar(): Promise<void> {
   .project-info h2, .project-info h3 { margin: 0 0 var(--space-1); color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); }
   .project-info p { margin: 0; overflow-wrap: anywhere; }
   .project-links { display: grid; gap: var(--space-3); }
-  .project-links > a, .project-links > span { display: flex; align-items: center; gap: var(--space-2); text-decoration: none; }
+  .project-links > a { display: flex; align-items: center; gap: var(--space-2); text-decoration: none; }
   .project-links a:hover { text-decoration: underline; }
   .project-links strong { color: var(--color-ink-1); }
   .star-area { display: grid; gap: var(--space-1); }
@@ -348,6 +349,7 @@ async function toggleStar(): Promise<void> {
   .branch-menu { position: absolute; z-index: 10; inset-block-start: calc(100% + var(--space-1)); inset-inline-start: 0; width: min(260px, 75vw); max-height: 16rem; overflow: auto; padding: var(--space-1); border: 1px solid var(--repo-border); border-radius: var(--radius-control); }
   .branch-menu a { display: flex; justify-content: space-between; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-control); font: var(--type-meta) var(--font-ui); text-decoration: none; overflow-wrap: anywhere; }
   .branch-menu a:hover, .branch-menu a[aria-current] { background: var(--color-surface-selected); }
+  .branch-menu .all-branches { border-top: 1px solid var(--repo-border); color: var(--color-signal-1); }
   .branch-menu small { color: var(--color-ink-3); }
   .readme, .repo-availability { margin-top: var(--space-4); border: 1px solid var(--repo-border); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .repo-availability { padding: var(--space-4); }

@@ -8,6 +8,7 @@ export const repositorySections = [
   'code',
   'issues',
   'pulls',
+  'branches',
   'commits',
   'compare',
   'settings',
@@ -21,6 +22,8 @@ const sectionFromSegment = (segment: string | undefined): RepositorySection => {
       return 'issues';
     case 'pulls':
       return 'pulls';
+    case 'branches':
+      return 'branches';
     case 'commits':
       return 'commits';
     case 'compare':
