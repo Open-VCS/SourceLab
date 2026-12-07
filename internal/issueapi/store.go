@@ -218,7 +218,7 @@ func (s *sqlStore) resolveRepositoryGrant(ctx context.Context, repositoryID, use
 	err := s.orm.WithContext(ctx).
 		Table("repositories").
 		Select("owner_id, visibility, project_id, archived").
-		Where("id = ?", repositoryID).
+		Where("id = ? AND provisioning_state = ?", repositoryID, "active").
 		Take(&repo).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return repositoryGrant{}, fmt.Errorf("%w: repository %s", errNotFound, repositoryID)
@@ -392,7 +392,7 @@ func (s *sqlStore) listUserIssues(ctx context.Context, userID string) ([]issueDT
 		Joins("JOIN repositories ON repositories.id = issues.repository_id").
 		Joins("JOIN projects ON projects.id = repositories.project_id").
 		Joins("JOIN memberships ON memberships.organisation_id = projects.organisation_id").
-		Where("memberships.user_id = ?", userID).
+		Where("memberships.user_id = ? AND repositories.provisioning_state = ?", userID, "active").
 		Order("issues.created_at DESC").
 		Find(&rows).Error
 	if err != nil {
@@ -431,7 +431,7 @@ func (s *sqlStore) listUserPullRequests(ctx context.Context, userID string) ([]p
 		Joins("JOIN repositories ON repositories.id = pull_requests.repository_id").
 		Joins("JOIN projects ON projects.id = repositories.project_id").
 		Joins("JOIN memberships ON memberships.organisation_id = projects.organisation_id").
-		Where("memberships.user_id = ?", userID).
+		Where("memberships.user_id = ? AND repositories.provisioning_state = ?", userID, "active").
 		Order("pull_requests.updated_at DESC").
 		Find(&rows).Error
 	if err != nil {

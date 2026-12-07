@@ -87,7 +87,7 @@ func (s *Server) loadAdminRepository(w http.ResponseWriter, r *http.Request) (*r
 		fail(w, r, api.status, api.message)
 		return nil, "", false
 	}
-	if repo == nil {
+	if repo == nil || !repo.isUserVisible() {
 		fail(w, r, http.StatusNotFound, "repository not found")
 		return nil, "", false
 	}

@@ -22,6 +22,7 @@ var applicationTables = []string{
 	"memberships",
 	"projects",
 	"repositories",
+	"repository_creations",
 	"issues",
 	"issue_comments",
 	"labels",

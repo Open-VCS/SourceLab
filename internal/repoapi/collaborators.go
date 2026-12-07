@@ -65,7 +65,7 @@ func (s *Server) listCollaborators(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
-	if repo == nil {
+	if repo == nil || !repo.isUserVisible() {
 		fail(w, r, http.StatusNotFound, "repository not found")
 		return
 	}
@@ -120,7 +120,7 @@ func (s *Server) addCollaborator(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
-	if repo == nil {
+	if repo == nil || !repo.isUserVisible() {
 		fail(w, r, http.StatusNotFound, "repository not found")
 		return
 	}
@@ -198,7 +198,7 @@ func (s *Server) updateCollaborator(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
-	if repo == nil {
+	if repo == nil || !repo.isUserVisible() {
 		fail(w, r, http.StatusNotFound, "repository not found")
 		return
 	}
@@ -267,7 +267,7 @@ func (s *Server) removeCollaborator(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
-	if repo == nil {
+	if repo == nil || !repo.isUserVisible() {
 		fail(w, r, http.StatusNotFound, "repository not found")
 		return
 	}
