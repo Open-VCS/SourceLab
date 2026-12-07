@@ -56,7 +56,7 @@
 
 <svelte:window onkeydown={handleKeydown} onclick={closeCreateOutside} />
 
-<header class="app-header">
+<header class="app-header" class:workspace={authState.isAuthenticated}>
   <div class="app-header__inner">
     <BrandMark label={instanceInfo.name} />
     <nav id="primary-navigation" class:app-header__nav--open={menuOpen} class:overlay-glass={menuOpen} class="app-header__nav" aria-label="Primary navigation">
@@ -177,6 +177,8 @@
     min-height: 72px;
     margin: 0 auto;
   }
+
+  .workspace .app-header__inner { width: calc(100% - var(--space-6) * 2); }
 
   .app-header__nav {
     display: flex;
@@ -332,7 +334,7 @@
   }
 
   @media (max-width: 640px) {
-    .app-header__inner { width: calc(100% - var(--space-3) * 2); gap: var(--space-2); }
+    .app-header__inner, .workspace .app-header__inner { width: calc(100% - var(--space-3) * 2); gap: var(--space-2); }
     .app-header__actions { gap: var(--space-1); }
     .header-search { gap: 0; padding: 0 var(--space-1); }
     .header-search input { width: clamp(0px, calc(100vw - 296px), 120px); }

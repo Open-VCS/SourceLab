@@ -26,6 +26,8 @@ export type WorkPersonRole = 'assignee' | 'reviewer';
 const pullDetail = workItem.extend({
   can_manage_people: z.boolean(),
   can_change_state: z.boolean().optional(),
+  can_merge: z.boolean().optional(),
+  merged_revision: z.string().min(1).optional(),
   assignees: z.array(workPerson),
   reviewers: z.array(workPerson),
   description: z.string(),
@@ -99,6 +101,42 @@ export async function fetchWorkPull(id: string): Promise<WorkPullDetail> {
     await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}`, {
       cache: 'no-store',
       errorLabel: 'Pull request API',
+    }),
+  );
+}
+
+const pullMergeStatus = z.object({
+  state: z.enum(['ready', 'blocked', 'merged', 'pending']),
+  reason: z.string().optional(),
+  revision: z.string().min(1).optional(),
+});
+export type WorkPullMergeStatus = z.infer<typeof pullMergeStatus>;
+
+const pullMergePath = (repositoryId: string, pullId: string): string =>
+  `/api/v1/repos/${encodeURIComponent(repositoryId)}/pulls/${encodeURIComponent(pullId)}/merge`;
+
+export async function checkPullMerge(
+  repositoryId: string,
+  pullId: string,
+): Promise<WorkPullMergeStatus> {
+  return pullMergeStatus.parse(
+    await requestJson(pullMergePath(repositoryId, pullId), {
+      cache: 'no-store',
+      errorLabel: 'Pull merge check',
+    }),
+  );
+}
+
+export async function mergeWorkPull(
+  repositoryId: string,
+  pullId: string,
+): Promise<WorkPullMergeStatus> {
+  return pullMergeStatus.parse(
+    await requestJson(pullMergePath(repositoryId, pullId), {
+      method: 'POST',
+      headers: mutationHeaders(),
+      cache: 'no-store',
+      errorLabel: 'Pull merge',
     }),
   );
 }
