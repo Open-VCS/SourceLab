@@ -51,6 +51,33 @@ describe('register page', () => {
     expect(view.getByRole('button', { name: 'Create account' })).toBeTruthy();
   });
 
+  it('marks the form for password managers and disables mobile text mangling', async () => {
+    const view = await loadPage();
+    const username = view.getByLabelText('Username');
+    const email = view.getByLabelText('Email');
+    const password = view.getByLabelText('Password');
+
+    // A generated password must be stored exactly as saved in the password
+    // manager. Mobile keyboards and password-manager autofill can otherwise
+    // change its case or spelling before it is submitted.
+    expect(password.getAttribute('autocomplete')).toBe('new-password');
+    expect(password.getAttribute('autocapitalize')).toBe('none');
+    expect(password.getAttribute('autocorrect')).toBe('off');
+    expect(password.getAttribute('spellcheck')).toBe('false');
+
+    // Identifiers are matched case-insensitively by the backend, but keeping
+    // the keyboard from changing them avoids surprising account values.
+    expect(username.getAttribute('autocomplete')).toBe('username');
+    expect(username.getAttribute('autocapitalize')).toBe('none');
+    expect(username.getAttribute('autocorrect')).toBe('off');
+    expect(username.getAttribute('spellcheck')).toBe('false');
+    expect(email.getAttribute('autocomplete')).toBe('email');
+    expect(email.getAttribute('autocapitalize')).toBe('none');
+    expect(email.getAttribute('autocorrect')).toBe('off');
+    expect(email.getAttribute('spellcheck')).toBe('false');
+    expect(email.getAttribute('inputmode')).toBe('email');
+  });
+
   it('registers the user and navigates to the dashboard on success', async () => {
     registerUser.mockResolvedValue(true);
     const view = await loadPage();
@@ -81,6 +108,36 @@ describe('register page', () => {
     );
     await waitFor(() =>
       expect(goto).toHaveBeenCalledWith('/', { replaceState: true }),
+    );
+  });
+
+  it('submits credentials that were filled without input events', async () => {
+    // Password managers can set the DOM value directly without dispatching the
+    // input events that `bind:value` listens for. The form must still submit
+    // the password the user can see, exactly as generated.
+    registerUser.mockResolvedValue(false);
+    const view = await loadPage();
+    const username = view.getByLabelText('Username') as HTMLInputElement;
+    const email = view.getByLabelText('Email') as HTMLInputElement;
+    const password = view.getByLabelText('Password') as HTMLInputElement;
+    const form = view
+      .getByRole('button', { name: 'Create account' })
+      .closest('form');
+
+    if (!(form instanceof HTMLFormElement))
+      throw new Error('Registration form was not rendered');
+
+    username.value = 'alice';
+    email.value = 'alice@example.com';
+    password.value = '  MiXeD-CaSe!$%^ 42  ';
+    await fireEvent.submit(form);
+
+    await waitFor(() =>
+      expect(registerUser).toHaveBeenCalledWith(
+        'alice',
+        'alice@example.com',
+        '  MiXeD-CaSe!$%^ 42  ',
+      ),
     );
   });
 
