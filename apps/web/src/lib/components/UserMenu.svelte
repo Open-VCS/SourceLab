@@ -255,17 +255,19 @@
     z-index: var(--z-popover);
     min-width: 240px;
     padding: var(--space-2);
-    border: 1px solid rgba(240, 243, 245, 0.32);
+    border: 1px solid rgba(255, 255, 255, 0.34);
     border-radius: var(--radius-panel);
     background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 40%, rgba(255, 255, 255, 0) 100%),
-      rgba(36, 46, 56, 0.58);
-    -webkit-backdrop-filter: blur(24px) saturate(172%);
-    backdrop-filter: blur(24px) saturate(172%);
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E"),
+      linear-gradient(155deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.09) 45%, rgba(255, 255, 255, 0.03) 100%),
+      rgba(36, 46, 56, 0.42);
+    -webkit-backdrop-filter: blur(30px) saturate(190%);
+    backdrop-filter: blur(30px) saturate(190%);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.18),
-      inset 0 0 32px rgba(255, 255, 255, 0.05),
-      0 12px 32px rgba(0, 0, 0, 0.24);
+      inset 0 1px 0 rgba(255, 255, 255, 0.45),
+      inset 0 0 28px rgba(255, 255, 255, 0.07),
+      0 18px 44px rgba(0, 0, 0, 0.36),
+      0 2px 10px rgba(0, 0, 0, 0.2);
   }
 
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
