@@ -66,7 +66,7 @@ func (h handler) changePullState(w http.ResponseWriter, r *http.Request) {
 			AND EXISTS (
 				SELECT 1 FROM repositories r JOIN users u ON u.id = ? AND u.suspended = FALSE
 				WHERE r.id = pull_requests.repository_id AND r.pulls_enabled = TRUE
-					AND r.provisioning_state NOT IN ('failed', 'deleting')
+					AND r.provisioning_state = 'active'
 					AND (`+discussionWriteGrant+` OR (u.id = ? AND `+discussionParticipant+`))
 			)
 	`, input.State, time.Now().UTC().Format(time.RFC3339Nano), pullID, current, authorID, previousUpdate, userID, authorID)

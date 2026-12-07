@@ -324,7 +324,7 @@ func TestRepositorySettingsReportsNativeRevisionStatistics(t *testing.T) {
 	}
 }
 
-func TestFailedProvisioningRowsAreHiddenAndReclaimed(t *testing.T) {
+func TestFailedProvisioningRowsAreHiddenAndRecoveredInPlace(t *testing.T) {
 	db := newTestDB(t)
 	seed := seedBase(t, db)
 	repoID, _ := insertRepositoryWithSlug(t, db, seed, "broken-repo", "public")
@@ -353,19 +353,19 @@ func TestFailedProvisioningRowsAreHiddenAndReclaimed(t *testing.T) {
 	if len(projectRepos) != 0 {
 		t.Fatalf("failed repo leaked into project repos: %+v", projectRepos)
 	}
-	// Admin settings stay available for recovery and cleanup.
-	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+"/settings", seed.OwnerID, nil); rec.Code != http.StatusOK {
+	// Administration pages must not present a historical failed repository.
+	if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+"/settings", seed.OwnerID, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("failed repo settings = %d", rec.Code)
 	}
 
-	// Re-creating the slug reaps the old failed row and creates a fresh one.
+	// Re-creating the slug verifies the repository and restores the original row.
 	rec := request(t, mux, http.MethodPost, "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID,
 		map[string]string{"slug": "broken-repo", "visibility": "public"})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("re-create = %d, body = %s", rec.Code, rec.Body)
 	}
-	if created := decode[repositoryResponse](t, rec); created.ProvisioningState != "active" {
-		t.Fatalf("re-created state = %q", created.ProvisioningState)
+	if created := decode[repositoryResponse](t, rec); created.ProvisioningState != "active" || created.ID != repoID {
+		t.Fatalf("re-created state = %q, id %s", created.ProvisioningState, created.ID)
 	}
 }
 

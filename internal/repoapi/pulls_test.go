@@ -138,7 +138,7 @@ func TestPullEndpointPermissions(t *testing.T) {
 		{"write collaborator", "private", "outsider", "write", "", 200},
 		{"pulls disabled", "private", "owner", "", "pulls_enabled = 0", 403},
 		{"archived", "private", "owner", "", "archived = 1", 403},
-		{"still provisioning", "private", "owner", "", "provisioning_state = 'pending'", 403},
+		{"still provisioning", "private", "owner", "", "provisioning_state = 'pending'", 404},
 		{"invalid repository ID", "private", "owner", "", "", 422},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

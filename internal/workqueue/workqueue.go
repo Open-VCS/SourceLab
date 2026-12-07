@@ -23,7 +23,7 @@ const repositoryJoins = `
 `
 
 const repositoryVisibility = `
-	WHERE r.provisioning_state NOT IN ('failed', 'deleting')
+	WHERE r.provisioning_state = 'active'
 		AND (
 			r.visibility = 'public' OR r.owner_id = ?
 			OR EXISTS (

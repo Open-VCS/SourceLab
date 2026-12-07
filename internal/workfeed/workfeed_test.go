@@ -163,7 +163,7 @@ func TestWorkFeedUsesStoredEventsAndAuthenticatedRepositoryACL(t *testing.T) {
 	}
 
 	all := readPage(t, mux, "alice", "?scope=all")
-	if len(all.Items) != 13 {
+	if len(all.Items) != 11 {
 		t.Fatalf("all activity count: %d (%+v)", len(all.Items), all.Items)
 	}
 	if all.NextOffset != nil {
@@ -185,7 +185,7 @@ func TestWorkFeedUsesStoredEventsAndAuthenticatedRepositoryACL(t *testing.T) {
 			t.Errorf("duplicate feed event %s", row.ID)
 		}
 		keys[row.ID] = true
-		for _, name := range []string{"inaccessible", "unrecognized-role", "broken", "being-deleted"} {
+		for _, name := range []string{"inaccessible", "unrecognized-role", "broken", "being-deleted", "pending"} {
 			if strings.Contains(row.Repository, name) {
 				t.Errorf("disallowed repository in feed: %+v", row)
 			}
@@ -194,7 +194,7 @@ func TestWorkFeedUsesStoredEventsAndAuthenticatedRepositoryACL(t *testing.T) {
 			t.Errorf("attributed a creation event to current owner: %+v", row)
 		}
 	}
-	for _, id := range []string{"owned", "pending", "joined", "collaboration", "unlinked-public"} {
+	for _, id := range []string{"owned", "joined", "collaboration", "unlinked-public"} {
 		if !keys["issue_opened:"+id+"-issue"] || !keys["repository_created:"+id] {
 			t.Errorf("missing readable repository %s", id)
 		}
@@ -211,7 +211,7 @@ func TestWorkFeedUsesStoredEventsAndAuthenticatedRepositoryACL(t *testing.T) {
 		t.Fatalf("mine IDs: %v", ids)
 	}
 	linked := readPage(t, mux, "alice", "?scope=repositories")
-	if len(linked.Items) != 11 {
+	if len(linked.Items) != 9 {
 		t.Fatalf("linked count: %d (%+v)", len(linked.Items), linked.Items)
 	}
 	for _, row := range linked.Items {
