@@ -249,6 +249,32 @@ describe('fetchCurrentUser', () => {
     expect(result.email).toBe(validUserPayload.email);
   });
 
+  it('parses the instance administrator flag', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          okResponse({
+            user: { ...validUserPayload, is_admin: true },
+          }),
+        ),
+      ),
+    );
+
+    const result = await fetchCurrentUser();
+    expect(result.is_admin).toBe(true);
+  });
+
+  it('tolerates a missing administrator flag from older deployments', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(okResponse(validAuthResponsePayload))),
+    );
+
+    const result = await fetchCurrentUser();
+    expect(result.is_admin).toBeUndefined();
+  });
+
   it('throws when server returns an error shape (non-ok with allowNonOk)', async () => {
     vi.stubGlobal(
       'fetch',
