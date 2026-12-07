@@ -1,5 +1,4 @@
 <script lang="ts">
-// biome-ignore-all lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 
@@ -10,9 +9,7 @@ import {
   type RepositoryPermissions,
 } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import Icon from '$lib/components/Icon.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import RepositoryNav from '$lib/components/RepositoryNav.svelte';
 import { repositorySectionFromPath } from '$lib/repositories/navigation';
 

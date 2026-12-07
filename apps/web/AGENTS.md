@@ -61,3 +61,5 @@ mutations.
 - `vitest.api.config.ts` runs the Go API contract layer; Playwright covers
   the preview and API smoke path. `scripts/run-api-e2e.mjs` orchestrates
   those layers.
+- To see the frontend UI, start the dev server (`npm run dev`) and open it in
+  Playwright at `http://127.0.0.1:4173`.

@@ -1,9 +1,7 @@
 <script lang="ts">
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import { resolve } from '$app/paths';
   import { tick } from 'svelte';
   import { authState, signOut } from '$lib/auth.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from './Icon.svelte';
 
   let { onopen }: { onopen?: () => void } = $props();
@@ -14,9 +12,7 @@
   let menu = $state<HTMLDivElement>();
 
   const username = $derived(authState.user?.username ?? '');
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const email = $derived(authState.user?.email ?? '');
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const initial = $derived(username.slice(0, 1).toUpperCase() || '?');
 
   const menuItems = (): HTMLElement[] =>
@@ -45,13 +41,11 @@
     if (returnFocus) trigger?.focus();
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const toggle = async (): Promise<void> => {
     if (open) closeMenu();
     else await openMenu();
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handleWindowClick = (event: MouseEvent): void => {
     if (!open) return;
     const target = event.target;
@@ -59,7 +53,6 @@
     closeMenu();
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handleWindowKeydown = (event: KeyboardEvent): void => {
     if (!open) return;
     if (event.key === 'Escape') {
@@ -68,7 +61,6 @@
     }
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handleTriggerKeydown = (event: KeyboardEvent): void => {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -79,7 +71,6 @@
     }
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handleMenuKeydown = (event: KeyboardEvent): void => {
     const items = menuItems();
     const current = document.activeElement;
@@ -109,7 +100,6 @@
     }
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const handleSignOut = async (): Promise<void> => {
     closeMenu();
     await signOut();
@@ -182,7 +172,7 @@
         >Server settings</a>
       {/if}
 
-      <div class="user-menu__divider" role="separator"></div>
+      <hr class="user-menu__divider" />
 
       <button
         class="user-menu__item user-menu__item--danger"
@@ -325,6 +315,7 @@
   .user-menu__divider {
     height: 1px;
     margin: var(--space-1) var(--space-2);
+    border: 0;
     background: var(--color-line-1);
   }
 

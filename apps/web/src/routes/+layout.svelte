@@ -1,12 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import '../app.css';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import AppFooter from '$lib/components/AppFooter.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import AppHeader from '$lib/components/AppHeader.svelte';
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let { children }: { children: Snippet } = $props();
 </script>
 

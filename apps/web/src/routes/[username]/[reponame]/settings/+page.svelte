@@ -1,5 +1,4 @@
 <script lang="ts">
-  // biome-ignore-all lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
 
@@ -34,9 +33,7 @@
     type UserSummary,
   } from '$lib/api/settings';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
   import Icon from '$lib/components/Icon.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
   import RepositoryNav from '$lib/components/RepositoryNav.svelte';
   import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
@@ -1012,10 +1009,6 @@
   .settings-section--danger { border-color: var(--color-status-error); }
   .settings-form { display: grid; gap: var(--space-5); }
   .settings-form--inline { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4); }
-  .settings-form--inline .field { flex: 0 0 auto; }
-  .settings-form--inline .field--grow { flex: 1 1 180px; }
-  .settings-form--inline .field--color input { width: 56px; padding: 2px; }
-  .settings-form--inline .button { flex: 0 0 auto; }
   .edit-panel { padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
   .row-actions { display: flex; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap; }
   .color-swatch { display: inline-block; width: 18px; height: 18px; border: 1px solid var(--color-line-2); border-radius: 4px; }
@@ -1071,6 +1064,10 @@
   .modal h2 { margin: 0; color: var(--color-ink-1); font: 600 var(--type-heading) var(--font-ui); }
   .modal p { margin: 0; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .settings-form--inline .field { flex: 0 0 auto; }
+  .settings-form--inline .field--grow { flex: 1 1 180px; }
+  .settings-form--inline .field--color input { width: 56px; padding: 2px; }
+  .settings-form--inline .button { flex: 0 0 auto; }
   @media (max-width: 900px) { .settings-layout { grid-template-columns: 1fr; } .settings-sidebar { position: static; display: flex; flex-wrap: wrap; } .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 640px) { .settings-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } .settings-section { padding: var(--space-4); } .meta-grid, .stat-grid { grid-template-columns: 1fr; } .danger-row, .search-row { align-items: stretch; flex-direction: column; } .modal-actions { display: grid; grid-template-columns: 1fr; } }
 </style>

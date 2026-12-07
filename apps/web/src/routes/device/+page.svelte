@@ -20,15 +20,12 @@
   );
 
   let authorization = $state<DeviceAuthorization | null>(null);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let loading = $state(true);
   let submitting = $state<Decision | null>(null);
   let decision = $state<Decision | null>(null);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let error = $state<string | null>(null);
   let loadedCode = '';
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const settledStatus = $derived(
     decision ?? (authorization && authorization.status !== 'pending' ? authorization.status : null),
   );
@@ -46,7 +43,6 @@
     }
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const decide = async (choice: Decision): Promise<void> => {
     if (authorization?.status !== 'pending' || submitting || decision) return;
     submitting = choice;
@@ -63,13 +59,11 @@
     }
   };
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const describeScope = (scope: DeviceScope): string =>
     scope === 'lore:write'
       ? 'Read and write repository content'
       : 'Read repositories and their metadata';
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const settledMessage = (status: string): string => {
     switch (status) {
       case 'approved':
@@ -153,8 +147,8 @@
       </p>
 
       <div class="device-code-block">
-        <span class="device-label" id="device-code-label">Verification code</span>
-        <code class="device-code" aria-labelledby="device-code-label">{authorization.user_code}</code>
+        <span class="device-label">Verification code</span>
+        <code class="device-code">{authorization.user_code}</code>
       </div>
 
       <section class="device-scopes" aria-labelledby="device-scopes-title">
