@@ -210,7 +210,7 @@
 {#if !repo && loading}<p class="standalone" role="status">Loading repository…</p>
 {:else if !repo}<p class="standalone" role="alert">{loadError || 'Repository unavailable.'} <a href={repoHref}>Back to repository</a></p>
 {:else}
-  <div class="shell">
+  <div class="branches-shell">
     <aside>
       <RepositoryNav owner={repo.owner} repo={repo.slug} active="branches" issuesEnabled={repo.issues_enabled} pullsEnabled={repo.pulls_enabled} canAdmin={permissions?.can_admin === true} variant="sidebar" />
     </aside>
@@ -273,7 +273,7 @@
 {/if}
 
 <style>
-  .shell { display: grid; grid-template-columns: clamp(160px, 10vw, 218px) minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3); min-height: 82vh; }
+  .branches-shell { display: grid; grid-template-columns: clamp(160px, 10vw, 218px) minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3); min-height: 82vh; }
   aside { align-self: start; position: sticky; top: var(--space-4); padding: var(--space-2) 0; min-width: 0; }
   .workspace { min-width: 0; padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .breadcrumbs { display: flex; flex-wrap: wrap; gap: var(--space-2); overflow-wrap: anywhere; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
@@ -319,6 +319,6 @@
   .create header, .create p { margin: 0; }
   .dialog-actions { justify-content: flex-end; }
   .error { color: var(--color-status-error); }
-  @media (max-width: 840px) { .shell { display: block; } aside { position: static; padding: 0 0 var(--space-2); } }
+  @media (max-width: 840px) { .branches-shell { display: block; } aside { position: static; padding: 0 0 var(--space-2); } }
   @media (max-width: 640px) { li { align-items: flex-start; flex-direction: column; } .row-actions { justify-content: flex-start; } .button { min-height: 36px; } }
 </style>
