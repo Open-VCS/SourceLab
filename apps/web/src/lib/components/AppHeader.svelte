@@ -11,6 +11,7 @@
   let showCreateMenu = $state(false);
   let searchTerm = $state('');
   let menuButton: HTMLButtonElement;
+  let createDropdown = $state<HTMLDivElement>();
 
   const links = [
     { label: 'Home', href: resolve('/') },
@@ -36,6 +37,10 @@
     goto(term === '' ? '/search' : `/search?q=${encodeURIComponent(term)}`);
   };
 
+  const closeCreateOutside = (event: MouseEvent): void => {
+    if (showCreateMenu && event.target instanceof Node && !createDropdown?.contains(event.target)) showCreateMenu = false;
+  };
+
   const handleKeydown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape' && menuOpen) {
       event.preventDefault();
@@ -45,12 +50,12 @@
   };
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} onclick={closeCreateOutside} />
 
 <header class="app-header">
   <div class="app-header__inner">
     <BrandMark />
-    <nav id="primary-navigation" class:app-header__nav--open={menuOpen} class="app-header__nav" aria-label="Primary navigation">
+    <nav id="primary-navigation" class:app-header__nav--open={menuOpen} class:overlay-glass={menuOpen} class="app-header__nav" aria-label="Primary navigation">
       {#each links as link}
         <a
           href={link.href}
@@ -83,19 +88,23 @@
         </button>
       </form>
       {#if authState.isAuthenticated}
-        <div class="create-dropdown">
+        <div class="create-dropdown" bind:this={createDropdown}>
           <button
             class="create-button"
             type="button"
             aria-expanded={showCreateMenu}
             aria-haspopup="menu"
-            onclick={() => (showCreateMenu = !showCreateMenu)}
+            aria-label="Create"
+            onclick={() => {
+              closeMenu();
+              showCreateMenu = !showCreateMenu;
+            }}
           >
             <Icon name="plus" />
             <span>Create</span>
           </button>
           {#if showCreateMenu}
-            <div class="create-menu" role="menu">
+            <div class="create-menu overlay-glass" role="menu" aria-label="Create">
               <button
                 type="button"
                 role="menuitem"
@@ -109,7 +118,7 @@
         </div>
       {/if}
       {#if authState.isAuthenticated}
-        <UserMenu onopen={() => (menuOpen = false)} />
+        <UserMenu onopen={() => { closeMenu(); showCreateMenu = false; }} />
       {:else if authState.status === 'anonymous'}
         <a class="auth-link auth-link--desktop" href={resolve('/sign-in')}>Sign in</a>
         <a class="auth-link auth-link--primary auth-link--desktop" href={resolve('/register')}>Register</a>
@@ -121,7 +130,7 @@
         aria-expanded={menuOpen}
         aria-controls="primary-navigation"
         aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-        onclick={() => (menuOpen = !menuOpen)}
+        onclick={() => { showCreateMenu = false; menuOpen = !menuOpen; }}
       >
         {#if menuOpen}
           <Icon name="close" />
@@ -135,6 +144,8 @@
 
 <style>
   .app-header {
+    position: relative;
+    z-index: var(--z-header);
     border-bottom: 1px solid var(--color-line-1);
   }
 
@@ -186,9 +197,11 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
+    min-width: 0;
   }
 
   .header-search {
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: var(--space-1);
@@ -203,6 +216,7 @@
 
   .header-search input {
     width: 150px;
+    min-width: 0;
     min-height: 36px;
     border: 0;
     color: var(--color-ink-1);
@@ -218,6 +232,7 @@
     justify-content: center;
     width: 32px;
     height: 32px;
+    flex: none;
     border: 0;
     border-radius: var(--radius-control);
     color: var(--color-ink-2);
@@ -233,7 +248,7 @@
   .create-dropdown { position: relative; }
   .create-button { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); cursor: pointer; }
   .create-button:hover { border-color: var(--color-signal-1); }
-  .create-menu { position: absolute; top: calc(100% + var(--space-2)); right: 0; z-index: var(--z-popover); min-width: 200px; padding: var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-3); }
+  .create-menu { position: absolute; top: calc(100% + var(--space-2)); right: 0; z-index: var(--z-popover); width: min(14rem, calc(100vw - var(--space-6))); padding: var(--space-2); }
   .create-menu button { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 40px; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-control); color: var(--color-ink-1); background: transparent; text-align: left; font: var(--type-body) var(--font-ui); cursor: pointer; }
   .create-menu button:hover { background: var(--color-surface-selected); }
 
@@ -260,6 +275,16 @@
   .menu-glyph { display: grid; gap: 3px; width: 18px; }
   .menu-glyph i { display: block; height: 2px; border-radius: var(--radius-pill); background: currentColor; }
 
+  @media (min-width: 901px) {
+    .app-header__nav.overlay-glass {
+      border: 0;
+      background: none;
+      box-shadow: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
   @media (max-width: 900px) {
     .app-header__inner { position: relative; min-height: 64px; }
     .header-search input { width: 100px; }
@@ -274,8 +299,7 @@
       display: grid;
       gap: var(--space-1);
       padding: var(--space-2);
-      border: 1px solid var(--color-line-1);
-      background: var(--color-surface-3);
+      margin-left: 0;
     }
     .app-header__nav a { justify-content: flex-start; width: 100%; }
     .nav-auth { display: grid; gap: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--color-line-1); }
@@ -284,10 +308,14 @@
   }
 
   @media (max-width: 640px) {
-    .app-header__inner { width: calc(100% - var(--space-6) * 2); }
-    .header-search { padding-left: var(--space-2); }
-    .header-search input { width: 70px; }
-    .header-search button { width: 36px; height: 36px; }
+    .app-header__inner { width: calc(100% - var(--space-3) * 2); gap: var(--space-2); }
+    .app-header__actions { gap: var(--space-1); }
+    .header-search { gap: 0; padding: 0 var(--space-1); }
+    .header-search input { width: clamp(0px, calc(100vw - 270px), 120px); }
+    .header-search button { width: 28px; height: 36px; padding: 0; }
+    .menu-button { padding-inline: var(--space-2); }
+    .create-dropdown { position: static; }
+    .create-menu { top: calc(100% + var(--space-1)); }
     .create-button span { display: none; }
     .create-button { padding: var(--space-2); }
   }
