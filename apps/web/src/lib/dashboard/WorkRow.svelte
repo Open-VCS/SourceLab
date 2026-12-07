@@ -1,0 +1,54 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { formatRelativeTime } from './format';
+  import WorkIcon from './WorkIcon.svelte';
+
+  let { kind, href, title, context, actor, occurredAt, state, timeline = false, action }: {
+    kind: string;
+    href: string;
+    title: string;
+    context?: string;
+    actor?: string;
+    occurredAt?: string;
+    state?: string;
+    timeline?: boolean;
+    action?: Snippet;
+  } = $props();
+</script>
+
+<div class={timeline ? "work-row timeline" : "work-row"}>
+  <span class="icon-shell" class:actor-avatar={Boolean(actor)} aria-hidden="true">
+    {#if actor}{actor.slice(0, 2).toUpperCase()}{:else}<WorkIcon {kind} />{/if}
+  </span>
+  <div class="work-copy">
+    {#if actor}<p class="actor">{actor}</p>{/if}
+    <a {href}>{title}</a>
+    {#if context}<p>{context}</p>{/if}
+  </div>
+  {#if state}<span class="state" class:open={state === 'open'}>{state}</span>{/if}
+  {#if occurredAt}<time datetime={occurredAt} title={new Date(occurredAt).toLocaleString()}>{formatRelativeTime(occurredAt)}</time>{/if}
+  {#if action}<div class="action">{@render action()}</div>{/if}
+</div>
+
+<style>
+  .work-row { display: flex; align-items: start; min-width: 0; gap: var(--space-2); padding: var(--space-2) 0; font: var(--type-meta) var(--font-ui); }
+  .icon-shell { display: grid; place-items: center; width: 23px; height: 23px; font-size: 15px; flex: none; color: var(--color-ink-2); }
+  .timeline .icon-shell { position: relative; z-index: 1; margin-top: -2px; border-radius: 100%; border: 1px solid var(--color-line-1); background: var(--color-surface-3); font-size: 13px; }
+  .timeline .actor-avatar { background: var(--color-signal-subtle); color: var(--color-signal-1); font: 650 var(--type-caption) var(--font-ui); }
+  .work-copy .actor { margin: 0 0 2px; font-weight: 650; }
+  .timeline { position: relative; }
+  .timeline::before { position: absolute; top: 0; bottom: 0; left: 11px; border-left: 1px solid var(--color-line-2); content: ''; }
+  .work-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  a { color: var(--color-ink-1); font-weight: 650; text-decoration: none; }
+  a:hover { color: var(--color-signal-1); text-decoration: underline; text-underline-offset: 3px; }
+  p { margin: 2px 0 0; color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  time { color: var(--color-ink-3); white-space: nowrap; font: var(--type-caption) var(--font-ui); }
+  .state { border-radius: var(--radius-pill); padding: 2px 6px; background: var(--color-surface-3); color: var(--color-ink-2); text-transform: capitalize; font: 600 var(--type-caption) var(--font-ui); }
+  .state.open { background: var(--color-signal-subtle); color: var(--color-signal-1); }
+  .action { flex: none; align-self: center; }
+  @media (max-width: 480px) {
+    .work-row:has(time):has(.state) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+    .work-row:has(.state) time { grid-column: 2 / -1; }
+    .work-row { gap: 4px var(--space-1); }
+  }
+</style>
