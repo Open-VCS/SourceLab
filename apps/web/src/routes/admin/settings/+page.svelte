@@ -43,6 +43,10 @@
     return value === undefined ? '' : String(value);
   }
 
+  function canEdit(setting: ConfigurationSetting): boolean {
+    return setting.editable && !setting.sensitive && setting.source !== 'environment';
+  }
+
   function display(value: ConfigurationValue | undefined): string {
     if (value === undefined || value === '') return 'Not set';
     if (typeof value === 'boolean') return value ? 'Enabled' : 'Disabled';
@@ -54,7 +58,7 @@
     configuration = response;
     if (!response.settings.some((setting) => setting.section === selectedSection)) selectedSection = '';
     drafts = Object.fromEntries(
-      response.settings.filter((setting) => setting.editable && !setting.sensitive && setting.source !== 'environment')
+      response.settings.filter(canEdit)
         .map((setting) => [setting.key, asDraft(setting.value)]),
     );
   }
@@ -110,7 +114,7 @@
       const pending = response.settings.some((setting) => setting.restart_pending);
       applyResponse(response);
       notice = pending
-        ? 'Configuration saved. Settings marked “Restart pending” apply after SourceLab restarts.'
+        ? 'Configuration saved.'
         : 'Configuration saved and applied.';
     } catch (cause: unknown) {
       error = cause instanceof Error ? cause.message : 'Unable to save instance configuration.';
@@ -148,6 +152,14 @@
     <a class="plain-link" href={resolve('/dashboard')}>Back to dashboard</a>
   {:else if authState.isAdmin}
     {#if configuration}
+      <div aria-live="polite">
+        {#if pendingCount > 0}
+          <div class="restart-banner">
+            <h2>Instance restart required</h2>
+            <p>{pendingCount === 1 ? '1 saved setting takes' : `${pendingCount} saved settings take`} effect after you restart SourceLab. You can keep making changes in the meantime.</p>
+          </div>
+        {/if}
+      </div>
       <div class="summary">
         <div>
           <span class="summary-label">Precedence</span>
@@ -203,14 +215,17 @@
                 {#each settings as setting (setting.key)}
                   {@const inputId = `config-${setting.key}`}
                   {@const helpIds = setting.constraints || setting.default !== undefined ? `${inputId}-help ${inputId}-limits` : `${inputId}-help`}
-                  {@const readOnly = !setting.editable || setting.sensitive || setting.source === 'environment'}
+                  {@const readOnly = !canEdit(setting)}
                   <div class="setting">
                     <div class="setting-header">
                       {#if readOnly}<strong class="setting-label">{setting.label}</strong>
                       {:else}<label class="setting-label" for={inputId}>{setting.label}</label>{/if}
-                      <span class="badge" class:badge--pending={setting.restart_pending}>
-                        {setting.restart_pending ? 'Restart pending' : setting.restart_required ? 'Requires restart' : 'Applies immediately'}
-                      </span>
+                      <div class="badges">
+                        {#if readOnly}<span class="badge">Read-only</span>{/if}
+                        <span class="badge" class:badge--pending={setting.restart_pending}>
+                          {setting.restart_pending ? 'Restart pending' : setting.restart_required ? 'Requires restart' : 'Applies immediately'}
+                        </span>
+                      </div>
                     </div>
                     <p class="description" id={`${inputId}-help`}>{setting.description}</p>
                     <div class="setting-meta">
@@ -218,9 +233,9 @@
                       <span>{setting.source === 'environment' ? 'Environment override' : setting.source === 'toml' ? 'TOML value' : 'Built-in default'}</span>
                     </div>
                     {#if setting.source === 'environment'}
-                      <p class="read-only-note">Set by <code>{setting.environment ?? 'the environment'}</code>. Change it in your deployment, not here.</p>
+                      <p class="read-only-note">Set by <code>{setting.environment ?? 'the environment'}</code>. To manage it here, remove the override from your deployment and recreate the container or restart the service.</p>
                     {:else if readOnly}
-                      <p class="read-only-note">{setting.sensitive ? 'Managed on the server. Secrets are never shown here.' : 'Manage this setting in the TOML file.'}</p>
+                      <p class="read-only-note">{setting.sensitive ? 'Managed on the server. Secrets are never shown here.' : 'This deployment setting can only be changed in the TOML file.'}</p>
                     {/if}
                     {#if readOnly}
                       <p class="value" data-config-value={setting.key}>{setting.sensitive ? 'Hidden' : display(setting.value)}</p>
@@ -281,6 +296,8 @@
   .eyebrow { color: var(--color-signal-1); font: var(--type-overline) var(--font-mono); text-transform: uppercase; letter-spacing: .12em; }
   h1 { margin: var(--space-2) 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); letter-spacing: -.035em; }
   .intro { margin: var(--space-3) 0 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  .restart-banner { margin: var(--space-5) 0; padding: var(--space-4); border: 1px solid var(--color-status-attention); border-inline-start-width: 4px; border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .restart-banner p { margin: var(--space-1) 0 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .summary { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-8); margin: var(--space-5) 0; padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .summary p { margin: var(--space-1) 0 0; color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .summary-label, .filter-label { color: var(--color-ink-2); font: 600 var(--type-caption) var(--font-ui); }
@@ -301,7 +318,7 @@
   .panel-heading span { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   .setting { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-2); padding: var(--space-4); }
   .setting + .setting { border-top: 1px solid var(--color-line-1); }
-  .setting-header, .setting-meta, .limits { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+  .setting-header, .setting-meta, .limits, .badges { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
   .setting-header { justify-content: space-between; gap: var(--space-2); }
   .setting-label { color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); }
   .description, .read-only-note, .value { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }

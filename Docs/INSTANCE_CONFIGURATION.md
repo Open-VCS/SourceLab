@@ -92,6 +92,18 @@ they were. Version checks prevent an outdated panel from overwriting another
 save or an operator edit. Authentication policy applies to the next request;
 the repository default only affects newly created repositories.
 
+A **Requires restart** badge is not a lock. Save those changes normally;
+**Instance restart required** appears at the top of Server settings until
+the saved values become active or are changed back to their active values.
+Saving does not restart SourceLab.
+
+A **Read-only** badge is separate. For example, the example Compose file
+sets `SOURCELAB_PUBLIC_URL` and `SOURCELAB_LORE_PUBLIC_URL`. To manage
+those URLs from the panel instead, first put the existing URLs in
+`server.public_url` and `lore.public_url` in the mounted TOML file. Remove
+the corresponding entries from the container environment, then recreate the
+container. Keep any matching reverse-proxy and hostname mappings in place.
+
 For manual TOML edits on Unix, send `SIGHUP` to the SourceLab process
 (for example, `docker kill --signal=HUP sourcelab`). A successful reload
 applies only the live settings; restart settings are marked pending. The panel’s
