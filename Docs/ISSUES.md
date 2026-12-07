@@ -19,3 +19,7 @@ creating the issue. These fields are optional, and save together with the
 issue in one transaction. Reporters can still create a title and description
 without setting metadata they cannot edit. Archived repositories do not
 accept new issues.
+
+To exercise issue creation and discussion in the browser suite, run
+`npx playwright test --project=preview --grep 'issue composer|Markdown issue comment'`
+from `apps/web` after installing Playwright Chromium.
