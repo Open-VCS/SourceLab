@@ -155,31 +155,7 @@ func (s *Service) ServeDeviceAuthorization(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	now := s.now().UTC()
-	var created DeviceAuthorization
-	var deviceCode string
-	for attempt := 0; attempt < 8; attempt++ {
-		deviceCode, created.DeviceCodeHash, err = newDeviceCode()
-		if err != nil {
-			writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not create device authorization")
-			return
-		}
-		created.UserCode, err = newUserCode()
-		if err != nil {
-			writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not create device authorization")
-			return
-		}
-		created.ClientID = clientID
-		created.RequestedScope = requested
-		created.Scopes = scopes
-		created.Status = DeviceStatusPending
-		created.CreatedAt = now
-		created.ExpiresAt = now.Add(DeviceAuthorizationLifetime)
-		created.IntervalSeconds = DeviceDefaultInterval
-		if err = s.devices.CreateDeviceCode(r.Context(), created); err == nil {
-			break
-		}
-	}
+	created, deviceCode, err := s.createDeviceCode(r.Context(), clientID, requested, scopes, DeviceAuthorizationLifetime, hashDeviceCode)
 	if err != nil {
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not create device authorization")
 		return
@@ -286,53 +262,92 @@ func (s *Service) ServeDeviceToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if record.UserID == "" {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "the device code has no approving user")
+	token, err := s.redeemDeviceCode(r.Context(), record, now, "Device authorization")
+	switch {
+	case errors.Is(err, ErrDeviceCodeDecided), errors.Is(err, ErrDeviceCodeNotFound):
+		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "this device authorization cannot be redeemed")
 		return
-	}
-	scopes, err := canonicalScopes(record.Scopes)
-	if err != nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "the authorized scope is invalid")
-		return
-	}
-
-	jti := uuid.NewString()
-	consumed, err := s.devices.ConsumeDeviceCode(r.Context(), codeHash, jti, now)
-	if err != nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not redeem device authorization")
-		return
-	}
-	if !consumed {
-		// Another poller won the race; do not mint a second token.
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "the device code was already used")
-		return
-	}
-
-	expiresAt := now.Add(DeviceTokenLifetime)
-	username := s.displayName(r.Context(), "", record.UserID)
-	token, err := s.IssueForUser(record.UserID, username, jti, scopes, expiresAt)
-	if err != nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not issue a Lore token")
-		return
-	}
-	if err := s.devices.RecordLoreToken(r.Context(), PersistedToken{
-		UserID:    record.UserID,
-		JTI:       jti,
-		Scopes:    scopes,
-		ExpiresAt: expiresAt,
-	}, "Device authorization"); err != nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not persist the Lore token")
+	case err != nil:
+		writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not complete device authorization")
 		return
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	writeOAuthJSON(w, http.StatusOK, deviceTokenResponse{
-		AccessToken: token,
+		AccessToken: token.value,
 		TokenType:   "Bearer",
 		ExpiresIn:   int(DeviceTokenLifetime.Seconds()),
-		Scope:       scopes,
+		Scope:       token.scopes,
 	})
+}
+
+// createDeviceCode persists only the verifier derived by the respective
+// protocol, never the raw client code. The browser gets a separate user code.
+func (s *Service) createDeviceCode(ctx context.Context, clientID, requested, scopes string, lifetime time.Duration, verifier func(string) string) (DeviceAuthorization, string, error) {
+	now := s.now().UTC()
+	for attempt := 0; attempt < 8; attempt++ {
+		raw, err := newDeviceCode()
+		if err != nil {
+			return DeviceAuthorization{}, "", err
+		}
+		userCode, err := newUserCode()
+		if err != nil {
+			return DeviceAuthorization{}, "", err
+		}
+		record := DeviceAuthorization{
+			DeviceCodeHash:  verifier(raw),
+			UserCode:        userCode,
+			ClientID:        clientID,
+			RequestedScope:  requested,
+			Scopes:          scopes,
+			Status:          DeviceStatusPending,
+			CreatedAt:       now,
+			ExpiresAt:       now.Add(lifetime),
+			IntervalSeconds: DeviceDefaultInterval,
+		}
+		if err := s.devices.CreateDeviceCode(ctx, record); err == nil {
+			return record, raw, nil
+		}
+	}
+	return DeviceAuthorization{}, "", errors.New("loreauth: could not store device authorization")
+}
+
+type redeemedDeviceToken struct {
+	value, scopes, userID, username string
+	expiresAt                       time.Time
+}
+
+// redeemDeviceCode is shared by OIDC and the stock Lore gRPC login. Only the
+// first poller can move the approved record to consumed and receive a token.
+func (s *Service) redeemDeviceCode(ctx context.Context, record DeviceAuthorization, now time.Time, name string) (redeemedDeviceToken, error) {
+	if record.UserID == "" {
+		return redeemedDeviceToken{}, ErrDeviceCodeNotFound
+	}
+	scopes, err := canonicalScopes(record.Scopes)
+	if err != nil {
+		return redeemedDeviceToken{}, err
+	}
+	jti := uuid.NewString()
+	consumed, err := s.devices.ConsumeDeviceCode(ctx, record.DeviceCodeHash, jti, now)
+	if err != nil {
+		return redeemedDeviceToken{}, err
+	}
+	if !consumed {
+		return redeemedDeviceToken{}, ErrDeviceCodeDecided
+	}
+	expiresAt := now.Add(DeviceTokenLifetime)
+	username := s.displayName(ctx, "", record.UserID)
+	token, err := s.IssueForUser(record.UserID, username, jti, scopes, expiresAt)
+	if err != nil {
+		return redeemedDeviceToken{}, err
+	}
+	if err := s.devices.RecordLoreToken(ctx, PersistedToken{
+		UserID: record.UserID, JTI: jti, Scopes: scopes, ExpiresAt: expiresAt,
+	}, name); err != nil {
+		return redeemedDeviceToken{}, err
+	}
+	return redeemedDeviceToken{token, scopes, record.UserID, username, expiresAt}, nil
 }
 
 // ServeDeviceRevocation implements RFC 7009 revocation for tokens minted by the
@@ -506,6 +521,9 @@ func requestedDeviceScopes(raw string) (canonical, requested string, err error) 
 	read, write := false, false
 	for _, scope := range strings.Fields(requested) {
 		switch scope {
+		case "offline_access":
+			// Stock Lore always requests this optional OIDC hint. An
+			// approval never grants offline access or a refresh token.
 		case "lore:read":
 			read = true
 		case "lore:write":
@@ -520,16 +538,15 @@ func requestedDeviceScopes(raw string) (canonical, requested string, err error) 
 	if read {
 		return ScopeRead, requested, nil
 	}
-	return ScopeRead, "", nil
+	return ScopeRead, requested, nil
 }
 
-func newDeviceCode() (raw, hash string, err error) {
+func newDeviceCode() (string, error) {
 	buffer := make([]byte, 32)
 	if _, err := rand.Read(buffer); err != nil {
-		return "", "", err
+		return "", err
 	}
-	raw = base64.RawURLEncoding.EncodeToString(buffer)
-	return raw, hashDeviceCode(raw), nil
+	return base64.RawURLEncoding.EncodeToString(buffer), nil
 }
 
 func hashDeviceCode(raw string) string {

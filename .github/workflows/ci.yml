@@ -125,6 +125,19 @@ jobs:
           tar -xzf "$RUNNER_TEMP/loreserver.tar.gz" -C "$bin" ./loreserver
           echo "$bin" >> "$GITHUB_PATH"
 
+      # Older Lore Desktop builds ship this client protocol. This binary is
+      # test-only: SourceLab still ships its pinned official v0.15.0 tools.
+      - name: Download the official Lore 0.14 compatibility client
+        env:
+          LORE_014_CLI_SHA256: c2fe93b416a99fd7375ff9e94426c380bf3239fd4f9af9c9673000002fad52c3
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/lore-014"
+          mkdir -p "$dir"
+          curl -fsSLo "$dir/lore.tar.gz" https://github.com/EpicGames/lore/releases/download/v0.14.0/lore-v0.14.0-x86_64-unknown-linux-gnu.tar.gz
+          echo "${LORE_014_CLI_SHA256}  $dir/lore.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/lore.tar.gz" -C "$dir" ./lore
+
       # Verifies the CLI version and runs the Lore CLI integration tests.
       - name: Lore CLI integration tests
         env:
@@ -134,6 +147,7 @@ jobs:
       - name: Lore server and permission integration tests
         env:
           SOURCELAB_TEST_LORE: ${{ runner.temp }}/lore-bin/lore
+          SOURCELAB_TEST_LORE_014: ${{ runner.temp }}/lore-014/lore
           SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
         run: go test -count=1 ./cmd/sourcelab ./internal/loreserver ./internal/loreauth ./internal/repoapi
 

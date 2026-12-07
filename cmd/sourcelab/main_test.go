@@ -1274,6 +1274,11 @@ func testOfficialRepositoryOperations(t *testing.T, internalMode string) {
 	if code == http.StatusOK {
 		t.Fatalf("outsider HTTP commit unexpectedly succeeded: %s", body)
 	}
+	t.Run("interactive-browser-login", func(t *testing.T) {
+		webOrigin := cfg.publicURL
+		e2eProveInteractiveLogin(t, loreCLI, root, cliAuthCA, webOrigin, remote, created.LoreRemoteName, owner)
+	})
+
 }
 
 // TestOfficialRevocationDeniedOnNextSession is the release-gate coverage for

@@ -1,6 +1,6 @@
-// Package deviceapi exposes the browser-facing approval step for RFC 8628
-// device authorizations. The RFC 8628 protocol endpoints (authorization, token,
-// revocation) live on the Lore auth listener; these session-authenticated
+// Package deviceapi exposes browser approval for RFC 8628 and stock Lore gRPC
+// device sign-in. The native protocol endpoints live on the Lore auth listener;
+// these session-authenticated
 // routes let a signed-in SourceLab user review, approve, or deny a pending
 // native-client login.
 //
@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/authapi"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 )
 
@@ -35,8 +36,9 @@ type Service interface {
 }
 
 type handler struct {
-	db      *sql.DB
-	service Service
+	db            *sql.DB
+	service       Service
+	configuration *instanceconfig.Manager
 }
 
 type deviceAuthorizationResponse struct {
@@ -59,18 +61,21 @@ type deviceDecisionResponse struct {
 // Register installs the authenticated device approval routes on mux. The
 // handlers resolve the session user through authapi.UserID, which enforces the
 // existing Origin and CSRF rules for unsafe methods.
-func Register(mux *http.ServeMux, db *sql.DB, service Service) {
+func Register(mux *http.ServeMux, db *sql.DB, service Service, managers ...*instanceconfig.Manager) {
 	if mux == nil || db == nil || service == nil {
 		return
 	}
 	h := &handler{db: db, service: service}
+	if len(managers) > 0 {
+		h.configuration = managers[0]
+	}
 	mux.HandleFunc("GET /api/v1/auth/device", h.lookup)
 	mux.HandleFunc("POST /api/v1/auth/device/approve", h.approve)
 	mux.HandleFunc("POST /api/v1/auth/device/deny", h.deny)
 }
 
 func (h *handler) lookup(w http.ResponseWriter, r *http.Request) {
-	if _, err := authapi.UserID(r, h.db); err != nil {
+	if _, err := authapi.UserID(r, h.db, h.configuration); err != nil {
 		authapi.WriteError(w, err)
 		return
 	}
@@ -132,7 +137,7 @@ func (h *handler) deny(w http.ResponseWriter, r *http.Request) {
 // CSRF/Origin rules, and decodes the user code. It writes the response itself
 // and reports false on failure.
 func (h *handler) beginDecision(w http.ResponseWriter, r *http.Request) (userID, userCode string, ok bool) {
-	userID, err := authapi.UserID(r, h.db)
+	userID, err := authapi.UserID(r, h.db, h.configuration)
 	if err != nil {
 		authapi.WriteError(w, err)
 		return "", "", false
