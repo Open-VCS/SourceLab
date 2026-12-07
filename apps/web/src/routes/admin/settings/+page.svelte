@@ -1,0 +1,337 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import {
+    fetchInstanceConfiguration,
+    updateInstanceConfiguration,
+    type ConfigurationSetting,
+    type ConfigurationValue,
+    type InstanceConfiguration,
+  } from '$lib/api/instance-configuration';
+  import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { refreshInstanceInfo } from '$lib/instance-info.svelte';
+
+  initialiseAuth();
+
+  let configuration = $state<InstanceConfiguration>();
+  let drafts = $state<Record<string, string | boolean>>({});
+  let requested = $state(false);
+  let busy = $state(false);
+  let error = $state('');
+  let notice = $state('');
+  let selectedSection = $state('');
+  let filter = $state('');
+
+  function title(text: string): string {
+    return text.split(/[_-]/g)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(' ');
+  }
+
+  const sections = $derived([
+    ...new Set(configuration?.settings.map((setting) => setting.section) ?? []),
+  ]);
+  const activeSection = $derived(selectedSection || sections[0] || '');
+  const visibleSections = $derived(filter.trim() ? sections : [activeSection]);
+  const pendingCount = $derived(
+    configuration?.settings.filter((setting) => setting.restart_pending).length ?? 0,
+  );
+
+  function asDraft(value: ConfigurationValue | undefined): string | boolean {
+    if (typeof value === 'boolean') return value;
+    if (Array.isArray(value)) return value.join('\n');
+    return value === undefined ? '' : String(value);
+  }
+
+  function display(value: ConfigurationValue | undefined): string {
+    if (value === undefined || value === '') return 'Not set';
+    if (typeof value === 'boolean') return value ? 'Enabled' : 'Disabled';
+    if (Array.isArray(value)) return value.length > 0 ? value.join(', ') : 'None';
+    return String(value);
+  }
+
+  function applyResponse(response: InstanceConfiguration): void {
+    configuration = response;
+    if (!response.settings.some((setting) => setting.section === selectedSection)) selectedSection = '';
+    drafts = Object.fromEntries(
+      response.settings.filter((setting) => setting.editable && !setting.sensitive && setting.source !== 'environment')
+        .map((setting) => [setting.key, asDraft(setting.value)]),
+    );
+  }
+
+  const changed = $derived(configuration?.settings.filter((setting) =>
+    Object.hasOwn(drafts, setting.key) && drafts[setting.key] !== asDraft(setting.value),
+  ) ?? []);
+
+  function matches(setting: ConfigurationSetting): boolean {
+    const query = filter.trim().toLowerCase();
+    return !query || [setting.label, setting.key, setting.description, setting.environment ?? '']
+      .some((candidate) => candidate.toLowerCase().includes(query));
+  }
+
+  async function loadConfiguration(): Promise<void> {
+    busy = true;
+    error = '';
+    notice = '';
+    try {
+      applyResponse(await fetchInstanceConfiguration());
+    } catch (cause: unknown) {
+      error = cause instanceof Error ? cause.message : 'Unable to load instance configuration.';
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function saveConfiguration(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (busy || !configuration || changed.length === 0) return;
+    error = '';
+    notice = '';
+    const changes: Record<string, ConfigurationValue> = {};
+    for (const setting of changed) {
+      const raw = drafts[setting.key];
+      if (raw === undefined) continue;
+      if (setting.type === 'integer') {
+        if (typeof raw !== 'string' || !/^-?[0-9]+$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
+          error = `${setting.label} must be a whole number.`;
+          return;
+        }
+        changes[setting.key] = Number(raw);
+      } else if (setting.type === 'list' && typeof raw === 'string') {
+        changes[setting.key] = raw.split('\n').filter((line) => line !== '');
+      } else {
+        changes[setting.key] = raw;
+      }
+    }
+    busy = true;
+    try {
+      const response = await updateInstanceConfiguration(configuration.revision, changes);
+      void refreshInstanceInfo();
+      const pending = response.settings.some((setting) => setting.restart_pending);
+      applyResponse(response);
+      notice = pending
+        ? 'Configuration saved. Settings marked “Restart pending” apply after SourceLab restarts.'
+        : 'Configuration saved and applied.';
+    } catch (cause: unknown) {
+      error = cause instanceof Error ? cause.message : 'Unable to save instance configuration.';
+    } finally {
+      busy = false;
+    }
+  }
+
+  $effect(() => {
+    if (authState.status === 'anonymous') {
+      void goto(resolve('/sign-in'), { replaceState: true });
+    } else if (authState.isAdmin && !requested) {
+      requested = true;
+      void loadConfiguration();
+    }
+  });
+</script>
+
+<svelte:head>
+  <title>Server settings — SourceLab</title>
+  <meta name="description" content="Manage the persistent SourceLab instance configuration." />
+</svelte:head>
+
+<section class="instance-page" aria-labelledby="instance-title">
+  <header class="page-heading">
+    <p class="eyebrow">Instance administration</p>
+    <h1 id="instance-title">Server settings</h1>
+    <p class="intro">Manage the settings for this SourceLab instance. Saved changes go to the server’s TOML file.</p>
+  </header>
+
+  {#if authState.status === 'loading'}
+    <p class="status-message" role="status">Checking your session…</p>
+  {:else if authState.isAuthenticated && !authState.isAdmin}
+    <p class="status-message" role="alert">Only an instance administrator can manage server settings.</p>
+    <a class="plain-link" href={resolve('/dashboard')}>Back to dashboard</a>
+  {:else if authState.isAdmin}
+    {#if configuration}
+      <div class="summary">
+        <div>
+          <span class="summary-label">Precedence</span>
+          <p>Environment → TOML → defaults</p>
+        </div>
+        <div>
+          <span class="summary-label">Activation</span>
+          <p>{pendingCount > 0 ? `${pendingCount} pending restart` : 'No restart pending'}</p>
+        </div>
+      </div>
+      {#if configuration.warnings?.length}
+        <details class="warnings">
+          <summary>Configuration warnings ({configuration.warnings.length})</summary>
+          <ul>{#each configuration.warnings as warning}<li>{warning}</li>{/each}</ul>
+        </details>
+      {/if}
+      <div class="configuration-layout">
+        <aside class="navigation" aria-label="Configuration sections">
+          <div class="setting-filter">
+            <label class="filter-label" for="configuration-filter">Find a setting</label>
+            <input id="configuration-filter" class="filter" type="search" placeholder="Search settings" bind:value={filter} />
+          </div>
+          <div class="section-select">
+            <label class="filter-label" for="configuration-section">Configuration section</label>
+            <select id="configuration-section" value={activeSection} onchange={(event) => {
+              selectedSection = event.currentTarget.value;
+              filter = '';
+            }}>
+              {#each sections as section (section)}<option value={section}>{title(section)}</option>{/each}
+            </select>
+          </div>
+          <ul class="section-list">
+            {#each sections as section (section)}
+              <li>
+                <button type="button" aria-current={section === activeSection && !filter.trim() ? 'true' : undefined}
+                  onclick={() => { selectedSection = section; filter = ''; }}>
+                  {title(section)}
+                  <span>{configuration.settings.filter((setting) => setting.section === section).length}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </aside>
+        <form class="configuration-form" onsubmit={saveConfiguration} aria-busy={busy}>
+          {#each visibleSections as section (section)}
+            {@const settings = configuration.settings.filter((setting) => setting.section === section && matches(setting))}
+            {#if settings.length}
+              <section class="settings-panel" aria-labelledby={`heading-${section}`}>
+                <div class="panel-heading">
+                  <h2 id={`heading-${section}`}>{title(section)}</h2>
+                  <span>{settings.length} {settings.length === 1 ? 'setting' : 'settings'}</span>
+                </div>
+                {#each settings as setting (setting.key)}
+                  {@const inputId = `config-${setting.key}`}
+                  {@const helpIds = setting.constraints || setting.default !== undefined ? `${inputId}-help ${inputId}-limits` : `${inputId}-help`}
+                  {@const readOnly = !setting.editable || setting.sensitive || setting.source === 'environment'}
+                  <div class="setting">
+                    <div class="setting-header">
+                      {#if readOnly}<strong class="setting-label">{setting.label}</strong>
+                      {:else}<label class="setting-label" for={inputId}>{setting.label}</label>{/if}
+                      <span class="badge" class:badge--pending={setting.restart_pending}>
+                        {setting.restart_pending ? 'Restart pending' : setting.restart_required ? 'Requires restart' : 'Applies immediately'}
+                      </span>
+                    </div>
+                    <p class="description" id={`${inputId}-help`}>{setting.description}</p>
+                    <div class="setting-meta">
+                      <code>{setting.key}</code>
+                      <span>{setting.source === 'environment' ? 'Environment override' : setting.source === 'toml' ? 'TOML value' : 'Built-in default'}</span>
+                    </div>
+                    {#if setting.source === 'environment'}
+                      <p class="read-only-note">Set by <code>{setting.environment ?? 'the environment'}</code>. Change it in your deployment, not here.</p>
+                    {:else if readOnly}
+                      <p class="read-only-note">{setting.sensitive ? 'Managed on the server. Secrets are never shown here.' : 'Manage this setting in the TOML file.'}</p>
+                    {/if}
+                    {#if readOnly}
+                      <p class="value" data-config-value={setting.key}>{setting.sensitive ? 'Hidden' : display(setting.value)}</p>
+                    {:else if setting.type === 'boolean'}
+                      <div class="boolean-value">
+                        <input id={inputId} type="checkbox" aria-describedby={helpIds} checked={drafts[setting.key] === true}
+                          onchange={(event) => { drafts[setting.key] = event.currentTarget.checked; }} disabled={busy} />
+                        <span>{drafts[setting.key] ? 'Enabled' : 'Disabled'}</span>
+                      </div>
+                    {:else if setting.type === 'list'}
+                      <textarea id={inputId} rows="3" aria-describedby={helpIds} placeholder="One entry per line"
+                        value={String(drafts[setting.key] ?? '')} oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy}></textarea>
+                    {:else}
+                      <input id={inputId} type="text" inputmode={setting.type === 'integer' ? 'numeric' : 'text'}
+                        aria-describedby={helpIds} value={String(drafts[setting.key] ?? '')}
+                        oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy} />
+                    {/if}
+                    {#if setting.constraints || (!setting.sensitive && setting.default !== undefined)}
+                      <div class="limits" id={`${inputId}-limits`}>
+                        {#if setting.constraints}<span>{setting.constraints}</span>{/if}
+                        {#if !setting.sensitive && setting.default !== undefined}<span>Default: {display(setting.default)}</span>{/if}
+                      </div>
+                    {/if}
+                  </div>
+                {/each}
+              </section>
+            {/if}
+          {/each}
+          {#if filter.trim() && !configuration.settings.some(matches)}
+            <p class="status-message" role="status">No settings found. Try a name, key, or environment variable.</p>
+          {/if}
+          <div class="actions" class:actions--pinned={changed.length > 0 || Boolean(error) || Boolean(notice)}>
+            {#if error}<p class="status-message status-message--error" role="alert">{error}</p>{/if}
+            {#if notice}<p class="status-message status-message--success" role="status">{notice}</p>{/if}
+            <span aria-live="polite">{changed.length === 0 ? 'No unsaved changes' : `${changed.length} unsaved ${changed.length === 1 ? 'change' : 'changes'}`}</span>
+            <div>
+              <button type="button" class="secondary" disabled={busy} onclick={loadConfiguration}>
+                {changed.length ? 'Discard and reload' : 'Reload'}
+              </button>
+              <button type="submit" class="primary" disabled={busy || changed.length === 0}>{busy ? 'Working…' : 'Save changes'}</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    {:else if error}
+      <p class="status-message status-message--error" role="alert">{error}</p>
+      <button class="secondary" type="button" disabled={busy} onclick={loadConfiguration}>Try again</button>
+    {:else}
+      <p class="status-message" role="status">Loading configuration…</p>
+    {/if}
+  {/if}
+</section>
+
+<style>
+  button { min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }
+  .instance-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-10) auto var(--space-16); }
+  .page-heading { margin: 0 0 var(--space-6); }
+  .eyebrow { color: var(--color-signal-1); font: var(--type-overline) var(--font-mono); text-transform: uppercase; letter-spacing: .12em; }
+  h1 { margin: var(--space-2) 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); letter-spacing: -.035em; }
+  .intro { margin: var(--space-3) 0 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  .summary { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-8); margin: var(--space-5) 0; padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .summary p { margin: var(--space-1) 0 0; color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
+  .summary-label, .filter-label { color: var(--color-ink-2); font: 600 var(--type-caption) var(--font-ui); }
+  .warnings { margin: var(--space-4) 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-status-attention); border-radius: var(--radius-panel); color: var(--color-status-attention); font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
+  .warnings summary { cursor: pointer; }
+  .configuration-layout { display: grid; grid-template-columns: minmax(175px, 224px) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+  .navigation { display: grid; min-width: 0; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .section-select { display: none; }
+  .setting-filter { display: grid; min-width: 0; gap: var(--space-1); }
+  .section-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+  .section-list button { display: flex; width: 100%; min-height: 40px; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2); border: 1px solid transparent; color: var(--color-ink-2); background: transparent; text-align: start; overflow-wrap: anywhere; }
+  .section-list button:hover, .section-list button[aria-current='true'] { border-color: var(--color-line-1); background: var(--color-surface-selected); color: var(--color-signal-1); }
+  .section-list span { font: var(--type-caption) var(--font-mono); }
+  .configuration-form { display: grid; min-width: 0; gap: var(--space-4); }
+  .settings-panel { min-width: 0; border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .panel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
+  h2 { margin: 0; color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
+  .panel-heading span { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  .setting { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-2); padding: var(--space-4); }
+  .setting + .setting { border-top: 1px solid var(--color-line-1); }
+  .setting-header, .setting-meta, .limits { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+  .setting-header { justify-content: space-between; gap: var(--space-2); }
+  .setting-label { color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); }
+  .description, .read-only-note, .value { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
+  .setting-meta, .limits { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  code { overflow-wrap: anywhere; font: var(--type-caption) var(--font-mono); }
+  .badge { flex: none; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  .badge--pending { color: var(--color-status-attention); border-color: currentColor; }
+  .read-only-note { font: var(--type-caption) var(--font-ui); }
+  .value { padding: var(--space-2) var(--space-3); border: 1px dashed var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); }
+  input:not([type='checkbox']), textarea, select { width: 100%; min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  textarea { resize: vertical; }
+  .boolean-value { display: flex; min-height: 40px; align-items: center; gap: var(--space-2); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  .boolean-value input { width: 18px; height: 18px; margin: 0; accent-color: var(--color-signal-1); }
+  .actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
+  .actions--pinned { position: sticky; z-index: 1; bottom: var(--space-2); }
+  .actions > div { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .primary { border: 1px solid var(--color-signal-1); color: var(--color-canvas); background: var(--color-signal-1); }
+  .secondary { border: 1px solid var(--color-line-2); color: var(--color-ink-1); background: var(--color-surface-1); }
+  .secondary:hover { border-color: var(--color-signal-1); }
+  button:disabled { cursor: default; opacity: .62; }
+  .status-message { padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
+  .actions .status-message { flex-basis: 100%; margin: 0; }
+  .status-message--error { border-color: var(--color-status-error); color: var(--color-status-error); }
+  .status-message--success, .plain-link { color: var(--color-signal-1); }
+  @media (max-width: 700px) {
+    .instance-page { width: calc(100% - var(--space-3) * 2); margin-top: var(--space-5); }
+    .summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
+    .configuration-layout { grid-template-columns: minmax(0, 1fr); }
+    .navigation { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .section-list { display: none; }
+    .section-select { display: grid; min-width: 0; gap: var(--space-1); }
+  }
+</style>

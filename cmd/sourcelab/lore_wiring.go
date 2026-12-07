@@ -3,10 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
 )
@@ -49,7 +48,11 @@ type loreEndpoints struct {
 // development) loopback endpoints are legitimate; when it is externally
 // reachable, a loopback advertised endpoint is rejected because neither remote
 // clients can use it.
-func resolveLoreEndpoints(publicURL, internalBase string) (loreEndpoints, []string, error) {
+func resolveLoreEndpoints(publicURL, internalBase string, managers ...*instanceconfig.Manager) (loreEndpoints, []string, error) {
+	var manager *instanceconfig.Manager
+	if len(managers) > 0 {
+		manager = managers[0]
+	}
 	external := strings.TrimRight(strings.TrimSpace(publicURL), "/")
 	base := external
 	var warnings []string
@@ -59,10 +62,10 @@ func resolveLoreEndpoints(publicURL, internalBase string) (loreEndpoints, []stri
 			"SOURCELAB_PUBLIC_URL is not set; advertising loopback Lore auth endpoints for local development only")
 	}
 	endpoints := loreEndpoints{
-		Discovery: firstEnv(base, "SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER"),
-		Signing:   firstEnv(base, "SOURCELAB_LORE_AUTH_ISSUER", "SOURCELAB_LORE_JWT_ISSUER"),
-		Auth:      firstEnv(base, "SOURCELAB_LORE_AUTH_URL"),
-		JWKS:      firstEnv(base+loreauth.JWKSPath, "SOURCELAB_LORE_AUTH_JWKS_URL", "SOURCELAB_LORE_JWKS_URL"),
+		Discovery: lookupRuntimeSetting(manager, "authentication.lore_discovery_issuer", base, "SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER"),
+		Signing:   lookupRuntimeSetting(manager, "authentication.lore_signing_issuer", base, "SOURCELAB_LORE_AUTH_ISSUER", "SOURCELAB_LORE_JWT_ISSUER"),
+		Auth:      lookupRuntimeSetting(manager, "authentication.lore_auth_url", base, "SOURCELAB_LORE_AUTH_URL"),
+		JWKS:      lookupRuntimeSetting(manager, "authentication.lore_jwks_url", base+loreauth.JWKSPath, "SOURCELAB_LORE_AUTH_JWKS_URL", "SOURCELAB_LORE_JWKS_URL"),
 		Internal:  internalBase,
 	}
 	if external == "" || isLoopbackURL(external) {
@@ -137,14 +140,6 @@ func acceptedIssuers(discoveryIssuer, signingIssuer string) []string {
 	return issuers
 }
 
-func newLegacySecret() (string, error) {
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("generate Lore legacy token secret: %w", err)
-	}
-	return hex.EncodeToString(raw), nil
-}
-
 // supervisorConfig binds the managed Lore child to SourceLab's auth service.
 // Authentication is always configured, including loopback development, so no
 // unauthenticated Lore fallback is exposed.
@@ -154,7 +149,12 @@ func supervisorConfig(
 	endpoints loreEndpoints,
 	stderr io.Writer,
 ) (loreserver.Config, error) {
-	loreConfig := loreserver.ConfigFromEnv()
+	var loreConfig loreserver.Config
+	if cfg.configuration == nil {
+		loreConfig = loreserver.ConfigFromEnv()
+	} else {
+		loreConfig = managedLoreConfig(cfg.configuration)
+	}
 	if cfg.loreServerBinary != "" {
 		loreConfig.Binary = cfg.loreServerBinary
 	}

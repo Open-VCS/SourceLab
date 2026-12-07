@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
-	"github.com/Open-VCS/SourceLab/internal/loreserver"
 )
 
 // TestOfficialLoreTLSDiscoveryPATClonePushAndScope is the host-side release
@@ -74,40 +73,62 @@ func TestOfficialLoreTLSDiscoveryPATClonePushAndScope(t *testing.T) {
 	lorePort := freePort(t)
 	healthPort := freePort(t)
 	loreDataRoot := filepath.Join(root, "lore")
-	t.Setenv("SOURCELAB_LORE_SERVER_BINARY", loreServer)
-	t.Setenv("SOURCELAB_LORE_DATA_ROOT", loreDataRoot)
-	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
-	t.Setenv("SOURCELAB_LORE_PORT", fmt.Sprint(lorePort))
-	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", fmt.Sprint(healthPort))
-	// lores:// is the only switch that makes the supervisor generate a real CA
-	// and leaf; no certificate or verification override is supplied.
-	t.Setenv("SOURCELAB_LORE_PUBLIC_URL", fmt.Sprintf("lores://localhost:%d", lorePort))
-	t.Setenv("SOURCELAB_LORE_EXPECTED_VERSION", loreserver.DefaultExpectedVersion)
+	// Drive production settings from a partial operator TOML, with the JWT
+	// signing secret supplied only by the environment. Startup reconciles
+	// this file before bringing up the unchanged official binaries.
+	for _, name := range []string{
+		"SOURCELAB_LORE_SERVER_BINARY", "SOURCELAB_LORE_DATA_ROOT", "SOURCELAB_LORE_BIND_HOST",
+		"SOURCELAB_LORE_PORT", "SOURCELAB_LORE_HEALTH_PORT", "SOURCELAB_LORE_PUBLIC_URL",
+		"SOURCELAB_LORE_EXPECTED_VERSION", "SOURCELAB_LORE_AUTH_URL",
+		"SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER", "SOURCELAB_LORE_AUTH_ISSUER",
+		"SOURCELAB_LORE_AUTH_JWKS_URL", "SOURCELAB_LORE_TLS_CERT_FILE",
+		"SOURCELAB_LORE_TLS_KEY_FILE", "SOURCELAB_LORE_TLS_CHAIN_FILE",
+		"SOURCELAB_LORE_TLS_DIR", "SOURCELAB_LORE_TLS_GENERATE", "SOURCELAB_PUBLIC_URL",
+		"SOURCELAB_DATABASE_URL", "SOURCELAB_LORE_REPO_ROOT", "SOURCELAB_LORE_BIN",
+		"SOURCELAB_LORE_SIGNING_KEY_FILE", "SOURCELAB_CONTAINER_DEFAULTS",
+	} {
+		t.Setenv(name, "")
+	}
 	t.Setenv("SOURCELAB_LORE_JWT_SECRET", legacySecret)
-	t.Setenv("SOURCELAB_LORE_AUTH_URL", "")
-	t.Setenv("SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER", "")
-	t.Setenv("SOURCELAB_LORE_AUTH_ISSUER", "")
-	t.Setenv("SOURCELAB_LORE_AUTH_JWKS_URL", "")
-	t.Setenv("SOURCELAB_LORE_TLS_CERT_FILE", "")
-	t.Setenv("SOURCELAB_LORE_TLS_KEY_FILE", "")
-	t.Setenv("SOURCELAB_LORE_TLS_CHAIN_FILE", "")
-	t.Setenv("SOURCELAB_LORE_TLS_DIR", "")
-
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The public URL is the host-facing origin for discovery, JWKS, and
-	// auth_url. It is deliberately loopback: this lane runs on one host.
+	t.Cleanup(func() { _ = listener.Close() })
+	// This exact URL is host-facing for discovery, JWKS, and auth_url.
 	publicURL := fmt.Sprintf("http://localhost:%d", listener.Addr().(*net.TCPAddr).Port)
-	t.Setenv("SOURCELAB_PUBLIC_URL", publicURL)
-	cfg := loadConfig()
-	cfg.loreBinary = loreCLI
-	cfg.databaseURL = "sqlite://" + dbPath
-	cfg.bindAddress = listener.Addr().String()
-	cfg.publicURL = publicURL
-	cfg.repoRoot = filepath.Join(root, "workspaces")
-	cfg.loreAudience = []string{"lore"}
+	configPath := filepath.Join(root, "sourcelab.toml")
+	t.Setenv("SOURCELAB_CONFIG_FILE", configPath)
+	fixture := fmt.Sprintf(`# Existing test installation
+[server]
+bind_address = %q
+public_url = %q
+
+[database]
+url = %q
+
+[repositories]
+root = %q
+
+[lore]
+cli_binary = %q
+server_binary = %q
+data_root = %q
+public_url = %q
+port = %d
+health_port = %d
+
+[security]
+signing_key_directory = %q
+`, listener.Addr().String(), publicURL, "sqlite://"+dbPath, filepath.Join(root, "workspaces"),
+		loreCLI, loreServer, loreDataRoot, fmt.Sprintf("lores://localhost:%d", lorePort), lorePort, healthPort, root)
+	if err := os.WriteFile(configPath, []byte(fixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadPersistentConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -130,6 +151,13 @@ func TestOfficialLoreTLSDiscoveryPATClonePushAndScope(t *testing.T) {
 		}
 	})
 	e2eWaitReady(t, publicURL+"/ready", serveDone, &serveErr, &serveLog)
+
+	reconciled, err := os.ReadFile(configPath)
+	if err != nil || !strings.Contains(string(reconciled), "config_version = 1") ||
+		!strings.Contains(string(reconciled), "# Existing test installation") ||
+		strings.Contains(string(reconciled), legacySecret) {
+		t.Fatalf("startup did not safely reconcile the existing configuration: %v", err)
+	}
 
 	// The supervisor must have generated transport TLS before any remote write.
 	if _, err := os.Stat(filepath.Join(loreDataRoot, "tls", "ca.crt")); err != nil {

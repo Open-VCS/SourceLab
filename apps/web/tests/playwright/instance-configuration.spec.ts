@@ -1,0 +1,416 @@
+import { expect, type Page, test } from '@playwright/test';
+
+import type {
+  ConfigurationSetting,
+  ConfigurationValue,
+  InstanceConfiguration,
+} from '../../src/lib/api/instance-configuration';
+
+const endpoint = '**/api/v1/admin/configuration';
+
+const base = {
+  source: 'toml',
+  editable: true,
+  sensitive: false,
+  restart_required: false,
+  restart_pending: false,
+} as const;
+
+const exampleSettings: ConfigurationSetting[] = [
+  {
+    ...base,
+    key: 'instance.name',
+    section: 'instance',
+    label: 'Instance name',
+    type: 'string',
+    description: 'The public name shown in this SourceLab instance’s header.',
+    value: 'Northstar Forge',
+    default: 'SourceLab',
+    constraints: '1–120 characters',
+  },
+  {
+    ...base,
+    key: 'authentication.allow_public_registration',
+    section: 'authentication',
+    label: 'Public registration',
+    type: 'boolean',
+    description: 'Allow visitors to create SourceLab accounts.',
+    value: false,
+    default: true,
+  },
+  {
+    ...base,
+    key: 'server.bind_address',
+    section: 'server',
+    label: 'HTTP listen address',
+    type: 'string',
+    description:
+      "IP address or hostname and TCP port for SourceLab's web and API server.",
+    constraints:
+      'Host and port; use [address]:port for IPv6. Port 0 selects an available port.',
+    value: '0.0.0.0:8080',
+    default: '0.0.0.0:8080',
+    source: 'environment',
+    environment: 'SOURCELAB_GO_ADDR',
+    restart_required: true,
+    editable: false,
+  },
+  {
+    ...base,
+    key: 'server.public_url',
+    section: 'server',
+    label: 'Public web URL',
+    type: 'string',
+    description:
+      'Externally reachable URL. Also supplies defaults for cookie security and advertised Lore authentication URLs. Empty derives local Lore endpoints from the listener.',
+    value: 'https://forge.example.test',
+    default: 'http://localhost:8080',
+    constraints: 'An HTTP(S) URL or empty for local development.',
+    restart_required: true,
+  },
+  {
+    ...base,
+    key: 'server.web_directory',
+    section: 'server',
+    label: 'Frontend assets directory',
+    description:
+      'Directory containing the compiled web application. Empty runs the API without static frontend assets.',
+    type: 'string',
+    value: '/opt/sourcelab/web',
+    default: '/opt/sourcelab/web',
+    editable: false,
+    restart_required: true,
+  },
+  {
+    ...base,
+    key: 'database.url',
+    section: 'database',
+    label: 'Database URL',
+    type: 'string',
+    description: 'SourceLab database connection string.',
+    editable: false,
+    sensitive: true,
+    restart_required: true,
+  },
+  {
+    ...base,
+    key: 'lore.port',
+    section: 'lore',
+    label: 'Lore native port',
+    type: 'integer',
+    description: 'Port used by the official Lore server.',
+    constraints: '1–65535',
+    value: 41337,
+    default: 41337,
+    restart_required: true,
+  },
+  {
+    ...base,
+    key: 'security.allowed_origins',
+    section: 'security',
+    label: 'Allowed web origins',
+    type: 'list',
+    description: 'Extra origins trusted by the HTTP server.',
+    value: ['https://forge.example.test'],
+    default: [],
+    restart_required: true,
+  },
+  {
+    ...base,
+    key: 'repositories.default_visibility',
+    section: 'repositories',
+    label: 'Default repository visibility',
+    type: 'string',
+    description: 'Initial visibility for new managed repositories.',
+    value: 'public',
+    default: 'private',
+    constraints: 'public, private',
+  },
+];
+
+type Patch = {
+  revision: string;
+  changes: Record<string, ConfigurationValue>;
+};
+
+async function mockSignedInInstance(page: Page, admin = true) {
+  let requests = 0;
+  let conflict = false;
+  const patches: Patch[] = [];
+  let config: InstanceConfiguration = {
+    revision: 'rev-1',
+    settings: exampleSettings,
+  };
+
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({
+      json: {
+        user: {
+          id: '00000000-0000-4000-8000-000000000001',
+          username: admin ? 'admin' : 'member',
+          email: 'example@source.example.test',
+          is_admin: admin,
+        },
+      },
+    }),
+  );
+
+  await page.route('**/api/v1/instance', (route) =>
+    route.fulfill({
+      json: {
+        name: config.settings.find((item) => item.key === 'instance.name')
+          ?.value,
+        allow_public_registration: false,
+        default_repository_visibility: 'public',
+      },
+    }),
+  );
+  await page.route('**/api/v1/user/default-project', (route) =>
+    route.fulfill({
+      json: {
+        id: '00000000-0000-4000-8000-000000000002',
+        organisation_id: '00000000-0000-4000-8000-000000000003',
+        name: 'Northstar',
+        slug: 'northstar',
+        created_at: '2026-01-01T00:00:00Z',
+      },
+    }),
+  );
+
+  await page.route(endpoint, (route) => {
+    requests++;
+    const request = route.request();
+    if (!admin)
+      return route.fulfill({
+        status: 403,
+        json: { error: 'Administrator access required' },
+      });
+    if (request.method() !== 'PATCH') return route.fulfill({ json: config });
+    expect(request.headers()['x-csrf-token']).toBe('example-csrf');
+    const patch = request.postDataJSON() as Patch;
+    patches.push(patch);
+    if (conflict || patch.revision !== config.revision) {
+      return route.fulfill({
+        status: 409,
+        json: { error: 'Configuration changed. Reload before saving.' },
+      });
+    }
+    config = {
+      revision: 'rev-2',
+      settings: config.settings.map((setting) => {
+        const value = patch.changes[setting.key];
+        return value === undefined
+          ? setting
+          : {
+              ...setting,
+              value,
+              restart_pending: setting.restart_required,
+            };
+      }),
+    };
+    return route.fulfill({ json: config });
+  });
+
+  return {
+    patches,
+    requests: () => requests,
+    conflict: () => {
+      conflict = true;
+    },
+  };
+}
+
+for (const colorScheme of ['dark', 'light'] as const) {
+  for (const width of [360, 1280]) {
+    test.describe(`instance configuration at ${width}px in ${colorScheme}`, () => {
+      test.use({
+        viewport: { width, height: width === 360 ? 844 : 900 },
+        colorScheme,
+      });
+      test('production surface displays SourceLab server controls without overflow', async ({
+        page,
+      }) => {
+        await mockSignedInInstance(page);
+        await page.goto('/admin/settings');
+        await expect(
+          page.getByRole('heading', { name: 'Server settings' }),
+        ).toBeVisible();
+        const userMenu = page.getByRole('button', {
+          name: 'Account menu for admin',
+        });
+        await userMenu.click();
+        await expect(
+          page.getByRole('menuitem', { name: 'Server settings' }),
+        ).toHaveAttribute('href', '/admin/settings');
+        await page.keyboard.press('Escape');
+        await expect(
+          page.getByRole('link', { name: 'Northstar Forge home' }),
+        ).toBeVisible();
+        await expect(page.getByLabel('Instance name')).toHaveValue(
+          'Northstar Forge',
+        );
+        await expect(page.getByText('Applies immediately')).toBeVisible();
+        if (width === 360) {
+          await page
+            .getByRole('combobox', {
+              name: 'Configuration section',
+              exact: true,
+            })
+            .selectOption('server');
+        } else {
+          await page.getByRole('button', { name: /^server\b/i }).click();
+        }
+        await expect(
+          page.getByText('Environment override', { exact: true }),
+        ).toBeVisible();
+        await expect(
+          page.getByText('0.0.0.0:8080', { exact: true }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole('textbox', { name: 'HTTP listen address' }),
+        ).toHaveCount(0);
+        await expect(page.getByText('Requires restart').first()).toBeVisible();
+        await expect(
+          page.getByRole('textbox', { name: 'Public web URL' }),
+        ).toHaveValue('https://forge.example.test');
+
+        const dimensions = await page.evaluate(() => [
+          document.documentElement.scrollWidth,
+          document.documentElement.clientWidth,
+        ]);
+        expect(dimensions[0]).toBe(dimensions[1]);
+        const captureDir = process.env.SOURCELAB_CONFIGURATION_CAPTURE;
+        if (captureDir) {
+          if (width === 360)
+            await page
+              .getByRole('heading', { name: 'Server', exact: true })
+              .scrollIntoViewIfNeeded();
+          await page.screenshot({
+            path: `${captureDir}/server-settings-${colorScheme}-${width}.png`,
+            animations: 'disabled',
+          });
+        }
+      });
+    });
+  }
+}
+
+test('production surface submits live and restart changes, safely handles conflicts and hides secrets', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const instance = await mockSignedInInstance(page);
+  if (!baseURL) throw new Error('Preview server URL is required');
+  await context.addCookies([
+    { name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL },
+  ]);
+  await page.goto('/admin/settings');
+  await page.getByLabel('Instance name').fill('New forge name');
+  await page.getByRole('button', { name: /^server\b/i }).click();
+  await page
+    .getByLabel('Public web URL', { exact: true })
+    .fill('https://new.example.test');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(
+    page.getByText('Configuration saved.', { exact: false }),
+  ).toBeVisible();
+  expect(instance.patches).toEqual([
+    {
+      revision: 'rev-1',
+      changes: {
+        'instance.name': 'New forge name',
+        'server.public_url': 'https://new.example.test',
+      },
+    },
+  ]);
+  await expect(
+    page.getByRole('link', { name: 'New forge name home' }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Restart pending', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText('1 pending restart')).toBeVisible();
+  await page.getByRole('button', { name: 'Reload', exact: true }).click();
+  await expect(page.getByLabel('Public web URL', { exact: true })).toHaveValue(
+    'https://new.example.test',
+  );
+
+  instance.conflict();
+  await page
+    .getByLabel('Public web URL', { exact: true })
+    .fill('https://conflict.example.test');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('alert')).toHaveText(
+    'Configuration changed. Reload before saving.',
+  );
+  await expect(page.getByLabel('Public web URL', { exact: true })).toHaveValue(
+    'https://conflict.example.test',
+  );
+  await page.getByRole('button', { name: 'Discard and reload' }).click();
+  await expect(page.getByLabel('Public web URL', { exact: true })).toHaveValue(
+    'https://new.example.test',
+  );
+
+  await page.getByLabel('Find a setting').fill('database');
+  await expect(page.getByText('Hidden', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Database URL' })).toHaveCount(
+    0,
+  );
+  await page.getByLabel('Find a setting').fill('query with no matching field');
+  await expect(
+    page.getByText('No settings found.', { exact: false }),
+  ).toBeVisible();
+});
+
+test('production surface does not request server configuration for a normal member', async ({
+  page,
+}) => {
+  const instance = await mockSignedInInstance(page, false);
+  await page.goto('/admin/settings');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Only an instance administrator can manage server settings.',
+  );
+  expect(instance.requests()).toBe(0);
+  await page.getByRole('button', { name: 'Account menu for member' }).click();
+  await expect(
+    page.getByRole('menuitem', { name: 'Server settings' }),
+  ).toHaveCount(0);
+});
+
+test('production surface respects public instance branding, registration policy, and repository defaults', async ({
+  page,
+}) => {
+  await mockSignedInInstance(page, false);
+  await page.goto('/repositories/new');
+  await expect(
+    page.getByRole('link', { name: 'Northstar Forge home' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('combobox', { name: 'Repository visibility' }),
+  ).toHaveValue('public');
+  await page
+    .getByRole('combobox', { name: 'Repository visibility' })
+    .selectOption('private');
+  await expect(
+    page.getByRole('combobox', { name: 'Repository visibility' }),
+  ).toHaveValue('private');
+
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({ status: 401, json: { error: 'Unauthenticated' } }),
+  );
+  await page.goto('/');
+  await expect(
+    page.getByRole('link', { name: 'Northstar Forge home' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'Create your account' }),
+  ).toHaveCount(0);
+  await page.goto('/register');
+  await expect(page.getByRole('status')).toHaveText(
+    'Registration is disabled on this instance. Contact an administrator if you need an account.',
+  );
+  await expect(
+    page.getByRole('button', { name: 'Create account' }),
+  ).toHaveCount(0);
+});

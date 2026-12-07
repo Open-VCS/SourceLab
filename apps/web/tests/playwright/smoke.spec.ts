@@ -21,9 +21,18 @@ test('mobile shell makes no operational requests and closes its menu on navigati
   test.skip(test.info().project.name !== 'preview');
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
+    if (message.type() === 'error' && !message.location().url.endsWith('/api/v1/auth/me')) {
+      consoleErrors.push(message.text());
+    }
   });
   const requests: string[] = [];
+  await page.route('**/api/v1/instance', (route) => route.fulfill({
+    json: {
+      name: 'SourceLab',
+      allow_public_registration: true,
+      default_repository_visibility: 'private',
+    },
+  }));
   await page.route('**/health', async (route) => {
     requests.push(new URL(route.request().url()).pathname);
     await route.fulfill({ json: { status: 'healthy', version: '0.1.0' } });
@@ -34,21 +43,13 @@ test('mobile shell makes no operational requests and closes its menu on navigati
       json: { status: 'healthy', version: '0.1.0', components: [{ name: 'database', status: 'ready' }] },
     });
   });
-  await page.route('**/api/v1/auth/me**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        user: {
-          id: '00000000-0000-4000-8000-000000000001',
-          username: 'preview-user',
-          email: 'preview@example.com',
-        },
-      }),
-    });
-  });
+  await page.route('**/api/v1/auth/me**', (route) =>
+    route.fulfill({ status: 401, json: { error: 'Unauthenticated' } }),
+  );
+  const anonymous = page.waitForResponse('**/api/v1/auth/me**');
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
+  await anonymous;
   await expect(page.locator('main')).toHaveCount(1);
   expect(requests).toEqual([]);
 
@@ -58,10 +59,13 @@ test('mobile shell makes no operational requests and closes its menu on navigati
   await expect(page.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('link', { name: 'Explore', exact: true })).toHaveAttribute('href', '/explore');
   await page.getByRole('link', { name: 'Explore', exact: true }).click();
-  await expect(page).toHaveURL(/\/explore$/);
-  await expect(page).toHaveTitle(/Explore/);
+  // Anonymous visitors are redirected from Explore to sign-in.
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await expect(page).toHaveTitle(/Sign in/);
   await expect(page.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
+  const registrationReady = page.waitForResponse('**/api/v1/instance');
   await page.goto('/register');
+  await registrationReady;
   await expect(page).toHaveTitle(/Register/);
   await expect(page.locator('main')).toHaveCount(1);
   await page.getByRole('button', { name: 'Open menu' }).click();
