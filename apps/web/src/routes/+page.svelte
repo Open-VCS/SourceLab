@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { instanceInfo } from '$lib/instance-info.svelte';
 
   initialiseAuth();
 
@@ -23,7 +24,7 @@
       <p class="eyebrow">A Lore-first forge</p>
       <h1 id="page-title">Source work, with its context intact.</h1>
       <p class="hero__lede">SourceLab is a calm, exact place to create, host, browse, and collaborate on Lore repositories — built to help the source record stay understandable.</p>
-      <div class="hero__actions"><a class="button button--primary" href="/explore">Explore repositories <span aria-hidden="true">↗</span></a><a class="button button--secondary" href="/register">Create your account</a></div>
+      <div class="hero__actions"><a class="button button--primary" href="/explore">Explore repositories <span aria-hidden="true">↗</span></a>{#if instanceInfo.allowPublicRegistration}<a class="button button--secondary" href="/register">Create your account</a>{/if}</div>
       <p class="hero__support">One deployable application. Hosted or self-managed. Open the forge when you are ready.</p>
     </div>
     <div class="hero__signal" aria-hidden="true"><span>LORE / SOURCE / CONTEXT</span><b></b><i></i></div>
@@ -35,9 +36,9 @@
 
   <section class="feature feature--lore" aria-labelledby="lore-title"><div class="feature__copy"><p class="eyebrow">02 / Make it legible</p><h2 id="lore-title">A surface that speaks the source's language.</h2><p>Lore gives repositories a distinct shape. SourceLab treats that shape as a strength: familiar enough to navigate, specific enough to preserve meaning.</p><a class="text-link" href="/sign-in">Sign in to continue <span aria-hidden="true">→</span></a></div><div class="diagram diagram--layers" aria-label="Abstract layered diagram for Lore repository context" role="img"><div class="layer layer--top"><span>repository</span><b>identity</b></div><div class="layer layer--middle"><span>repository</span><b>structure</b></div><div class="layer layer--bottom"><span>repository</span><b>context</b></div><div class="layer__marker">LORE</div></div></section>
 
-  <section class="feature feature--deploy" aria-labelledby="deploy-title"><div class="feature__copy"><p class="eyebrow">03 / Deploy with intent</p><h2 id="deploy-title">One forge. Your way to run it.</h2><p>The frontend, web API, background jobs, Lore transport, and repository integration are designed to ship together as one SourceLab application.</p><a class="text-link" href="/register">Start with SourceLab <span aria-hidden="true">→</span></a></div><div class="diagram diagram--deployment" aria-label="Abstract diagram showing one SourceLab application with connected capabilities" role="img"><div class="deployment-core"><span class="deployment-mark">S</span><b>SourceLab</b><small>one application</small></div><div class="deployment-pill deployment-pill--one">web interface</div><div class="deployment-pill deployment-pill--two">Lore transport</div><div class="deployment-pill deployment-pill--three">repository integration</div></div></section>
+  <section class="feature feature--deploy" aria-labelledby="deploy-title"><div class="feature__copy"><p class="eyebrow">03 / Deploy with intent</p><h2 id="deploy-title">One forge. Your way to run it.</h2><p>The frontend, web API, background jobs, Lore transport, and repository integration are designed to ship together as one SourceLab application.</p>{#if instanceInfo.allowPublicRegistration}<a class="text-link" href="/register">Start with SourceLab <span aria-hidden="true">→</span></a>{/if}</div><div class="diagram diagram--deployment" aria-label="Abstract diagram showing one SourceLab application with connected capabilities" role="img"><div class="deployment-core"><span class="deployment-mark">S</span><b>SourceLab</b><small>one application</small></div><div class="deployment-pill deployment-pill--one">web interface</div><div class="deployment-pill deployment-pill--two">Lore transport</div><div class="deployment-pill deployment-pill--three">repository integration</div></div></section>
 
-  <section class="closing" aria-labelledby="closing-title"><div class="closing__halo" aria-hidden="true"></div><div class="closing__content"><p class="eyebrow">Make the source easier to enter</p><h2 id="closing-title">Begin where the record begins.</h2><p>Explore the forge, or create an account when you are ready to make SourceLab part of your source work.</p><div class="closing__actions"><a class="button button--primary" href="/explore">Explore repositories <span aria-hidden="true">↗</span></a><a class="button button--secondary" href="/register">Create an account</a></div></div></section>
+  <section class="closing" aria-labelledby="closing-title"><div class="closing__halo" aria-hidden="true"></div><div class="closing__content"><p class="eyebrow">Make the source easier to enter</p><h2 id="closing-title">Begin where the record begins.</h2><p>{instanceInfo.allowPublicRegistration ? 'Explore the forge, or create an account when you are ready to make SourceLab part of your source work.' : 'Explore the forge, or sign in with an existing account.'}</p><div class="closing__actions"><a class="button button--primary" href="/explore">Explore repositories <span aria-hidden="true">↗</span></a>{#if instanceInfo.allowPublicRegistration}<a class="button button--secondary" href="/register">Create an account</a>{/if}</div></div></section>
 </div>
 
 <style>

@@ -8,6 +8,7 @@ import (
 
 	appconfig "github.com/Open-VCS/SourceLab/config"
 	"github.com/Open-VCS/SourceLab/internal/backup"
+	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
 const defaultLoreDataRoot = ".data/lore"
@@ -92,7 +93,7 @@ func cmdBackup(ctx context.Context, cfg config, args []string, stdout, stderr io
 		DryRun:           dryRun,
 	})
 	if err != nil {
-		return err
+		return store.RedactDatabaseError(cfg.databaseURL, err)
 	}
 	if dryRun {
 		fmt.Fprintf(stdout, "backup plan for %s\n", positional[0])
@@ -157,7 +158,7 @@ func cmdRestore(ctx context.Context, cfg config, args []string, stdout, stderr i
 		DryRun:      dryRun,
 	})
 	if err != nil {
-		return err
+		return store.RedactDatabaseError(cfg.databaseURL, err)
 	}
 	if dryRun {
 		fmt.Fprintf(stdout, "restore plan for %s\n", positional[0])

@@ -13,7 +13,8 @@
 </a>
 
 <style>
-  .brand-mark { display: inline-flex; align-items: center; gap: 10px; color: var(--color-ink-1); text-decoration: none; font: 650 var(--type-body) var(--font-ui); letter-spacing: -0.02em; }
-  svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.7; }
+  .brand-mark { display: inline-flex; align-items: center; min-width: 0; max-width: min(42vw, 240px); gap: 10px; color: var(--color-ink-1); text-decoration: none; font: 650 var(--type-body) var(--font-ui); letter-spacing: -0.02em; }
+  svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.7; }
+  span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .brand-mark__accent { stroke: var(--color-signal-1); }
 </style>

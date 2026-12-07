@@ -1,0 +1,114 @@
+package adminapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+
+	"github.com/Open-VCS/SourceLab/internal/instance"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+)
+
+type configurationUpdate struct {
+	Revision string                     `json:"revision"`
+	Changes  map[string]json.RawMessage `json:"changes"`
+}
+
+func readConfigurationUpdate(w http.ResponseWriter, r *http.Request) (configurationUpdate, bool) {
+	var body configurationUpdate
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid configuration request")
+		return body, false
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF || body.Revision == "" || body.Changes == nil {
+		writeError(w, http.StatusBadRequest, "configuration revision and changes are required")
+		return body, false
+	}
+	return body, true
+}
+
+func (s *server) getConfiguration(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	if s.opts.Configuration == nil {
+		writeError(w, http.StatusServiceUnavailable, "persistent configuration is not available")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.opts.Configuration.Snapshot())
+}
+
+func (s *server) updateConfiguration(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	actor, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if s.opts.Configuration == nil {
+		writeError(w, http.StatusServiceUnavailable, "persistent configuration is not available")
+		return
+	}
+	body, ok := readConfigurationUpdate(w, r)
+	if !ok {
+		return
+	}
+	result, err := s.opts.Configuration.Update(body.Revision, body.Changes)
+	if err != nil {
+		writeConfigurationError(w, err)
+		return
+	}
+	log.Printf("sourcelab: instance_admin_audit actor=%s action=update_configuration settings=%d", actor, len(body.Changes))
+	writeJSON(w, http.StatusOK, result)
+}
+
+func writeConfigurationError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, instanceconfig.ErrConflict):
+		writeError(w, http.StatusConflict, "configuration changed; reload the settings page or reload SourceLab's configuration before retrying")
+	case errors.Is(err, instanceconfig.ErrInvalid):
+		// Engine validation diagnostics name keys and rules, never values.
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	default:
+		// Filesystem errors can contain operator-only paths. Do not reflect
+		// them or any caller-supplied configuration into the response/log.
+		log.Print("sourcelab: unable to persist instance configuration")
+		writeError(w, http.StatusInternalServerError, "unable to persist configuration; check the configuration directory and file permissions")
+	}
+}
+
+func (s *server) getPublicInstance(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	settings, err := instance.Policy(r.Context(), s.orm, s.opts.Configuration)
+	if err != nil {
+		writeInternal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Name                        string `json:"name"`
+		AllowPublicRegistration     bool   `json:"allow_public_registration"`
+		DefaultRepositoryVisibility string `json:"default_repository_visibility"`
+	}{settings.InstanceName, settings.AllowPublicRegistration, settings.DefaultRepositoryVisibility})
+}
+
+func (body updateSettingsRequest) configurationChanges() map[string]json.RawMessage {
+	changes := make(map[string]json.RawMessage, 4)
+	if body.InstanceName != nil {
+		changes[instance.ConfigInstanceName], _ = json.Marshal(*body.InstanceName)
+	}
+	if body.AllowPublicRegistration != nil {
+		changes[instance.ConfigPublicRegistration], _ = json.Marshal(*body.AllowPublicRegistration)
+	}
+	if body.RequireAuthentication != nil {
+		changes[instance.ConfigAuthenticationRequired], _ = json.Marshal(*body.RequireAuthentication)
+	}
+	if body.DefaultRepositoryVisibility != nil {
+		changes[instance.ConfigRepositoryVisibility], _ = json.Marshal(*body.DefaultRepositoryVisibility)
+	}
+	return changes
+}

@@ -1,0 +1,278 @@
+# SourceLab instance configuration. Environment overrides do not change this file.
+# Configuration format version; managed by SourceLab.
+config_version = 1
+
+[instance]
+# Display name for the SourceLab instance.
+# Default: 'SourceLab'. Restart required: no (live).
+# Supported: 1–120 UTF-8 bytes
+# Environment: SOURCELAB_INSTANCE_NAME.
+name = 'SourceLab'
+
+[server]
+# IP address or hostname and TCP port for SourceLab's web and API server.
+# Default: '127.0.0.1:8080'. Restart required: yes.
+# Supported: Host and port; use [address]:port for IPv6. Port 0 selects an available port.
+# Environment: SOURCELAB_GO_ADDR, SOURCELAB_API_BIND.
+bind_address = '127.0.0.1:8080'
+
+# Externally reachable URL. Also supplies defaults for cookie security and advertised Lore authentication URLs. Empty derives local Lore endpoints from the listener.
+# Default: ''. Restart required: yes.
+# Supported: An HTTP(S) URL or empty for local development.
+# Environment: SOURCELAB_PUBLIC_URL.
+public_url = ''
+
+# Directory containing the compiled web application. Empty runs the API without static frontend assets.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_WEB_DIR, SOURCELAB_STATIC_ASSETS_PATH.
+web_directory = ''
+
+[database]
+# Database connection string. It can include credentials; prefer a mounted secret file for passwords.
+# Default: 'sqlite://./.data/sourcelab.db?mode=rwc'. Restart required: yes.
+# Supported: SQLite, PostgreSQL, MySQL, or MariaDB URL.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: database.url_file.
+# Environment: SOURCELAB_DATABASE_URL.
+url = 'sqlite://./.data/sourcelab.db?mode=rwc'
+
+# Optional mounted file containing the entire database URL.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+url_file = ''
+
+[lore]
+# Path or PATH-resolved name of the official Lore client. Empty resolves lore on PATH.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_BIN, SOURCELAB_LORE_CLI_BINARY.
+cli_binary = ''
+
+# Path or PATH-resolved name of the official, unmodified Lore server.
+# Default: 'loreserver'. Restart required: yes.
+# Environment: SOURCELAB_LORE_SERVER_BINARY, SOURCELAB_LORE_SERVER_BIN.
+server_binary = 'loreserver'
+
+# Directory for managed Lore state, stores and internal TLS material.
+# Default: '.data/lore'. Restart required: yes.
+# Environment: SOURCELAB_LORE_DATA_ROOT, SOURCELAB_LORE_SERVER_DATA_ROOT.
+data_root = '.data/lore'
+
+# Name of the generated Lore environment overlay.
+# Default: 'sourcelab'. Restart required: yes.
+# Supported: ASCII letters, digits, underscores and hyphens only.
+# Environment: SOURCELAB_LORE_ENV.
+environment = 'sourcelab'
+
+# Advertised native repository endpoint. Use lores:// for native transport TLS. Empty derives a URL from the public web host and native Lore port.
+# Default: ''. Restart required: yes.
+# Supported: A lore://, lores://, http:// or https:// URL, or empty.
+# Environment: SOURCELAB_LORE_PUBLIC_URL.
+public_url = ''
+
+# Listen host for the supervised Lore server. Public listeners still require SourceLab authorization.
+# Default: '127.0.0.1'. Restart required: yes.
+# Supported: An IP address or DNS hostname, not a URL or a host:port pair.
+# Environment: SOURCELAB_LORE_BIND_HOST.
+bind_host = '127.0.0.1'
+
+# Native Lore TCP (gRPC) and UDP (QUIC) port.
+# Default: 41337. Restart required: yes.
+# Supported: 1–65535
+# Environment: SOURCELAB_LORE_PORT.
+port = 41337
+
+# TCP listener for the upstream Lore health endpoint.
+# Default: 41339. Restart required: yes.
+# Supported: 1–65535
+# Environment: SOURCELAB_LORE_HEALTH_PORT.
+health_port = 41339
+
+# Version the official Lore server must report. Empty follows the official version pinned by the running SourceLab build across upgrades.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_EXPECTED_VERSION.
+expected_version = ''
+
+# Maximum wait for graceful Lore shutdown before forcing termination. Zero derives a 35-second budget from the shutdown stages.
+# Default: 0. Restart required: yes.
+# Supported: 0–2147483647 seconds.
+# Environment: SOURCELAB_LORE_SHUTDOWN_GRACE_SECONDS.
+shutdown_grace_seconds = 0
+
+[security]
+# Origins permitted for state-changing browser requests. Empty uses the public web URL. Keep this list restricted to trusted SourceLab frontends.
+# Default: []. Restart required: yes.
+# Supported: Array of HTTP(S) URLs with no path, query, fragment, or credentials.
+# Environment: SOURCELAB_ALLOWED_ORIGINS.
+allowed_origins = []
+
+# Directory for the generated Lore signing key if no explicit signing key path is configured. Existing Docker paths stay at /data.
+# Default: '.data'. Restart required: yes.
+# Environment: SOURCELAB_DATA_DIR.
+signing_key_directory = '.data'
+
+# Persistent RSA key path. When no inline or mounted secret is configured, SourceLab loads this file or creates it if absent. Empty uses signing_key_directory/lore-signing-key.pem.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_LORE_SIGNING_KEY_FILE.
+signing_key_file = ''
+
+# RSA private key in PEM form. Empty uses the persistent key path; prefer a read-only mounted secret over inline PEM.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: security.signing_key_secret_file.
+# Environment: SOURCELAB_LORE_SIGNING_KEY.
+signing_key_pem = ''
+
+# Optional externally managed, read-only PEM file. Unlike signing_key_file, SourceLab never creates this file.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_LORE_SIGNING_KEY_SECRET_FILE.
+signing_key_secret_file = ''
+
+# Signing secret for the legacy token format. Empty generates a temporary per-process secret.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: security.legacy_jwt_secret_file.
+# Environment: SOURCELAB_LORE_JWT_SECRET.
+legacy_jwt_secret = ''
+
+# Optional mounted file containing the legacy Lore token secret.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+legacy_jwt_secret_file = ''
+
+# Operator-provided certificate for Lore TCP/QUIC TLS. Must be supplied together with the matching private key.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_TLS_CERT_FILE.
+lore_tls_cert_file = ''
+
+# Mounted private-key file for the Lore transport certificate.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_LORE_TLS_KEY_FILE.
+lore_tls_key_file = ''
+
+# Optional certificate chain file associated with the Lore transport certificate.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_TLS_CHAIN_FILE.
+lore_tls_chain_file = ''
+
+# Stores generated native Lore transport certificates. Empty uses the tls subdirectory under lore.data_root.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_TLS_DIR.
+lore_tls_directory = ''
+
+# Controls generation of a native Lore transport certificate if no operator certificate was supplied. Auto generates for a lores:// endpoint.
+# Default: 'auto'. Restart required: yes.
+# Supported: auto, true, or false (quoted strings).
+# Environment: SOURCELAB_LORE_TLS_GENERATE.
+lore_tls_generate = 'auto'
+
+# Development-only opt-in for advertising lores:// with no certificate. Explicit certificate validation is still required when a certificate is used.
+# Default: false. Restart required: yes.
+# Environment: SOURCELAB_LORE_TLS_INSECURE.
+lore_tls_insecure = false
+
+# Use managed certificates for loopback HTTPS Lore authentication, or provide cert, key and CA files in manual mode.
+# Default: 'auto'. Restart required: yes.
+# Supported: auto or manual.
+# Environment: SOURCELAB_INTERNAL_TLS_MODE.
+internal_tls_mode = 'auto'
+
+# Certificate file for manual internal TLS mode.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_INTERNAL_TLS_CERT_FILE.
+internal_tls_cert_file = ''
+
+# Mounted private-key file for manual internal TLS mode.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_INTERNAL_TLS_KEY_FILE.
+internal_tls_key_file = ''
+
+# Mounted CA certificate file for manual internal TLS mode.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_INTERNAL_TLS_CA_FILE.
+internal_tls_ca_file = ''
+
+# System trust bundle combined with the internal TLS trust anchor for the supervised Lore process.
+# Default: '/etc/ssl/certs/ca-certificates.crt'. Restart required: yes.
+# Environment: SSL_CERT_FILE.
+system_ca_file = '/etc/ssl/certs/ca-certificates.crt'
+
+[authentication]
+# Allow self-service accounts to register. Keep enabled until the first administrator account is created.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_PUBLIC_REGISTRATION.
+allow_public_registration = true
+
+# Require a session to browse the instance. Sign-in, registration, health and native Lore authentication endpoints stay reachable.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_REQUIRE_AUTHENTICATION.
+require_authentication = false
+
+# Reachable URL for native OIDC discovery. Empty uses the public web URL.
+# Default: ''. Restart required: yes.
+# Supported: An HTTP(S) URL or empty.
+# Environment: SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER.
+lore_discovery_issuer = ''
+
+# Issuer claim written to SourceLab-issued Lore tokens and accepted alongside discovery. Empty uses the public web URL.
+# Default: ''. Restart required: yes.
+# Supported: An HTTP(S) URL or empty.
+# Environment: SOURCELAB_LORE_AUTH_ISSUER, SOURCELAB_LORE_JWT_ISSUER.
+lore_signing_issuer = ''
+
+# Advertised SourceLab URL for Lore permission callbacks. Empty uses the public web URL.
+# Default: ''. Restart required: yes.
+# Supported: An HTTP(S) URL or empty.
+# Environment: SOURCELAB_LORE_AUTH_URL.
+lore_auth_url = ''
+
+# Public JWKS endpoint the Lore server uses to verify SourceLab tokens. Empty uses the standard path on the public web URL.
+# Default: ''. Restart required: yes.
+# Supported: An HTTP(S) URL or empty.
+# Environment: SOURCELAB_LORE_AUTH_JWKS_URL, SOURCELAB_LORE_JWKS_URL.
+lore_jwks_url = ''
+
+# OIDC client identifier advertised in the SourceLab discovery document and managed Lore server.
+# Default: 'sourcelab'. Restart required: yes.
+# Environment: SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID.
+lore_oidc_client_id = 'sourcelab'
+
+# JWT audiences minted and accepted for native Lore authentication.
+# Default: ['lore']. Restart required: yes.
+# Supported: Non-empty array of non-empty strings.
+# Environment: SOURCELAB_LORE_AUTH_AUDIENCE, SOURCELAB_LORE_JWT_AUDIENCE.
+lore_audience = ['lore']
+
+[repositories]
+# Persistent root for SourceLab-managed repository content. Pointing it elsewhere does not move existing repositories.
+# Default: '.data/go-lore/repos'. Restart required: yes.
+# Environment: SOURCELAB_LORE_REPO_ROOT, SOURCELAB_REPOSITORY_ROOT, SOURCELAB_LORE_DATA_ROOT.
+root = '.data/go-lore/repos'
+
+# Initial visibility for newly created repositories; existing repositories are unchanged.
+# Default: 'private'. Restart required: no (live).
+# Supported: public or private.
+# Environment: SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY.
+default_visibility = 'private'
+
+[logging]
+# Optional OTLP endpoint for exporting Lore telemetry. Empty disables exporting; use a trusted collector.
+# Default: ''. Restart required: yes.
+# Supported: An HTTP(S) URL or empty.
+# Environment: SOURCELAB_LORE_OTLP_ENDPOINT.
+lore_otlp_endpoint = ''
+
+# Number of records allowed in the Lore telemetry export queue.
+# Default: 2048. Restart required: yes.
+# Supported: 1–2147483647 records.
+# Environment: SOURCELAB_LORE_OTLP_QUEUE_SIZE.
+lore_otlp_queue_size = 2048
+
+# Maximum wait for a single telemetry export attempt.
+# Default: 10000. Restart required: yes.
+# Supported: 1–2147483647 milliseconds.
+# Environment: SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS.
+lore_otlp_timeout_millis = 10000

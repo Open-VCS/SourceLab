@@ -1,0 +1,300 @@
+package instanceconfig
+
+import (
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/store"
+)
+
+const (
+	// DefaultBindAddress and DefaultRepositoryRoot retain the original native
+	// defaults when SourceLab runs outside its packaged image.
+	DefaultBindAddress    = "127.0.0.1:8080"
+	DefaultRepositoryRoot = ".data/go-lore/repos"
+)
+
+// Schema is the table of settings consumed by SourceLab. All keys belong to
+// this schema, and are generated, reconciled, validated, and surfaced to
+// administrators by the manager. Defaults specific to the official container
+// are still built-in defaults, not environment overrides.
+var Schema = []Setting{
+	{Key: "instance.name", Label: "Instance name", Description: "Display name for the SourceLab instance.", Constraints: "1–120 UTF-8 bytes", Default: "SourceLab", Env: []string{"SOURCELAB_INSTANCE_NAME"}, Editable: true, Validate: validateInstanceName},
+	{Key: "server.bind_address", Label: "HTTP listen address", Description: "IP address or hostname and TCP port for SourceLab's web and API server.", Constraints: "Host and port; use [address]:port for IPv6. Port 0 selects an available port.", Default: DefaultBindAddress, ContainerDefault: "0.0.0.0:8080", Env: []string{"SOURCELAB_GO_ADDR", "SOURCELAB_API_BIND"}, Restart: true, Editable: true, Validate: validateBind},
+	{Key: "server.public_url", Label: "Public web URL", Description: "Externally reachable URL. Also supplies defaults for cookie security and advertised Lore authentication URLs. Empty derives local Lore endpoints from the listener.", Constraints: "An HTTP(S) URL or empty for local development.", Default: "", ContainerDefault: "http://localhost:8080", Env: []string{"SOURCELAB_PUBLIC_URL"}, Restart: true, Editable: true, Validate: validateHTTPURL},
+	{Key: "server.web_directory", Label: "Frontend assets directory", Description: "Directory containing the compiled web application. Empty runs the API without static frontend assets.", Default: "", ContainerDefault: "/opt/sourcelab/web", Env: []string{"SOURCELAB_WEB_DIR", "SOURCELAB_STATIC_ASSETS_PATH"}, Restart: true},
+	{Key: "database.url", Label: "Database URL", Description: "Database connection string. It can include credentials; prefer a mounted secret file for passwords.", Constraints: "SQLite, PostgreSQL, MySQL, or MariaDB URL.", Default: store.DefaultDatabaseURL, ContainerDefault: "sqlite:///data/sourcelab.db?mode=rwc", Env: []string{"SOURCELAB_DATABASE_URL"}, Restart: true, Sensitive: true, Validate: validateDatabaseURL, SecretFileKey: "database.url_file"},
+	{Key: "database.url_file", Label: "Database URL secret file", Description: "Optional mounted file containing the entire database URL.", Default: "", Restart: true, Sensitive: true},
+
+	{Key: "lore.cli_binary", Label: "Lore CLI", Description: "Path or PATH-resolved name of the official Lore client. Empty resolves lore on PATH.", Default: "", ContainerDefault: "/usr/local/bin/lore", Env: []string{"SOURCELAB_LORE_BIN", "SOURCELAB_LORE_CLI_BINARY"}, Restart: true},
+	{Key: "lore.server_binary", Label: "Lore server binary", Description: "Path or PATH-resolved name of the official, unmodified Lore server.", Default: loreserver.DefaultBinary, ContainerDefault: "/usr/local/bin/loreserver", Env: []string{"SOURCELAB_LORE_SERVER_BINARY", "SOURCELAB_LORE_SERVER_BIN"}, Restart: true},
+	{Key: "lore.data_root", Label: "Lore data directory", Description: "Directory for managed Lore state, stores and internal TLS material.", Default: ".data/lore", ContainerDefault: "/data/lore", Env: []string{"SOURCELAB_LORE_DATA_ROOT", "SOURCELAB_LORE_SERVER_DATA_ROOT"}, Restart: true, Validate: validateNotEmpty},
+	{Key: "lore.environment", Label: "Lore configuration environment", Description: "Name of the generated Lore environment overlay.", Constraints: "ASCII letters, digits, underscores and hyphens only.", Default: loreserver.DefaultEnvironment, Env: []string{"SOURCELAB_LORE_ENV"}, Restart: true, Validate: validateLoreEnvironment},
+	{Key: "lore.public_url", Label: "Public Lore URL", Description: "Advertised native repository endpoint. Use lores:// for native transport TLS. Empty derives a URL from the public web host and native Lore port.", Constraints: "A lore://, lores://, http:// or https:// URL, or empty.", Default: "", ContainerDefault: "lores://localhost:41337", Env: []string{"SOURCELAB_LORE_PUBLIC_URL"}, Restart: true, Editable: true, Validate: validateLoreURL},
+	{Key: "lore.bind_host", Label: "Lore listen host", Description: "Listen host for the supervised Lore server. Public listeners still require SourceLab authorization.", Constraints: "An IP address or DNS hostname, not a URL or a host:port pair.", Default: "127.0.0.1", ContainerDefault: "0.0.0.0", Env: []string{"SOURCELAB_LORE_BIND_HOST"}, Restart: true, Editable: true, Validate: validateBindHost},
+	{Key: "lore.port", Label: "Lore native port", Description: "Native Lore TCP (gRPC) and UDP (QUIC) port.", Constraints: "1–65535", Default: int64(loreserver.DefaultPort), Env: []string{"SOURCELAB_LORE_PORT"}, Restart: true, Editable: true, Validate: integerRange(1, 65535)},
+	{Key: "lore.health_port", Label: "Lore health port", Description: "TCP listener for the upstream Lore health endpoint.", Constraints: "1–65535", Default: int64(loreserver.DefaultHealthPort), Env: []string{"SOURCELAB_LORE_HEALTH_PORT"}, Restart: true, Editable: true, Validate: integerRange(1, 65535)},
+	{Key: "lore.expected_version", Label: "Expected Lore version", Description: "Version the official Lore server must report. Empty follows the official version pinned by the running SourceLab build across upgrades.", Default: "", Env: []string{"SOURCELAB_LORE_EXPECTED_VERSION"}, Restart: true},
+	{Key: "lore.shutdown_grace_seconds", Label: "Lore shutdown grace period", Description: "Maximum wait for graceful Lore shutdown before forcing termination. Zero derives a 35-second budget from the shutdown stages.", Constraints: "0–2147483647 seconds.", Default: int64(0), Env: []string{"SOURCELAB_LORE_SHUTDOWN_GRACE_SECONDS"}, Restart: true, Editable: true, Validate: integerRange(0, 2147483647)},
+
+	{Key: "security.allowed_origins", Label: "Allowed web origins", Description: "Origins permitted for state-changing browser requests. Empty uses the public web URL. Keep this list restricted to trusted SourceLab frontends.", Constraints: "Array of HTTP(S) URLs with no path, query, fragment, or credentials.", Default: []string{}, Env: []string{"SOURCELAB_ALLOWED_ORIGINS"}, Restart: true, Validate: validateOrigins},
+	{Key: "security.signing_key_directory", Label: "Signing key directory", Description: "Directory for the generated Lore signing key if no explicit signing key path is configured. Existing Docker paths stay at /data.", Default: ".data", ContainerDefault: "/data", Env: []string{"SOURCELAB_DATA_DIR"}, Restart: true, Validate: validateNotEmpty},
+	{Key: "security.signing_key_file", Label: "Lore signing key path", Description: "Persistent RSA key path. When no inline or mounted secret is configured, SourceLab loads this file or creates it if absent. Empty uses signing_key_directory/lore-signing-key.pem.", Default: "", ContainerDefault: "/data/lore-signing-key.pem", Env: []string{"SOURCELAB_LORE_SIGNING_KEY_FILE"}, Restart: true, Sensitive: true},
+	{Key: "security.signing_key_pem", Label: "Lore private signing key", Description: "RSA private key in PEM form. Empty uses the persistent key path; prefer a read-only mounted secret over inline PEM.", Default: "", Env: []string{"SOURCELAB_LORE_SIGNING_KEY"}, Restart: true, Sensitive: true, SecretFileKey: "security.signing_key_secret_file", Validate: validateSigningPEM},
+	{Key: "security.signing_key_secret_file", Label: "Private key secret file", Description: "Optional externally managed, read-only PEM file. Unlike signing_key_file, SourceLab never creates this file.", Default: "", Env: []string{"SOURCELAB_LORE_SIGNING_KEY_SECRET_FILE"}, Restart: true, Sensitive: true},
+	{Key: "security.legacy_jwt_secret", Label: "Legacy Lore token secret", Description: "Signing secret for the legacy token format. Empty generates a temporary per-process secret.", Default: "", Env: []string{"SOURCELAB_LORE_JWT_SECRET"}, Restart: true, Sensitive: true, SecretFileKey: "security.legacy_jwt_secret_file"},
+	{Key: "security.legacy_jwt_secret_file", Label: "Legacy token secret file", Description: "Optional mounted file containing the legacy Lore token secret.", Default: "", Restart: true, Sensitive: true},
+
+	{Key: "security.lore_tls_cert_file", Label: "Lore transport certificate", Description: "Operator-provided certificate for Lore TCP/QUIC TLS. Must be supplied together with the matching private key.", Default: "", Env: []string{"SOURCELAB_LORE_TLS_CERT_FILE"}, Restart: true},
+	{Key: "security.lore_tls_key_file", Label: "Lore transport private key", Description: "Mounted private-key file for the Lore transport certificate.", Default: "", Env: []string{"SOURCELAB_LORE_TLS_KEY_FILE"}, Restart: true, Sensitive: true},
+	{Key: "security.lore_tls_chain_file", Label: "Lore certificate chain", Description: "Optional certificate chain file associated with the Lore transport certificate.", Default: "", Env: []string{"SOURCELAB_LORE_TLS_CHAIN_FILE"}, Restart: true},
+	{Key: "security.lore_tls_directory", Label: "Generated Lore TLS directory", Description: "Stores generated native Lore transport certificates. Empty uses the tls subdirectory under lore.data_root.", Default: "", ContainerDefault: "/data/lore/tls", Env: []string{"SOURCELAB_LORE_TLS_DIR"}, Restart: true},
+	{Key: "security.lore_tls_generate", Label: "Generate Lore TLS certificates", Description: "Controls generation of a native Lore transport certificate if no operator certificate was supplied. Auto generates for a lores:// endpoint.", Constraints: "auto, true, or false (quoted strings).", Default: "auto", ContainerDefault: "true", Env: []string{"SOURCELAB_LORE_TLS_GENERATE"}, Restart: true, Validate: oneOf("auto", "true", "false"), ParseEnv: parseTLSMode},
+	{Key: "security.lore_tls_insecure", Label: "Allow insecure Lore transport", Description: "Development-only opt-in for advertising lores:// with no certificate. Explicit certificate validation is still required when a certificate is used.", Default: false, Env: []string{"SOURCELAB_LORE_TLS_INSECURE"}, Restart: true},
+	{Key: "security.internal_tls_mode", Label: "Internal TLS mode", Description: "Use managed certificates for loopback HTTPS Lore authentication, or provide cert, key and CA files in manual mode.", Constraints: "auto or manual.", Default: "auto", Env: []string{"SOURCELAB_INTERNAL_TLS_MODE"}, Restart: true, Validate: oneOf("auto", "manual")},
+	{Key: "security.internal_tls_cert_file", Label: "Internal TLS certificate", Description: "Certificate file for manual internal TLS mode.", Default: "", Env: []string{"SOURCELAB_INTERNAL_TLS_CERT_FILE"}, Restart: true},
+	{Key: "security.internal_tls_key_file", Label: "Internal TLS private key", Description: "Mounted private-key file for manual internal TLS mode.", Default: "", Env: []string{"SOURCELAB_INTERNAL_TLS_KEY_FILE"}, Restart: true, Sensitive: true},
+	{Key: "security.internal_tls_ca_file", Label: "Internal TLS trust anchor", Description: "Mounted CA certificate file for manual internal TLS mode.", Default: "", Env: []string{"SOURCELAB_INTERNAL_TLS_CA_FILE"}, Restart: true},
+	{Key: "security.system_ca_file", Label: "System CA bundle", Description: "System trust bundle combined with the internal TLS trust anchor for the supervised Lore process.", Default: "/etc/ssl/certs/ca-certificates.crt", Env: []string{"SSL_CERT_FILE"}, Restart: true, Validate: validateNotEmpty},
+
+	{Key: "authentication.allow_public_registration", Label: "Public registration", Description: "Allow self-service accounts to register. Keep enabled until the first administrator account is created.", Default: true, Env: []string{"SOURCELAB_ALLOW_PUBLIC_REGISTRATION"}, Editable: true},
+	{Key: "authentication.require_authentication", Label: "Require authentication", Description: "Require a session to browse the instance. Sign-in, registration, health and native Lore authentication endpoints stay reachable.", Default: false, Env: []string{"SOURCELAB_REQUIRE_AUTHENTICATION"}, Editable: true},
+	{Key: "authentication.lore_discovery_issuer", Label: "Lore discovery issuer", Description: "Reachable URL for native OIDC discovery. Empty uses the public web URL.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER"}, Restart: true, Validate: validateHTTPURL},
+	{Key: "authentication.lore_signing_issuer", Label: "Lore token issuer", Description: "Issuer claim written to SourceLab-issued Lore tokens and accepted alongside discovery. Empty uses the public web URL.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_AUTH_ISSUER", "SOURCELAB_LORE_JWT_ISSUER"}, Restart: true, Validate: validateHTTPURL},
+	{Key: "authentication.lore_auth_url", Label: "Lore authorization URL", Description: "Advertised SourceLab URL for Lore permission callbacks. Empty uses the public web URL.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_AUTH_URL"}, Restart: true, Validate: validateHTTPURL},
+	{Key: "authentication.lore_jwks_url", Label: "Lore signing-key endpoint", Description: "Public JWKS endpoint the Lore server uses to verify SourceLab tokens. Empty uses the standard path on the public web URL.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_AUTH_JWKS_URL", "SOURCELAB_LORE_JWKS_URL"}, Restart: true, Validate: validateHTTPURL},
+	{Key: "authentication.lore_oidc_client_id", Label: "Lore OIDC client ID", Description: "OIDC client identifier advertised in the SourceLab discovery document and managed Lore server.", Default: "sourcelab", Env: []string{"SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID"}, Restart: true, Validate: validateNotEmpty},
+	{Key: "authentication.lore_audience", Label: "Lore token audiences", Description: "JWT audiences minted and accepted for native Lore authentication.", Constraints: "Non-empty array of non-empty strings.", Default: []string{"lore"}, Env: []string{"SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"}, Restart: true, Validate: validateAudiences},
+
+	{Key: "repositories.root", Label: "Workspace repository directory", Description: "Persistent root for SourceLab-managed repository content. Pointing it elsewhere does not move existing repositories.", Default: DefaultRepositoryRoot, ContainerDefault: "/data/repos", Env: []string{"SOURCELAB_LORE_REPO_ROOT", "SOURCELAB_REPOSITORY_ROOT"}, NativeEnv: []string{"SOURCELAB_LORE_DATA_ROOT"}, Restart: true, Validate: validateNotEmpty},
+	{Key: "repositories.default_visibility", Label: "Default repository visibility", Description: "Initial visibility for newly created repositories; existing repositories are unchanged.", Constraints: "public or private.", Default: "private", Env: []string{"SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY"}, Editable: true, Validate: oneOf("public", "private")},
+
+	{Key: "logging.lore_otlp_endpoint", Label: "Lore telemetry collector", Description: "Optional OTLP endpoint for exporting Lore telemetry. Empty disables exporting; use a trusted collector.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_OTLP_ENDPOINT"}, Restart: true, Validate: validateHTTPURL},
+	{Key: "logging.lore_otlp_queue_size", Label: "Lore telemetry queue size", Description: "Number of records allowed in the Lore telemetry export queue.", Constraints: "1–2147483647 records.", Default: int64(2048), Env: []string{"SOURCELAB_LORE_OTLP_QUEUE_SIZE"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
+	{Key: "logging.lore_otlp_timeout_millis", Label: "Lore telemetry timeout", Description: "Maximum wait for a single telemetry export attempt.", Constraints: "1–2147483647 milliseconds.", Default: int64(10000), Env: []string{"SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
+}
+
+var dnsHost = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+// schemaMigrations is the production registry of versioned file changes.
+// Version 1 imports legacy database policy separately at server startup; no
+// prior TOML version shipped. Add subsequent rename/removal steps here.
+var schemaMigrations = []Migration{}
+
+// DefaultValue returns one native schema default for legacy embedded adapters.
+func DefaultValue(key string) any {
+	for _, setting := range Schema {
+		if setting.Key == key {
+			return cloneValue(setting.Default)
+		}
+	}
+	panic("unknown built-in configuration key: " + key)
+}
+
+var loreEnvironment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+func validateNotEmpty(v any) error {
+	if strings.TrimSpace(v.(string)) == "" {
+		return errors.New("must not be empty")
+	}
+	return nil
+}
+
+func validateInstanceName(v any) error {
+	name := v.(string)
+	if strings.TrimSpace(name) == "" || len(name) > 120 || strings.ContainsAny(name, "\r\n") {
+		return errors.New("must be a single line of 1–120 UTF-8 bytes")
+	}
+	return nil
+}
+
+func validateLoreEnvironment(v any) error {
+	if !loreEnvironment.MatchString(v.(string)) {
+		return errors.New("must contain only letters, digits, underscores or hyphens")
+	}
+	return nil
+}
+
+func integerRange(low, high int64) func(any) error {
+	return func(v any) error {
+		n := v.(int64)
+		if n < low || n > high {
+			return fmt.Errorf("must be between %d and %d", low, high)
+		}
+		return nil
+	}
+}
+
+func oneOf(values ...string) func(any) error {
+	return func(v any) error {
+		for _, value := range values {
+			if value == v.(string) {
+				return nil
+			}
+		}
+		return fmt.Errorf("must be one of: %s", strings.Join(values, ", "))
+	}
+}
+
+func validateBind(v any) error {
+	host, port, err := net.SplitHostPort(v.(string))
+	n, parseErr := strconv.Atoi(port)
+	if err != nil || parseErr != nil || n < 0 || n > 65535 {
+		return errors.New("must be a host and TCP port between 0 and 65535")
+	}
+	if host != "" {
+		return validateBindHost(host)
+	}
+	return nil
+}
+
+func validateBindHost(v any) error {
+	host := v.(string)
+	if net.ParseIP(strings.Trim(host, "[]")) != nil {
+		return nil
+	}
+	if host == "" || !dnsHost.MatchString(host) {
+		return errors.New("must be an IP address or hostname without a port")
+	}
+	return nil
+}
+
+func validURL(s string, schemes ...string) bool {
+	u, err := url.Parse(s)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return false
+		}
+	}
+	for _, scheme := range schemes {
+		if u.Scheme == scheme {
+			return true
+		}
+	}
+	return false
+}
+
+func validateHTTPURL(v any) error {
+	if s := v.(string); s != "" && !validURL(s, "http", "https") {
+		return errors.New("must be an HTTP(S) URL without credentials, query or fragment")
+	}
+	return nil
+}
+
+func validateLoreURL(v any) error {
+	if s := v.(string); s != "" && !validURL(s, "lore", "lores", "http", "https") {
+		return errors.New("must be a Lore or HTTP(S) URL without credentials, query or fragment")
+	}
+	return nil
+}
+
+func validateOrigins(v any) error {
+	for _, origin := range v.([]string) {
+		u, err := url.Parse(origin)
+		if !validURL(origin, "http", "https") || err != nil || (u.Path != "" && u.Path != "/") {
+			return errors.New("must contain complete HTTP(S) origins")
+		}
+	}
+	return nil
+}
+
+func validateAudiences(v any) error {
+	values := v.([]string)
+	if len(values) == 0 {
+		return errors.New("must contain at least one audience")
+	}
+	for _, value := range values {
+		if strings.TrimSpace(value) == "" {
+			return errors.New("must not contain empty audiences")
+		}
+	}
+	return nil
+}
+
+func validateDatabaseURL(v any) error {
+	s := v.(string)
+	if strings.TrimSpace(s) == "" {
+		return errors.New("database URL is empty")
+	}
+	if _, _, err := store.DatabaseLocation(s); err != nil {
+		return errors.New("invalid SQLite, PostgreSQL, MySQL or MariaDB URL")
+	}
+	return nil
+}
+
+func parseTLSMode(raw string) (any, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "auto":
+		return "auto", nil
+	case "1", "true", "yes", "on":
+		return "true", nil
+	case "0", "false", "no", "off", "":
+		return "false", nil
+	default:
+		return nil, errors.New("must be auto, true or false")
+	}
+}
+
+func validateSigningPEM(v any) error {
+	source := v.(string)
+	if source == "" {
+		return nil
+	}
+	block, _ := pem.Decode([]byte(source))
+	if block != nil {
+		switch block.Type {
+		case "RSA PRIVATE KEY":
+			if _, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+				return nil
+			}
+		case "PRIVATE KEY":
+			if key, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
+				if _, ok := key.(*rsa.PrivateKey); ok {
+					return nil
+				}
+			}
+		}
+	}
+	return errors.New("must contain an RSA private key in PEM format")
+}
+
+// ValidateRuntime verifies cross-field invariants without touching the network
+// or opening certificate files. Startup components still check that the paths
+// and external addresses really work when bringing up the service.
+func ValidateRuntime(values map[string]any) error {
+	str := func(k string) string { v, _ := values[k].(string); return v }
+	number := func(k string) int64 { v, _ := values[k].(int64); return v }
+	if public, health := number("lore.port"), number("lore.health_port"); public != 0 && public == health {
+		return errors.New("lore.port and lore.health_port must be different")
+	}
+	cert, key := str("security.lore_tls_cert_file"), str("security.lore_tls_key_file")
+	if (cert == "") != (key == "") {
+		return errors.New("security.lore_tls_cert_file and security.lore_tls_key_file must be configured together")
+	}
+	if url, err := url.Parse(str("lore.public_url")); err == nil && url.Scheme == "lores" && cert == "" {
+		insecure, _ := values["security.lore_tls_insecure"].(bool)
+		if str("security.lore_tls_generate") == "false" && !insecure {
+			return errors.New("a lores:// endpoint requires a certificate or TLS generation")
+		}
+	}
+	if str("security.internal_tls_mode") == "manual" &&
+		(str("security.internal_tls_cert_file") == "" ||
+			str("security.internal_tls_key_file") == "" ||
+			str("security.internal_tls_ca_file") == "") {
+		return errors.New("manual internal TLS requires its certificate, private key and CA files")
+	}
+	return nil
+}

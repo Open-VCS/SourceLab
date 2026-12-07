@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/internaltls"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 )
@@ -28,8 +29,12 @@ func (s *internalAuthServer) Close() {
 	_ = os.RemoveAll(s.dir)
 }
 
-func startInternalAuth(root string, endpoints loreEndpoints, service *loreauth.Service) (_ *internalAuthServer, err error) {
-	mode := firstEnv("auto", "SOURCELAB_INTERNAL_TLS_MODE")
+func startInternalAuth(root string, endpoints loreEndpoints, service *loreauth.Service, managers ...*instanceconfig.Manager) (_ *internalAuthServer, err error) {
+	var manager *instanceconfig.Manager
+	if len(managers) > 0 {
+		manager = managers[0]
+	}
+	mode := lookupRuntimeSetting(manager, "security.internal_tls_mode", "auto", "SOURCELAB_INTERNAL_TLS_MODE")
 	if mode != "auto" && mode != "manual" {
 		return nil, fmt.Errorf("SOURCELAB_INTERNAL_TLS_MODE must be auto or manual, got %q", mode)
 	}
@@ -69,9 +74,9 @@ func startInternalAuth(root string, endpoints loreEndpoints, service *loreauth.S
 	var ca []byte
 	if mode == "manual" {
 		config, ca, err = internaltls.Manual(internaltls.Files{
-			CertFile: os.Getenv("SOURCELAB_INTERNAL_TLS_CERT_FILE"),
-			KeyFile:  os.Getenv("SOURCELAB_INTERNAL_TLS_KEY_FILE"),
-			CAFile:   os.Getenv("SOURCELAB_INTERNAL_TLS_CA_FILE"),
+			CertFile: lookupRuntimeSetting(manager, "security.internal_tls_cert_file", "", "SOURCELAB_INTERNAL_TLS_CERT_FILE"),
+			KeyFile:  lookupRuntimeSetting(manager, "security.internal_tls_key_file", "", "SOURCELAB_INTERNAL_TLS_KEY_FILE"),
+			CAFile:   lookupRuntimeSetting(manager, "security.internal_tls_ca_file", "", "SOURCELAB_INTERNAL_TLS_CA_FILE"),
 		}, hosts)
 	} else {
 		config, ca, err = internaltls.Prepare(filepath.Join(root, "internal-tls"), hosts)
@@ -93,7 +98,7 @@ func startInternalAuth(root string, endpoints loreEndpoints, service *loreauth.S
 		}
 	}()
 	caPath := filepath.Join(dir, "ca.pem")
-	systemCA, err := os.ReadFile(firstEnv("/etc/ssl/certs/ca-certificates.crt", "SSL_CERT_FILE"))
+	systemCA, err := os.ReadFile(lookupRuntimeSetting(manager, "security.system_ca_file", "/etc/ssl/certs/ca-certificates.crt", "SSL_CERT_FILE"))
 	if err != nil {
 		return nil, fmt.Errorf("read system CA bundle for internal TLS: %w", err)
 	}

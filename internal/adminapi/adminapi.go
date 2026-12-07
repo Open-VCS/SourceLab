@@ -2,6 +2,10 @@
 //
 // Routes:
 //
+//	GET    /api/v1/instance (public display metadata)
+//	GET    /api/v1/admin/configuration
+//	PATCH  /api/v1/admin/configuration
+//
 //	GET    /api/v1/admin/settings
 //	PATCH  /api/v1/admin/settings
 //	GET    /api/v1/admin/users
@@ -30,6 +34,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/instance"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
 )
@@ -45,8 +50,9 @@ type LoreStatus struct {
 // Options configures the admin surface. LoreStatus is optional; when nil the
 // stats endpoint reports Lore as not configured.
 type Options struct {
-	Version    string
-	LoreStatus func(context.Context) LoreStatus
+	Configuration *instanceconfig.Manager
+	Version       string
+	LoreStatus    func(context.Context) LoreStatus
 }
 
 type server struct {
@@ -83,6 +89,9 @@ func Register(
 }
 
 func (s *server) routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/instance", s.getPublicInstance)
+	mux.HandleFunc("GET /api/v1/admin/configuration", s.getConfiguration)
+	mux.HandleFunc("PATCH /api/v1/admin/configuration", s.updateConfiguration)
 	mux.HandleFunc("GET /api/v1/admin/settings", s.getSettings)
 	mux.HandleFunc("PATCH /api/v1/admin/settings", s.updateSettings)
 	mux.HandleFunc("GET /api/v1/admin/users", s.listUsers)
@@ -154,10 +163,11 @@ type updateSettingsRequest struct {
 }
 
 func (s *server) getSettings(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
-	settings, err := instance.LoadSettings(r.Context(), s.orm)
+	settings, err := instance.Policy(r.Context(), s.orm, s.opts.Configuration)
 	if err != nil {
 		writeInternal(w, err)
 		return
@@ -166,17 +176,37 @@ func (s *server) getSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) updateSettings(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	actorID, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
 	var body updateSettingsRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	settings, err := instance.LoadSettings(r.Context(), s.orm)
+	if manager := s.opts.Configuration; manager != nil {
+		if body.InstanceName != nil {
+			name := strings.TrimSpace(*body.InstanceName)
+			body.InstanceName = &name
+		}
+		if _, err := manager.Update(manager.Snapshot().Revision, body.configurationChanges()); err != nil {
+			writeConfigurationError(w, err)
+			return
+		}
+		settings, err := instance.Policy(r.Context(), s.orm, manager)
+		if err != nil {
+			writeInternal(w, err)
+			return
+		}
+		log.Printf("sourcelab: instance_admin_audit actor=%s action=update_settings", actorID)
+		writeJSON(w, http.StatusOK, settingsResponseFrom(settings))
+		return
+	}
+
+	settings, err := instance.Policy(r.Context(), s.orm, s.opts.Configuration)
 	if err != nil {
 		writeInternal(w, err)
 		return
