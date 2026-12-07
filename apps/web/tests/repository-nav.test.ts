@@ -296,7 +296,7 @@ describe('repository navigation gating', () => {
         openIssuesCount: 0,
       },
     });
-    expect(view.queryByLabelText('0 open issues')).toBeNull();
+    expect(view.queryByRole('link', { name: /0 open issues/ })).toBeNull();
 
     cleanup();
 
@@ -310,6 +310,6 @@ describe('repository navigation gating', () => {
         openIssuesCount: 7,
       },
     });
-    expect(withIssues.getByLabelText('7 open issues')).toBeTruthy();
+    expect(withIssues.getByRole('link', { name: /Issues.*7 open issues/ })).toBeTruthy();
   });
 });

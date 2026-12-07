@@ -3,11 +3,9 @@
   import { page } from '$app/state';
   import { fetchUserRepos, type Repository } from '$lib/api/repos';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
-  // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
   import Icon from '$lib/components/Icon.svelte';
   import {
     filterRepositories,
-    // biome-ignore lint/correctness/noUnusedImports: Svelte template usage is not visible to Biome.
     formatRelativeTime,
     repositoryPath,
   } from '$lib/dashboard/format';
@@ -17,9 +15,7 @@
   initialiseAuth();
 
   let repositories = $state<Repository[]>([]);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let loading = $state(true);
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   let error = $state<string | null>(null);
 
   // Read `page.url` only inside effects: accessing it eagerly during component
@@ -37,7 +33,6 @@
     if (owner.length > 0) query = owner;
   });
 
-  // biome-ignore lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
   const filteredRepositories = $derived(
     filterRepositories(repositories, query),
   );
@@ -125,21 +120,21 @@
       {:else}
         <ul class="repository-grid">
           {#each filteredRepositories as repository (repository.id)}
-            <li class="repository-card">
-              <div class="repository-card__header">
-                <h3>
-                  <a href={repositoryPath(repository)}>{repository.slug}</a>
-                </h3>
-                <span class="visibility">{repository.visibility}</span>
-              </div>
-              <p class="owner">{repository.owner}</p>
-              <p class="description">{repository.description || 'No description provided.'}</p>
-              <div class="repository-card__footer">
-                <span>Created <time datetime={repository.created_at}>{formatRelativeTime(repository.created_at)}</time></span>
-                {#if repository.archived}
-                  <span class="archived">Archived</span>
-                {/if}
-              </div>
+            <li>
+              <a class="repository-card" href={repositoryPath(repository)}>
+                <div class="repository-card__header">
+                  <h3>{repository.slug}</h3>
+                  <span class="visibility">{repository.visibility}</span>
+                </div>
+                <p class="owner">{repository.owner}</p>
+                <p class="description">{repository.description || 'No description provided.'}</p>
+                <div class="repository-card__footer">
+                  <span>Created <time datetime={repository.created_at}>{formatRelativeTime(repository.created_at)}</time></span>
+                  {#if repository.archived}
+                    <span class="archived">Archived</span>
+                  {/if}
+                </div>
+              </a>
             </li>
           {/each}
         </ul>
@@ -190,12 +185,11 @@
   .text-link:hover { color: var(--color-signal-2); text-decoration: underline; text-underline-offset: var(--space-1); }
 
   .repository-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin: var(--space-5) 0 0; padding: 0; list-style: none; }
-  .repository-card { display: grid; gap: var(--space-2); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .repository-card { display: grid; gap: var(--space-2); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: inherit; background: var(--color-surface-1); text-decoration: none; }
   .repository-card:hover { border-color: var(--color-line-2); background: var(--color-surface-3); }
   .repository-card__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-  .repository-card h3 { margin: 0; overflow: hidden; font: 600 var(--type-subheading) var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
-  .repository-card h3 a { color: var(--color-ink-1); text-decoration: none; }
-  .repository-card h3 a:hover { color: var(--color-signal-1); text-decoration: underline; text-underline-offset: var(--space-1); }
+  .repository-card h3 { margin: 0; overflow: hidden; color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+  .repository-card:hover h3 { color: var(--color-signal-1); text-decoration: underline; text-underline-offset: var(--space-1); }
   .visibility, .archived { padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); color: var(--color-ink-2); background: var(--color-surface-3); font: 600 var(--type-caption) var(--font-ui); text-transform: capitalize; white-space: nowrap; }
   .archived { color: var(--color-status-attention); }
   .owner { margin: 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }

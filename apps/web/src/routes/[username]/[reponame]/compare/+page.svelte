@@ -8,11 +8,8 @@ import {
 } from '$lib/api/lore';
 import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import DiffView from '$lib/components/DiffView.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import Icon from '$lib/components/Icon.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import RepositoryNav from '$lib/components/RepositoryNav.svelte';
 import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
@@ -21,36 +18,24 @@ initialiseAuth();
 const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
 
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let loading = $state(true);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let error = $state<string | null>(null);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let repository = $state<Repository | null>(null);
 let repoId = $state<string | null>(null);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let commits = $state<HistoryEntry[]>([]);
 let base = $state('');
 let head = $state('');
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let comparison = $state<CompareResponse | null>(null);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let comparing = $state(false);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 let compareError = $state<string | null>(null);
 
 const shortRevision = (revision: string): string => revision.slice(0, 8);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const issuesEnabled = $derived(repository?.issues_enabled ?? true);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const canAdmin = $derived(repository?.owner === authState.user?.username);
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const commitLabel = (entry: HistoryEntry): string =>
   `${shortRevision(entry.revision)} · ${entry.summary}`;
 
-// biome-ignore lint/correctness/noUnusedVariables: referenced by the Svelte template
 const swapSides = (): void => {
   const previousBase = base;
   base = head;

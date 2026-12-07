@@ -1,5 +1,4 @@
 <script lang="ts">
-// biome-ignore-all lint/correctness/noUnusedVariables: Svelte template usage is not visible to Biome.
 import { page } from '$app/state';
 
 import {
@@ -24,9 +23,7 @@ import {
   type RepositoryPermissions,
 } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import Icon from '$lib/components/Icon.svelte';
-// biome-ignore lint/correctness/noUnusedImports: referenced by the Svelte template
 import RepositoryNav from '$lib/components/RepositoryNav.svelte';
 import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
@@ -287,6 +284,7 @@ const clearAssignee = (): void => {
       <section class="issue-list" aria-labelledby="list-heading">
         <div class="issue-list__header">
           <h2 id="list-heading">{stateLabel}</h2>
+          <!-- biome-ignore lint/a11y/useSemanticElements: role="group" with an accessible name is valid ARIA for these toggle buttons; <fieldset> implies form-control grouping. -->
           <div class="issue-filters" role="group" aria-label="Filter issues by state">
             <button
               type="button"
@@ -351,7 +349,7 @@ const clearAssignee = (): void => {
         </div>
 
         {#if labels.length > 0 || milestones.length > 0}
-          <div class="filter-panel" aria-label="Issue filters">
+          <section class="filter-panel" aria-label="Issue filters">
             {#if labels.length > 0}
               <div class="filter-group">
                 <span class="filter-group__label">Labels</span>
@@ -438,7 +436,7 @@ const clearAssignee = (): void => {
                 {/if}
               {/if}
             </div>
-          </div>
+          </section>
         {/if}
 
         {#if hasActiveFilters}
@@ -457,9 +455,8 @@ const clearAssignee = (): void => {
               <li class="issue-row">
                 <span
                   class="state-badge state-badge--{issue.state}"
-                  aria-label={`State: ${issue.state}`}
                 >
-                  {issue.state}
+                  <span class="visually-hidden">State: </span>{issue.state}
                 </span>
                 <div class="issue-row__body">
                   <a class="issue-row__title" href={issueHref(issue)}>
