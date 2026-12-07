@@ -24,5 +24,27 @@ isolated temporary workspace, verifies the repository and branch identities,
 and uses a normal Lore push for the new branch only. It never force-pushes
 or changes the source. The remote must confirm the published tip before
 SourceLab reports success. Local-only deployments cannot publish branches.
-Native archive, protection edits, downloads, and ahead/behind counts are
-not exposed by this page.
+## Branch actions
+
+Branch rows show exact behind/ahead counts against the default branch when
+SourceLab can verify both ancestry graphs. Both parents of merge revisions
+are followed. Comparisons are capped at 1,024 revisions, 16 bounded native
+queries and six seconds; unresolved results are left blank instead of
+guessing. This bound includes shared ancestors, so a large shared history may
+leave counts unavailable even for a small divergence. New pull request, ZIP snapshot and the row menu sit beside the
+counts. The menu includes Browse and, for differing tips, Compare.
+
+The ZIP is pinned to the displayed Lore revision. It supports ordinary
+trees up to 64 MiB and 4,096 entries in a managed native repository, and
+rejects portable-path collisions, unsupported links or unverifiable checkouts. It excludes Lore's
+administrative metadata. For larger or linked repositories, clone using
+the official Lore client.
+
+Repository administrators can archive a non-default, unprotected native
+branch after confirming its revision. The archive removes the branch from
+the active listing without deleting its revision history. SourceLab
+checks the default branch, protection and unchanged tip before using
+stock Lore's non-forced archive operation. Lore itself rejects protected
+branches. The native API does not offer an atomic compare-and-archive by
+revision; coordinate archive with concurrent native writers. Branch
+protection is displayed but changed using the official Lore client.

@@ -1,6 +1,10 @@
 package repoapi
 
 import (
+	"archive/zip"
+	"bytes"
+	"io"
+
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -108,4 +112,78 @@ func TestOfficialRemoteBranchCatalogAndPublish(t *testing.T) {
 	if target := f.get(workspace, "main", true); target.Latest != main.Latest {
 		t.Fatalf("source branch was moved: %+v", target)
 	}
+	f.commit(workspace, "main.txt", "default change")
+	if err := os.Mkdir(filepath.Join(copied, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.commit(copied, "nested/feature.txt", "only on feature")
+	main = f.get(workspace, "main", false)
+	feature := f.get(copied, branch.Name, false)
+	actionPath := path + "/" + feature.ID
+	pins := "?revision=" + feature.Latest + "&base_branch=" + main.ID + "&base=" + main.Latest
+	actions := request(t, mux, http.MethodGet, actionPath+"/actions"+pins, seed.OwnerID, nil)
+	var details branchActionDetails
+	if actions.Code != http.StatusOK || json.Unmarshal(actions.Body.Bytes(), &details) != nil || details.Counts == nil ||
+		*details.Counts != (branchCounts{Ahead: 1, Behind: 1}) || details.Protected == nil || *details.Protected {
+		t.Fatalf("branch actions = %d %s", actions.Code, actions.Body)
+	}
+	downloadPath := actionPath + "/snapshot?revision=" + feature.Latest
+	if denial := request(t, mux, http.MethodGet, downloadPath, seed.OutsiderID, nil); denial.Code < 400 {
+		t.Fatalf("ungranted snapshot = %d", denial.Code)
+	}
+	download := request(t, mux, http.MethodGet, downloadPath, seed.OwnerID, nil)
+	if download.Code != http.StatusOK || download.Header().Get("Content-Type") != "application/zip" {
+		t.Fatalf("download = %d %s", download.Code, download.Body)
+	}
+	archive, err := zip.NewReader(bytes.NewReader(download.Body.Bytes()), int64(download.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := map[string]string{}
+	for _, file := range archive.File {
+		in, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		read, err := io.ReadAll(in)
+		_ = in.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		contents[file.Name] = string(read)
+	}
+	if len(contents) != 2 || contents["base.txt"] != "base" || contents["nested/feature.txt"] != "only on feature" {
+		t.Fatalf("wrong ZIP contents: %+v", contents)
+	}
+	if granted := request(t, mux, http.MethodPost, repoPath+"/collaborators", seed.OwnerID,
+		map[string]string{"user_id": seed.OutsiderID, "role": "write"}); granted.Code != http.StatusCreated {
+		t.Fatalf("write grant = %d %s", granted.Code, granted.Body)
+	}
+	inputArchive := map[string]string{"revision": feature.Latest}
+	if blocked := request(t, mux, http.MethodPost, actionPath+"/archive", seed.OutsiderID, inputArchive); blocked.Code != http.StatusForbidden {
+		t.Fatalf("non-admin archive = %d %s", blocked.Code, blocked.Body)
+	}
+	if blocked := request(t, mux, http.MethodPost, path+"/"+main.ID+"/archive", seed.OwnerID, map[string]string{"revision": main.Latest}); blocked.Code != http.StatusConflict {
+		t.Fatalf("default archive = %d %s", blocked.Code, blocked.Body)
+	}
+	if blocked := request(t, mux, http.MethodPost, actionPath+"/archive", seed.OwnerID, map[string]string{"revision": branch.Revision}); blocked.Code != http.StatusConflict {
+		t.Fatalf("stale archive = %d %s", blocked.Code, blocked.Body)
+	}
+	f.run(workspace, "--remote", "branch", "protect", feature.ID)
+	actions = request(t, mux, http.MethodGet, actionPath+"/actions"+pins, seed.OwnerID, nil)
+	if actions.Code != http.StatusOK || json.Unmarshal(actions.Body.Bytes(), &details) != nil || details.Protected == nil || !*details.Protected {
+		t.Fatalf("protected actions = %d %s", actions.Code, actions.Body)
+	}
+	if blocked := request(t, mux, http.MethodPost, actionPath+"/archive", seed.OwnerID, inputArchive); blocked.Code != http.StatusConflict {
+		t.Fatalf("protected archive = %d %s", blocked.Code, blocked.Body)
+	}
+	f.run(workspace, "--remote", "branch", "unprotect", feature.ID)
+	if archived := request(t, mux, http.MethodPost, actionPath+"/archive", seed.OwnerID, inputArchive); archived.Code != http.StatusNoContent {
+		t.Fatalf("archive = %d %s", archived.Code, archived.Body)
+	}
+	info := f.run(workspace, "--remote", "branch", "info", feature.ID)
+	if !strings.Contains(info, `"archived":true`) || !strings.Contains(info, feature.Latest) {
+		t.Fatalf("native branch did not retain its archived tip: %s", info)
+	}
+
 }

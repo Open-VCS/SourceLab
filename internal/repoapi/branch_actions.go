@@ -1,0 +1,298 @@
+package repoapi
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	branchHistoryLimit = 1024
+	branchHistoryBatch = 128
+	branchHistoryCalls = 16
+)
+
+var branchAnalysisSlots = make(chan struct{}, 4)
+var errBranchHistory = errors.New("unable to verify bounded Lore branch history")
+
+type branchCounts struct {
+	Behind int `json:"behind"`
+	Ahead  int `json:"ahead"`
+}
+
+type branchActionDetails struct {
+	Protected *bool         `json:"protected"`
+	Counts    *branchCounts `json:"counts"`
+}
+
+type branchParents [2]string
+
+type branchHistoryReader func(pin string, limit int) ([]loreEvent, error)
+
+// Branch history follows a single line, but every entry identifies both
+// parents. Chase missing edges too; comparing revision numbers or just the
+// first-parent walks miscounts revisions on branches which contain merges.
+func countBranchDivergence(base, head string, read branchHistoryReader) (branchCounts, error) {
+	base, head = strings.ToLower(base), strings.ToLower(head)
+	if base == head {
+		return branchCounts{}, nil
+	}
+	graph := make(map[string]branchParents)
+	mask := make(map[string]uint8)
+	calls := 0
+	for side, tip := range []string{base, head} {
+		bit := uint8(1 << side)
+		pending := []string{tip}
+		for len(pending) > 0 {
+			pin := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+			if strings.Trim(pin, "0") == "" || mask[pin]&bit != 0 {
+				continue
+			}
+			if _, seen := graph[pin]; !seen {
+				limit := min(branchHistoryBatch, branchHistoryLimit-len(graph))
+				if limit == 0 || calls >= branchHistoryCalls {
+					return branchCounts{}, errBranchHistory
+				}
+				calls++
+				events, err := read(pin, limit)
+				if err != nil || !addBranchHistory(graph, pin, events, limit) {
+					return branchCounts{}, errBranchHistory
+				}
+			}
+			parents := graph[pin]
+			mask[pin] |= bit
+			pending = append(pending, parents[0], parents[1])
+		}
+	}
+	var out branchCounts
+	for _, flags := range mask {
+		switch flags {
+		case 1:
+			out.Behind++
+		case 2:
+			out.Ahead++
+		}
+	}
+	return out, nil
+}
+
+func addBranchHistory(graph map[string]branchParents, tip string, events []loreEvent, limit int) bool {
+	rows := 0
+	expected := tip
+	for _, event := range events {
+		if event.TagName != "revisionHistoryEntry" {
+			continue
+		}
+		var row struct {
+			Revision string        `json:"revision"`
+			Parent   branchParents `json:"parent"`
+		}
+		if json.Unmarshal(event.Data, &row) != nil || rows >= limit ||
+			!fullMergeHash(row.Revision, 64) || !strings.EqualFold(row.Revision, expected) {
+			return false
+		}
+		for i := range row.Parent {
+			if len(row.Parent[i]) != 64 || !isRevisionHash(row.Parent[i]) {
+				return false
+			}
+			row.Parent[i] = strings.ToLower(row.Parent[i])
+		}
+		if prior, ok := graph[expected]; ok && prior != row.Parent {
+			return false
+		}
+		graph[expected] = row.Parent
+		expected = row.Parent[0]
+		rows++
+	}
+	return rows > 0
+}
+
+func (s *Server) branchActionInfo(w http.ResponseWriter, r *http.Request) {
+	user, repo, ok := s.workbenchRepo(w, r)
+	if !ok || !s.requireLore(w, r) {
+		return
+	}
+	id, rev := r.PathValue("branch_id"), r.URL.Query().Get("revision")
+	baseID, base := r.URL.Query().Get("base_branch"), r.URL.Query().Get("base")
+	if !fullMergeHash(id, 32) || !fullMergeHash(rev, 64) ||
+		((base != "" || baseID != "") && !(fullMergeHash(baseID, 32) && fullMergeHash(base, 64))) {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid Lore branch or comparison pin")
+		return
+	}
+	dir, err := s.repositoryWorkspace(r.Context(), repo)
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "repository storage is unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+	defer cancel()
+	out := branchActionDetails{}
+	if s.remote != "" {
+		out.Protected = s.branchProtection(ctx, dir, user, id)
+	}
+	if base != "" {
+		select {
+		case branchAnalysisSlots <- struct{}{}:
+			defer func() { <-branchAnalysisSlots }()
+			fetch := func(pin string, limit int) ([]loreEvent, error) {
+				switch {
+				case strings.EqualFold(base, pin):
+					pin = baseID + "@" + pin
+				case strings.EqualFold(rev, pin):
+					pin = id + "@" + pin
+				}
+				args := []string{"history", "--oneline", "--revision", pin, strconv.Itoa(limit)}
+				if s.remote != "" {
+					args = append([]string{"--remote"}, args...)
+				}
+				return s.runLoreLimited(ctx, dir, user, s.remote == "", args...)
+			}
+			if counts, err := countBranchDivergence(base, rev, fetch); err == nil {
+				out.Counts = &counts
+			}
+		default: // Leave unavailable rather than queueing unbounded native work.
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) branchProtection(ctx context.Context, dir, user, id string) *bool {
+	events, err := s.runLoreLimited(ctx, dir, user, false, "--remote", "branch", "metadata", "get", "--branch", id)
+	if err != nil {
+		return nil
+	}
+	var verified bool
+	var protected *bool
+	for _, event := range events {
+		var row loreMetadata
+		if event.TagName != "metadata" || json.Unmarshal(event.Data, &row) != nil {
+			continue
+		}
+		switch row.Key {
+		case "id":
+			var raw []byte
+			if row.Value.TagName == "binary" && json.Unmarshal(row.Value.Data, &raw) == nil {
+				verified = strings.EqualFold(hex.EncodeToString(raw), id)
+			}
+		case "protect":
+			if row.Value.TagName == "boolean" {
+				_ = json.Unmarshal(row.Value.Data, &protected)
+			}
+		}
+	}
+	if !verified {
+		return nil
+	}
+	return protected
+}
+
+func readDefaultBranch(events []loreEvent) string {
+	for _, event := range events {
+		if event.TagName != "repositoryData" {
+			continue
+		}
+		var info struct {
+			Default string `json:"defaultBranch"`
+		}
+		if json.Unmarshal(event.Data, &info) == nil && fullMergeHash(info.Default, 32) {
+			return info.Default
+		}
+	}
+	return ""
+}
+
+func (s *Server) archiveWorkbenchBranch(w http.ResponseWriter, r *http.Request) {
+	user, repo, ok := s.workbenchRepo(w, r)
+	if !ok || !s.requireLore(w, r) {
+		return
+	}
+	if user == "" {
+		fail(w, r, http.StatusUnauthorized, "sign in to archive a branch")
+		return
+	}
+	allowed, err := s.hasRepositoryPermission(r.Context(), repo, user, permAdministerRepository)
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "unable to check repository permissions")
+		return
+	}
+	if !allowed || s.remote == "" || repo.Archived || repo.ProvisioningState != "active" {
+		fail(w, r, http.StatusForbidden, "branch archive requires an active native repository and repository administration permission")
+		return
+	}
+	id := r.PathValue("branch_id")
+	var input struct {
+		Revision string `json:"revision"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	decoder.DisallowUnknownFields()
+	if !fullMergeHash(id, 32) || decoder.Decode(&input) != nil ||
+		decoder.Decode(new(any)) != io.EOF || !fullMergeHash(input.Revision, 64) {
+		fail(w, r, http.StatusUnprocessableEntity, "provide a valid branch and its confirmed revision")
+		return
+	}
+	dir, err := s.repositoryWorkspace(r.Context(), repo)
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "repository storage is unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	events, err := s.runLoreLimited(ctx, dir, user, false, "--remote", "repository", "info")
+	defaultID := readDefaultBranch(events)
+	if err != nil || defaultID == "" {
+		fail(w, r, http.StatusServiceUnavailable, "unable to verify the default branch")
+		return
+	}
+	if strings.EqualFold(id, defaultID) {
+		fail(w, r, http.StatusConflict, "the default branch cannot be archived")
+		return
+	}
+	protected := s.branchProtection(ctx, dir, user, id)
+	if protected == nil {
+		fail(w, r, http.StatusServiceUnavailable, "unable to verify branch protection")
+		return
+	}
+	if *protected {
+		fail(w, r, http.StatusConflict, "protected branches cannot be archived")
+		return
+	}
+	token, err := s.accessToken(ctx, user)
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "native Lore credential unavailable")
+		return
+	}
+	tip, err := s.actualMergeBranch(ctx, dir, token, id)
+	if err != nil || !strings.EqualFold(tip, input.Revision) {
+		fail(w, r, http.StatusConflict, "the branch tip changed or is unavailable; refresh and try again")
+		return
+	}
+	// Never supply --force: Lore independently rejects protected branches.
+	// The stock archive command acts by branch ID, not an atomic revision CAS.
+	_, archiveErr := s.mergeLore(ctx, dir, token, false, "--remote", "branch", "archive", id)
+	events, err = s.mergeLore(ctx, dir, token, false, "--remote", "branch", "info", id)
+	if err == nil {
+		for _, event := range events {
+			var row struct {
+				ID       string
+				Archived bool
+			}
+			if event.TagName == "branchInfo" && json.Unmarshal(event.Data, &row) == nil &&
+				strings.EqualFold(row.ID, id) && row.Archived {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+	}
+	status := http.StatusServiceUnavailable
+	if archiveErr != nil && err == nil {
+		status = http.StatusConflict
+	}
+	fail(w, r, status, "the archive could not be confirmed; refresh the branch list")
+}

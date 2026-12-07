@@ -43,12 +43,47 @@ test('production surface filters Lore branch activity and publishes a pinned bra
     expect(request.request().postDataJSON()).toEqual({ name: newBranch.name, from: main.id, revision: main.revision });
     return request.fulfill({ status: 201, json: newBranch });
   });
+  await page.route('**/branches/*/actions?*', (request) => {
+    const url = new URL(request.request().url());
+    if (url.pathname.includes(feature.id)) {
+      expect(url.searchParams.get('revision')).toBe(feature.revision);
+      expect(url.searchParams.get('base')).toBe(main.revision);
+    }
+    return request.fulfill({ json: {
+      counts: url.pathname.includes(feature.id) ? { behind: 2, ahead: 4 } : null,
+      protected: url.pathname.includes(release.id),
+    } });
+  });
+  let archiveRequests = 0;
+  await page.route(`**/branches/${feature.id}/archive`, (request) => {
+    expect(request.request().method()).toBe('POST');
+    expect(request.request().headers()['x-csrf-token']).toBe('test-csrf');
+    expect(request.request().postDataJSON()).toEqual({ revision: feature.revision });
+    archiveRequests++;
+    return request.fulfill({ status: 204 });
+  });
+  await page.route(`**/branches/${feature.id}/snapshot?*`, (request) => {
+    expect(new URL(request.request().url()).searchParams.get('revision')).toBe(feature.revision);
+    return request.fulfill({ contentType: 'application/zip', body: 'PK zip fixture' });
+  });
   await page.goto(route);
   const active = page.getByRole('region', { name: 'Active branches' });
   const stale = page.getByRole('region', { name: 'Stale branches' });
   await expect(active.getByText('Default', { exact: true })).toBeVisible();
   await expect(active.getByRole('link', { name: 'Feature/Camera', exact: true })).toHaveAttribute('href', `/river/renderer?branch=${feature.id}&revision=${feature.revision}`);
   await expect(stale.getByText('Freeze renderer API', { exact: false })).toBeVisible();
+  const featureRow = active.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Feature/Camera', exact: true }) });
+  await expect(featureRow.getByText('Behind', { exact: true })).toHaveCount(1);
+  await expect(featureRow.getByText('Ahead', { exact: true })).toHaveCount(1);
+  const download = page.waitForEvent('download');
+  await featureRow.getByRole('button', { name: 'Download ZIP for Feature/Camera' }).click();
+  expect((await download).suggestedFilename()).toBe(`renderer-${feature.revision.slice(0, 12)}.zip`);
+  const protectedRow = stale.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Release', exact: true }) });
+  await expect(protectedRow.getByText('Protected', { exact: true })).toBeVisible();
+  await protectedRow.getByText('⋮', { exact: true }).click();
+  await expect(protectedRow.getByRole('link', { name: 'Compare' })).toBeVisible();
+  await expect(protectedRow.getByRole('button', { name: 'Archive branch' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.getByRole('link', { name: 'All', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Filter by branch name' }).fill('camera');
   await page.getByRole('button', { name: 'Search branches' }).click();
@@ -60,5 +95,17 @@ test('production surface filters Lore branch activity and publishes a pinned bra
   await page.getByRole('button', { name: 'Create branch' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('link', { name: newBranch.name, exact: true })).toBeVisible();
+  const visibleFeature = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Feature/Camera', exact: true }) });
+  await visibleFeature.getByText('⋮', { exact: true }).click();
+  const menuArchive = visibleFeature.getByRole('button', { name: 'Archive branch' });
+  await menuArchive.click();
+  await page.getByRole('dialog', { name: 'Archive branch?' }).getByRole('button', { name: 'Cancel' }).click();
+  expect(archiveRequests).toBe(0);
+  await visibleFeature.getByText('⋮', { exact: true }).click();
+  await menuArchive.click();
+  await page.getByRole('dialog', { name: 'Archive branch?' }).getByRole('button', { name: 'Archive branch' }).click();
+  await expect(page.getByText('Archived Feature/Camera.', { exact: true })).toBeVisible();
+  await expect(visibleFeature).toHaveCount(0);
+  expect(archiveRequests).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
