@@ -35,7 +35,7 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 		`CREATE TABLE repositories (
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, owner_id TEXT NOT NULL,
 			slug TEXT NOT NULL, name TEXT NOT NULL, visibility TEXT NOT NULL DEFAULT 'private',
-			issues_enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)`,
+			issues_enabled INTEGER NOT NULL DEFAULT 1, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repository_collaborators (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, user_id TEXT NOT NULL,
 			role TEXT NOT NULL, created_at TEXT NOT NULL,

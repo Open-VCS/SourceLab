@@ -1,8 +1,6 @@
 <script lang="ts">
-import { goto } from '$app/navigation';
 import { page } from '$app/state';
 
-import { createRepositoryIssue } from '$lib/api/issues';
 import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
 import {
   fetchRepositoryPermissions,
@@ -10,6 +8,7 @@ import {
 } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 import Icon from '$lib/components/Icon.svelte';
+import IssueComposer from '$lib/components/IssueComposer.svelte';
 import RepositoryNav from '$lib/components/RepositoryNav.svelte';
 import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
@@ -22,11 +21,6 @@ let loading = $state(true);
 let error = $state<string | null>(null);
 let repository = $state<Repository | null>(null);
 let permissions = $state<RepositoryPermissions | null>(null);
-let title = $state('');
-let body = $state('');
-let submitting = $state(false);
-let formError = $state<string | null>(null);
-
 const issuesHref = $derived(`/${username}/${reponame}/issues`);
 const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
 const canAdmin = $derived(permissions?.can_admin === true);
@@ -39,10 +33,6 @@ const canCreateIssue = $derived(
 const signInHref = $derived(
   `/sign-in?return_to=${encodeURIComponent(`/${username}/${reponame}/issues/new`)}`,
 );
-const titleValid = $derived(
-  title.trim().length > 0 && title.trim().length <= 255,
-);
-
 $effect(() => {
   if (authState.status === 'loading' || !username || !reponame) return;
   void load();
@@ -72,34 +62,6 @@ const load = async (): Promise<void> => {
   }
 };
 
-const submit = async (): Promise<void> => {
-  if (!repository || submitting) return;
-  const trimmedTitle = title.trim();
-  if (trimmedTitle.length === 0) {
-    formError = 'A title is required.';
-    return;
-  }
-  if (trimmedTitle.length > 255) {
-    formError = 'A title must be 255 characters or fewer.';
-    return;
-  }
-  submitting = true;
-  formError = null;
-  try {
-    const issue = await createRepositoryIssue(repository.id, {
-      title: trimmedTitle,
-      body,
-    });
-    await goto(`/${username}/${reponame}/issues/${issue.id}`);
-  } catch (cause: unknown) {
-    formError =
-      cause instanceof Error
-        ? cause.message
-        : 'Failed to create the issue. Try again.';
-  } finally {
-    submitting = false;
-  }
-};
 </script>
 
 <svelte:head>
@@ -122,6 +84,7 @@ const submit = async (): Promise<void> => {
       active={activeSection}
       issuesEnabled={issuesEnabled}
       canAdmin={canAdmin}
+      pullsEnabled={repository.pulls_enabled}
     />
 
     <header class="issue-header">
@@ -156,45 +119,9 @@ const submit = async (): Promise<void> => {
         <a class="button" href={issuesHref}>Back to issues</a>
       </section>
     {:else}
-      <form
-        class="issue-form"
-        onsubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
-        <label class="field">
-          <span>Title</span>
-          <input
-            type="text"
-            bind:value={title}
-            maxlength="255"
-            required
-            aria-invalid={formError !== null && !titleValid}
-            placeholder="Summarise the problem"
-          />
-        </label>
-        <label class="field">
-          <span>Description</span>
-          <textarea
-            bind:value={body}
-            rows="8"
-            placeholder="Add context, steps to reproduce, or expected behaviour"
-          ></textarea>
-        </label>
-        {#if formError}
-          <p class="message message--error" role="alert">{formError}</p>
-        {/if}
-        <div class="actions">
-          <button
-            type="submit"
-            class="button button--primary"
-            disabled={submitting || !titleValid}
-          >
-            {submitting ? 'Creating…' : 'Create issue'}
-          </button>
-        </div>
-      </form>
+      <section class="issue-form" aria-label="Issue composer">
+        <IssueComposer repositoryId={repository.id} {issuesHref} canManage={permissions?.can_write === true} />
+      </section>
     {/if}
   </div>
 {/if}
@@ -211,15 +138,7 @@ const submit = async (): Promise<void> => {
   .issue-notice h2 { margin: 0 0 var(--space-2); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
   .issue-notice p { margin: 0 0 var(--space-4); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .issue-form { display: grid; gap: var(--space-4); margin-top: var(--space-6); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
-  .field { display: grid; gap: var(--space-2); color: var(--color-ink-2); font: 500 var(--type-caption) var(--font-ui); }
-  .field input, .field textarea { min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
-  .field textarea { resize: vertical; }
-  .field input:focus-visible, .field textarea:focus-visible, .button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
-  .actions { display: flex; justify-content: flex-end; }
   .button { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
   .button--primary { border-color: var(--color-signal-1); color: var(--color-surface-1); background: var(--color-signal-1); }
-  .button:disabled { color: var(--color-ink-disabled); cursor: not-allowed; }
-  .message { margin: 0; font: var(--type-caption) var(--font-ui); }
-  .message--error { color: var(--color-status-error); }
   @media (max-width: 640px) { .issue-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } }
 </style>

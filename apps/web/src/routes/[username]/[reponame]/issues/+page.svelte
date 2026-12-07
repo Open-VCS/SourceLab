@@ -1,5 +1,6 @@
 <script lang="ts">
 import { page } from '$app/state';
+import { tick } from 'svelte';
 
 import {
   listRepositoryIssues,
@@ -24,6 +25,7 @@ import {
 } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 import Icon from '$lib/components/Icon.svelte';
+import IssueComposer from '$lib/components/IssueComposer.svelte';
 import RepositoryNav from '$lib/components/RepositoryNav.svelte';
 import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
@@ -36,6 +38,23 @@ type StateFilter = IssueState | 'all';
 type SortMode = 'created-desc' | 'created-asc' | 'title-asc' | 'title-desc';
 
 let loading = $state(true);
+let composerDialog = $state<HTMLDialogElement>();
+let composerMounted = $state(false);
+let composerSubmitting = $state(false);
+
+async function openComposer(event: MouseEvent): Promise<void> {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !composerDialog) return;
+  event.preventDefault();
+  if (composerDialog.open) return;
+  composerMounted = true;
+  await tick();
+  if (!composerDialog?.open) composerDialog?.showModal();
+  composerDialog?.querySelector<HTMLElement>('[data-issue-title]')?.focus();
+}
+
+function closeComposer(): void {
+  composerDialog?.close();
+}
 let error = $state<string | null>(null);
 let repository = $state<Repository | null>(null);
 let permissions = $state<RepositoryPermissions | null>(null);
@@ -250,6 +269,7 @@ const clearAssignee = (): void => {
       issuesEnabled={issuesEnabled}
       canAdmin={canAdmin}
       openIssuesCount={openIssuesCount}
+      pullsEnabled={repository.pulls_enabled}
     />
 
     <header class="issues-header">
@@ -266,7 +286,7 @@ const clearAssignee = (): void => {
       {#if repository.issues_enabled}
         <div class="issues-header__actions">
           {#if canCreateIssue}
-            <a class="button button--primary" href={newIssueHref}>
+            <a class="button button--primary" href={newIssueHref} aria-haspopup="dialog" onclick={(event) => { void openComposer(event); }}>
               <Icon name="plus" /> New issue
             </a>
           {:else if !isAuthenticated}
@@ -275,6 +295,25 @@ const clearAssignee = (): void => {
         </div>
       {/if}
     </header>
+
+    {#if canCreateIssue && repository.issues_enabled}
+      <dialog bind:this={composerDialog} aria-labelledby="new-issue-title"
+        oncancel={(event) => { if (composerSubmitting) event.preventDefault(); }}>
+        <div class="composer-header">
+          <h2 id="new-issue-title">New issue</h2>
+          <button type="button" class="button composer-close" aria-label="Close new issue" disabled={composerSubmitting} onclick={closeComposer}>
+            <Icon name="close" />
+          </button>
+        </div>
+        {#if composerMounted}
+          {#key repository.id}
+            <IssueComposer repositoryId={repository.id} issuesHref={`/${username}/${reponame}/issues`}
+              canManage={permissions?.can_write === true} bind:submitting={composerSubmitting}
+              onCancel={closeComposer} onSaved={closeComposer} />
+          {/key}
+        {/if}
+      </dialog>
+    {/if}
 
     {#if !repository.issues_enabled}
       <section class="issues-notice" role="status">
@@ -507,6 +546,13 @@ const clearAssignee = (): void => {
 {/if}
 
 <style>
+  dialog { position: fixed; inset: 0; box-sizing: border-box; width: min(60rem, calc(100% - var(--space-6) * 2)); max-height: calc(100dvh - var(--space-6) * 2); overflow: auto; overscroll-behavior: contain; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); padding: var(--space-5); }
+  dialog::backdrop { background: rgb(0 0 0 / 55%); }
+  .composer-header { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; padding-bottom: var(--space-3); margin-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
+  .composer-header h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
+  .composer-close { min-width: 36px; padding: var(--space-1); }
+  @media (max-width: 640px) { dialog { width: calc(100% - var(--space-2) * 2); max-height: calc(100dvh - var(--space-2) * 2); padding: var(--space-3); } }
+
   .issues-status { display: grid; min-height: 50vh; place-items: center; color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
   .issues-status--error { gap: var(--space-3); text-align: center; }
   .issues-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }

@@ -1,0 +1,112 @@
+import { expect, type Page, test } from '@playwright/test';
+
+const repositoryId = '10000000-0000-4000-8000-000000000001';
+const issueId = '10000000-0000-4000-8000-000000000002';
+const ownerId = '10000000-0000-4000-8000-000000000003';
+const labelId = '10000000-0000-4000-8000-000000000004';
+const milestoneId = '10000000-0000-4000-8000-000000000005';
+const projectId = '10000000-0000-4000-8000-000000000006';
+const timestamp = '2026-12-07T12:00:00Z';
+const repositoryPath = '/river/aurora';
+const api = `**/api/v1/repos/${repositoryId}`;
+const owner = { id: ownerId, username: 'river', email: 'river@example.test' };
+const label = {
+  id: labelId, name: 'Bug', color: '#db687b', description: '',
+  repository_id: repositoryId, created_at: timestamp,
+};
+const milestone = {
+  id: milestoneId, repository_id: repositoryId, title: 'Aurora 1.0',
+  state: 'open', description: '', due_date: null, created_at: timestamp, closed_at: null,
+};
+const baseIssue = {
+  id: issueId, repository_id: repositoryId, title: 'Track navigation',
+  body: '**First step**', state: 'open', author_id: ownerId, author_username: owner.username,
+  created_at: timestamp, updated_at: timestamp, assignees: [owner], labels: [label], milestone,
+};
+
+async function mockIssueApi(page: Page, canWrite: boolean) {
+  const payloads: unknown[] = [];
+  await page.route('**/api/v1/instance', (route) => route.fulfill({
+    json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' },
+  }));
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: owner } }));
+  await page.route('**/api/v1/repos/by-path/river/aurora', (route) => route.fulfill({
+    json: {
+      id: repositoryId, project_id: projectId, owner: owner.username, slug: 'aurora', description: '',
+      visibility: 'public', archived: false, issues_enabled: true, pulls_enabled: true,
+      provisioning_state: 'active', lore_remote_name: 'aurora', lore_remote_url: null, created_at: timestamp,
+    },
+  }));
+  await page.route(`${api}/permissions`, (route) => route.fulfill({
+    json: { can_view: true, can_create_issue: true, can_write: canWrite, can_admin: canWrite, archived: false, issues_enabled: true, pulls_enabled: true },
+  }));
+  await page.route(`${api}/labels`, (route) => route.fulfill({ json: [label] }));
+  await page.route(`${api}/milestones`, (route) => route.fulfill({ json: [milestone] }));
+  await page.route(`${api}/issues?*`, (route) => route.fulfill({
+    json: { items: [], total: 0, page: 1, per_page: 20, total_pages: 0 },
+  }));
+  await page.route(`${api}/issues`, (route) => {
+    if (route.request().method() === 'POST') {
+      payloads.push(route.request().postDataJSON());
+      if (payloads.length === 1) return route.fulfill({ status: 503, json: { error: 'Try again shortly' } });
+      return route.fulfill({ status: 201, json: baseIssue });
+    }
+    return route.fulfill({ json: { items: [], total: 0, page: 1, per_page: 20, total_pages: 0 } });
+  });
+  await page.route(`${api}/issues/${issueId}`, (route) => route.fulfill({ json: baseIssue }));
+  await page.route(`${api}/issues/${issueId}/comments*`, (route) => route.fulfill({
+    json: { items: [], total: 0, page: 1, per_page: 20, total_pages: 0 },
+  }));
+  return payloads;
+}
+
+test('production surface opens a responsive issue modal with Markdown and metadata', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const payloads = await mockIssueApi(page, true);
+  await page.goto(`${repositoryPath}/issues`);
+  const trigger = page.getByRole('link', { name: 'New issue' });
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'New issue' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Create issue' })).toBeInViewport();
+  await expect(page).toHaveURL(/\/river\/aurora\/issues$/);
+  const title = dialog.getByRole('textbox', { name: 'Title' });
+  await expect(title).toBeFocused();
+  await title.fill('Track navigation');
+  const description = dialog.getByRole('textbox', { name: 'Description' });
+  await description.fill('First step');
+  await description.selectText();
+  await dialog.getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(description).toHaveValue('**First step**');
+  await dialog.getByRole('checkbox', { name: 'Bug' }).check();
+  await dialog.getByRole('button', { name: 'Assign yourself' }).click();
+  await dialog.getByRole('combobox', { name: 'Milestone' }).selectOption(milestoneId);
+  await dialog.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(dialog.getByRole('region', { name: 'Description preview' }).locator('strong')).toHaveText('First step');
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(title).toHaveValue('Track navigation');
+  await expect(dialog.getByRole('checkbox', { name: 'Bug' })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Create issue' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Try again shortly');
+  await expect(dialog.getByRole('button', { name: 'Create issue' })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Create issue' }).click();
+  await expect(page).toHaveURL(new RegExp(`/issues/${issueId}$`));
+  expect(payloads).toEqual(Array.from({ length: 2 }, () => ({
+    title: 'Track navigation', body: '**First step**', label_ids: [labelId],
+    assignee_ids: [ownerId], milestone_id: milestoneId,
+  })));
+});
+
+test('production surface preserves the direct issue form without restricted metadata controls', async ({ page }) => {
+  await mockIssueApi(page, false);
+  await page.goto(`${repositoryPath}/issues/new`);
+  await expect(page.getByRole('heading', { name: 'New issue' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Description' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Bug' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Milestone' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Assign yourself' })).toHaveCount(0);
+});
