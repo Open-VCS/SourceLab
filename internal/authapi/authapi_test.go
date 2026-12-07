@@ -164,6 +164,11 @@ func TestAuthFlow(t *testing.T) {
 	}); rec.Code != http.StatusConflict {
 		t.Fatalf("case-variant duplicate email status = %d, want 409", rec.Code)
 	}
+	if rec := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
+		"username": "ALICE", "email": "other2@example.com", "password": "anotherpassword",
+	}); rec.Code != http.StatusConflict {
+		t.Fatalf("case-variant duplicate username status = %d, want 409", rec.Code)
+	}
 
 	// Empty fields match the old InvalidCredentials -> 401 behavior.
 	if rec := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
@@ -205,6 +210,17 @@ func TestAuthFlow(t *testing.T) {
 		})
 		if rec.Code != http.StatusOK {
 			t.Fatalf("login with %q status = %d, want 200: %s", variant, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Password managers often replay the username saved at registration; the
+	// sign-in identifier therefore accepts either value, case-insensitively.
+	for _, variant := range []string{"alice", "Alice", "  ALICE  "} {
+		rec := postJSON(t, mux, "/api/v1/auth/login", map[string]string{
+			"email": variant, "password": "securepassword123",
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("username login with %q status = %d, want 200: %s", variant, rec.Code, rec.Body.String())
 		}
 	}
 

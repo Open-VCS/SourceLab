@@ -61,7 +61,11 @@
           id="sign-in-email"
           type="email"
           name="email"
-          autocomplete="email"
+          autocomplete="username"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
+          inputmode="email"
           required
           bind:value={email}
           disabled={pending}
@@ -75,6 +79,9 @@
           type="password"
           name="password"
           autocomplete="current-password"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
           required
           bind:value={password}
           disabled={pending}
