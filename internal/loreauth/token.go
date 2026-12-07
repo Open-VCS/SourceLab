@@ -17,12 +17,12 @@ import (
 // JWT subject to a SourceLab user and supplies the effective scope and
 // persisted expiry.
 type PersistedToken struct {
-	UserID    string
-	JTI       string
-	Scopes    string
-	ExpiresAt time.Time
-	RevokedAt *time.Time
-	ResourceID string
+	UserID       string
+	JTI          string
+	Scopes       string
+	ExpiresAt    time.Time
+	RevokedAt    *time.Time
+	ResourceID   string
 	RepositoryID string
 }
 
@@ -48,7 +48,7 @@ type Identity struct {
 	// Legacy reports whether the presented token used the old HS256 format.
 	Legacy bool
 	// ResourceID is the exact canonical resource for a repository token.
-	ResourceID string
+	ResourceID   string
 	RepositoryID string
 }
 
@@ -319,12 +319,12 @@ func (a *TokenAuthenticator) Authenticate(ctx context.Context, token string) (Id
 		effectiveExpiry = signedExpiresAt
 	}
 	return Identity{
-		UserID:    persisted.UserID,
-		JTI:       persisted.JTI,
-		Scopes:    scopes,
-		ExpiresAt: effectiveExpiry,
-		Legacy:    legacy,
-		ResourceID: persisted.ResourceID,
+		UserID:       persisted.UserID,
+		JTI:          persisted.JTI,
+		Scopes:       scopes,
+		ExpiresAt:    effectiveExpiry,
+		Legacy:       legacy,
+		ResourceID:   persisted.ResourceID,
 		RepositoryID: persisted.RepositoryID,
 	}, nil
 }

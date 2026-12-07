@@ -429,10 +429,10 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		remoteScheme = "lores"
 	}
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
-		Root:                cfg.repoRoot,
-		RemoteBaseURL:       remoteScheme + "://" + supervisor.GRPCAddress(),
-		PublicRemoteBaseURL: cfg.lorePublicURL,
-		Tokens:              credentials,
+		Root:                 cfg.repoRoot,
+		RemoteBaseURL:        remoteScheme + "://" + supervisor.GRPCAddress(),
+		PublicRemoteBaseURL:  cfg.lorePublicURL,
+		Tokens:               credentials,
 		IssueRepositoryToken: authService.IssueRepositoryToken,
 	}, cfg.configuration)
 	mux := http.NewServeMux()

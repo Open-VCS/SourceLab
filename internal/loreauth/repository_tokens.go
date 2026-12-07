@@ -17,7 +17,7 @@ func RepositoryTokenJTI(id string) string { return repositoryTokenPrefix + id }
 // RepositoryTokenStore dispatches by disjoint identifier prefix. A missing,
 // deleted, suspended, or rebound repository token never falls back to a PAT.
 type RepositoryTokenStore struct {
-	DB *sql.DB
+	DB       *sql.DB
 	Personal TokenStore
 }
 

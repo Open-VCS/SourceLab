@@ -67,7 +67,7 @@ type Options struct {
 	// A loopback daemon without authentication may leave it nil; production
 	// deployments must supply it so Lore enforces the same permissions as the
 	// web API.
-	Tokens TokenProvider
+	Tokens               TokenProvider
 	IssueRepositoryToken func(userID, username, jti string, expiresAt time.Time) (string, error)
 	// PublicRemoteBaseURL is the externally reachable native Lore endpoint
 	// advertised in repository responses, for example
@@ -81,14 +81,14 @@ type Options struct {
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
-	orm           *gorm.DB
-	userID        func(*http.Request) (string, error)
-	lore          LoreCLI
-	root          string
-	remote        string
-	publicRemote  string
-	tokens        TokenProvider
-	configuration *instanceconfig.Manager
+	orm                  *gorm.DB
+	userID               func(*http.Request) (string, error)
+	lore                 LoreCLI
+	root                 string
+	remote               string
+	publicRemote         string
+	tokens               TokenProvider
+	configuration        *instanceconfig.Manager
 	issueRepositoryToken func(userID, username, jti string, expiresAt time.Time) (string, error)
 }
 
@@ -136,13 +136,13 @@ func RegisterWithOptions(
 	opts Options,
 ) {
 	server := &Server{
-		userID:        userID,
-		lore:          cli,
-		root:          opts.Root,
-		remote:        strings.TrimRight(strings.TrimSpace(opts.RemoteBaseURL), "/"),
-		publicRemote:  strings.TrimRight(strings.TrimSpace(opts.PublicRemoteBaseURL), "/"),
-		tokens:        opts.Tokens,
-		configuration: opts.Configuration,
+		userID:               userID,
+		lore:                 cli,
+		root:                 opts.Root,
+		remote:               strings.TrimRight(strings.TrimSpace(opts.RemoteBaseURL), "/"),
+		publicRemote:         strings.TrimRight(strings.TrimSpace(opts.PublicRemoteBaseURL), "/"),
+		tokens:               opts.Tokens,
+		configuration:        opts.Configuration,
 		issueRepositoryToken: opts.IssueRepositoryToken,
 	}
 	if db != nil {

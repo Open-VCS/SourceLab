@@ -231,15 +231,15 @@ type loreTokenModel struct {
 }
 
 type repositoryLoreTokenModel struct {
-	ID string `gorm:"column:id;type:varchar(36);primaryKey"`
-	UserID string `gorm:"column:user_id;type:varchar(36);not null;index"`
-	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;index"`
-	LoreID string `gorm:"column:lore_id;type:varchar(255);not null"`
-	Name string `gorm:"column:name;type:varchar(100);not null"`
-	JTI string `gorm:"column:jti;type:varchar(48);not null;uniqueIndex"`
-	CreatedAt string `gorm:"column:created_at;type:varchar(64);not null"`
-	ExpiresAt string `gorm:"column:expires_at;type:varchar(64);not null"`
-	RevokedAt *string `gorm:"column:revoked_at;type:varchar(64)"`
+	ID           string  `gorm:"column:id;type:varchar(36);primaryKey"`
+	UserID       string  `gorm:"column:user_id;type:varchar(36);not null;index"`
+	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;index"`
+	LoreID       string  `gorm:"column:lore_id;type:varchar(255);not null"`
+	Name         string  `gorm:"column:name;type:varchar(100);not null"`
+	JTI          string  `gorm:"column:jti;type:varchar(48);not null;uniqueIndex"`
+	CreatedAt    string  `gorm:"column:created_at;type:varchar(64);not null"`
+	ExpiresAt    string  `gorm:"column:expires_at;type:varchar(64);not null"`
+	RevokedAt    *string `gorm:"column:revoked_at;type:varchar(64)"`
 }
 
 func (repositoryLoreTokenModel) TableName() string { return "repository_lore_tokens" }
