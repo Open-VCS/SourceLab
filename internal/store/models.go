@@ -182,18 +182,24 @@ type issueAssigneeModel struct {
 func (issueAssigneeModel) TableName() string { return "issue_assignees" }
 
 type pullRequestModel struct {
-	ID           string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_pull_requests_repository_state,priority:1"`
-	AuthorID     string  `gorm:"column:author_id;type:varchar(36);not null"`
-	Title        string  `gorm:"column:title;type:varchar(255);not null"`
-	Description  string  `gorm:"column:description;type:text;not null"`
-	State        string  `gorm:"column:state;type:varchar(20);not null;index:idx_pull_requests_repository_state,priority:2"`
-	SourceBranch string  `gorm:"column:source_branch;type:varchar(255);not null"`
-	TargetBranch string  `gorm:"column:target_branch;type:varchar(255);not null"`
-	CreatedAt    string  `gorm:"column:created_at;type:varchar(64);not null;index:idx_pull_requests_created_at"`
-	UpdatedAt    string  `gorm:"column:updated_at;type:varchar(64);not null"`
-	BaseRevision *string `gorm:"column:base_revision;type:varchar(64)"`
-	HeadRevision *string `gorm:"column:head_revision;type:varchar(64)"`
+	ID             string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	RepositoryID   string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_pull_requests_repository_state,priority:1"`
+	AuthorID       string  `gorm:"column:author_id;type:varchar(36);not null"`
+	Title          string  `gorm:"column:title;type:varchar(255);not null"`
+	Description    string  `gorm:"column:description;type:text;not null"`
+	State          string  `gorm:"column:state;type:varchar(20);not null;index:idx_pull_requests_repository_state,priority:2"`
+	SourceBranch   string  `gorm:"column:source_branch;type:varchar(255);not null"`
+	TargetBranch   string  `gorm:"column:target_branch;type:varchar(255);not null"`
+	CreatedAt      string  `gorm:"column:created_at;type:varchar(64);not null;index:idx_pull_requests_created_at"`
+	UpdatedAt      string  `gorm:"column:updated_at;type:varchar(64);not null"`
+	BaseRevision   *string `gorm:"column:base_revision;type:varchar(64)"`
+	HeadRevision   *string `gorm:"column:head_revision;type:varchar(64)"`
+	SourceBranchID *string `gorm:"column:source_branch_id;type:varchar(64)"`
+	TargetBranchID *string `gorm:"column:target_branch_id;type:varchar(64)"`
+	MergeRevision  *string `gorm:"column:merge_revision;type:varchar(64)"`
+	MergedRevision *string `gorm:"column:merged_revision;type:varchar(64)"`
+	MergedAt       *string `gorm:"column:merged_at;type:varchar(64)"`
+	MergedBy       *string `gorm:"column:merged_by;type:varchar(36)"`
 }
 
 func (pullRequestModel) TableName() string { return "pull_requests" }

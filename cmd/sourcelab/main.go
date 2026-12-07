@@ -690,14 +690,6 @@ func applicationWithRepoOptions(
 		},
 	})
 	projectapi.Register(mux, db, userID)
-	workqueue.Register(mux, db, userID, authapi.WriteError)
-	if orm, err := store.OpenGORMFromDB(db); err == nil {
-		workaccess.Register(mux, orm, userID)
-		workdirectory.Register(mux, orm, userID)
-		workfeed.Register(mux, orm, userID)
-	}
-	issues := http.NewServeMux()
-	issueapi.Register(issues, db, userID)
 	if repoRoot == "" {
 		repoRoot = defaultRepoRoot
 	}
@@ -705,6 +697,14 @@ func applicationWithRepoOptions(
 		repoOptions.Root = repoRoot
 	}
 	repoOptions.Configuration = manager
+	workqueue.RegisterManaged(mux, db, userID, repoOptions.RemoteBaseURL != "" && repoOptions.Tokens != nil, authapi.WriteError)
+	if orm, err := store.OpenGORMFromDB(db); err == nil {
+		workaccess.Register(mux, orm, userID)
+		workdirectory.Register(mux, orm, userID)
+		workfeed.Register(mux, orm, userID, repoapi.NativeActivityReader(orm, cli, repoOptions))
+	}
+	issues := http.NewServeMux()
+	issueapi.Register(issues, db, userID)
 	repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
 	apidocs.Register(mux)
 	// The literal by-path route takes precedence over repository ID routes.

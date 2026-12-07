@@ -49,6 +49,7 @@ type handler struct {
 	db             *sql.DB
 	userID         func(*http.Request) (string, error)
 	writeAuthError func(http.ResponseWriter, error)
+	managedMerge   bool
 }
 
 type item struct {
@@ -78,6 +79,8 @@ type pullDetail struct {
 	HeadRevision    string              `json:"head_revision,omitempty"`
 	CanManagePeople bool                `json:"can_manage_people"`
 	CanChangeState  bool                `json:"can_change_state"`
+	CanMerge        bool                `json:"can_merge"`
+	MergedRevision  string              `json:"merged_revision,omitempty"`
 	Assignees       []person            `json:"assignees"`
 	Reviewers       []requestedReviewer `json:"reviewers"`
 }
@@ -85,7 +88,13 @@ type pullDetail struct {
 // Register adds signed-in routes for the work dashboard. userID should
 // be the same session authorization function that protects the other user APIs.
 func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), writeAuthError ...func(http.ResponseWriter, error)) {
-	h := handler{db: db, userID: userID}
+	RegisterManaged(mux, db, userID, false, writeAuthError...)
+}
+
+// RegisterManaged enables the merge affordance only when the repository
+// service has a managed Lore remote and per-user native credentials.
+func RegisterManaged(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), managedMerge bool, writeAuthError ...func(http.ResponseWriter, error)) {
+	h := handler{db: db, userID: userID, managedMerge: managedMerge}
 	if len(writeAuthError) > 0 {
 		h.writeAuthError = writeAuthError[0]
 	}
@@ -295,10 +304,14 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 		SELECT work.id, work.title, work.state, work.updated_at, owner.username, r.slug,
 			work.description, work.source_branch, work.target_branch, r.id,
 			COALESCE(work.base_revision, ''), COALESCE(work.head_revision, ''),
-			(work.state IN ('open', 'closed') AND (`+pullStateGrant+`))
+			(work.state IN ('open', 'closed') AND COALESCE(work.merge_revision,'') = '' AND (`+pullStateGrant+`)),
+			(work.state = 'open' AND r.archived = FALSE AND r.provisioning_state = 'active'
+			  AND COALESCE(work.base_revision,'') <> '' AND COALESCE(work.head_revision,'') <> ''
+			  AND (`+discussionWriteGrant+`)),
+			COALESCE(work.merged_revision,'')
 	`+pullViewerScope+" AND work.id = ?", id, id, id, id, pullID).Scan(
 		&result.ID, &result.Title, &result.State, &result.OccurredAt, &owner, &slug,
-		&result.Description, &result.SourceBranch, &result.TargetBranch, &result.RepositoryID, &result.BaseRevision, &result.HeadRevision, &result.CanChangeState,
+		&result.Description, &result.SourceBranch, &result.TargetBranch, &result.RepositoryID, &result.BaseRevision, &result.HeadRevision, &result.CanChangeState, &result.CanMerge, &result.MergedRevision,
 	)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -307,6 +320,7 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 	default:
 		result.RepositoryHref = result.setLink("pull", owner, slug)
+		result.CanMerge = result.CanMerge && h.managedMerge
 		if result.State == "open" {
 			result.CanManagePeople, err = h.canManagePeople(r.Context(), h.db, result.RepositoryID, id)
 		}

@@ -93,7 +93,7 @@ func discussionGrant(ctx context.Context, q queryer, userID, pullID string) (dis
 	err := q.QueryRowContext(ctx, `
 		SELECT u.username,
 			(u.id = work.author_id OR `+discussionParticipant+`),
-			(work.state = 'open' AND u.id <> work.author_id AND `+discussionReviewGrant+`)
+			(work.state = 'open' AND COALESCE(work.merge_revision, '') = '' AND u.id <> work.author_id AND `+discussionReviewGrant+`)
 	`+pullViewerScope+" AND work.id = ?", userID, userID, userID, userID, pullID).
 		Scan(&allowed.username, &allowed.canComment, &allowed.canReview)
 	return allowed, err
