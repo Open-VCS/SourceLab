@@ -52,6 +52,25 @@ describe('sign-in page', () => {
     expect(view.getByRole('button', { name: 'Sign in' })).toBeTruthy();
   });
 
+  it('marks the identifier for password managers and disables mobile text mangling', async () => {
+    const view = await loadPage();
+    const email = view.getByLabelText('Email');
+    const password = view.getByLabelText('Password');
+
+    // Password managers pair `username` with `current-password`; the extra
+    // attributes stop mobile keyboards from capitalising or autocorrecting the
+    // identifier and password.
+    expect(email.getAttribute('autocomplete')).toBe('username');
+    expect(email.getAttribute('autocapitalize')).toBe('none');
+    expect(email.getAttribute('autocorrect')).toBe('off');
+    expect(email.getAttribute('spellcheck')).toBe('false');
+    expect(email.getAttribute('inputmode')).toBe('email');
+    expect(password.getAttribute('autocomplete')).toBe('current-password');
+    expect(password.getAttribute('autocapitalize')).toBe('none');
+    expect(password.getAttribute('autocorrect')).toBe('off');
+    expect(password.getAttribute('spellcheck')).toBe('false');
+  });
+
   it('authenticates and navigates to the dashboard on success', async () => {
     authenticate.mockResolvedValue(true);
     const view = await loadPage();
