@@ -14,24 +14,24 @@ import (
 // The SQL model uses only metadata. The signed bearer is issued once and
 // never persisted, written to an audit log, or included in a projection.
 type repositoryAccessTokenRecord struct {
-	ID string
-	UserID string
+	ID           string
+	UserID       string
 	RepositoryID string
-	LoreID string
-	Name string
-	JTI string
-	CreatedAt string
-	ExpiresAt string
-	RevokedAt *string
+	LoreID       string
+	Name         string
+	JTI          string
+	CreatedAt    string
+	ExpiresAt    string
+	RevokedAt    *string
 }
 
 func (repositoryAccessTokenRecord) TableName() string { return "repository_lore_tokens" }
 
 type repositoryAccessTokenSummary struct {
-	ID string `json:"id"`
-	Name string `json:"name"`
-	CreatedAt string `json:"created_at"`
-	ExpiresAt string `json:"expires_at"`
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	CreatedAt string  `json:"created_at"`
+	ExpiresAt string  `json:"expires_at"`
 	RevokedAt *string `json:"revoked_at"`
 }
 
@@ -56,8 +56,8 @@ func (s *Server) listRepositoryTokens(w http.ResponseWriter, r *http.Request) {
 		tokens = append(tokens, tokenSummary(t))
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Tokens []repositoryAccessTokenSummary `json:"tokens"`
-		CanCreate bool `json:"can_create"`
+		Tokens    []repositoryAccessTokenSummary `json:"tokens"`
+		CanCreate bool                           `json:"can_create"`
 	}{tokens, s.canCreateRepositoryToken(repo)})
 }
 
@@ -77,8 +77,8 @@ func (s *Server) createRepositoryToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		Name string `json:"name"`
-		ExpiresInDays int `json:"expires_in_days"`
+		Name          string `json:"name"`
+		ExpiresInDays int    `json:"expires_in_days"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if err := decodeJSON(r, &request); err != nil {
