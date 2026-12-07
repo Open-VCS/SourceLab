@@ -1,0 +1,254 @@
+import { z } from 'zod';
+
+import { mutationHeaders } from './csrf';
+import { requestJson } from './request';
+
+const endpoint = '/api/v1/user/work';
+const internalPath = z.string().refine((value) => /^\/(?![\\/])/.test(value));
+const itemBase = z.object({
+  id: z.string().min(1),
+  kind: z.string().min(1),
+  title: z.string().min(1),
+  repository: z.string(),
+  occurred_at: z.string().min(1),
+  href: internalPath,
+});
+const workItem = itemBase.extend({ state: z.string() });
+const workActivity = itemBase.extend({ actor: z.string() });
+const workAccess = itemBase.extend({
+  repository_id: z.string().min(1),
+  starred: z.boolean(),
+});
+const workPerson = z.object({ id: z.string().min(1), username: z.string().min(1), pending: z.boolean().optional() });
+export type WorkPerson = z.infer<typeof workPerson>;
+export type WorkPersonRole = 'assignee' | 'reviewer';
+
+const pullDetail = workItem.extend({
+  can_manage_people: z.boolean(),
+  can_change_state: z.boolean().optional(),
+  assignees: z.array(workPerson),
+  reviewers: z.array(workPerson),
+  description: z.string(),
+  base_revision: z.string().optional(),
+  head_revision: z.string().optional(),
+  source_branch: z.string(),
+  target_branch: z.string(),
+  repository_href: internalPath,
+  repository_id: z.string().min(1),
+});
+const pagination = { next_offset: z.int().nonnegative().nullable() };
+const workItemsPage = z.object({
+  items: z.array(workItem),
+  counts: z.record(z.string(), z.int().nonnegative()),
+  ...pagination,
+});
+const activityPage = z.object({
+  items: z.array(workActivity),
+  ...pagination,
+});
+const accessPage = z.object({
+  items: z.array(workAccess),
+  ...pagination,
+});
+
+export type WorkItem = z.infer<typeof workItem>;
+export type WorkActivity = z.infer<typeof workActivity>;
+export type WorkAccess = z.infer<typeof workAccess>;
+export type WorkPullDetail = z.infer<typeof pullDetail>;
+export type WorkItemFilter =
+  | 'attention'
+  | 'assigned_issues'
+  | 'created_pulls'
+  | 'all_issues'
+  | 'all_pulls'
+  | 'assigned_pulls'
+  | 'review_requested';
+export type WorkActivityScope = 'all' | 'mine' | 'repositories' | 'starred';
+export type WorkActivityKind = 'all' | 'revisions' | 'pulls' | 'issues' | 'comments' | 'reviews' | 'repositories';
+export type WorkAccessFilter = 'recent' | 'starred' | 'repositories';
+
+export async function fetchWorkItems(filter: WorkItemFilter, offset = 0) {
+  return workItemsPage.parse(
+    await requestJson(`${endpoint}/items?${new URLSearchParams({ filter, offset: String(offset) })}`, {
+      cache: 'no-store',
+      errorLabel: 'Work queue API',
+    }),
+  );
+}
+
+export async function fetchWorkActivity(scope: WorkActivityScope, offset = 0, kind: WorkActivityKind = 'all') {
+  return activityPage.parse(
+    await requestJson(`${endpoint}/activity?${new URLSearchParams({ scope, offset: String(offset), kind })}`, {
+      cache: 'no-store',
+      errorLabel: 'Work activity API',
+    }),
+  );
+}
+
+export async function fetchWorkAccess(filter: WorkAccessFilter, offset = 0) {
+  return accessPage.parse(
+    await requestJson(`${endpoint}/access?${new URLSearchParams({ filter, offset: String(offset) })}`, {
+      cache: 'no-store',
+      errorLabel: 'Quick access API',
+    }),
+  );
+}
+
+export async function fetchWorkPull(id: string): Promise<WorkPullDetail> {
+  return pullDetail.parse(
+    await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}`, {
+      cache: 'no-store',
+      errorLabel: 'Pull request API',
+    }),
+  );
+}
+
+export async function recordWorkVisit(kind: 'repository' | 'issue' | 'pull', id: string): Promise<void> {
+  await requestJson(`${endpoint}/recent`, {
+    method: 'POST',
+    headers: mutationHeaders(),
+    body: JSON.stringify({ kind, id }),
+    errorLabel: 'Recently viewed API',
+  });
+}
+
+export async function setWorkStar(repositoryID: string, enabled: boolean): Promise<void> {
+  await requestJson(`${endpoint}/stars/${encodeURIComponent(repositoryID)}`, {
+    method: enabled ? 'PUT' : 'DELETE',
+    headers: mutationHeaders(),
+    errorLabel: 'Starred repositories API',
+  });
+}
+
+const directoryEntry = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  description: z.string(),
+  context: z.string(),
+  state: z.string(),
+  href: internalPath,
+  repository_id: z.string().optional(),
+  due_date: z.string().optional(),
+  issues_total: z.int().nonnegative().optional(),
+  issues_closed: z.int().nonnegative().optional(),
+  can_manage: z.boolean().optional(),
+});
+const directoryPage = z.object({
+  items: z.array(directoryEntry),
+  counts: z.object({ open: z.int().nonnegative(), closed: z.int().nonnegative(), all: z.int().nonnegative() }).optional(),
+  ...pagination,
+});
+export type WorkDirectoryEntry = z.infer<typeof directoryEntry>;
+export type WorkDirectory = 'organisations' | 'organisation' | 'milestones' | 'milestone_repositories';
+export type WorkMilestoneState = 'open' | 'closed' | 'all';
+
+export async function fetchWorkDirectory(view: WorkDirectory, id = '', offset = 0, options?: { state?: WorkMilestoneState; q?: string }) {
+  const query = new URLSearchParams({ view, id, offset: String(offset) });
+  if (options?.state) query.set('state', options.state);
+  if (options?.q) query.set('q', options.q);
+  return directoryPage.parse(await requestJson(`${endpoint}/directory?${query}`, {
+    cache: 'no-store',
+    errorLabel: 'Work directory API',
+  }));
+}
+
+export async function findPullPeople(id: string, query: string): Promise<WorkPerson[]> {
+  const parsed = z.object({ users: z.array(workPerson) }).parse(await requestJson(
+    `${endpoint}/pulls/${encodeURIComponent(id)}/people?${new URLSearchParams({ q: query })}`,
+    { cache: 'no-store', errorLabel: 'Pull request people API' },
+  ));
+  return parsed.users;
+}
+
+export async function setPullPerson(id: string, role: WorkPersonRole, userID: string, enabled: boolean): Promise<void> {
+  await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}/people/${role}/${encodeURIComponent(userID)}`, {
+    method: enabled ? 'PUT' : 'DELETE',
+    headers: mutationHeaders(),
+    errorLabel: 'Pull request people API',
+  });
+}
+
+const branch = z.object({
+  id: z.string().min(1), name: z.string().min(1), category: z.string(), latest: z.string().min(1),
+});
+export type PullBranch = z.infer<typeof branch>;
+
+export async function fetchPullBranches(repositoryID: string): Promise<PullBranch[]> {
+  return z.array(branch).parse(await requestJson(
+    `/api/v1/repos/${encodeURIComponent(repositoryID)}/pull-branches`,
+    { cache: 'no-store', errorLabel: 'Lore branches API' },
+  ));
+}
+
+export async function createPull(repositoryID: string, draft: {
+  title: string;
+  description: string;
+  source: string;
+  target: string;
+}) {
+  return z.object({ id: z.string().min(1) }).parse(await requestJson(
+    `/api/v1/repos/${encodeURIComponent(repositoryID)}/pulls`,
+    { method: 'POST', headers: mutationHeaders(), body: JSON.stringify(draft), errorLabel: 'Pull request API' },
+  ));
+}
+
+export type WorkTarget = 'repository' | 'issue' | 'pull';
+
+export async function fetchWorkTodos(offset = 0) {
+  const schema = accessPage.extend({ total: z.int().nonnegative() });
+  return schema.parse(await requestJson(`${endpoint}/todos?offset=${offset}`, {
+    cache: 'no-store',
+    errorLabel: 'To-do API',
+  }));
+}
+
+export async function setWorkTodo(kind: string, id: string, enabled: boolean): Promise<void> {
+  const route = enabled ? '/todos' : `/todos/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`;
+  await requestJson(`${endpoint}${route}`, {
+    method: enabled ? 'POST' : 'DELETE',
+    headers: mutationHeaders(),
+    body: enabled ? JSON.stringify({ kind, id }) : undefined,
+    errorLabel: 'To-do API',
+  });
+}
+
+const discussionKind = z.enum(['comment', 'review']);
+const discussionVerdict = z.enum(['comment', 'approve', 'request_changes']);
+const discussionEvent = z.object({
+  id: z.string().min(1),
+  author_id: z.string(),
+  author: z.string(),
+  body: z.string(),
+  kind: discussionKind,
+  verdict: discussionVerdict,
+  occurred_at: z.string().min(1),
+});
+const discussionPage = z.object({
+  items: z.array(discussionEvent),
+  ...pagination,
+  can_comment: z.boolean(),
+  can_review: z.boolean(),
+  summary: z.object({ approved: z.int().nonnegative(), changes_requested: z.int().nonnegative() }),
+});
+export type PullDiscussionEvent = z.infer<typeof discussionEvent>;
+export type PullDiscussionPage = z.infer<typeof discussionPage>;
+export type PullDiscussionDraft = Pick<PullDiscussionEvent, 'kind' | 'body' | 'verdict'>;
+
+export async function fetchPullDiscussion(id: string, offset = 0): Promise<PullDiscussionPage> {
+  return discussionPage.parse(await requestJson(
+    `${endpoint}/pulls/${encodeURIComponent(id)}/discussion?offset=${offset}`,
+    { cache: 'no-store', errorLabel: 'Pull request discussion API' },
+  ));
+}
+
+export async function postPullDiscussion(id: string, draft: PullDiscussionDraft): Promise<PullDiscussionEvent> {
+  return discussionEvent.parse(await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}/discussion`, {
+    method: 'POST', headers: mutationHeaders(), body: JSON.stringify(draft), errorLabel: 'Pull request discussion API',
+  }));
+}
+
+export async function setPullState(id: string, state: 'open' | 'closed'): Promise<void> {
+  await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}/state`, {
+    method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify({ state }), errorLabel: 'Pull request API',
+  });
+}

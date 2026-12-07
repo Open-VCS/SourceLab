@@ -207,7 +207,8 @@ async function mockSignedInInstance(page: Page, admin = true) {
               value,
               restart_pending:
                 setting.restart_required &&
-                value !== exampleSettings.find(({ key }) => key === setting.key)?.value,
+                value !==
+                  exampleSettings.find(({ key }) => key === setting.key)?.value,
             };
       }),
     };
@@ -266,8 +267,12 @@ for (const colorScheme of ['dark', 'light'] as const) {
         await expect(
           page.getByText('Environment override', { exact: true }),
         ).toBeVisible();
-        await expect(page.getByText('Read-only', { exact: true })).toHaveCount(2);
-        await expect(page.getByText('To manage it here,', { exact: false })).toBeVisible();
+        await expect(page.getByText('Read-only', { exact: true })).toHaveCount(
+          2,
+        );
+        await expect(
+          page.getByText('To manage it here,', { exact: false }),
+        ).toBeVisible();
         await expect(
           page.getByText('0.0.0.0:8080', { exact: true }),
         ).toBeVisible();
@@ -311,7 +316,9 @@ test('production surface submits live and restart changes, safely handles confli
     { name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL },
   ]);
   await page.goto('/admin/settings');
-  const restartBanner = page.getByRole('heading', { name: 'Instance restart required' });
+  const restartBanner = page.getByRole('heading', {
+    name: 'Instance restart required',
+  });
   await expect(restartBanner).toHaveCount(0);
   await page.getByLabel('Instance name').fill('New forge name');
   await page.getByRole('button', { name: /^server\b/i }).click();
@@ -386,9 +393,13 @@ test('production surface saves a restart-only setting on mobile and clears the b
     { name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL },
   ]);
   await page.goto('/admin/settings');
-  const banner = page.getByRole('heading', { name: 'Instance restart required' });
+  const banner = page.getByRole('heading', {
+    name: 'Instance restart required',
+  });
   const save = page.getByRole('button', { name: 'Save changes' });
-  await page.getByRole('combobox', { name: 'Configuration section' }).selectOption('lore');
+  await page
+    .getByRole('combobox', { name: 'Configuration section' })
+    .selectOption('lore');
   const port = page.getByRole('textbox', { name: 'Lore native port' });
   await expect(port).toBeEditable();
   await port.fill('41340');
@@ -399,7 +410,9 @@ test('production surface saves a restart-only setting on mobile and clears the b
   expect(instance.patches[0]?.changes).toEqual({ 'lore.port': 41340 });
   await port.fill('41337');
   await save.click();
-  await expect(page.getByText('Configuration saved and applied.')).toBeVisible();
+  await expect(
+    page.getByText('Configuration saved and applied.'),
+  ).toBeVisible();
   await expect(banner).toHaveCount(0);
 });
 
@@ -420,6 +433,7 @@ test('production surface does not request server configuration for a normal memb
 
 test('production surface respects public instance branding, registration policy, and repository defaults', async ({
   page,
+  context,
 }) => {
   await mockSignedInInstance(page, false);
   await page.goto('/repositories/new');
@@ -436,21 +450,23 @@ test('production surface respects public instance branding, registration policy,
     page.getByRole('combobox', { name: 'Repository visibility' }),
   ).toHaveValue('private');
 
-  await page.route('**/api/v1/auth/me', (route) =>
+  const anonymousPage = await context.newPage();
+  await mockSignedInInstance(anonymousPage, false);
+  await anonymousPage.route('**/api/v1/auth/me', (route) =>
     route.fulfill({ status: 401, json: { error: 'Unauthenticated' } }),
   );
-  await page.goto('/');
+  await anonymousPage.goto('/');
   await expect(
-    page.getByRole('link', { name: 'Northstar Forge home' }),
+    anonymousPage.getByRole('link', { name: 'Northstar Forge home' }),
   ).toBeVisible();
   await expect(
-    page.getByRole('link', { name: 'Create your account' }),
+    anonymousPage.getByRole('link', { name: 'Create your account' }),
   ).toHaveCount(0);
-  await page.goto('/register');
-  await expect(page.getByRole('status')).toHaveText(
+  await anonymousPage.goto('/register');
+  await expect(anonymousPage.getByRole('status')).toHaveText(
     'Registration is disabled on this instance. Contact an administrator if you need an account.',
   );
   await expect(
-    page.getByRole('button', { name: 'Create account' }),
+    anonymousPage.getByRole('button', { name: 'Create account' }),
   ).toHaveCount(0);
 });

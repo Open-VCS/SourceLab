@@ -5,22 +5,22 @@ import {
   closeRepositoryIssue,
   createIssueComment,
   getRepositoryIssue,
-  listIssueComments,
-  reopenRepositoryIssue,
   type Issue,
   type IssueComment,
+  listIssueComments,
+  reopenRepositoryIssue,
 } from '$lib/api/issues';
 import {
+  type AssigneeCandidate,
+  type AssigneeSummary,
+  type Label,
   listRepositoryLabels,
   listRepositoryMilestones,
+  type Milestone,
   replaceIssueAssignees,
   replaceIssueLabels,
   searchAssigneeCandidates,
   setIssueMilestone,
-  type AssigneeCandidate,
-  type AssigneeSummary,
-  type Label,
-  type Milestone,
 } from '$lib/api/labels';
 import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
 import {
@@ -30,6 +30,8 @@ import {
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
 import RepositoryNav from '$lib/components/RepositoryNav.svelte';
+import TodoAction from '$lib/dashboard/TodoAction.svelte';
+import { recordViewedWork } from '$lib/dashboard/record-work-visit';
 import { repositorySectionFromPath } from '$lib/repositories/navigation';
 
 initialiseAuth();
@@ -99,6 +101,7 @@ $effect(() => {
 });
 
 const load = async (): Promise<void> => {
+  const requestedIssue = issueId;
   loading = true;
   error = null;
   try {
@@ -115,13 +118,14 @@ const load = async (): Promise<void> => {
         isAuthenticated
           ? fetchRepositoryPermissions(repositoryData.id).catch(() => null)
           : Promise.resolve(null),
-        getRepositoryIssue(repositoryData.id, issueId ?? ''),
-        listIssueComments(issueId ?? '', { perPage: 100 }),
+        getRepositoryIssue(repositoryData.id, requestedIssue ?? ''),
+        listIssueComments(requestedIssue ?? '', { perPage: 100 }),
         listRepositoryLabels(repositoryData.id).catch(() => []),
         listRepositoryMilestones(repositoryData.id).catch(() => []),
       ]);
     permissions = permissionData;
     issue = normaliseIssue(issueData);
+    if (issueId === requestedIssue) recordViewedWork('issue', issueData.id);
     comments = commentData.items;
     repositoryLabels = labelData;
     repositoryMilestones = milestoneData;
@@ -330,6 +334,7 @@ const changeMilestone = async (value: string): Promise<void> => {
         </div>
         <div class="issue-detail__actions">
           {#if isAuthenticated}
+            {#key issue.id}<TodoAction kind="issue" id={issue.id} />{/key}
             <button
               type="button"
               class="button"

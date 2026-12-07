@@ -3,6 +3,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
+  import WorkIcon from '$lib/dashboard/WorkIcon.svelte';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { instanceInfo, refreshInstanceInfo } from '$lib/instance-info.svelte';
   import BrandMark from './BrandMark.svelte';
@@ -66,7 +67,11 @@
           onclick={() => closeMenu()}
         >{link.label}</a>
       {/each}
-      {#if authState.status === 'anonymous'}
+      {#if authState.isAuthenticated}
+        <a class="nav-reviews" href="/dashboard?view=pulls&pulls=review_requested" onclick={() => closeMenu()}>
+          <WorkIcon kind="pull" /> Review requests
+        </a>
+      {:else if authState.status === 'anonymous'}
         <div class="nav-auth">
           <a class="auth-link" href={resolve('/sign-in')} onclick={() => closeMenu()}>Sign in</a>
           {#if instanceInfo.allowPublicRegistration}
@@ -118,11 +123,18 @@
                   goto('/repositories/new');
                 }}
               ><Icon name="folder" /> New repository</button>
+              <button type="button" role="menuitem" onclick={() => {
+                showCreateMenu = false;
+                void goto(resolve('/dashboard/pulls/new'));
+              }}><WorkIcon kind="pull" /> New pull request</button>
             </div>
           {/if}
         </div>
       {/if}
       {#if authState.isAuthenticated}
+        <a class="work-reviews" href="/dashboard?view=pulls&pulls=review_requested" aria-label="Review requests" title="Review requests">
+          <WorkIcon kind="pull" />
+        </a>
         <UserMenu onopen={() => { closeMenu(); showCreateMenu = false; }} />
       {:else if authState.status === 'anonymous'}
         <a class="auth-link auth-link--desktop" href={resolve('/sign-in')}>Sign in</a>
@@ -174,6 +186,9 @@
   }
 
   .nav-auth { display: none; }
+  .app-header__nav a.nav-reviews { display: none; }
+  .work-reviews { display: grid; place-items: center; width: 38px; min-height: 40px; padding: var(--space-1); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-2); text-decoration: none; }
+  .work-reviews:hover { border-color: var(--color-signal-1); color: var(--color-signal-1); }
 
   .app-header__nav a,
   .auth-link,
@@ -309,6 +324,8 @@
       margin-left: 0;
     }
     .app-header__nav a { justify-content: flex-start; width: 100%; }
+    .app-header__nav a.nav-reviews { display: inline-flex; }
+    .work-reviews { display: none; }
     .nav-auth { display: grid; gap: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--color-line-1); }
     .nav-auth .auth-link { justify-content: flex-start; width: 100%; }
     .auth-link--desktop { display: none; }
@@ -318,7 +335,7 @@
     .app-header__inner { width: calc(100% - var(--space-3) * 2); gap: var(--space-2); }
     .app-header__actions { gap: var(--space-1); }
     .header-search { gap: 0; padding: 0 var(--space-1); }
-    .header-search input { width: clamp(0px, calc(100vw - 270px), 120px); }
+    .header-search input { width: clamp(0px, calc(100vw - 296px), 120px); }
     .header-search button { width: 28px; height: 36px; padding: 0; }
     .menu-button { padding-inline: var(--space-2); }
     .create-dropdown { position: static; }

@@ -1,0 +1,132 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { createPull, fetchPullBranches, fetchWorkAccess, type PullBranch, type WorkAccess } from '$lib/api/work';
+  import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
+
+  initialiseAuth();
+  let repositories = $state<WorkAccess[]>([]);
+  let next = $state<number | null>(null);
+  let repository = $state('');
+  let branches = $state<PullBranch[]>([]);
+  let source = $state('');
+  let target = $state('');
+  let title = $state('');
+  let description = $state('');
+  let error = $state('');
+  let branchError = $state('');
+  let loading = $state(false);
+  let branchLoading = $state(false);
+  let saving = $state(false);
+  let branchGeneration = 0;
+  let alive = true;
+
+  async function loadRepos(offset = 0) {
+    loading = true;
+    error = '';
+    try {
+      const data = await fetchWorkAccess('repositories', offset);
+      if (!alive) return;
+      repositories = offset ? [...repositories, ...data.items] : data.items;
+      next = data.next_offset;
+    } catch (cause: unknown) {
+      if (alive) error = cause instanceof Error ? cause.message : 'Unable to load repositories.';
+    } finally { if (alive) loading = false; }
+  }
+
+  async function selectRepository(id: string) {
+    const request = ++branchGeneration;
+    branches = [];
+    source = '';
+    target = '';
+    branchError = '';
+    error = '';
+    branchLoading = Boolean(id);
+    if (!id) return;
+    try {
+      const data = await fetchPullBranches(id);
+      if (alive && request === branchGeneration) branches = data;
+    } catch (cause: unknown) {
+      if (alive && request === branchGeneration) branchError = cause instanceof Error ? cause.message : 'Unable to load Lore branches.';
+    } finally { if (alive && request === branchGeneration) branchLoading = false; }
+  }
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (saving || !repository || !title.trim() || !source || !target || source === target) return;
+    saving = true;
+    error = '';
+    try {
+      const pull = await createPull(repository, { title, description, source, target });
+      if (alive) await goto(resolve('/dashboard/pulls/[id]', { id: pull.id }));
+    } catch (cause: unknown) {
+      if (alive) error = cause instanceof Error ? cause.message : 'Unable to create the pull request.';
+    } finally { if (alive) saving = false; }
+  }
+
+  $effect(() => {
+    alive = true;
+    if (authState.status === 'anonymous') void goto(resolve('/sign-in'), { replaceState: true });
+    else if (authState.isAuthenticated) void loadRepos();
+    return () => { alive = false; };
+  });
+</script>
+
+<svelte:head><title>New pull request · SourceLab</title></svelte:head>
+
+<DashboardSubpage title="New pull request" intro="Propose changes between two existing branches in a Lore repository.">
+  <form onsubmit={submit}>
+    <label for="pull-repository">Repository</label>
+    <div class="selection">
+      <select id="pull-repository" bind:value={repository} disabled={saving || (loading && !repositories.length)} required
+        onchange={(event) => { void selectRepository(event.currentTarget.value); }}>
+        <option value="">{loading && !repositories.length ? 'Loading repositories…' : 'Choose a repository'}</option>
+        {#each repositories as row (row.id)}<option value={row.repository_id}>{row.repository}</option>{/each}
+      </select>
+      {#if next !== null}<button type="button" disabled={loading || saving} onclick={() => { void loadRepos(next ?? 0); }}>Load more repositories</button>{/if}
+    </div>
+    {#if !loading && !error && !repositories.length}
+      <p>You do not have any repositories to browse. <a href={resolve('/repositories/new')}>Create a repository</a>.</p>
+    {/if}
+    {#if branchLoading}<p role="status">Loading Lore branches…</p>{/if}
+    {#if branchError}<p role="alert">{branchError} <button type="button" onclick={() => { void selectRepository(repository); }}>Try again</button></p>{/if}
+    {#if repository && !branchLoading && !branchError && branches.length < 2}
+      <p>Push two branches with commits to this repository before opening a pull request.</p>
+    {/if}
+    {#if branches.length >= 2}
+      <div class="branch-grid">
+        <label>Source branch
+          <select bind:value={source} disabled={saving} required>
+            <option value="">Choose a branch</option>
+            {#each branches as branch (branch.id)}<option value={branch.id} disabled={target === branch.id}>{branch.category ? `${branch.category}/` : ''}{branch.name}</option>{/each}
+          </select>
+        </label>
+        <label>Target branch
+          <select bind:value={target} disabled={saving} required>
+            <option value="">Choose a branch</option>
+            {#each branches as branch (branch.id)}<option value={branch.id} disabled={source === branch.id}>{branch.category ? `${branch.category}/` : ''}{branch.name}</option>{/each}
+          </select>
+        </label>
+      </div>
+      <label for="pull-title">Title</label>
+      <input id="pull-title" bind:value={title} maxlength="255" disabled={saving} required />
+      <label for="pull-description">Description (optional)</label>
+      <textarea id="pull-description" bind:value={description} maxlength="16000" rows="6" disabled={saving}></textarea>
+      <button class="primary" type="submit" disabled={saving || !title.trim() || !source || !target}>{saving ? 'Creating…' : 'Create pull request'}</button>
+    {/if}
+    {#if error}<p role="alert">{error}{#if !repositories.length} <button type="button" onclick={() => { void loadRepos(); }}>Retry</button>{/if}</p>{/if}
+  </form>
+</DashboardSubpage>
+
+<style>
+  form { max-width: 46rem; display: grid; gap: var(--space-3); }
+  .selection, .branch-grid { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+  label { font: 600 var(--type-meta) var(--font-ui); }
+  .branch-grid label { display: grid; gap: var(--space-1); flex: 1 1 12rem; min-width: 0; }
+  select, input, textarea, button { min-width: 0; min-height: 40px; max-width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  button { cursor: pointer; }
+  .primary { justify-self: start; color: var(--color-on-accent, white); background: var(--color-signal-3); }
+  p { margin: 0; color: var(--color-ink-2); }
+  a { color: var(--color-signal-1); }
+</style>
