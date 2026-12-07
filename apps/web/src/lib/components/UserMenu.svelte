@@ -255,10 +255,16 @@
     z-index: var(--z-popover);
     min-width: 240px;
     padding: var(--space-2);
-    border: 1px solid var(--color-line-1);
+    border: 1px solid rgba(240, 243, 245, 0.16);
     border-radius: var(--radius-panel);
-    background: var(--color-surface-3);
+    background: rgba(23, 29, 35, 0.78);
+    -webkit-backdrop-filter: blur(16px) saturate(130%);
+    backdrop-filter: blur(16px) saturate(130%);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .user-menu__panel { background: var(--color-surface-3); }
   }
 
   .user-menu__identity {
