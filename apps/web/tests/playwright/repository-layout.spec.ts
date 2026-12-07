@@ -30,6 +30,9 @@ test('production surface keeps one repository layout through Issues, Branches an
       archived: false, issues_enabled: true, pulls_enabled: true,
     } });
   });
+  await page.route(`**/api/v1/repos/${repoId}/open-counts`, (route) => route.fulfill({ json: {
+    open_issues: 19, open_pull_requests: 1,
+  } }));
   await page.route(`**/api/v1/repos/${repoId}/branch-catalog*`, (route) => route.fulfill({ json: {
     branches: [], default_id: '', can_publish: false,
   } }));
@@ -51,6 +54,8 @@ test('production surface keeps one repository layout through Issues, Branches an
   await page.goto(repositoryPath);
   const nav = page.getByRole('navigation', { name: 'Repository navigation' });
   await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Issues' })).toHaveAccessibleDescription('19 open issues');
+  await expect(nav.getByRole('link', { name: 'Pull requests' })).toHaveAccessibleDescription('1 open pull request');
   const workspace = page.locator('.repository-workspace');
   const desktopBounds = await workspace.boundingBox();
   expect(desktopBounds?.x).toBeLessThan(200);

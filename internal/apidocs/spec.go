@@ -1788,6 +1788,29 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/open-counts": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Count visible open issues and pull requests in one repository",
+        "operationId": "getRepositoryNavigationCounts",
+        "parameters": [{"$ref": "#/components/parameters/RepoID"}],
+        "responses": {
+          "200": {
+            "description": "Open counts, with null for disabled features or pull requests not visible to anonymous readers.",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["open_issues", "open_pull_requests"],
+              "properties": {
+                "open_issues": {"type": "integer", "minimum": 0, "nullable": true},
+                "open_pull_requests": {"type": "integer", "minimum": 0, "nullable": true}
+              }
+            }}}
+          },
+          "404": {"description": "Repository is not available to this viewer."},
+          "422": {"description": "Invalid repository ID."}
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/permissions": {
       "get": {
         "tags": ["repositories"],
