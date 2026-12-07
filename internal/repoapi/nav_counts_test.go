@@ -17,8 +17,8 @@ func TestRepositoryNavigationCountsRespectFeatureAndViewerAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, state := range []string{"open", "open", "closed"} {
-			if _, err := db.Exec(`INSERT INTO issues (id, repository_id, author_id, title, body, state, created_at, updated_at)
-				VALUES (?, ?, ?, 'fixture', '', ?, ?, ?)`, uuid.NewString(), id, seed.OwnerID, state, nowTimestamp(), nowTimestamp()); err != nil {
+			if _, err := db.Exec(`INSERT INTO issues (id, repository_id, author_id, title, body, state, created_at)
+				VALUES (?, ?, ?, 'fixture', '', ?, ?)`, uuid.NewString(), id, seed.OwnerID, state, nowTimestamp()); err != nil {
 				t.Fatal(err)
 			}
 		}
