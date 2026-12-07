@@ -63,18 +63,7 @@ func (s *Server) branchCatalog(w http.ResponseWriter, r *http.Request) {
 		args = append([]string{"--remote"}, args...)
 	}
 	events, _ := s.runLoreLimited(r.Context(), dir, user, s.remote == "", args...)
-	defaultID := ""
-	for _, event := range events {
-		if event.TagName != "repositoryData" {
-			continue
-		}
-		var info struct {
-			Default string `json:"defaultBranch"`
-		}
-		if json.Unmarshal(event.Data, &info) == nil && fullMergeHash(info.Default, 32) {
-			defaultID = info.Default
-		}
-	}
+	defaultID := readDefaultBranch(events)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"branches": list, "default_id": defaultID, "can_publish": s.remote != "",
 	})
