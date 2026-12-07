@@ -19,7 +19,9 @@ COPY internal ./internal
 ARG TARGETARCH
 RUN arch="${TARGETARCH:-$(go env GOARCH)}"; \
     GOOS=linux GOARCH="$arch" \
-    go build -trimpath -ldflags='-s -w' -o /out/sourcelab ./cmd/sourcelab
+    go build -trimpath -ldflags='-s -w' -o /out/sourcelab ./cmd/sourcelab && \
+    GOOS=linux GOARCH="$arch" \
+    go build -trimpath -ldflags='-s -w' -o /out/sourcelabctl ./cmd/sourcelabctl
 
 # ---- Svelte static frontend ----------------------------------------------
 FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web-build
@@ -81,6 +83,7 @@ RUN apt-get update \
 
 WORKDIR /opt/sourcelab
 COPY --from=go-build /out/sourcelab /usr/local/bin/sourcelab
+COPY --from=go-build /out/sourcelabctl /usr/local/bin/sourcelabctl
 COPY --from=web-build /src/apps/web/build /opt/sourcelab/web
 COPY --from=lore-bin /out/lore /usr/local/bin/lore
 COPY --from=lore-bin /out/loreserver /usr/local/bin/loreserver

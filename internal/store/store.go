@@ -36,6 +36,11 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+// DefaultDatabaseURL is the SQLite location used when no database URL is
+// configured. Server startup and operator tools share it so both target the
+// same database by default.
+const DefaultDatabaseURL = "sqlite://./.data/sourcelab.db?mode=rwc"
+
 // Open opens a database using the URL forms that SourceLab accepts
 // and returns its underlying *sql.DB. It is the transitional entry point for
 // packages that have not moved to GORM yet; new code should prefer OpenGORM.
