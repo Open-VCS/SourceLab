@@ -143,15 +143,6 @@ example). CI compares the examples with the live schema. For a rename or
 removal, add a numbered step to the same file’s `schemaMigrations` registry
 and a test proving preservation and backup.
 
-## Browser evidence
+## Browser verification
 
-These captures use the compiled SourceLab frontend served by the Go server
-with SQLite and the official Lore 0.15.0 process, not mocked settings. The
-“Northstar Forge” name was saved through the admin interface on an isolated
-test instance. Browser tests also cover the signed-in states, form changes,
-environment locks, authorization, and responsive bounds.
-
-| Viewport | Dark | Light |
-| --- | --- | --- |
-| 360 × 844 | [Mobile](visual/instance-configuration/dark-360.webp) | [Mobile](visual/instance-configuration/light-360.webp) |
-| 1280 × 900 | [Desktop](visual/instance-configuration/dark-1280.webp) | [Desktop](visual/instance-configuration/light-1280.webp) |
+Browser tests check the signed-in settings forms, changes with and without a restart, environment locks, administrator authorization, and mobile and desktop bounds.
