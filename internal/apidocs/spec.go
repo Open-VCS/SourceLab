@@ -2039,6 +2039,25 @@ const openAPISpecJSON = `{
         "responses": {"200": {"description": "Pinned revision metadata", "content": {"application/json": {"schema": {"type": "object", "required": ["revision","summary","committed_at"], "properties": {"revision": {"type": "string"}, "summary": {"type": "string"}, "committed_at": {"type": "string", "description": "RFC3339 timestamp or empty if unavailable."}}}}}}, "404": {"description": "Repository not available."}, "422": {"description": "Invalid branch ID or revision."}, "503": {"description": "Native metadata is unavailable."}}
       }
     },
+    "/api/v1/repos/{repo_id}/branches/{branch_id}/actions": {
+      "get": {"tags": ["work"], "summary": "Read native branch protection and bounded revision divergence", "operationId": "getRepositoryBranchActions",
+        "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"name": "branch_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "revision", "in": "query", "required": true, "schema": {"type": "string"}}, {"name": "base_branch", "in": "query", "schema": {"type": "string"}}, {"name": "base", "in": "query", "schema": {"type": "string"}}],
+        "responses": {"200": {"description": "Unavailable fields are null; counts use both parents of merge revisions.", "content": {"application/json": {"schema": {"type": "object", "required": ["protected","counts"], "properties": {"protected": {"type": "boolean", "nullable": true}, "counts": {"type": "object", "nullable": true, "required": ["behind","ahead"], "properties": {"behind": {"type": "integer", "minimum": 0}, "ahead": {"type": "integer", "minimum": 0}}}}}}}}, "404": {"description": "Repository not available."}, "422": {"description": "Invalid branch or revision pins."}}
+      }
+    },
+    "/api/v1/repos/{repo_id}/branches/{branch_id}/archive": {
+      "post": {"tags": ["work"], "summary": "Archive a native branch without deleting its revisions", "operationId": "archiveRepositoryBranch",
+        "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"$ref": "#/components/parameters/CSRFToken"}, {"name": "branch_id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["revision"], "properties": {"revision": {"type": "string"}}}}}},
+        "responses": {"204": {"description": "Lore confirms the branch is archived."}, "403": {"description": "Repository administration required."}, "409": {"description": "Branch is default, protected, unavailable or moved."}, "503": {"description": "Native state could not be verified."}}
+      }
+    },
+    "/api/v1/repos/{repo_id}/branches/{branch_id}/snapshot": {
+      "get": {"tags": ["browse"], "summary": "Download a bounded ZIP snapshot at a pinned Lore branch revision", "operationId": "downloadRepositoryBranchSnapshot",
+        "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"name": "branch_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "revision", "in": "query", "required": true, "schema": {"type": "string"}}],
+        "responses": {"200": {"description": "ZIP snapshot", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}, "404": {"description": "Repository not available."}, "409": {"description": "Snapshot has an unsupported tree or is not available."}, "413": {"description": "Snapshot exceeds configured bounds."}, "503": {"description": "Snapshot could not be read or staged."}}
+      }
+    },
     "/api/v1/repos/{repo_id}/find-files": {
       "get": {"tags": ["work"],"summary": "Find paths in the tracked Lore tree","operationId": "findRepositoryFiles","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "q","in": "query","schema": {"type": "string"}},{"name": "revision","in": "query","schema": {"type": "string"}}],"responses": {"200": {"description": "Find paths in the tracked Lore tree","content": {"application/json": {"schema": {"type": "object","required": ["items","truncated"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["path","kind"],"properties": {"path": {"type": "string"},"kind": {"type": "string"}}}},"truncated": {"type": "boolean"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}}
     },

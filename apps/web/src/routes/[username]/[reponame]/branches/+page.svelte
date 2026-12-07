@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fetchBranchActions, type BranchActions } from '$lib/api/branch-actions';
+  import BranchRowActions from './BranchRowActions.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { fetchBranchCatalog, fetchBranchTip, publishRepositoryBranch, type BranchTip, type RepositoryBranch } from '$lib/api/lore';
@@ -31,6 +33,7 @@
   let loading = $state(true);
   let loadError = $state('');
   let reload = $state(0);
+  let actions = $state<Record<string, BranchActions>>({});
   let tips = $state<Record<string, BranchTip>>({});
   let attempted = $state<string[]>([]);
   let fetching = $state(false);
@@ -77,13 +80,21 @@
     const signal = abort.signal;
     fetching = true;
     // One command at a time: these reads share Lore's workspace lock.
-    for (const branch of rows.slice(0, detailBatchSize)) {
+    const batch = rows.slice(0, detailBatchSize);
+    for (const branch of batch) {
       if (signal.aborted) return;
       try {
         const metadata = await fetchBranchTip(id, branch, signal);
         if (!signal.aborted && metadata.revision === branch.revision) tips = { ...tips, [branch.id]: metadata };
       } catch { /* Do not infer staleness from unavailable metadata. */ }
       if (!signal.aborted) attempted = [...attempted, branch.id];
+    }
+    for (const branch of batch) {
+      if (signal.aborted) return;
+      try {
+        const info = await fetchBranchActions(id, branch, defaultBranch, signal);
+        if (!signal.aborted) actions = { ...actions, [branch.id]: info };
+      } catch { /* Leave counts and archive unavailable if Lore cannot verify them. */ }
     }
     if (!signal.aborted) fetching = false;
   }
@@ -101,6 +112,7 @@
     loadError = '';
     branches = [];
     tips = {};
+    actions = {};
     attempted = [];
     fetching = false;
     repo = null;
@@ -136,6 +148,13 @@
     } catch {
       notice = 'Could not copy the branch name.';
     }
+  }
+
+  function archived(branchId: string) {
+    const branch = branches.find((item) => item.id === branchId);
+    if (!branch) return;
+    branches = branches.filter((item) => item.id !== branchId);
+    notice = `Archived ${branchName(branch)}.`;
   }
 
   function openCreate() {
@@ -181,6 +200,7 @@
                 <a href={browseHref(branch)}>{branchName(branch)}</a>
                 <button class="copy" type="button" aria-label={`Copy ${branchName(branch)}`} onclick={() => { void copy(branch); }}><Icon name={copied === branch.id ? 'check' : 'copy'} /></button>
                 {#if branch.id === defaultID}<span class="badge">Default</span>{/if}
+                {#if actions[branch.id]?.protected}<span class="badge">Protected</span>{/if}
               </div>
               <div class="revision">
                 <a href={browseHref(branch)} aria-label={`Browse revision ${branch.revision.slice(0, 8)}`}>{branch.revision.slice(0, 8)}</a>
@@ -193,13 +213,15 @@
               </div>
             </div>
             <div class="row-actions">
-              {#if canPull && defaultBranch && defaultID !== branch.id && branch.revision !== defaultBranch.revision}
-                <a class="button" href={pullHref(branch, defaultBranch)}><Icon name="plus" /> Pull request</a>
+              {#if repo}
+                <BranchRowActions {branch} repoId={repo.id} repoSlug={repo.slug} details={actions[branch.id]}
+                browseHref={browseHref(branch)}
+                compareHref={defaultBranch && defaultID !== branch.id && branch.revision !== defaultBranch.revision ? compareHref(branch, defaultBranch) : undefined}
+                pullHref={canPull && defaultBranch && defaultID !== branch.id && branch.revision !== defaultBranch.revision ? pullHref(branch, defaultBranch) : undefined}
+                canArchive={canPublish && !repo.archived && permissions?.can_admin === true && !!defaultID && defaultID !== branch.id && actions[branch.id]?.protected === false}
+                canDownload={canPublish}
+                  onArchived={archived} />
               {/if}
-              {#if defaultBranch && defaultID !== branch.id && branch.revision !== defaultBranch.revision}
-                <a class="button" href={compareHref(branch, defaultBranch)}>Compare</a>
-              {/if}
-              <a class="button" href={browseHref(branch)}>Browse <Icon name="arrow-right" /></a>
             </div>
           </li>
         {/each}
@@ -280,7 +302,7 @@
   input, select { min-width: 0; max-width: 100%; min-height: 36px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: var(--type-meta) var(--font-ui); }
   .search input { flex: 1; }
   .groups { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
-  .branch-group { min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); overflow: hidden; }
+  .branch-group { min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   .branch-group h2 { padding: var(--space-2) var(--space-3); font: 650 var(--type-meta) var(--font-ui); }
   h2 span, .badge { margin-inline-start: var(--space-1); border-radius: var(--radius-pill); padding: 1px var(--space-2); background: var(--color-surface-selected); color: var(--color-signal-1); font: 600 var(--type-caption) var(--font-ui); }
