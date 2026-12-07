@@ -171,6 +171,7 @@ const toggleState = async (): Promise<void> => {
       previous.state === 'open'
         ? normaliseIssue(await closeRepositoryIssue(repository.id, previous.id))
         : normaliseIssue(await reopenRepositoryIssue(repository.id, previous.id));
+    workspace.invalidateOpenCounts();
   } catch (cause: unknown) {
     issue = previous;
     actionError =

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import type { Snippet } from 'svelte';
-  import type { Repository } from '$lib/api/repos';
+  import { fetchRepositoryOpenCounts, type Repository, type RepositoryOpenCounts } from '$lib/api/repos';
   import type { RepositoryPermissions } from '$lib/api/settings';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import RepositoryNav from '$lib/components/RepositoryNav.svelte';
@@ -17,6 +17,8 @@
   const active = $derived(repositorySectionFromPath(page.url.pathname, page.url.searchParams.get('view')));
   let repository = $state<Repository | null>(null);
   let permissions = $state<RepositoryPermissions | null>(null);
+  let counts = $state<{ id: string; value: RepositoryOpenCounts }>();
+  const visibleCounts = $derived(counts?.id === repository?.id ? counts?.value : undefined);
   const repoHref = $derived(`/${encodeURIComponent(repository?.owner ?? owner)}/${encodeURIComponent(repository?.slug ?? slug)}`);
   const settings = $derived(workspace.settings?.id === repository?.id ? workspace.settings : undefined);
   const issuesEnabled = $derived(settings?.issues_enabled ?? repository?.issues_enabled ?? false);
@@ -26,6 +28,7 @@
     const signedIn = authState.isAuthenticated;
     repository = null;
     permissions = null;
+    counts = undefined;
     if (authState.status === 'loading' || !owner || !slug) return;
     let current = true;
     void workspace.repository(owner, slug).then(async (value) => {
@@ -40,13 +43,34 @@
     });
     return () => { current = false; };
   });
+
+  // Refresh on repository navigation, focus, and confirmed in-place issue
+  // changes, not on filter keystrokes. Keep the last verified badges while
+  // refreshing within the same repository.
+  $effect(() => {
+    void page.url.pathname;
+    void page.url.searchParams.get('view');
+    void workspace.openCountsRevision;
+    const id = repository?.id;
+    if (!id || (!issuesEnabled && !pullsEnabled)) return;
+    const controller = new AbortController();
+    void Promise.resolve().then(() => fetchRepositoryOpenCounts(id, controller.signal)).then((value) => {
+      if (!controller.signal.aborted) counts = { id, value };
+    }).catch(() => {
+      if (!controller.signal.aborted) counts = undefined;
+    });
+    return () => controller.abort();
+  });
 </script>
+
+<svelte:window onfocus={() => workspace.invalidateOpenCounts()} />
 
 <div class="repository-shell" class:repository-shell--ready={repository !== null}>
   {#if repository}
     <aside class="repository-sidebar" aria-label="Project">
       <RepositoryNav owner={repository.owner} repo={repository.slug} {active} {issuesEnabled} {pullsEnabled}
-        canAdmin={permissions?.can_admin === true} openIssuesCount={workspace.openIssueCount(repository.id)} />
+        canAdmin={permissions?.can_admin === true} openIssuesCount={visibleCounts?.open_issues ?? undefined}
+        openPullsCount={visibleCounts?.open_pull_requests ?? undefined} />
     </aside>
   {/if}
   <div class="repository-workspace">
