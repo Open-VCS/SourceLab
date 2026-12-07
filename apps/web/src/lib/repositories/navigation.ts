@@ -16,6 +16,16 @@ export const repositorySections = [
 
 export type RepositorySection = (typeof repositorySections)[number];
 
+export const repositorySectionLabels: Record<RepositorySection, string> = {
+  code: 'Code',
+  issues: 'Issues',
+  pulls: 'Pull requests',
+  branches: 'Branches',
+  commits: 'Commits',
+  compare: 'Compare',
+  settings: 'Settings',
+};
+
 const sectionFromSegment = (segment: string | undefined): RepositorySection => {
   switch (segment) {
     case 'issues':
@@ -42,7 +52,9 @@ const sectionFromSegment = (segment: string | undefined): RepositorySection => {
  */
 export const repositorySectionFromPath = (
   pathname: string,
+  view?: string | null,
 ): RepositorySection => {
   const segments = pathname.split('/').filter((segment) => segment.length > 0);
+  if (segments.length === 2 && view === 'pulls') return 'pulls';
   return sectionFromSegment(segments[2]);
 };

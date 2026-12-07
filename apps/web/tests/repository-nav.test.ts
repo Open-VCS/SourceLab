@@ -15,7 +15,7 @@ const repository = {
   visibility: 'public',
   archived: false,
   issues_enabled: true,
-  pulls_enabled: false,
+  pulls_enabled: true,
   provisioning_state: 'active',
   lore_remote_name: 'demo-repository',
   lore_remote_url: 'https://lore.example/demo-repository',
@@ -101,9 +101,11 @@ beforeAll(() => {
   }));
   vi.doMock('$lib/api/lore', () => ({
     fetchHistory: vi.fn().mockResolvedValue(history),
+    fetchRepositoryPulls: vi.fn().mockResolvedValue({ items: [], next_offset: null }),
     fetchRepositoryStar: vi
       .fn()
       .mockResolvedValue({ starred: false, count: 0 }),
+    fetchBranchCatalog: vi.fn().mockResolvedValue({ branches: [], default_id: '', can_publish: false }),
     fetchRepositoryBranches: vi.fn().mockResolvedValue({ branches: [] }),
     fetchReadme: vi
       .fn()
@@ -133,6 +135,7 @@ beforeAll(() => {
     getRepositoryIssue: vi.fn().mockResolvedValue(issue),
     listIssueComments: vi.fn().mockResolvedValue({ items: [] }),
     createRepositoryIssue: vi.fn(),
+    updateIssue: vi.fn(),
     createIssueComment: vi.fn(),
     closeRepositoryIssue: vi.fn(),
     updateRepositoryIssue: vi.fn(),
@@ -180,7 +183,7 @@ afterEach(() => {
 type RouteCase = {
   name: string;
   path: string;
-  activeLabel: 'Code' | 'Issues' | 'Commits' | 'Compare' | 'Settings';
+  activeLabel: 'Code' | 'Issues' | 'Branches' | 'Commits' | 'Compare' | 'Settings' | 'Pull requests';
   load: () => Promise<
     typeof import('../src/routes/[username]/[reponame]/+page.svelte')
   >;
@@ -192,6 +195,18 @@ const routes: RouteCase[] = [
     path: '/alice/demo-repository',
     activeLabel: 'Code',
     load: () => import('../src/routes/[username]/[reponame]/+page.svelte'),
+  },
+  {
+    name: 'pull requests view',
+    path: '/alice/demo-repository?view=pulls',
+    activeLabel: 'Pull requests',
+    load: () => import('../src/routes/[username]/[reponame]/+page.svelte'),
+  },
+  {
+    name: 'branches page',
+    path: '/alice/demo-repository/branches',
+    activeLabel: 'Branches',
+    load: () => import('../src/routes/[username]/[reponame]/branches/+page.svelte'),
   },
   {
     name: 'commits page',
@@ -224,6 +239,12 @@ const routes: RouteCase[] = [
       ),
   },
   {
+    name: 'direct new issue page',
+    path: '/alice/demo-repository/issues/new',
+    activeLabel: 'Issues',
+    load: () => import('../src/routes/[username]/[reponame]/issues/new/+page.svelte'),
+  },
+  {
     name: 'settings page',
     path: '/alice/demo-repository/settings',
     activeLabel: 'Settings',
@@ -235,6 +256,8 @@ const routes: RouteCase[] = [
 const tabHrefs = {
   Code: '/alice/demo-repository',
   Issues: '/alice/demo-repository/issues',
+  'Pull requests': '/alice/demo-repository?view=pulls',
+  Branches: '/alice/demo-repository/branches',
   Commits: '/alice/demo-repository/commits',
   Compare: '/alice/demo-repository/compare',
   Settings: '/alice/demo-repository/settings',
@@ -245,7 +268,8 @@ describe('repository navigation across repository routes', () => {
     it(`renders the same tab set and active state on the ${route.name}`, async () => {
       currentUrl = new URL(`http://localhost${route.path}`);
       const { default: Page } = await route.load();
-      const view = render(Page);
+      const { default: RepositoryRoute } = await import('./fixtures/RepositoryRoute.svelte');
+      const view = render(RepositoryRoute, { props: { Page } });
 
       // Settings is the last tab to resolve on pages that read permissions.
       await view.findByRole('link', { name: 'Settings' });
@@ -257,6 +281,7 @@ describe('repository navigation across repository routes', () => {
       expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
         'Code',
         'Issues',
+        'Pull requests',
         'Branches',
         'Commits',
         'Compare',

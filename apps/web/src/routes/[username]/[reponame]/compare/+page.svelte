@@ -6,22 +6,22 @@ import {
   fetchHistory,
   type HistoryEntry,
 } from '$lib/api/lore';
-import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 import DiffView from '$lib/components/DiffView.svelte';
 import Icon from '$lib/components/Icon.svelte';
-import RepositoryNav from '$lib/components/RepositoryNav.svelte';
+
 import { recordViewedWork } from '$lib/dashboard/record-work-visit';
-import { repositorySectionFromPath } from '$lib/repositories/navigation';
+
+import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
 initialiseAuth();
+const workspace = useRepositoryWorkspace();
 
 const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
 
 let loading = $state(true);
 let error = $state<string | null>(null);
-let repository = $state<Repository | null>(null);
 let repoId = $state<string | null>(null);
 let commits = $state<HistoryEntry[]>([]);
 let base = $state('');
@@ -31,9 +31,7 @@ let comparing = $state(false);
 let compareError = $state<string | null>(null);
 
 const shortRevision = (revision: string): string => revision.slice(0, 8);
-const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
-const issuesEnabled = $derived(repository?.issues_enabled ?? true);
-const canAdmin = $derived(repository?.owner === authState.user?.username);
+
 const commitLabel = (entry: HistoryEntry): string =>
   `${shortRevision(entry.revision)} · ${entry.summary}`;
 
@@ -49,7 +47,6 @@ $effect(() => {
   error = null;
   commits = [];
   repoId = null;
-  repository = null;
   base = '';
   head = '';
   comparison = null;
@@ -61,10 +58,9 @@ $effect(() => {
   const pin = page.url.searchParams.get('pinned') === '1';
   const requestedOwner = username;
   const requestedSlug = reponame;
-  fetchRepositoryByOwnerAndSlug(username, reponame)
+  workspace.repository(username, reponame)
     .then(async (data) => {
       if (!current) return;
-      repository = data;
       if (username === requestedOwner && reponame === requestedSlug)
         recordViewedWork('repository', data.id);
       if (data.provisioning_state !== 'active') return;
@@ -147,15 +143,7 @@ $effect(() => {
     <a href="/{username}/{reponame}">Back to repository</a>
   </div>
 {:else}
-  <div class="compare-page">
-    <RepositoryNav
-      owner={repository?.owner ?? username ?? ''}
-      repo={repository?.slug ?? reponame ?? ''}
-      active={activeSection}
-      issuesEnabled={issuesEnabled}
-      canAdmin={canAdmin}
-    />
-
+  <div>
     <header class="compare-header">
       <h1><Icon name="arrow-right" /> Compare</h1>
     </header>
@@ -215,7 +203,6 @@ $effect(() => {
   .compare-status--error { align-content: center; gap: var(--space-3); text-align: center; }
   .compare-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .compare-status a { color: var(--color-signal-1); }
-  .compare-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-8) auto var(--space-16); }
   .compare-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
   .compare-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .compare-controls { display: flex; align-items: end; gap: var(--space-3); margin-top: var(--space-5); padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
@@ -231,5 +218,5 @@ $effect(() => {
   .compare-empty { margin-top: var(--space-5); padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .compare-empty--error { color: var(--color-status-error); }
   .compare-status a:focus-visible, .compare-swap:focus-visible, .compare-field select:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
-  @media (max-width: 720px) { .compare-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } .compare-header { align-items: flex-start; flex-direction: column; } .compare-controls { align-items: stretch; flex-direction: column; } .compare-swap { align-self: flex-start; } }
+  @media (max-width: 720px) { .compare-header { align-items: flex-start; flex-direction: column; } .compare-controls { align-items: stretch; flex-direction: column; } .compare-swap { align-self: flex-start; } }
 </style>

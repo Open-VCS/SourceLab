@@ -1,13 +1,14 @@
 <script lang="ts">
 import { page } from '$app/state';
 import { fetchHistory, type HistoryEntry } from '$lib/api/lore';
-import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
+import type { Repository } from '$lib/api/repos';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 import Icon from '$lib/components/Icon.svelte';
-import RepositoryNav from '$lib/components/RepositoryNav.svelte';
-import { repositorySectionFromPath } from '$lib/repositories/navigation';
+
+import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
 initialiseAuth();
+const workspace = useRepositoryWorkspace();
 
 const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
@@ -19,10 +20,6 @@ let error = $state<string | null>(null);
 let repository = $state<Repository | null>(null);
 let commits = $state<HistoryEntry[]>([]);
 let total = $state(0);
-
-const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
-const issuesEnabled = $derived(repository?.issues_enabled ?? true);
-const canAdmin = $derived(repository?.owner === authState.user?.username);
 
 const isSelected = (revision: string): boolean =>
   selectedRevision !== '' &&
@@ -37,7 +34,7 @@ $effect(() => {
   commits = [];
   total = 0;
 
-  fetchRepositoryByOwnerAndSlug(username, reponame)
+  workspace.repository(username, reponame)
     .then(async (data) => {
       if (stale) return;
       repository = data;
@@ -72,15 +69,7 @@ $effect(() => {
     <a href="/{username}/{reponame}">Back to repository</a>
   </div>
 {:else}
-  <div class="commits-page">
-    <RepositoryNav
-      owner={repository?.owner ?? username ?? ''}
-      repo={repository?.slug ?? reponame ?? ''}
-      active={activeSection}
-      issuesEnabled={issuesEnabled}
-      canAdmin={canAdmin}
-    />
-
+  <div>
     <header class="commits-header">
       <h1><Icon name="check" /> Commits</h1>
     </header>
@@ -119,7 +108,6 @@ $effect(() => {
   .commits-status--error { align-content: center; gap: var(--space-3); text-align: center; }
   .commits-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .commits-status a { color: var(--color-signal-1); }
-  .commits-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-8) auto var(--space-16); }
   .commits-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
   .commits-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .commits-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-1); border-bottom: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0; color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
@@ -132,5 +120,5 @@ $effect(() => {
   .commit-summary { overflow-wrap: anywhere; color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .commits-empty { margin-top: var(--space-5); padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .commits-status a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
-  @media (max-width: 640px) { .commits-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } .commits-header { align-items: flex-start; flex-direction: column; } .commit-row { grid-template-columns: 1fr; gap: var(--space-1); } }
+  @media (max-width: 640px) { .commits-header { align-items: flex-start; flex-direction: column; } .commit-row { grid-template-columns: 1fr; gap: var(--space-1); } }
 </style>

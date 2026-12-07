@@ -18,18 +18,16 @@ import {
   type Label,
   type Milestone,
 } from '$lib/api/labels';
-import { fetchRepositoryByOwnerAndSlug, type Repository } from '$lib/api/repos';
-import {
-  fetchRepositoryPermissions,
-  type RepositoryPermissions,
-} from '$lib/api/settings';
+import type { Repository } from '$lib/api/repos';
+import type { RepositoryPermissions } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 import Icon from '$lib/components/Icon.svelte';
 import IssueComposer from '$lib/components/IssueComposer.svelte';
-import RepositoryNav from '$lib/components/RepositoryNav.svelte';
-import { repositorySectionFromPath } from '$lib/repositories/navigation';
+
+import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
 initialiseAuth();
+const workspace = useRepositoryWorkspace();
 
 const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
@@ -82,14 +80,11 @@ let assigneeSearchAttempted = $state(false);
 const stateLabel = $derived(
   stateFilter === 'all' ? 'all issues' : `${stateFilter} issues`,
 );
-const activeSection = $derived(repositorySectionFromPath(page.url.pathname));
-const issuesEnabled = $derived(repository?.issues_enabled ?? true);
-const canAdmin = $derived(repository?.owner === authState.user?.username);
+
 const isAuthenticated = $derived(authState.isAuthenticated);
 const canCreateIssue = $derived(
   isAuthenticated && permissions?.can_create_issue === true,
 );
-const openIssuesCount = $derived(stateFilter === 'open' ? total : undefined);
 const newIssueHref = $derived(`/${username}/${reponame}/issues/new`);
 const signInHref = $derived(
   `/sign-in?return_to=${encodeURIComponent(`/${username}/${reponame}/issues/new`)}`,
@@ -100,6 +95,11 @@ const hasActiveFilters = $derived(
     milestoneFilter.length > 0 ||
     assigneeFilter !== null,
 );
+$effect(() => {
+  if (repository && !loading && !error && !hasActiveFilters && stateFilter === 'open') {
+    workspace.reportOpenIssueCount(repository.id, total);
+  }
+});
 const emptyMessage = $derived(
   hasActiveFilters
     ? 'No issues match the selected filters.'
@@ -158,7 +158,7 @@ const load = async (options: IssueListOptions): Promise<void> => {
   loading = true;
   error = null;
   try {
-    const repositoryData = await fetchRepositoryByOwnerAndSlug(
+    const repositoryData = await workspace.repository(
       username ?? '',
       reponame ?? '',
     );
@@ -169,7 +169,7 @@ const load = async (options: IssueListOptions): Promise<void> => {
       return;
     }
     if (isAuthenticated) {
-      permissions = await fetchRepositoryPermissions(repositoryData.id).catch(
+      permissions = await workspace.permissions(repositoryData.id).catch(
         () => null,
       );
     } else {
@@ -261,17 +261,7 @@ const clearAssignee = (): void => {
     <a href="/{username}/{reponame}">Back to repository</a>
   </div>
 {:else if repository}
-  <div class="issues-page">
-    <RepositoryNav
-      owner={repository.owner}
-      repo={repository.slug}
-      active={activeSection}
-      issuesEnabled={issuesEnabled}
-      canAdmin={canAdmin}
-      openIssuesCount={openIssuesCount}
-      pullsEnabled={repository.pulls_enabled}
-    />
-
+  <div>
     <header class="issues-header">
       <div class="issues-header__titles">
         <h1><Icon name="file-text" /> Issues</h1>
@@ -557,7 +547,6 @@ const clearAssignee = (): void => {
   .issues-status--error { gap: var(--space-3); text-align: center; }
   .issues-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .issues-status--error a { color: var(--color-signal-1); }
-  .issues-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-8) auto var(--space-16); }
   .issues-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
   .issues-header__titles { display: grid; gap: var(--space-1); }
   .issues-header__actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
@@ -612,5 +601,5 @@ const clearAssignee = (): void => {
   .issue-row__link { display: inline-flex; color: var(--color-ink-3); text-decoration: none; }
   .issue-row__link:hover { color: var(--color-signal-1); }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  @media (max-width: 640px) { .issues-page { width: calc(100% - var(--space-4) * 2); margin-top: var(--space-4); } .issue-row { grid-template-columns: auto minmax(0, 1fr); } .issue-row__link { display: none; } .issue-toolbar, .issue-search { flex-direction: column; align-items: stretch; } }
+  @media (max-width: 640px) { .issue-row { grid-template-columns: auto minmax(0, 1fr); } .issue-row__link { display: none; } .issue-toolbar, .issue-search { flex-direction: column; align-items: stretch; } }
 </style>
