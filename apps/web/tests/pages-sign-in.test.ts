@@ -69,6 +69,27 @@ describe('sign-in page', () => {
     await waitFor(() => expect(goto).toHaveBeenCalledWith('/', { replaceState: true }));
   });
 
+  it('submits credentials that were filled without input events', async () => {
+    // Password managers can set the DOM value directly without dispatching the
+    // input events that `bind:value` listens for. The form must still submit the
+    // values the user can see.
+    authenticate.mockResolvedValue(false);
+    const view = await loadPage();
+    const email = view.getByLabelText('Email') as HTMLInputElement;
+    const password = view.getByLabelText('Password') as HTMLInputElement;
+    const form = view.getByRole('button', { name: 'Sign in' }).closest('form');
+
+    if (!(form instanceof HTMLFormElement)) throw new Error('Sign-in form was not rendered');
+
+    email.value = 'alice@example.com';
+    password.value = 'correct horse battery staple';
+    await fireEvent.submit(form);
+
+    await waitFor(() =>
+      expect(authenticate).toHaveBeenCalledWith('alice@example.com', 'correct horse battery staple'),
+    );
+  });
+
   it('shows the authentication error after a failed submission', async () => {
     authenticate.mockResolvedValue(false);
     const view = await loadPage('Invalid email or password');
