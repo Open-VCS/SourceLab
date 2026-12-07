@@ -9,10 +9,12 @@ import { iconNames } from '../src/lib/components/icon';
 const headerAuthState: {
   status: string;
   isAuthenticated: boolean;
-  user: { username: string } | undefined;
+  isAdmin: boolean;
+  user: { username: string; email?: string } | undefined;
 } = {
   status: 'authenticated',
   isAuthenticated: true,
+  isAdmin: false,
   user: { username: 'alice' },
 };
 
@@ -117,7 +119,6 @@ describe('authenticated shell components', () => {
       '../src/lib/components/AppHeader.svelte'
     );
     const view = render(AppHeader);
-    const menuButton = view.getByRole('button', { name: /open menu/i });
 
     const createButton = view.getByRole('button', { name: 'Create' });
     await fireEvent.click(createButton);
@@ -132,17 +133,14 @@ describe('authenticated shell components', () => {
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(view.queryByRole('menu')).toBeNull();
 
-    await fireEvent.click(menuButton);
-    expect(menuButton.getAttribute('aria-expanded')).toBe('true');
-    const mobileSignOut = view.container.querySelector<HTMLButtonElement>(
-      '.nav-auth .sign-out',
+    await fireEvent.click(
+      view.getByRole('button', { name: /account menu for alice/i }),
     );
-    expect(mobileSignOut).not.toBeNull();
-    if (mobileSignOut) await fireEvent.click(mobileSignOut);
+    await fireEvent.click(view.getByRole('menuitem', { name: 'Log out' }));
 
     await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
-    expect(menuButton.getAttribute('aria-expanded')).toBe('false');
-    expect(view.getAllByText('alice')).toHaveLength(2);
+    expect(view.queryByRole('menu')).toBeNull();
+    expect(view.getAllByText('alice')).toHaveLength(1);
     expect(goto).toHaveBeenCalledWith('/repositories/new');
   });
 
@@ -150,6 +148,7 @@ describe('authenticated shell components', () => {
     // Given an anonymous auth state.
     headerAuthState.status = 'anonymous';
     headerAuthState.isAuthenticated = false;
+    headerAuthState.isAdmin = false;
     headerAuthState.user = undefined;
 
     const { default: AppHeader } = await import(
