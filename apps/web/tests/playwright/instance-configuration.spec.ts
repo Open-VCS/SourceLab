@@ -114,6 +114,7 @@ const exampleSettings: ConfigurationSetting[] = [
     value: ['https://forge.example.test'],
     default: [],
     restart_required: true,
+    editable: false,
   },
   {
     ...base,
@@ -204,7 +205,9 @@ async function mockSignedInInstance(page: Page, admin = true) {
           : {
               ...setting,
               value,
-              restart_pending: setting.restart_required,
+              restart_pending:
+                setting.restart_required &&
+                value !== exampleSettings.find(({ key }) => key === setting.key)?.value,
             };
       }),
     };
@@ -263,6 +266,8 @@ for (const colorScheme of ['dark', 'light'] as const) {
         await expect(
           page.getByText('Environment override', { exact: true }),
         ).toBeVisible();
+        await expect(page.getByText('Read-only', { exact: true })).toHaveCount(2);
+        await expect(page.getByText('To manage it here,', { exact: false })).toBeVisible();
         await expect(
           page.getByText('0.0.0.0:8080', { exact: true }),
         ).toBeVisible();
@@ -306,6 +311,8 @@ test('production surface submits live and restart changes, safely handles confli
     { name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL },
   ]);
   await page.goto('/admin/settings');
+  const restartBanner = page.getByRole('heading', { name: 'Instance restart required' });
+  await expect(restartBanner).toHaveCount(0);
   await page.getByLabel('Instance name').fill('New forge name');
   await page.getByRole('button', { name: /^server\b/i }).click();
   await page
@@ -331,6 +338,10 @@ test('production surface submits live and restart changes, safely handles confli
     page.getByText('Restart pending', { exact: true }),
   ).toBeVisible();
   await expect(page.getByText('1 pending restart')).toBeVisible();
+  await expect(restartBanner).toBeVisible();
+  await page.reload();
+  await expect(restartBanner).toBeVisible();
+  await page.getByRole('button', { name: /^server\b/i }).click();
   await page.getByRole('button', { name: 'Reload', exact: true }).click();
   await expect(page.getByLabel('Public web URL', { exact: true })).toHaveValue(
     'https://new.example.test',
@@ -361,6 +372,35 @@ test('production surface submits live and restart changes, safely handles confli
   await expect(
     page.getByText('No settings found.', { exact: false }),
   ).toBeVisible();
+});
+
+test('production surface saves a restart-only setting on mobile and clears the banner after reverting it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error('Preview server URL is required');
+  await page.setViewportSize({ width: 360, height: 844 });
+  const instance = await mockSignedInInstance(page);
+  await context.addCookies([
+    { name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL },
+  ]);
+  await page.goto('/admin/settings');
+  const banner = page.getByRole('heading', { name: 'Instance restart required' });
+  const save = page.getByRole('button', { name: 'Save changes' });
+  await page.getByRole('combobox', { name: 'Configuration section' }).selectOption('lore');
+  const port = page.getByRole('textbox', { name: 'Lore native port' });
+  await expect(port).toBeEditable();
+  await port.fill('41340');
+  await expect(banner).toHaveCount(0);
+  await save.click();
+  await expect(banner).toBeVisible();
+  await expect(port).toHaveValue('41340');
+  expect(instance.patches[0]?.changes).toEqual({ 'lore.port': 41340 });
+  await port.fill('41337');
+  await save.click();
+  await expect(page.getByText('Configuration saved and applied.')).toBeVisible();
+  await expect(banner).toHaveCount(0);
 });
 
 test('production surface does not request server configuration for a normal member', async ({

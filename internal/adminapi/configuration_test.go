@@ -286,3 +286,35 @@ func TestConfigurationReportsRestartPending(t *testing.T) {
 		}
 	}
 }
+
+func TestRestartSettingCanBeStagedAndRevertedWithoutChangingDeploymentOverrides(t *testing.T) {
+	const liveURL = "lore://forge.example.test:41337"
+	env, path := configurationFixture(t, map[string]string{"SOURCELAB_LORE_PUBLIC_URL": liveURL})
+	admin := env.register("alice", "alice@example.test", "password-alice")
+	initial := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
+	if url := initial.field(t, "lore.public_url"); url.Editable || !url.Restart || url.Source != "environment" {
+		t.Fatalf("the overridden public URL should stay locked: %+v", url)
+	}
+	port := initial.field(t, "lore.port")
+	if !port.Editable || !port.Restart || port.RestartPending {
+		t.Fatalf("the Lore port should be editable before any change: %+v", port)
+	}
+	changes := configurationPatch(initial.Revision, map[string]any{"lore.port": 44137})
+	staged := configurationResponse(t, env.request(http.MethodPatch, configurationEndpoint, admin, changes))
+	field := staged.field(t, "lore.port")
+	if !field.Editable || !field.RestartPending || string(field.Value) != "44137" {
+		t.Fatalf("the saved port should be pending and still editable: %+v", field)
+	}
+	fresh := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
+	if !fresh.field(t, "lore.port").RestartPending {
+		t.Fatal("loading a new panel session lost the pending change")
+	}
+	revert := configurationPatch(fresh.Revision, map[string]any{"lore.port": port.Value})
+	reverted := configurationResponse(t, env.request(http.MethodPatch, configurationEndpoint, admin, revert))
+	if reverted.field(t, "lore.port").RestartPending {
+		t.Fatal("reverting to the running port left a pending restart")
+	}
+	if bytes.Contains(readConfigurationTestFile(t, path), []byte(liveURL)) {
+		t.Fatal("saving another setting persisted the overridden public URL")
+	}
+}
