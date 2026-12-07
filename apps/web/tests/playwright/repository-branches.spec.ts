@@ -1,0 +1,64 @@
+import { expect, test } from '@playwright/test';
+
+const repoId = '00000000-0000-4000-8000-000000000042';
+const main = { id: 'a'.repeat(32), name: 'main', category: '', revision: '1'.repeat(64), current: false };
+const feature = { id: 'b'.repeat(32), name: 'Camera', category: 'Feature', revision: '2'.repeat(64), current: false };
+const release = { id: 'c'.repeat(32), name: 'Release', category: '', revision: '3'.repeat(64), current: false };
+const newBranch = { id: 'd'.repeat(32), name: 'Tools/Lighting', category: '', revision: main.revision, current: false };
+const route = '/river/renderer/branches';
+
+test('production surface filters Lore branch activity and publishes a pinned branch', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('Preview URL is required');
+  await page.clock.setFixedTime(new Date('2026-12-07T18:00:00Z'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await context.addCookies([{ name: 'sourcelab_csrf', value: 'test-csrf', url: baseURL }]);
+  await page.route('**/api/v1/auth/me', (request) => request.fulfill({ json: { user: {
+    id: '00000000-0000-4000-8000-000000000045',
+    username: 'river',
+    email: 'river@example.test',
+  } } }));
+  await page.route('**/api/v1/repos/by-path/river/renderer', (request) => request.fulfill({ json: {
+    id: repoId, project_id: '00000000-0000-4000-8000-000000000043', owner: 'river', slug: 'renderer',
+    description: '', visibility: 'private', archived: false, issues_enabled: true, pulls_enabled: true,
+    provisioning_state: 'active', lore_remote_name: 'river/renderer', lore_remote_url: null, created_at: '2025-12-01T00:00:00Z',
+  } }));
+  await page.route(`**/api/v1/repos/${repoId}/permissions`, (request) => request.fulfill({ json: {
+    can_view: true, can_write: true, can_admin: true, can_create_issue: true,
+    archived: false, issues_enabled: true, pulls_enabled: true,
+  } }));
+  await page.route(`**/api/v1/repos/${repoId}/branch-catalog`, (request) => request.fulfill({ json: {
+    branches: [main, feature, release], default_id: main.id, can_publish: true,
+  } }));
+  await page.route('**/branches/*/tip?*', (request) => {
+    const url = new URL(request.request().url());
+    return request.fulfill({ json: {
+      revision: url.searchParams.get('revision'),
+      summary: url.pathname.includes(release.id) ? 'Freeze renderer API' : 'Update source',
+      committed_at: url.pathname.includes(release.id) ? '2025-07-02T00:00:00Z' : '2026-12-06T00:00:00Z',
+    } });
+  });
+  await page.route(`**/api/v1/repos/${repoId}/branches`, (request) => {
+    expect(request.request().method()).toBe('POST');
+    expect(request.request().headers()['x-csrf-token']).toBe('test-csrf');
+    expect(request.request().postDataJSON()).toEqual({ name: newBranch.name, from: main.id, revision: main.revision });
+    return request.fulfill({ status: 201, json: newBranch });
+  });
+  await page.goto(route);
+  const active = page.getByRole('region', { name: 'Active branches' });
+  const stale = page.getByRole('region', { name: 'Stale branches' });
+  await expect(active.getByText('Default', { exact: true })).toBeVisible();
+  await expect(active.getByRole('link', { name: 'Feature/Camera', exact: true })).toHaveAttribute('href', `/river/renderer?branch=${feature.id}&revision=${feature.revision}`);
+  await expect(stale.getByText('Freeze renderer API', { exact: false })).toBeVisible();
+  await page.getByRole('link', { name: 'All', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Filter by branch name' }).fill('camera');
+  await page.getByRole('button', { name: 'Search branches' }).click();
+  await expect(page.getByRole('link', { name: 'Feature/Camera', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Release', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'New branch' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Branch name' }).fill(newBranch.name);
+  await page.getByRole('button', { name: 'Create branch' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: newBranch.name, exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});

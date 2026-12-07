@@ -289,7 +289,7 @@ describe('repository page', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent?.trim()),
-    ).toEqual(['Code', 'Issues', 'Pull requests', 'Commits', 'Compare']);
+    ).toEqual(['Code', 'Issues', 'Pull requests', 'Branches', 'Commits', 'Compare']);
     expect(
       within(nav).getByRole('link', { name: 'Code' }).getAttribute('href'),
     ).toBe('/alice/demo-repository');
