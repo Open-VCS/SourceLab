@@ -170,6 +170,10 @@ func RegisterWithOptions(
 	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/collaborators/{user_id}", server.removeCollaborator)
 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/tree", server.getTree)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches", server.listWorkbenchBranches)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/find-files", server.findWorkbenchFiles)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/star", server.workbenchStar)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls", server.listWorkbenchPulls)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/file", server.getFile)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/raw", server.getRawFile)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/history", server.getHistory)

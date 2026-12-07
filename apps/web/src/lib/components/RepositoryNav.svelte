@@ -8,7 +8,9 @@
     active: RepositorySection;
     issuesEnabled: boolean;
     canAdmin: boolean;
+    pullsEnabled?: boolean;
     openIssuesCount?: number;
+    variant?: 'tabs' | 'sidebar';
   };
 
   let {
@@ -17,7 +19,9 @@
     active,
     issuesEnabled,
     canAdmin,
+    pullsEnabled = false,
     openIssuesCount,
+    variant = 'tabs',
   }: Props = $props();
 
   const ownerHref = $derived(`/explore?owner=${encodeURIComponent(owner)}`);
@@ -35,12 +39,17 @@
   );
 </script>
 
-<div class="repository-nav">
+<div class="repository-nav" class:repository-nav--sidebar={variant === 'sidebar'}>
+  {#if variant === 'sidebar'}
+    <span class="repo-sidebar-label">Project</span>
+    <a class="repo-sidebar-project" href={repositoryHref}><span class="repo-sidebar-project-icon" aria-hidden="true">{repo.slice(0, 2).toUpperCase()}</span><span>{repo}</span></a>
+  {:else}
   <nav class="repo-breadcrumb" aria-label="Breadcrumb">
     <a class="repo-breadcrumb__owner" href={ownerHref}>{owner}</a>
     <span class="repo-breadcrumb__separator" aria-hidden="true">/</span>
     <a class="repo-breadcrumb__repo" href={repositoryHref}>{repo}</a>
   </nav>
+  {/if}
 
   <nav class="repo-tabs" aria-label="Repository navigation">
     <a
@@ -64,6 +73,12 @@
         {#if issueBadge !== undefined}
           <span class="tab-count">{issueBadge} <span class="visually-hidden">open issues</span></span>
         {/if}
+      </a>
+    {/if}
+    {#if pullsEnabled}
+      <a class="repo-tab" class:repo-tab--active={active === 'pulls'} aria-current={active === 'pulls' ? 'page' : undefined} href={`${repositoryHref}?view=pulls`}>
+        <Icon name="arrow-right" />
+        <span>Pull requests</span>
       </a>
     {/if}
     <a
@@ -115,6 +130,20 @@
   .tab-count { padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); color: var(--color-ink-2); background: var(--color-surface-3); font: var(--type-caption) var(--font-mono); }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .repo-tab:focus-visible, .repo-breadcrumb a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
+  .repo-sidebar-label { color: var(--color-ink-3); font: 650 var(--type-caption) var(--font-ui); }
+  .repo-sidebar-project { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); background: var(--color-surface-2); border-radius: var(--radius-control); color: var(--color-ink-1); font: 650 var(--type-body) var(--font-ui); text-decoration: none; min-width: 0; }
+  .repo-sidebar-project span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .repo-sidebar-project-icon { display: grid; width: 24px; height: 24px; flex: none; place-items: center; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-signal-1); font: 650 var(--type-caption) var(--font-ui); }
+  .repo-sidebar-project:hover { background: var(--color-surface-selected); }
+  .repository-nav--sidebar .repo-tabs { display: grid; border-bottom: 0; overflow: visible; }
+  .repository-nav--sidebar .repo-tab { min-height: 34px; padding: var(--space-1) var(--space-2); margin: 0; border: 0; border-radius: var(--radius-control); }
+  .repository-nav--sidebar .repo-tab--active { color: var(--color-signal-1); background: var(--color-surface-selected); }
+  .repository-nav--sidebar .repo-tab--settings { margin-left: 0; }
+  @media (max-width: 840px) {
+    .repository-nav--sidebar { gap: 0; }
+    .repo-sidebar-label, .repo-sidebar-project { display: none; }
+    .repository-nav--sidebar .repo-tabs { display: flex; flex-wrap: wrap; }
+  }
   @media (max-width: 640px) {
     .repo-breadcrumb { font: var(--type-body) var(--font-ui); }
     .repo-tab { padding: var(--space-1) var(--space-2); }
