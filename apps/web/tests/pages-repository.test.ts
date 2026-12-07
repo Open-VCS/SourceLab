@@ -1,4 +1,4 @@
-import { cleanup, render, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type Repository = {
@@ -10,6 +10,8 @@ type Repository = {
   lore_remote_name: string;
   lore_remote_url: string | null;
   created_at: string;
+  description: string;
+  pulls_enabled: boolean;
 };
 
 const repository = (provisioningState: string): Repository => ({
@@ -21,6 +23,8 @@ const repository = (provisioningState: string): Repository => ({
   lore_remote_name: 'demo-repository',
   lore_remote_url: 'https://lore.example/demo-repository',
   created_at: '2026-01-01T00:00:00Z',
+  description: 'Repository workbench test',
+  pulls_enabled: true,
 });
 
 afterEach(() => {
@@ -30,6 +34,7 @@ afterEach(() => {
   vi.doUnmock('$app/navigation');
   vi.doUnmock('$app/state');
   vi.doUnmock('$lib/api/lore');
+  vi.doUnmock('$lib/api/work');
   vi.doUnmock('$lib/api/repos');
   vi.doUnmock('$lib/api/settings');
   vi.doUnmock('$lib/auth.svelte');
@@ -41,6 +46,10 @@ const fetchReadmeMock = vi.fn();
 const fetchTreeMock = vi.fn();
 const fetchPermissionsMock = vi.fn();
 const goto = vi.fn();
+const fetchStar = vi.fn();
+const setWorkStar = vi.fn();
+const fetchPulls = vi.fn();
+let currentUrl = new URL('http://localhost/alice/demo-repository');
 type AuthSnapshot = { status: string; isAuthenticated: boolean };
 let currentAuthState: AuthSnapshot = {
   status: 'authenticated',
@@ -54,8 +63,13 @@ const loadPage = async (
   fetchReadme: ReturnType<typeof vi.fn>,
   fetchTree: ReturnType<typeof vi.fn>,
   auth: AuthSnapshot = { status: 'authenticated', isAuthenticated: true },
+  query = '',
 ) => {
   currentAuthState = auth;
+  currentUrl = new URL(`http://localhost/alice/demo-repository${query}`);
+  fetchStar.mockResolvedValue({ starred: false, count: 2 });
+  setWorkStar.mockResolvedValue(undefined);
+  fetchPulls.mockResolvedValue({ items: [], next_offset: null });
   fetchRepositoryMock.mockImplementation(fetchRepositoryByOwnerAndSlug);
   fetchHistoryMock.mockImplementation(fetchHistory);
   fetchReadmeMock.mockImplementation(fetchReadme);
@@ -79,7 +93,9 @@ const loadPage = async (
   vi.doMock('$app/state', () => ({
     page: {
       params: { username: 'alice', reponame: 'demo-repository' },
-      url: new URL('http://localhost/alice/demo-repository'),
+      get url() {
+        return currentUrl;
+      },
     },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
@@ -99,11 +115,30 @@ const loadPage = async (
   vi.doMock('$lib/api/settings', () => ({
     fetchRepositoryPermissions: fetchPermissionsMock,
   }));
+  vi.doMock('$lib/api/work', () => ({
+    setWorkStar,
+    recordWorkVisit: vi.fn().mockResolvedValue(undefined),
+  }));
   vi.doMock('$lib/api/lore', () => ({
     fetchFile: vi.fn(),
     fetchTree: fetchTreeMock,
     fetchHistory: fetchHistoryMock,
     fetchReadme: fetchReadmeMock,
+    fetchRepositoryBranches: vi
+      .fn()
+      .mockResolvedValue({
+        branches: [
+          {
+            id: 'dev',
+            name: 'Dev',
+            category: 'work',
+            revision: 'abcdef1234567890',
+            current: true,
+          },
+        ],
+      }),
+    fetchRepositoryStar: fetchStar,
+    fetchRepositoryPulls: fetchPulls,
   }));
   mocksInstalled = true;
 
@@ -122,7 +157,9 @@ describe('repository page', () => {
         has_more: false,
         total: 1,
       }),
-      vi.fn().mockResolvedValue({ content: '# Public readme', path: 'README.md' }),
+      vi
+        .fn()
+        .mockResolvedValue({ content: '# Public readme', path: 'README.md' }),
       vi.fn().mockResolvedValue({
         entries: [{ path: 'README.md', kind: 'file' }],
         revision: 'abcdef1234567890',
@@ -130,7 +167,9 @@ describe('repository page', () => {
       { status: 'anonymous', isAuthenticated: false },
     );
 
-    expect(await view.findByRole('heading', { name: 'Public readme' })).toBeTruthy();
+    expect(
+      await view.findByRole('heading', { name: 'Public readme' }),
+    ).toBeTruthy();
     expect(view.getByRole('heading', { name: 'demo-repository' })).toBeTruthy();
     expect(goto).not.toHaveBeenCalled();
     expect(fetchPermissionsMock).not.toHaveBeenCalled();
@@ -150,7 +189,9 @@ describe('repository page', () => {
       { status: 'anonymous', isAuthenticated: false },
     );
 
-    expect(await view.findByRole('heading', { name: 'Repository not found' })).toBeTruthy();
+    expect(
+      await view.findByRole('heading', { name: 'Repository not found' }),
+    ).toBeTruthy();
     expect(goto).not.toHaveBeenCalled();
   });
 
@@ -170,7 +211,10 @@ describe('repository page', () => {
     expect(view.getByRole('status').textContent).toContain(
       'Loading repository…',
     );
-    resolveRepository(repository('active'));
+    resolveRepository(repository('pending'));
+    expect(
+      await view.findByRole('heading', { name: 'Repository pending' }),
+    ).toBeTruthy();
   });
 
   it('shows the API error when repository loading fails', async () => {
@@ -206,13 +250,15 @@ describe('repository page', () => {
       }),
     );
 
-    expect(await view.findByRole('heading', { name: 'README' })).toBeTruthy();
+    expect(
+      await view.findByRole('heading', { name: 'README.md' }),
+    ).toBeTruthy();
     expect(view.getByRole('heading', { name: 'Demo repository' })).toBeTruthy();
-    expect(await view.findByText('README.md')).toBeTruthy();
-    expect(await view.findByText('12 commits')).toBeTruthy();
+    expect(await view.findByRole('button', { name: 'README.md' })).toBeTruthy();
+    expect(await view.findByRole('link', { name: '12 Commits' })).toBeTruthy();
     expect(view.getByText('Initial commit')).toBeTruthy();
     expect(
-      view.getByRole('link', { name: '12 commits' }).getAttribute('href'),
+      view.getByRole('link', { name: '12 Commits' }).getAttribute('href'),
     ).toBe('/alice/demo-repository/commits');
     expect(view.queryByRole('heading', { name: 'Recent History' })).toBeNull();
   });
@@ -225,7 +271,9 @@ describe('repository page', () => {
         has_more: false,
         total: 1,
       }),
-      vi.fn().mockResolvedValue({ content: '# Demo repository', path: 'README.md' }),
+      vi
+        .fn()
+        .mockResolvedValue({ content: '# Demo repository', path: 'README.md' }),
       vi.fn().mockResolvedValue({
         entries: [{ path: 'README.md', kind: 'file' }],
         revision: 'abcdef1234567890',
@@ -241,7 +289,7 @@ describe('repository page', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent?.trim()),
-    ).toEqual(['Code', 'Issues', 'Commits', 'Compare']);
+    ).toEqual(['Code', 'Issues', 'Pull requests', 'Commits', 'Compare']);
     expect(
       within(nav).getByRole('link', { name: 'Code' }).getAttribute('href'),
     ).toBe('/alice/demo-repository');
@@ -255,15 +303,23 @@ describe('repository page', () => {
       within(nav).getByRole('link', { name: 'Compare' }).getAttribute('href'),
     ).toBe('/alice/demo-repository/compare');
     expect(
-      within(nav).getByRole('link', { name: 'Code' }).getAttribute('aria-current'),
+      within(nav)
+        .getByRole('link', { name: 'Code' })
+        .getAttribute('aria-current'),
     ).toBe('page');
+    expect(view.getByRole('link', { name: 'alice' }).getAttribute('href')).toBe(
+      '/explore?owner=alice',
+    );
     expect(
-      view.getByRole('link', { name: 'alice' }).getAttribute('href'),
-    ).toBe('/explore?owner=alice');
-    expect(
-      view.getByRole('link', { name: 'demo-repository' }).getAttribute('href'),
+      within(view.getByRole('navigation', { name: 'Breadcrumb' }))
+        .getByRole('link', { name: 'demo-repository' })
+        .getAttribute('href'),
     ).toBe('/alice/demo-repository');
-    expect(view.queryByText('Pull requests')).toBeNull();
+    expect(
+      within(nav)
+        .getByRole('link', { name: 'Pull requests' })
+        .getAttribute('href'),
+    ).toBe('/alice/demo-repository?view=pulls');
     expect(view.queryByText('Unavailable')).toBeNull();
   });
 
@@ -279,9 +335,10 @@ describe('repository page', () => {
       await view.findByRole('heading', { name: 'Repository pending' }),
     ).toBeTruthy();
     expect(
-      view.getByText('Repository is waiting for setup to finish.'),
+      view.getByText(
+        'Lore content will be available after repository setup is active.',
+      ),
     ).toBeTruthy();
-    expect(view.getByText('Provisioning pending')).toBeTruthy();
   });
 
   it('shows a provisioning failure message for a failed repository', async () => {
@@ -300,7 +357,6 @@ describe('repository page', () => {
         'Lore content is unavailable because repository provisioning failed.',
       ),
     ).toBeTruthy();
-    expect(view.getByText('Provisioning failed')).toBeTruthy();
   });
 
   it('warns when history fails but README succeeds', async () => {
@@ -337,5 +393,85 @@ describe('repository page', () => {
     expect((await unexpected.findByRole('alert')).textContent).toContain(
       'README could not be loaded.',
     );
+  });
+  it('uses an actual branch revision for both history and README', async () => {
+    const history = vi.fn().mockResolvedValue({ entries: [], total: 0 });
+    const readme = vi
+      .fn()
+      .mockResolvedValue({ path: 'docs/README.md', content: '# Branch notes' });
+    const tree = vi
+      .fn()
+      .mockResolvedValue({ entries: [], revision: 'abcdef1234567890' });
+    const view = await loadPage(
+      vi.fn().mockResolvedValue(repository('active')),
+      history,
+      readme,
+      tree,
+      { status: 'authenticated', isAuthenticated: true },
+      '?branch=dev&revision=abcdef1234567890',
+    );
+
+    expect(
+      await view.findByRole('heading', { name: 'Branch notes' }),
+    ).toBeTruthy();
+    expect(history).toHaveBeenCalledWith(
+      repository('active').id,
+      1,
+      'abcdef1234567890',
+    );
+    expect(readme).toHaveBeenCalledWith(
+      repository('active').id,
+      'abcdef1234567890',
+    );
+    expect(tree).toHaveBeenCalledWith(
+      repository('active').id,
+      undefined,
+      'abcdef1234567890',
+    );
+    expect(
+      view
+        .getByRole('link', { name: 'Open docs/README.md' })
+        .getAttribute('href'),
+    ).toContain('revision=abcdef1234567890');
+  });
+
+  it('saves the star and displays the confirmed count', async () => {
+    const view = await loadPage(
+      vi.fn().mockResolvedValue(repository('active')),
+      vi.fn().mockResolvedValue({ entries: [], total: 0 }),
+      vi.fn().mockRejectedValue(new Error('not found')),
+      vi.fn().mockResolvedValue({ entries: [], revision: 'revision-1' }),
+    );
+    const button = await view.findByRole('button', { name: 'Star repository' });
+    fetchStar.mockResolvedValue({ starred: true, count: 3 });
+    await fireEvent.click(button);
+    expect(setWorkStar).toHaveBeenCalledWith(repository('active').id, true);
+    const starred = await view.findByRole('button', {
+      name: 'Unstar repository',
+    });
+    expect(starred.textContent).toContain('3');
+    expect(starred.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('loads pull requests for the current repository instead of the code', async () => {
+    const history = vi.fn();
+    const view = await loadPage(
+      vi.fn().mockResolvedValue(repository('active')),
+      history,
+      vi.fn(),
+      vi.fn(),
+      { status: 'authenticated', isAuthenticated: true },
+      '?view=pulls',
+    );
+    expect(
+      await view.findByText('No pull requests in this repository.'),
+    ).toBeTruthy();
+    expect(fetchPulls).toHaveBeenCalledWith(repository('active').id, 0);
+    expect(history).not.toHaveBeenCalled();
+    expect(
+      view
+        .getByRole('link', { name: 'Pull requests' })
+        .getAttribute('aria-current'),
+    ).toBe('page');
   });
 });

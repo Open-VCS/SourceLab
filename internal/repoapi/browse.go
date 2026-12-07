@@ -13,6 +13,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -41,8 +42,11 @@ type fileResponse struct {
 }
 
 type historyEntryResponse struct {
-	Revision string `json:"revision"`
-	Summary  string `json:"summary"`
+	Revision    string `json:"revision"`
+	Summary     string `json:"summary"`
+	CommittedAt string `json:"committed_at,omitempty"`
+	Author      string `json:"author,omitempty"`
+	authorID    string
 }
 
 type historyResponse struct {
@@ -151,6 +155,10 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	revision := r.URL.Query().Get("revision")
+	if !validWorkbenchRevision(revision) {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid revision")
+		return
+	}
 
 	args := []string{"repository", "dump"}
 	if isRevisionHash(revision) {
@@ -159,7 +167,10 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 	if path != "" {
 		args = append(args, "--path", path)
 	}
-	events, err := s.runLore(r.Context(), workspace, true, args...)
+	events, err := s.runLoreLimited(r.Context(), workspace, callerID, true, args...)
+	if err != nil && revision != "" && s.remote != "" {
+		events, err = s.runLoreLimited(r.Context(), workspace, callerID, false, args...)
+	}
 	if err != nil {
 		api := loreFailure(err)
 		fail(w, r, api.status, api.message)
@@ -181,13 +192,32 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(node.TypeData, "child") || strings.HasSuffix(node.Name, "/") {
 			kind = "dir"
 		}
-		name := strings.TrimSuffix(node.Name, "/")
+		name := scopedTreePath(path, strings.TrimSuffix(node.Name, "/"))
 		if !validRepositoryPath(name) || !isDirectChild(path, name) {
 			continue
 		}
 		entries = append(entries, treeEntryResponse{Path: name, Kind: kind})
 	}
-	writeJSON(w, http.StatusOK, treeResponse{Entries: entries, Revision: "HEAD"})
+	if revision == "" {
+		revision = "HEAD"
+	}
+	writeJSON(w, http.StatusOK, treeResponse{Entries: entries, Revision: revision})
+}
+
+// A dump scoped to dir/subdir can emit paths relative to dir (beginning
+// with subdir/) rather than rooted in the repository. Normalize that stock
+// output, but preserve rooted paths before validating immediate children.
+func scopedTreePath(parent, name string) string {
+	if parent == "" || name == parent || strings.HasPrefix(name, parent+"/") {
+		return name
+	}
+	if i := strings.LastIndexByte(parent, '/'); i >= 0 {
+		base := parent[i+1:]
+		if name == base || strings.HasPrefix(name, base+"/") {
+			return parent[:i+1] + name
+		}
+	}
+	return name
 }
 
 // isDirectChild reports whether a dumped node name is an immediate child of the
@@ -265,7 +295,7 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request) (tmpNam
 		return "", "", "", false
 	}
 	revision = s.resolveRevision(r.Context(), workspace, callerID, r.URL.Query().Get("revision"))
-	tmpName, err = s.fetchFileTemp(r.Context(), workspace, filePath, revision)
+	tmpName, err = s.fetchFileTemp(r.Context(), workspace, callerID, filePath, revision)
 	if err != nil {
 		api := loreFailure(err)
 		fail(w, r, api.status, api.message)
@@ -360,7 +390,7 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 // fetchFileTemp writes the requested file revision to a temporary file and
 // returns its path. Lore streams the content to disk, so SourceLab never has to
 // buffer a whole repository file in memory. The caller must remove the path.
-func (s *Server) fetchFileTemp(ctx context.Context, workspace, filePath, revision string) (string, error) {
+func (s *Server) fetchFileTemp(ctx context.Context, workspace, callerID, filePath, revision string) (string, error) {
 	tmp, err := os.CreateTemp(workspace, ".sourcelab-file-*")
 	if err != nil {
 		return "", err
@@ -376,7 +406,12 @@ func (s *Server) fetchFileTemp(ctx context.Context, workspace, filePath, revisio
 	if revision != "" {
 		args = append(args, "--revision", revision)
 	}
-	if _, err := s.runLore(ctx, workspace, true, args...); err != nil {
+	_, err = s.runLore(ctx, workspace, true, args...)
+	if err != nil && revision != "" && s.remote != "" {
+		_ = os.Remove(tmpName)
+		_, err = s.runLoreLimited(ctx, workspace, callerID, false, args...)
+	}
+	if err != nil {
 		_ = os.Remove(tmpName)
 		return "", err
 	}
@@ -525,7 +560,21 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 		limit = 200
 	}
 
-	events, err := s.historyEvents(r.Context(), workspace, callerID, limit)
+	revision := r.URL.Query().Get("revision")
+	if !validWorkbenchRevision(revision) {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid revision")
+		return
+	}
+	var events []loreEvent
+	if revision == "" {
+		events, err = s.historyEvents(r.Context(), workspace, callerID, limit)
+	} else {
+		args := []string{"history", strconv.Itoa(limit), "--revision", revision}
+		events, err = s.runLoreLimited(r.Context(), workspace, callerID, true, args...)
+		if err != nil && s.remote != "" {
+			events, err = s.runLoreLimited(r.Context(), workspace, callerID, false, args...)
+		}
+	}
 	if err != nil {
 		api := loreFailure(err)
 		fail(w, r, api.status, api.message)
@@ -550,15 +599,30 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 			})
 		case "metadata":
 			var metadata loreMetadata
-			if err := json.Unmarshal(event.Data, &metadata); err != nil || metadata.Key != "message" {
+			if err := json.Unmarshal(event.Data, &metadata); err != nil || len(entries) == 0 {
 				continue
 			}
-			var summary string
-			if err := json.Unmarshal(metadata.Value.Data, &summary); err == nil && len(entries) > 0 {
-				entries[len(entries)-1].Summary = summary
+			row := &entries[len(entries)-1]
+			switch metadata.Key {
+			case "message":
+				var summary string
+				if json.Unmarshal(metadata.Value.Data, &summary) == nil {
+					row.Summary = summary
+				}
+			case "timestamp":
+				var millis int64
+				if json.Unmarshal(metadata.Value.Data, &millis) == nil && millis > 0 && millis < 253402300800000 {
+					row.CommittedAt = time.UnixMilli(millis).UTC().Format(time.RFC3339)
+				}
+			case "created-by":
+				var author string
+				if json.Unmarshal(metadata.Value.Data, &author) == nil && isUUID(author) {
+					row.authorID = author
+				}
 			}
 		}
 	}
+	s.attachHistoryAuthors(r.Context(), entries)
 	writeJSON(w, http.StatusOK, historyResponse{
 		Entries: entries,
 		HasMore: len(entries) >= limit,
@@ -616,9 +680,14 @@ func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
 	}
 	s.syncFromRemote(r.Context(), workspace, callerID)
 
+	revision := r.URL.Query().Get("revision")
+	if !validWorkbenchRevision(revision) {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid revision")
+		return
+	}
 	candidates := []string{"README.md", "readme.md", "README.rst", "README.txt", "README"}
 	for _, candidate := range candidates {
-		tmpName, fileErr := s.fetchFileTemp(r.Context(), workspace, candidate, "")
+		tmpName, fileErr := s.fetchFileTemp(r.Context(), workspace, callerID, candidate, revision)
 		if fileErr != nil {
 			continue
 		}

@@ -1,26 +1,34 @@
 <script lang="ts">
-import { onMount, tick } from 'svelte';
+import { onMount, type Snippet, tick } from 'svelte';
 import type { FileResponse, TreeEntry } from '$lib/api/lore';
-import { fetchFile, fetchTree, rawFileUrl } from '$lib/api/lore';
-import MarkdownView from '$lib/components/MarkdownView.svelte';
-import Icon from '$lib/components/Icon.svelte';
+import { fetchFile, fetchTree, findRepositoryFiles, rawFileUrl } from '$lib/api/lore';
 import CodeLines from '$lib/components/CodeLines.svelte';
+import Icon from '$lib/components/Icon.svelte';
+import MarkdownView from '$lib/components/MarkdownView.svelte';
 import { maxVisibleSourceLines, parseSourceLine, restoreSourceRange, type SourceLineRange } from '$lib/repositories/source-lines';
 
 type LatestCommit = {
   readonly revision: string;
   readonly summary: string;
+  readonly author?: string;
+  readonly committed_at?: string;
 };
 
 type Props = {
   readonly repoId: string;
-  readonly commitCount: number;
+  readonly repoSlug?: string;
+  readonly commitCount?: number;
+  readonly revision?: string;
+  readonly branch?: string | null;
+  readonly locationHref?: string;
+  readonly reference?: Snippet;
+  readonly actions?: Snippet;
   readonly commitsHref: string;
   readonly latestCommit: LatestCommit | null;
   readonly onFileSelection?: (selected: boolean) => void;
 };
 
-let { repoId, commitCount, commitsHref, latestCommit, onFileSelection }: Props = $props();
+let { repoId, repoSlug = 'Repository', commitCount, commitsHref, latestCommit, onFileSelection, revision, branch, locationHref, reference, actions }: Props = $props();
 let currentPath = $state('');
 let entries = $state<readonly TreeEntry[]>([]);
 let selectedFile = $state<FileResponse | null>(null);
@@ -35,20 +43,34 @@ let wrapLines = $state(true);
 let language = $derived((selectedFile?.path.split('.').at(-1) ?? 'text').toLowerCase());
 let lines = $derived((selectedFile?.content ?? '').split('\n'));
 let visibleLineCount = $derived(Math.min(lines.length, maxVisibleSourceLines));
+let finder = $state<HTMLDialogElement>();
+let finderInput = $state<HTMLInputElement>();
+let finderQuery = $state('');
+let finderActive = $state(false);
+let finderLoading = $state(false);
+let finderError = $state(false);
+let finderTruncated = $state(false);
+let finderResults = $state<readonly TreeEntry[]>([]);
+let copyStatus = $state('');
+const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+const latestDate = $derived(latestCommit?.committed_at && !Number.isNaN(Date.parse(latestCommit.committed_at)) ? dateFormatter.format(new Date(latestCommit.committed_at)) : null);
+const orderedEntries = $derived([...entries].sort((left, right) => left.kind.localeCompare(right.kind) || left.path.localeCompare(right.path)));
 let imageMime = $derived(selectedFile?.mime?.startsWith('image/') ? selectedFile.mime : null);
 
-const setLocation = (path: string, file?: string): void => {
+const locationQuery = (path: string, file?: string, retainCurrentRevision = true): string => {
   const params = new URLSearchParams();
-  const revision = new URLSearchParams(window.location.search).get('revision');
-  if (revision) params.set('revision', revision);
+  const ref = revision ?? (retainCurrentRevision && typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('revision') : null);
+  if (branch) params.set('branch', branch);
+  if (ref) params.set('revision', ref);
   if (path) params.set('path', path);
   if (file) params.set('file', file);
   const query = params.toString();
-  window.history.pushState(
-    {},
-    '',
-    query ? `?${query}` : window.location.pathname,
-  );
+  return query ? `?${query}` : '?';
+};
+
+const setLocation = (path: string, file?: string): void => {
+  const query = locationQuery(path, file);
+  window.history.pushState({}, '', query === '?' ? window.location.pathname : query);
 };
 
 const loadTree = async (path: string): Promise<void> => {
@@ -59,7 +81,10 @@ const loadTree = async (path: string): Promise<void> => {
   error = null;
   status = 'loading';
   try {
-    const response = await fetchTree(repoId, path || undefined);
+    const ref = revision ?? new URLSearchParams(window.location.search).get('revision') ?? undefined;
+    const response = ref
+      ? await fetchTree(repoId, path || undefined, ref)
+      : await fetchTree(repoId, path || undefined);
     if (request !== requestNumber) return;
     entries = response.entries;
     status = 'ready';
@@ -81,8 +106,8 @@ const loadFile = async (path: string): Promise<void> => {
   status = 'loading';
   try {
     const params = new URLSearchParams(window.location.search);
-    const revision = params.get('revision') ?? undefined;
-    const response = await fetchFile(repoId, path, revision);
+    const ref = revision ?? params.get('revision') ?? undefined;
+    const response = await fetchFile(repoId, path, ref);
     if (request !== requestNumber) return;
     selectedFile = response;
     const restored = response.is_binary
@@ -90,7 +115,7 @@ const loadFile = async (path: string): Promise<void> => {
       : restoreSourceRange(params, window.location.hash, visibleLineCount);
     selectedLines = restored;
     showSource = restored !== null;
-    if (response.revision && revision !== response.revision) {
+    if (response.revision && ref !== response.revision) {
       params.set('revision', response.revision);
       window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
     }
@@ -135,14 +160,18 @@ const jumpToLine = (event: SubmitEvent): void => {
 const copyText = async (text: string): Promise<void> => { await navigator.clipboard.writeText(text); };
 
 const openDirectory = (path: string, event: MouseEvent): void => {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
   event.preventDefault();
   setLocation(path);
   void loadTree(path);
 };
 
 const openFile = (path: string, event: MouseEvent): void => {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
   event.preventDefault();
-  setLocation(currentPath, path);
+  const dir = path.split('/').slice(0, -1).join('/') || currentPath;
+  currentPath = dir;
+  setLocation(dir, path);
   void loadFile(path);
 };
 
@@ -168,54 +197,149 @@ const fileName = (path: string): string => path.split('/').at(-1) ?? path;
 let showSource = $state(false);
 const isMarkdown = $derived(/\.md$/i.test(selectedFile?.path ?? ''));
 
+$effect(() => {
+  if (locationHref) {
+    // External in-app navigation (e.g. README «Open file») changes SvelteKit's
+    // URL directly; the browser history listener also covers back/forward.
+    restoreLocation();
+  }
+});
+
+function showFinder(): void {
+  finderQuery = '';
+  finderResults = [];
+  finderError = false;
+  finderTruncated = false;
+  finderActive = true;
+  finder?.showModal();
+  finderInput?.focus();
+}
+
+$effect(() => {
+  const needle = finderQuery.trim();
+  if (!finderActive || !needle) {
+    finderResults = [];
+    finderLoading = false;
+    finderError = false;
+    finderTruncated = false;
+    return;
+  }
+  let current = true;
+  finderLoading = true;
+  finderError = false;
+  const timer = window.setTimeout(() => {
+    void findRepositoryFiles(repoId, needle, revision).then((result) => {
+      if (!current) return;
+      finderResults = result.items;
+      finderTruncated = result.truncated;
+    }).catch(() => {
+      if (current) finderError = true;
+    }).finally(() => {
+      if (current) finderLoading = false;
+    });
+  }, 200);
+  return () => { current = false; window.clearTimeout(timer); };
+});
+
+function chooseResult(path: string, event: MouseEvent): void {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  currentPath = path.split('/').slice(0, -1).join('/');
+  openFile(path, event);
+  finder?.close();
+}
+
+async function copyRevision(): Promise<void> {
+  if (!latestCommit) return;
+  try {
+    await copyText(latestCommit.revision);
+    copyStatus = 'Revision copied';
+  } catch {
+    copyStatus = 'Could not copy revision';
+  }
+}
+
 onMount(() => {
-  restoreLocation();
+  if (!locationHref) restoreLocation();
   window.addEventListener('popstate', restoreLocation);
   return () => window.removeEventListener('popstate', restoreLocation);
 });
 </script>
 
-<section class="file-browser" aria-labelledby="files-heading">
-  <div class="file-browser__header">
-    <div>
-      <h2 id="files-heading"><Icon name="folder" /> {currentPath || 'main'}</h2>
-      <nav class="repo-breadcrumbs" aria-label="Repository path">
-        <a href="?path=" onclick={(event) => openDirectory('', event)}>root</a>
-        {#each currentPath.split('/').filter(Boolean) as segment, index}
-          <span aria-hidden="true">/</span>
-          <a
-            href={`?path=${encodeURIComponent(breadcrumbPath(index))}`}
-            onclick={(event) => openDirectory(breadcrumbPath(index), event)}
-          >{segment}</a>
-        {/each}
-      </nav>
-    </div>
-    <a class="commit-count" href={commitsHref}>{commitCount} commit{commitCount !== 1 ? 's' : ''}</a>
+<div class="browse-toolbar">
+  <div class="browse-reference">
+    {#if reference}{@render reference()}{/if}
+    <nav class="repo-breadcrumbs" aria-label="Repository path">
+      <a href={locationQuery('')} onclick={(event) => openDirectory('', event)}>{repoSlug}</a>
+      {#each currentPath.split('/').filter(Boolean) as segment, index}
+        <span aria-hidden="true">/</span>
+        <a href={locationQuery(breadcrumbPath(index))} onclick={(event) => openDirectory(breadcrumbPath(index), event)}>{segment}</a>
+      {/each}
+    </nav>
   </div>
+  <div class="browse-actions">
+    <button class="browse-button" type="button" onclick={showFinder}><Icon name="search" /> Find file</button>
+    {#if actions}{@render actions()}{/if}
+  </div>
+</div>
 
-  {#if latestCommit}
-    <div class="latest-commit">
-      <span class="latest-commit__label">Latest commit</span>
-      <span class="latest-commit__summary">{latestCommit.summary}</span>
-      <a
-        class="latest-commit__hash"
-        href={`${commitsHref}?revision=${encodeURIComponent(latestCommit.revision)}`}
-      >{latestCommit.revision.slice(0, 8)}</a>
+{#if latestCommit}
+  <div class="latest-commit">
+    <div class="commit-identity" aria-hidden="true"><Icon name="commit" /></div>
+    <div class="latest-main">
+      <div class="latest-commit__summary" title={latestCommit.summary}>{latestCommit.summary}</div>
+      {#if latestCommit.author || latestDate}
+        <div class="latest-attribution">{latestCommit.author ?? ''}{latestCommit.author && latestDate ? ' · ' : ''}{#if latestDate}<time datetime={latestCommit.committed_at}>{latestDate}</time>{/if}</div>
+      {/if}
     </div>
-  {/if}
+    <div class="commit-actions">
+      <a class="latest-commit__hash" href={`${commitsHref}?revision=${encodeURIComponent(latestCommit.revision)}`}>{latestCommit.revision.slice(0, 8)}</a>
+      <button class="browse-button copy-revision" type="button" aria-label="Copy revision" title="Copy revision" onclick={copyRevision}><Icon name={copyStatus === 'Revision copied' ? 'check' : 'copy'} /></button>
+      <a class="browse-button history-link" href={commitsHref}>History</a>
+      <span class="sr-only" role="status">{copyStatus}</span>
+    </div>
+  </div>
+{/if}
 
+<dialog class="file-finder overlay-glass" bind:this={finder} onclose={() => { finderActive = false; }} aria-labelledby="file-finder-title">
+  <div class="finder-heading">
+    <h2 id="file-finder-title">Find file</h2>
+    <button class="browse-button" type="button" aria-label="Close file search" onclick={() => finder?.close()}><Icon name="close" /></button>
+  </div>
+  <label for="file-finder-query">Search file names and paths</label>
+  <input id="file-finder-query" bind:this={finderInput} type="search" placeholder="e.g. README.md" maxlength={128} bind:value={finderQuery} autocomplete="off" />
+  {#if finderLoading}
+    <p role="status">Searching files…</p>
+  {:else if finderError}
+    <p role="alert">Could not search repository files.</p>
+  {:else if finderQuery.trim()}
+    {#if finderResults.length === 0}
+      <p role="status">No matching files.</p>
+    {:else}
+      <ul aria-label="Matching files">
+        {#each finderResults as entry (entry.path)}
+          <li><a href={locationQuery(entry.path.split('/').slice(0, -1).join('/'), entry.path)} onclick={(event) => chooseResult(entry.path, event)}><Icon name="file-text" />{entry.path}</a></li>
+        {/each}
+      </ul>
+      {#if finderTruncated}<p>Refine your search to see more specific results.</p>{/if}
+    {/if}
+  {/if}
+</dialog>
+
+<section class="file-browser" aria-labelledby="files-heading">
+  <h2 id="files-heading" class="sr-only">{currentPath || 'Repository files'}</h2>
+  {#if commitCount !== undefined}<a class="commit-count" href={commitsHref}>{commitCount} commit{commitCount !== 1 ? 's' : ''}</a>{/if}
   {#if status === 'loading'}
     <div class="file-status" role="status">Loading repository content…</div>
   {:else if error}
     <div class="file-status file-status--error" role="alert">
       <p>{error}</p>
-      <a href="?path=" onclick={(event) => openDirectory('', event)}>Back to repository root</a>
+      <a href={locationQuery('')} onclick={(event) => openDirectory('', event)}>Back to repository root</a>
     </div>
   {:else if selectedFile}
     <div class="file-content">
       <div class="file-content__header">
         <h3>{fileName(selectedFile.path)}</h3>
-        <a href={`?path=${encodeURIComponent(currentPath)}`} onclick={(event) => openDirectory(currentPath, event)}>
+        <a href={locationQuery(currentPath)} onclick={(event) => openDirectory(currentPath, event)}>
           Back to directory
         </a>
       </div>
@@ -260,40 +384,77 @@ onMount(() => {
   {:else if entries.length === 0}
     <div class="file-empty"><p>This managed Lore directory contains no files.</p></div>
   {:else}
-    <div class="file-list">
-      {#each entries as entry}
-        <button
-          class="file-row"
-          type="button"
-          onclick={(event) => entry.kind === 'dir' ? openDirectory(entry.path, event) : openFile(entry.path, event)}
-        >
-          <span class="file-icon"><Icon name={entry.kind === 'dir' ? 'folder' : 'file-text'} /></span>
-          <span class="file-name">{fileName(entry.path)}</span>
-        </button>
-      {/each}
-    </div>
+    <table class="file-list" aria-label="Files and directories">
+      <thead><tr><th scope="col">Name</th><th scope="col">Type</th></tr></thead>
+      <tbody>
+        {#if currentPath}
+          <tr>
+            <td><button class="file-row" type="button" aria-label="Parent directory" onclick={(event) => openDirectory(currentPath.split('/').slice(0, -1).join('/'), event)}><Icon name="arrow-left" /> ..</button></td>
+            <td></td>
+          </tr>
+        {/if}
+        {#each orderedEntries as entry (entry.path)}
+          <tr>
+            <td>
+              <button class="file-row" type="button" onclick={(event) => entry.kind === 'dir' ? openDirectory(entry.path, event) : openFile(entry.path, event)}>
+                <span class="file-icon"><Icon name={entry.kind === 'dir' ? 'folder' : 'file-text'} /></span>
+                <span class="file-name">{fileName(entry.path)}</span>
+              </button>
+            </td>
+            <td>{entry.kind === 'dir' ? 'Directory' : 'File'}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
   {/if}
 </section>
 
 <style>
-  :global(.file-browser), :global(.file-content) { overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
-  :global(.file-browser__header), :global(.file-content__header) { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
-  :global(.file-browser__header h2), :global(.file-content__header h3) { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 500 var(--type-body) var(--font-ui); }
-  :global(.repo-breadcrumbs) { display: flex; gap: var(--space-2); margin-top: var(--space-2); font: var(--type-caption) var(--font-mono); }
-  :global(.repo-breadcrumbs a), :global(.file-content__header a), :global(.file-status a), :global(.commit-count) { color: var(--color-signal-1); }
-  :global(.commit-count) { flex: 0 0 auto; font: var(--type-caption) var(--font-ui); text-decoration: none; }
-  :global(.commit-count:hover) { text-decoration: underline; text-underline-offset: var(--space-1); }
-  :global(.latest-commit) { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
-  :global(.latest-commit__label) { flex: 0 0 auto; color: var(--color-ink-3); }
-  :global(.latest-commit__summary) { overflow: hidden; color: var(--color-ink-1); font: var(--type-meta) var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
-  :global(.latest-commit__hash) { flex: 0 0 auto; color: var(--color-signal-1); font: var(--type-caption) var(--font-mono); text-decoration: none; }
-  :global(.latest-commit__hash:hover) { text-decoration: underline; text-underline-offset: var(--space-1); }
-  :global(.file-list), :global(.file-content), :global(.file-status), :global(.file-empty) { background: var(--color-surface-2); }
-  :global(.file-row) { display: grid; grid-template-columns: 24px minmax(120px, 1fr); gap: var(--space-3); align-items: center; min-height: 40px; width: 100%; padding: var(--space-2) var(--space-4); border: 0; border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-1); background: transparent; font: var(--type-meta) var(--font-ui); text-align: left; cursor: pointer; }
-  :global(.file-row:hover) { background: var(--color-surface-1); }
-  :global(.file-row:focus-visible), :global(.repo-breadcrumbs a:focus-visible), :global(.file-content__header a:focus-visible), :global(.file-status a:focus-visible), :global(.commit-count:focus-visible) { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
-  :global(.file-icon) { color: var(--color-signal-1); }
-  :global(.file-name) { font-family: var(--font-mono); }
+  .file-browser, .file-content { min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); overflow: hidden; }
+  .file-content { border: 0; }
+  .file-content__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
+  .file-content__header h3 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
+  .browse-toolbar, .browse-reference, .browse-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+  .browse-toolbar { justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
+  .browse-actions { margin-inline-start: auto; }
+  .browse-button { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 31px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: 600 var(--type-meta) var(--font-ui); text-decoration: none; cursor: pointer; }
+  .browse-button:hover { color: var(--color-signal-1); background: var(--color-surface-selected); }
+  .repo-breadcrumbs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--color-ink-3); min-width: 0; overflow-wrap: anywhere; font: 600 var(--type-meta) var(--font-ui); }
+  .repo-breadcrumbs a, .file-content__header a, .file-status a, .commit-count { color: var(--color-signal-1); }
+  .commit-count { display: block; padding: var(--space-2) var(--space-3); font: var(--type-caption) var(--font-ui); }
+  .latest-commit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
+  .commit-identity { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-signal-1); }
+  .latest-main { min-width: 0; flex: 1 1 10rem; }
+  .latest-commit__summary { overflow: hidden; color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+  .latest-attribution { margin-top: 2px; color: var(--color-ink-3); }
+  .commit-actions { display: flex; gap: var(--space-1); align-items: center; margin-inline-start: auto; }
+  .latest-commit__hash { flex: none; color: var(--color-signal-1); font: var(--type-caption) var(--font-mono); padding: var(--space-1); }
+  .copy-revision { padding-inline: var(--space-2); }
+  .file-list { width: 100%; border-collapse: collapse; table-layout: fixed; background: var(--color-surface-2); }
+  .file-list thead { color: var(--color-ink-1); background: var(--color-surface-3); font: 650 var(--type-meta) var(--font-ui); text-align: left; }
+  .file-list th, .file-list td { padding: 0; border-bottom: 1px solid var(--color-line-1); }
+  .file-list th { padding: var(--space-2) var(--space-3); }
+  .file-list td:last-child { padding-inline: var(--space-3); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+  .file-list th:last-child { width: 23%; }
+  .file-list th:last-child, .file-list td:last-child { text-align: right; }
+  .file-list tbody tr:last-child td { border-bottom: 0; }
+  .file-list tbody tr:hover { background: var(--color-surface-1); }
+  .file-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; width: 100%; min-height: 34px; padding: var(--space-1) var(--space-3); border: 0; color: var(--color-ink-1); background: transparent; font: var(--type-meta) var(--font-ui); text-align: left; cursor: pointer; }
+  .file-row:focus-visible, .browse-button:focus-visible, .repo-breadcrumbs a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: -2px; }
+  .file-icon { flex: none; color: var(--color-ink-3); }
+  .file-name { min-width: 0; overflow-wrap: anywhere; }
+  .file-row:hover .file-name { color: var(--color-signal-1); text-decoration: underline; }
+  .file-finder { width: min(calc(100% - var(--space-6)), 32rem); max-height: min(75dvh, 38rem); padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
+  .file-finder::backdrop { background: rgb(10 15 25 / 42%); }
+  .finder-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
+  .finder-heading h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
+  .file-finder label { display: block; margin-bottom: var(--space-1); color: var(--color-ink-2); }
+  .file-finder input { width: 100%; padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: inherit; }
+  .file-finder ul { padding: 0; list-style: none; }
+  .file-finder a { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); color: var(--color-signal-1); text-decoration: none; overflow-wrap: anywhere; }
+  .file-finder a:hover { background: var(--color-surface-selected); }
+  .file-finder a :global(svg) { flex: none; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   :global(.file-status), :global(.file-empty) { padding: var(--space-8); color: var(--color-ink-2); }
   :global(.file-status p), :global(.file-empty p) { margin: 0 0 var(--space-3); }
   :global(.file-status--error) { color: var(--color-status-error); }
@@ -311,5 +472,5 @@ onMount(() => {
   .line-jump input { width: 7ch; }
   .line-jump button { cursor: pointer; }
   .line-jump [role='alert'] { color: var(--color-status-error); }
-  @media (max-width: 640px) { :global(.file-browser__header), :global(.file-content__header) { align-items: flex-start; flex-direction: column; } :global(.file-row) { grid-template-columns: 24px minmax(0, 1fr); } }
+  @media (max-width: 640px) { .file-content__header { align-items: flex-start; } .commit-actions { margin-inline-start: 0; } }
 </style>

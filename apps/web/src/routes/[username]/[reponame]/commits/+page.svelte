@@ -30,6 +30,8 @@ const isSelected = (revision: string): boolean =>
 
 $effect(() => {
   if (authState.status === 'loading' || !username || !reponame) return;
+  let stale = false;
+  const selected = /^[a-f\d]{64}$/i.test(selectedRevision) ? selectedRevision : undefined;
   loading = true;
   error = null;
   commits = [];
@@ -37,19 +39,23 @@ $effect(() => {
 
   fetchRepositoryByOwnerAndSlug(username, reponame)
     .then(async (data) => {
+      if (stale) return;
       repository = data;
       if (data.provisioning_state !== 'active') return;
-      const history = await fetchHistory(data.id, 200);
+      const history = selected ? await fetchHistory(data.id, 200, selected) : await fetchHistory(data.id, 200);
+      if (stale) return;
       commits = history.entries;
       total = history.total ?? history.entries.length;
     })
     .catch((cause: unknown) => {
+      if (stale) return;
       error =
         cause instanceof Error ? cause.message : 'Failed to load commits';
     })
     .finally(() => {
-      loading = false;
+      if (!stale) loading = false;
     });
+  return () => { stale = true; };
 });
 </script>
 

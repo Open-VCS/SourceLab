@@ -9,6 +9,13 @@
     <path d="M4 12h15M13 6l6 6-6 6" />
   {:else if _props.name === 'arrow-left'}
     <path d="M20 12H5m6 6-6-6 6-6" />
+  {:else if _props.name === 'branch'}
+    <circle cx="6" cy="5" r="2" /><circle cx="6" cy="19" r="2" /><circle cx="18" cy="7" r="2" />
+    <path d="M6 7v10m0 0a10 10 0 0 1 10-10" />
+  {:else if _props.name === 'star'}
+    <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z" />
+  {:else if _props.name === 'commit'}
+    <path d="M3 12h5m8 0h5" /><circle cx="12" cy="12" r="4" />
   {:else if _props.name === 'check'}
     <path d="m5 12 4 4L19 6" />
   {:else if _props.name === 'close'}
