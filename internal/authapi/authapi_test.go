@@ -274,6 +274,44 @@ func TestAuthFlow(t *testing.T) {
 	}
 }
 
+func TestAuthFlowPreservesPasswordBytes(t *testing.T) {
+	s := newTestServer(t)
+	mux := newTestMux(s)
+
+	// Generated passwords can contain mixed case, symbols, and surrounding
+	// spaces. Registration and sign-in must both use the exact submitted bytes
+	// so the hash matches the value saved by the password manager.
+	password := "  MiXeD-CaSe!$%^&*()_+ 42  "
+	register := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
+		"username": "exactbytes",
+		"email":    "exactbytes@example.com",
+		"password": password,
+	})
+	if register.Code != http.StatusCreated {
+		t.Fatalf("register status = %d, want 201: %s", register.Code, register.Body.String())
+	}
+
+	login := postJSON(t, mux, "/api/v1/auth/login", map[string]string{
+		"email": "exactbytes@example.com", "password": password,
+	})
+	if login.Code != http.StatusOK {
+		t.Fatalf("login with exact password status = %d, want 200: %s", login.Code, login.Body.String())
+	}
+
+	for _, variant := range []string{
+		strings.TrimSpace(password),
+		strings.ToLower(password),
+		strings.ToUpper(password),
+	} {
+		rec := postJSON(t, mux, "/api/v1/auth/login", map[string]string{
+			"email": "exactbytes@example.com", "password": variant,
+		})
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("login with altered password %q status = %d, want 401", variant, rec.Code)
+		}
+	}
+}
+
 func TestMeRotatesStaleSession(t *testing.T) {
 	s := newTestServer(t)
 	mux := newTestMux(s)
