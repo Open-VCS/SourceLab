@@ -2,9 +2,10 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { authState, initialiseAuth, signOut } from '$lib/auth.svelte';
+  import { authState, initialiseAuth } from '$lib/auth.svelte';
   import BrandMark from './BrandMark.svelte';
   import Icon from './Icon.svelte';
+  import UserMenu from './UserMenu.svelte';
 
   let menuOpen = $state(false);
   let showCreateMenu = $state(false);
@@ -26,11 +27,6 @@
   const closeMenu = (returnFocus = false): void => {
     menuOpen = false;
     if (returnFocus) menuButton?.focus();
-  };
-
-  const handleSignOut = async (): Promise<void> => {
-    await signOut();
-    closeMenu();
   };
 
   const handleSearch = (event: SubmitEvent): void => {
@@ -62,21 +58,12 @@
           onclick={() => closeMenu()}
         >{link.label}</a>
       {/each}
-      <div class="nav-auth">
-        {#if authState.isAuthenticated}
-          <span class="auth-username">
-            <span class="sr-only">Signed in as </span>{authState.user?.username}
-          </span>
-          <button
-            class="sign-out"
-            type="button"
-            onclick={handleSignOut}
-          >Sign out</button>
-        {:else if authState.status === 'anonymous'}
+      {#if authState.status === 'anonymous'}
+        <div class="nav-auth">
           <a class="auth-link" href={resolve('/sign-in')} onclick={() => closeMenu()}>Sign in</a>
           <a class="auth-link auth-link--primary" href={resolve('/register')} onclick={() => closeMenu()}>Register</a>
-        {/if}
-      </div>
+        </div>
+      {/if}
     </nav>
     <div class="app-header__actions">
       <!-- biome-ignore lint/a11y/useSemanticElements: <form role="search"> is a valid search landmark; wrapping it in <search> would only duplicate the landmark. -->
@@ -122,14 +109,7 @@
         </div>
       {/if}
       {#if authState.isAuthenticated}
-        <span class="auth-username auth-username--desktop">
-          <span class="sr-only">Signed in as </span>{authState.user?.username}
-        </span>
-        <button
-          class="sign-out sign-out--desktop"
-          type="button"
-          onclick={handleSignOut}
-        >Sign out</button>
+        <UserMenu onopen={() => (menuOpen = false)} />
       {:else if authState.status === 'anonymous'}
         <a class="auth-link auth-link--desktop" href={resolve('/sign-in')}>Sign in</a>
         <a class="auth-link auth-link--primary auth-link--desktop" href={resolve('/register')}>Register</a>
@@ -179,7 +159,6 @@
 
   .app-header__nav a,
   .auth-link,
-  .sign-out,
   .menu-button {
     min-height: 40px;
     padding: var(--space-2) var(--space-3);
@@ -258,11 +237,6 @@
   .create-menu button { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 40px; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-control); color: var(--color-ink-1); background: transparent; text-align: left; font: var(--type-body) var(--font-ui); cursor: pointer; }
   .create-menu button:hover { background: var(--color-surface-selected); }
 
-  .auth-username {
-    color: var(--color-ink-3);
-    font: var(--type-caption) var(--font-ui);
-  }
-
   .auth-link {
     cursor: pointer;
   }
@@ -280,15 +254,6 @@
   .auth-link--primary:hover {
     color: var(--color-canvas);
     background: var(--color-signal-1);
-  }
-
-  .sign-out {
-    cursor: pointer;
-  }
-
-  .sign-out:hover {
-    color: var(--color-status-error);
-    background: var(--color-surface-selected);
   }
 
   .menu-button { display: none; cursor: pointer; }
@@ -314,8 +279,8 @@
     }
     .app-header__nav a { justify-content: flex-start; width: 100%; }
     .nav-auth { display: grid; gap: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--color-line-1); }
-    .nav-auth .auth-link, .nav-auth .sign-out { justify-content: flex-start; width: 100%; }
-    .auth-link--desktop, .sign-out--desktop, .auth-username--desktop { display: none; }
+    .nav-auth .auth-link { justify-content: flex-start; width: 100%; }
+    .auth-link--desktop { display: none; }
   }
 
   @media (max-width: 640px) {

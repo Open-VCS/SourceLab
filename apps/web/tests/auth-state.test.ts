@@ -41,7 +41,32 @@ describe('initialiseAuth', () => {
       expect(authState.status).toBe('authenticated');
     });
     expect(authState.user).toEqual(aliceUser);
+    expect(authState.isAdmin).toBe(false);
     expect(authState.error).toBeNull();
+  });
+
+  it('reports instance administrator status from the server flag', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: { ...aliceUser, is_admin: true },
+            }),
+            { status: 200 },
+          ),
+        ),
+      ),
+    );
+
+    const { authState, initialiseAuth } = await resetAuth();
+    initialiseAuth();
+
+    await vi.waitFor(() => {
+      expect(authState.status).toBe('authenticated');
+    });
+    expect(authState.isAdmin).toBe(true);
   });
 
   it('probe failure sets status to anonymous and clears user', async () => {
