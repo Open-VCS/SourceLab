@@ -21,8 +21,17 @@
 
   const handleSubmit = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault();
+    // Password managers can populate the inputs without dispatching the input
+    // events `bind:value` depends on, leaving the reactive state stale (often
+    // empty). Read the submitted form data so autofilled credentials are used.
+    const form = event.currentTarget;
+    const data = form instanceof HTMLFormElement ? new FormData(form) : null;
+    const submittedEmail = String(data?.get('email') ?? email);
+    const submittedPassword = String(data?.get('password') ?? password);
+    email = submittedEmail;
+    password = submittedPassword;
     pending = true;
-    const ok = await authenticate(email, password);
+    const ok = await authenticate(submittedEmail, submittedPassword);
     if (ok) {
       void goto(returnTo === '/' ? resolve('/') : returnTo, { replaceState: true });
     } else {

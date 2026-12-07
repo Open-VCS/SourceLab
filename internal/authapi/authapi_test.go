@@ -159,6 +159,11 @@ func TestAuthFlow(t *testing.T) {
 	}); rec.Code != http.StatusConflict {
 		t.Fatalf("duplicate username status = %d, want 409", rec.Code)
 	}
+	if rec := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
+		"username": "alice3", "email": "ALICE@example.com", "password": "anotherpassword",
+	}); rec.Code != http.StatusConflict {
+		t.Fatalf("case-variant duplicate email status = %d, want 409", rec.Code)
+	}
 
 	// Empty fields match the old InvalidCredentials -> 401 behavior.
 	if rec := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
@@ -187,6 +192,20 @@ func TestAuthFlow(t *testing.T) {
 	}
 	if got := decodeAuthUser(t, login).User; got.ID != user.User.ID {
 		t.Fatalf("login user id = %q, want %q", got.ID, user.User.ID)
+	}
+
+	// Browsers and password managers can alter the case or surrounding
+	// whitespace of the address; those variants must still sign in.
+	for _, variant := range []string{
+		"Alice@Example.com",
+		"  alice@example.com  ",
+	} {
+		rec := postJSON(t, mux, "/api/v1/auth/login", map[string]string{
+			"email": variant, "password": "securepassword123",
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("login with %q status = %d, want 200: %s", variant, rec.Code, rec.Body.String())
+		}
 	}
 
 	// GET /me is a safe method: session cookie alone is enough.
