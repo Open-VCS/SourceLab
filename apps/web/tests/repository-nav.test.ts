@@ -101,6 +101,10 @@ beforeAll(() => {
   }));
   vi.doMock('$lib/api/lore', () => ({
     fetchHistory: vi.fn().mockResolvedValue(history),
+    fetchRepositoryStar: vi
+      .fn()
+      .mockResolvedValue({ starred: false, count: 0 }),
+    fetchRepositoryBranches: vi.fn().mockResolvedValue({ branches: [] }),
     fetchReadme: vi
       .fn()
       .mockResolvedValue({ content: '# Demo repository', path: 'README.md' }),
@@ -177,7 +181,9 @@ type RouteCase = {
   name: string;
   path: string;
   activeLabel: 'Code' | 'Issues' | 'Commits' | 'Compare' | 'Settings';
-  load: () => Promise<typeof import('../src/routes/[username]/[reponame]/+page.svelte')>;
+  load: () => Promise<
+    typeof import('../src/routes/[username]/[reponame]/+page.svelte')
+  >;
 };
 
 const routes: RouteCase[] = [
@@ -213,7 +219,9 @@ const routes: RouteCase[] = [
     path: '/alice/demo-repository/issues/issue-1',
     activeLabel: 'Issues',
     load: () =>
-      import('../src/routes/[username]/[reponame]/issues/[issue_id]/+page.svelte'),
+      import(
+        '../src/routes/[username]/[reponame]/issues/[issue_id]/+page.svelte'
+      ),
   },
   {
     name: 'settings page',
@@ -310,6 +318,8 @@ describe('repository navigation gating', () => {
         openIssuesCount: 7,
       },
     });
-    expect(withIssues.getByRole('link', { name: /Issues.*7 open issues/ })).toBeTruthy();
+    expect(
+      withIssues.getByRole('link', { name: /Issues.*7 open issues/ }),
+    ).toBeTruthy();
   });
 });

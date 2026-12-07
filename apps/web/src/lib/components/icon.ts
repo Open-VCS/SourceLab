@@ -1,9 +1,11 @@
 export const iconNames = [
   'arrow-left',
   'arrow-right',
+  'branch',
   'check',
   'chevron-down',
   'close',
+  'commit',
   'copy',
   'download',
   'file-text',
@@ -12,5 +14,6 @@ export const iconNames = [
   'plus',
   'search',
   'settings',
+  'star',
 ] as const;
 export type IconName = (typeof iconNames)[number];

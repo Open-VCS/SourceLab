@@ -21,13 +21,26 @@ type FileResponse = {
 
 const fetchTree =
   vi.fn<(repoId: string, path?: string) => Promise<TreeResponse>>();
+const findRepositoryFiles = vi.fn();
 const fetchFile =
   vi.fn<(repoId: string, path: string) => Promise<FileResponse>>();
 const fetchReadme =
   vi.fn<(repoId: string) => Promise<{ content: string; path: string }>>();
 
 const importRepositoryBrowser = async () => {
-  vi.doMock('$lib/api/lore', () => ({ fetchTree, fetchFile, fetchReadme, rawFileUrl: (repoId: string, path: string, revision: string, download = false) => `/api/v1/repos/${repoId}/raw?path=${encodeURIComponent(path)}&revision=${revision}${download ? '&download=1' : ''}` }));
+  vi.doMock('$lib/api/lore', () => ({
+    fetchTree,
+    fetchFile,
+    fetchReadme,
+    findRepositoryFiles,
+    rawFileUrl: (
+      repoId: string,
+      path: string,
+      revision: string,
+      download = false,
+    ) =>
+      `/api/v1/repos/${repoId}/raw?path=${encodeURIComponent(path)}&revision=${revision}${download ? '&download=1' : ''}`,
+  }));
   vi.doMock('$app/navigation', () => ({ goto: vi.fn() }));
   vi.doMock('$app/paths', () => ({ resolve: (path: string) => path }));
 
@@ -68,7 +81,12 @@ describe('RepositoryBrowser', () => {
     );
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 2, commitsHref: '/alice/demo/commits', latestCommit: null });
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 2,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
 
     expect(await screen.findByRole('button', { name: /docs/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /README\.md/i })).toBeTruthy();
@@ -92,9 +110,7 @@ describe('RepositoryBrowser', () => {
     expect(await screen.findByText('Latest commit message')).toBeTruthy();
     expect(screen.getByText('abcdef12')).toBeTruthy();
     expect(
-      screen
-        .getByRole('link', { name: 'abcdef12' })
-        .getAttribute('href'),
+      screen.getByRole('link', { name: 'abcdef12' }).getAttribute('href'),
     ).toBe('/alice/demo/commits?revision=abcdef1234567890');
     expect(
       screen.getByRole('link', { name: '9 commits' }).getAttribute('href'),
@@ -106,45 +122,86 @@ describe('RepositoryBrowser', () => {
     fetchFile.mockResolvedValue(file('# SourceLab', 'README.md'));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 1,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
     await fireEvent.click(
       await screen.findByRole('button', { name: /README\.md/i }),
     );
 
     expect(fetchFile).toHaveBeenCalledWith('repo-1', 'README.md', undefined);
-    expect(await screen.findByRole('heading', { name: 'SourceLab' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: 'SourceLab' }),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Preview' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'README.md' })).toBeTruthy();
   });
 
   it('previews markdown case-insensitively and keeps source available without rendering raw HTML or unsafe links', async () => {
     fetchTree.mockResolvedValue(tree([{ path: 'GUIDE.MD', kind: 'file' }]));
-    fetchFile.mockResolvedValue(file('# Guide\n\n[unsafe](javascript:alert(1))\n\n<script>alert(1)</script>', 'GUIDE.MD'));
+    fetchFile.mockResolvedValue(
+      file(
+        '# Guide\n\n[unsafe](javascript:alert(1))\n\n<script>alert(1)</script>',
+        'GUIDE.MD',
+      ),
+    );
     const RepositoryBrowser = await importRepositoryBrowser();
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
-    await fireEvent.click(await screen.findByRole('button', { name: 'GUIDE.MD' }));
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 1,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
+    await fireEvent.click(
+      await screen.findByRole('button', { name: 'GUIDE.MD' }),
+    );
     expect(await screen.findByRole('heading', { name: 'Guide' })).toBeTruthy();
-    expect(screen.getAllByRole('link').some((link) => link.textContent === 'unsafe')).toBe(false);
+    expect(
+      screen.getAllByRole('link').some((link) => link.textContent === 'unsafe'),
+    ).toBe(false);
     expect(screen.queryByRole('alert')).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Source' }));
     expect(screen.getByText(/<script>alert\(1\)<\/script>/)).toBeTruthy();
   });
 
   it('renders an opened markdown file in Preview by default', async () => {
-    fetchTree.mockResolvedValue(tree([{ path: 'docs/guide.md', kind: 'file' }]));
+    fetchTree.mockResolvedValue(
+      tree([{ path: 'docs/guide.md', kind: 'file' }]),
+    );
     fetchFile.mockResolvedValue(file('# Guide preview', 'docs/guide.md'));
     const RepositoryBrowser = await importRepositoryBrowser();
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
-    await fireEvent.click(await screen.findByRole('button', { name: 'guide.md' }));
-    expect(await screen.findByRole('heading', { name: 'Guide preview' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Preview' }).getAttribute('aria-pressed')).toBe('true');
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 1,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
+    await fireEvent.click(
+      await screen.findByRole('button', { name: 'guide.md' }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Guide preview' }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole('button', { name: 'Preview' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
   });
 
   it('renders an error when tree loading fails', async () => {
     fetchTree.mockRejectedValue(new Error('network unavailable'));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 0, commitsHref: '/alice/demo/commits', latestCommit: null });
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 0,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
 
     expect((await screen.findByRole('alert')).textContent).toContain(
       'Failed to load repository content',
@@ -155,7 +212,12 @@ describe('RepositoryBrowser', () => {
     fetchTree.mockResolvedValue(tree([]));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 0, commitsHref: '/alice/demo/commits', latestCommit: null });
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 0,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
 
     expect(
       await screen.findByText('This managed Lore directory contains no files.'),
@@ -168,7 +230,12 @@ describe('RepositoryBrowser', () => {
       .mockResolvedValueOnce(tree([{ path: 'components', kind: 'dir' }]));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 3, commitsHref: '/alice/demo/commits', latestCommit: null });
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 3,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
     await fireEvent.click(await screen.findByRole('button', { name: 'src' }));
 
     expect(
@@ -182,12 +249,15 @@ describe('RepositoryBrowser', () => {
   it('shows the entry name only, not the full repository path', async () => {
     fetchTree
       .mockResolvedValueOnce(tree([{ path: 'docs', kind: 'dir' }]))
-      .mockResolvedValueOnce(
-        tree([{ path: 'docs/hello.txt', kind: 'file' }]),
-      );
+      .mockResolvedValueOnce(tree([{ path: 'docs/hello.txt', kind: 'file' }]));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 3, commitsHref: '/alice/demo/commits', latestCommit: null });
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 3,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
     await fireEvent.click(await screen.findByRole('button', { name: 'docs' }));
 
     expect(
@@ -201,12 +271,21 @@ describe('RepositoryBrowser', () => {
     fetchFile.mockResolvedValue(file('content'));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 1,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
     await fireEvent.click(
       await screen.findByRole('button', { name: /README\.md/i }),
     );
 
-    await waitFor(() => expect(window.location.search).toBe('?file=README.md&revision=revision-1'));
+    await waitFor(() =>
+      expect(window.location.search).toBe(
+        '?file=README.md&revision=revision-1',
+      ),
+    );
     expect(window.history.state).toEqual({});
   });
 
@@ -215,10 +294,17 @@ describe('RepositoryBrowser', () => {
     fetchFile.mockResolvedValue(file('# Restored', 'README.md'));
     const RepositoryBrowser = await importRepositoryBrowser();
 
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 1,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
 
     expect(fetchFile).toHaveBeenCalledWith('repo-1', 'README.md', undefined);
-    expect(await screen.findByRole('heading', { name: 'Restored' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: 'Restored' }),
+    ).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'docs' })).toBeTruthy();
   });
 
@@ -226,7 +312,12 @@ describe('RepositoryBrowser', () => {
     fetchTree.mockResolvedValue(tree([{ path: 'README.md', kind: 'file' }]));
     fetchFile.mockRejectedValue('offline');
     const RepositoryBrowser = await importRepositoryBrowser();
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 1,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
     await fireEvent.click(
       await screen.findByRole('button', { name: /README\.md/i }),
     );
@@ -239,7 +330,12 @@ describe('RepositoryBrowser', () => {
     fetchTree.mockResolvedValue(tree([{ path: 'image.bin', kind: 'file' }]));
     fetchFile.mockResolvedValue({ ...file('', 'image.bin'), is_binary: true });
     const RepositoryBrowser = await importRepositoryBrowser();
-    render(RepositoryBrowser, { repoId: 'repo-1', commitCount: 1, commitsHref: '/alice/demo/commits', latestCommit: null });
+    render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      commitCount: 1,
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
     await fireEvent.click(
       await screen.findByRole('button', { name: /image\.bin/i }),
     );
@@ -248,5 +344,56 @@ describe('RepositoryBrowser', () => {
         'Binary file cannot be displayed in the browser.',
       ),
     ).toBeTruthy();
+  });
+  it('finds a nested file in the selected revision and opens its real path', async () => {
+    fetchTree.mockResolvedValue(tree([{ path: 'docs', kind: 'dir' }]));
+    fetchFile.mockResolvedValue(file('# Nested guide', 'docs/setup/guide.md'));
+    findRepositoryFiles.mockResolvedValue({
+      items: [{ path: 'docs/setup/guide.md', kind: 'file' }],
+      truncated: false,
+    });
+    const RepositoryBrowser = await importRepositoryBrowser();
+    const { container } = render(RepositoryBrowser, {
+      repoId: 'repo-1',
+      repoSlug: 'demo',
+      revision: 'revision-1',
+      commitsHref: '/alice/demo/commits',
+      latestCommit: null,
+    });
+    const dialog = container.querySelector('dialog');
+    if (!dialog) throw new Error('File finder dialog is missing');
+    // jsdom does not implement the dialog's modal lifecycle.
+    dialog.showModal = () => {
+      dialog.open = true;
+    };
+    dialog.close = () => {
+      dialog.open = false;
+      dialog.dispatchEvent(new Event('close'));
+    };
+    await fireEvent.click(
+      await screen.findByRole('button', { name: 'Find file' }),
+    );
+    const query = screen.getByRole('searchbox', {
+      name: 'Search file names and paths',
+    });
+    expect(document.activeElement).toBe(query);
+    await fireEvent.input(query, { target: { value: 'guide' } });
+    await fireEvent.click(
+      await screen.findByRole('link', { name: 'docs/setup/guide.md' }),
+    );
+    expect(findRepositoryFiles).toHaveBeenCalledWith(
+      'repo-1',
+      'guide',
+      'revision-1',
+    );
+    expect(fetchFile).toHaveBeenCalledWith(
+      'repo-1',
+      'docs/setup/guide.md',
+      'revision-1',
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Nested guide' }),
+    ).toBeTruthy();
+    expect(window.location.search).toContain('path=docs%2Fsetup');
   });
 });
