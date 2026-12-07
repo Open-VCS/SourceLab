@@ -32,7 +32,7 @@ type sessionRecord struct {
 }
 
 func (s *server) emailExists(ctx context.Context, email string) (bool, error) {
-	return s.rowExists(ctx, "email = ?", email)
+	return s.rowExists(ctx, "LOWER(email) = ?", normalizedEmail(email))
 }
 
 func (s *server) usernameExists(ctx context.Context, username string) (bool, error) {
@@ -75,7 +75,16 @@ func (s *server) createUser(ctx context.Context, username, email, passwordHash s
 }
 
 func (s *server) findUserByEmail(ctx context.Context, email string) (userRecord, error) {
-	return s.findUser(ctx, "email = ?", email)
+	// Addresses are matched case-insensitively and without surrounding
+	// whitespace. Password managers and mobile keyboards routinely change the
+	// case of an address, and an exact match would otherwise surface as
+	// "invalid credentials" for a correct password.
+	return s.findUser(ctx, "LOWER(email) = ?", normalizedEmail(email))
+}
+
+// normalizedEmail is the comparison form used for every email lookup.
+func normalizedEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
 }
 
 func (s *server) findUserByID(ctx context.Context, id string) (userRecord, error) {
