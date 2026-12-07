@@ -924,7 +924,7 @@
 
 {#if dialog}
   <div class="modal-backdrop" role="presentation">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+    <div class="modal overlay-glass" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
       {#if dialog === 'delete' && settings}
         <h2 id="dialog-title">Delete {settings.repository.slug}?</h2>
         <p>This permanently deletes the repository and all associated data. Enter the full repository name to confirm.</p>
@@ -1059,8 +1059,8 @@
   .danger-row:last-child { border-bottom: 0; padding-bottom: 0; }
   .danger-row strong { color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); }
   .danger-row p { margin: var(--space-1) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .modal-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: var(--space-4); background: rgba(4, 6, 8, 0.72); }
-  .modal { display: grid; gap: var(--space-4); width: min(480px, 100%); max-height: calc(100vh - var(--space-8)); overflow-y: auto; padding: var(--space-6); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5); }
+  .modal-backdrop { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: var(--space-4); background: var(--glass-scrim); }
+  .modal { display: grid; gap: var(--space-4); width: min(480px, 100%); max-height: calc(100dvh - var(--space-8)); overflow-y: auto; padding: var(--space-6); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .modal h2 { margin: 0; color: var(--color-ink-1); font: 600 var(--type-heading) var(--font-ui); }
   .modal p { margin: 0; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
