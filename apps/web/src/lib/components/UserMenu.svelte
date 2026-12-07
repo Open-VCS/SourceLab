@@ -255,12 +255,17 @@
     z-index: var(--z-popover);
     min-width: 240px;
     padding: var(--space-2);
-    border: 1px solid rgba(240, 243, 245, 0.16);
+    border: 1px solid rgba(240, 243, 245, 0.32);
     border-radius: var(--radius-panel);
-    background: rgba(23, 29, 35, 0.78);
-    -webkit-backdrop-filter: blur(16px) saturate(130%);
-    backdrop-filter: blur(16px) saturate(130%);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 40%, rgba(255, 255, 255, 0) 100%),
+      rgba(36, 46, 56, 0.58);
+    -webkit-backdrop-filter: blur(24px) saturate(172%);
+    backdrop-filter: blur(24px) saturate(172%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      inset 0 0 32px rgba(255, 255, 255, 0.05),
+      0 12px 32px rgba(0, 0, 0, 0.24);
   }
 
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
