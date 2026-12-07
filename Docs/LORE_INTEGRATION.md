@@ -113,13 +113,39 @@ operations select; preferring OIDC would look under `oidc+<issuer>` instead
 and report `Not authenticated`. The server still checks repository grants and
 revocation with SourceLab.
 
-**Interactive authentication and existing tokens:** The discovery document
-advertises the issuer and JWKS; it is not a browser sign-in provider. The OIDC
-device flow is being added separately, and interactive login is not functional
-until it lands. A token stored under an old gRPC auth URL must be saved again
-under the advertised entry using the login command above. Reissue the token if
-it is expired, revoked, or does not include the repository hostname in its
-allowed domains.
+**Interactive login:** In Lore Desktop, connect using the instance's advertised
+native Lore URL. When Lore opens SourceLab, sign in and approve the device
+request you initiated. From a terminal, run `lore auth login <repository-url>`
+without a token to use the same browser approval. For a headless terminal,
+add `--no-browser` and open the displayed approval URL yourself.
+
+SourceLab supports both the stock gRPC browser sign-in and the OIDC device
+flow. The default gRPC flow keeps the same credential key as existing PAT
+logins. It issues one revocable 24-hour token only after explicit approval in
+a signed-in browser; the offered read/write scope does not bypass repository
+permissions. The approval request expires after 150 seconds to match Lore's
+polling window. If it expires, start sign-in again. Denied requests never issue
+a token. Review or revoke completed sign-ins in Preferences → Lore tokens.
+Select the OIDC device flow explicitly with `LORE_AUTH_MODE=oidc` when needed;
+with no requested Lore scope it issues a read-only token. The stock
+client’s optional `offline_access` hint does not grant a refresh token. Existing PATs do not need
+to be replaced unless they are expired, revoked, saved under a different auth
+URL, or do not include the repository hostname in their allowed domains.
+
+The advertised web auth URL must support gRPC with HTTP/2 for native clients;
+hosting the web UI alone is not sufficient. Keep the advertised native Lore
+endpoint and HTTPS browser URL reachable from the client, and trust the
+configured CA when using `lores://` with a private certificate.
+
+**Compatibility checks:** Stock Linux x86-64 Lore 0.15 is the managed server
+and primary tested CLI. Interactive private-repo listing, clone, push, and
+denied sign-in are exercised with stock CLI clients 0.15 and 0.14.0+2389 using
+native TLS; current-client coverage also exercises plaintext native loopback
+and HTTP/HTTPS auth listeners. A separate check drove the stock 0.14.0
+`liblore` interactive authentication and repository list calls used by
+Desktop against a real SourceLab browser approval. The packaged Desktop GUI,
+other platforms, and third-party reverse proxy configurations are not
+covered by these checks.
 
 ### Transport TLS
 

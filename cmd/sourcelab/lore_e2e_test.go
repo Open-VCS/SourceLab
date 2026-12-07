@@ -396,6 +396,20 @@ signing_key_directory = %q
 		t.Fatalf("native clone did not include the merged revision: %q", text)
 	}
 
+	t.Run("interactive-0.15", func(t *testing.T) {
+		e2eProveInteractiveLogin(t, loreCLI, root, caFile, publicURL, remote, created.LoreRemoteName, owner)
+	})
+	t.Run("oidc-device", func(t *testing.T) {
+		e2eProveOIDCDeviceLogin(t, loreCLI, root, caFile, publicURL, remote, created.LoreRemoteName, owner)
+	})
+	t.Run("interactive-0.14", func(t *testing.T) {
+		oldCLI := os.Getenv("SOURCELAB_TEST_LORE_014")
+		if oldCLI == "" {
+			t.Skip("set SOURCELAB_TEST_LORE_014 for the Lore Desktop 0.14 protocol compatibility check")
+		}
+		e2eProveInteractiveLogin(t, oldCLI, root, caFile, publicURL, remote, created.LoreRemoteName, owner)
+	})
+
 }
 
 // loreAuthorizationDenied reports whether the CLI output describes an
