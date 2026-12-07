@@ -104,7 +104,7 @@ describe('repository settings transport', () => {
     const fetchMock = stubFetch(settingsPayload);
     await fetchRepositorySettings(repositoryId);
     expect(fetchMock).toHaveBeenCalledWith(
-      `/api/v1/repos/${repositoryId}/settings`,
+      `/api/v1/repos/${repositoryId}/settings?include_storage=false`,
       expect.objectContaining({ credentials: 'same-origin' }),
     );
 
@@ -124,7 +124,7 @@ describe('repository settings transport', () => {
   it('sends mutate requests with the CSRF token and re-reads settings', async () => {
     document.cookie = 'sourcelab_csrf=token-123; path=/';
     const fetchMock = vi.fn((path: string, _init?: RequestInit) => {
-      if (path.endsWith('/settings')) {
+      if (path.endsWith('/settings?include_storage=false')) {
         return Promise.resolve(
           new Response(JSON.stringify(settingsPayload), { status: 200 }),
         );

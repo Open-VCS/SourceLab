@@ -22,6 +22,8 @@ type PersistedToken struct {
 	Scopes    string
 	ExpiresAt time.Time
 	RevokedAt *time.Time
+	ResourceID string
+	RepositoryID string
 }
 
 // TokenStore resolves a token's persisted revocation record by JTI.
@@ -45,6 +47,9 @@ type Identity struct {
 	ExpiresAt time.Time
 	// Legacy reports whether the presented token used the old HS256 format.
 	Legacy bool
+	// ResourceID is the exact canonical resource for a repository token.
+	ResourceID string
+	RepositoryID string
 }
 
 // Claims is the only asymmetric token shape SourceLab mints. It deliberately
@@ -301,6 +306,14 @@ func (a *TokenAuthenticator) Authenticate(ctx context.Context, token string) (Id
 		return Identity{}, errTokenRejected
 	}
 
+	if IsRepositoryTokenJTI(jti) {
+		if _, err := resourcePrefixID(persisted.ResourceID); err != nil || persisted.RepositoryID == "" || legacy || scopes != ScopeRead {
+			return Identity{}, errTokenRejected
+		}
+	} else if persisted.ResourceID != "" || persisted.RepositoryID != "" {
+		return Identity{}, errTokenRejected
+	}
+
 	effectiveExpiry := persisted.ExpiresAt.UTC()
 	if signedExpiresAt.Before(effectiveExpiry) {
 		effectiveExpiry = signedExpiresAt
@@ -311,6 +324,8 @@ func (a *TokenAuthenticator) Authenticate(ctx context.Context, token string) (Id
 		Scopes:    scopes,
 		ExpiresAt: effectiveExpiry,
 		Legacy:    legacy,
+		ResourceID: persisted.ResourceID,
+		RepositoryID: persisted.RepositoryID,
 	}, nil
 }
 

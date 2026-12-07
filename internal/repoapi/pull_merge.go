@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -13,8 +14,8 @@ import (
 )
 
 type mergePullRecord struct {
-	ID, State, SourceBranchID, TargetBranchID                 string
-	BaseRevision, HeadRevision, MergeRevision, MergedRevision string
+	ID, State, Title, SourceBranch, TargetBranch, SourceBranchID, TargetBranchID string
+	BaseRevision, HeadRevision, MergeRevision, MergedRevision                    string
 }
 
 type pullMergeResponse struct {
@@ -35,12 +36,11 @@ func mergedPull(revision string) pullMergeResponse {
 
 var mergePreparation = make(chan struct{}, 1)
 
-const mergeBlockingReviews = `
-	EXISTS (
-		SELECT 1 FROM pull_request_discussion d JOIN users reviewer ON reviewer.id = d.author_id
+const mergeRelevantReviews = `
+		FROM pull_request_discussion d JOIN users reviewer ON reviewer.id = d.author_id
 		JOIN repositories rr ON rr.id = pull_requests.repository_id
 		WHERE d.pull_request_id = pull_requests.id AND d.author_id <> pull_requests.author_id
-			AND reviewer.suspended = FALSE AND d.kind = 'review' AND d.verdict = 'request_changes'
+			AND reviewer.suspended = FALSE AND d.kind = 'review'
 			AND (rr.owner_id = reviewer.id
 			  OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = rr.id
 				AND c.user_id = reviewer.id AND c.role IN ('read','write','admin'))
@@ -51,7 +51,13 @@ const mergeBlockingReviews = `
 			  WHERE later.pull_request_id = d.pull_request_id AND later.author_id = d.author_id
 			    AND later.kind = 'review' AND later.verdict IN ('approve', 'request_changes')
 			    AND (later.occurred_at > d.occurred_at OR (later.occurred_at = d.occurred_at AND later.id > d.id)))
-	)`
+`
+
+const mergeBlockingReviews = `EXISTS (SELECT 1 ` + mergeRelevantReviews + ` AND d.verdict = 'request_changes')`
+const mergeApprovalCount = `(SELECT COUNT(DISTINCT d.author_id) ` +
+	mergeRelevantReviews + ` AND d.verdict = 'approve')`
+const mergeApprovalsRequired = `(SELECT minimum_pull_approvals FROM repositories WHERE id = pull_requests.repository_id)`
+const mergeReviewPolicy = `NOT ` + mergeBlockingReviews + ` AND ` + mergeApprovalCount + ` >= ` + mergeApprovalsRequired
 
 const mergeRepoPermission = `
 	EXISTS (SELECT 1 FROM repositories r JOIN users u ON u.id = ? AND u.suspended = FALSE
@@ -66,7 +72,7 @@ const mergeRepoPermission = `
 
 func (s *Server) readMergePull(ctx context.Context, repoID, id string) (mergePullRecord, bool, error) {
 	var pull mergePullRecord
-	res := s.orm.WithContext(ctx).Raw(`SELECT id, state,
+	res := s.orm.WithContext(ctx).Raw(`SELECT id, state, title, source_branch, target_branch,
 		COALESCE(source_branch_id,'') AS source_branch_id, COALESCE(target_branch_id,'') AS target_branch_id,
 		COALESCE(base_revision,'') AS base_revision, COALESCE(head_revision,'') AS head_revision,
 		COALESCE(merge_revision,'') AS merge_revision, COALESCE(merged_revision,'') AS merged_revision
@@ -178,11 +184,17 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 		return check, nil
 	}
 	var changes bool
-	if err := s.orm.WithContext(ctx).Raw("SELECT "+mergeBlockingReviews+" FROM pull_requests WHERE id = ?", pull.ID).Row().Scan(&changes); err != nil {
+	var approved, required int
+	if err := s.orm.WithContext(ctx).Raw("SELECT "+mergeBlockingReviews+", "+mergeApprovalCount+", "+mergeApprovalsRequired+
+		" FROM pull_requests WHERE id = ?", pull.ID).Row().Scan(&changes, &approved, &required); err != nil {
 		return check, err
 	}
 	if changes {
 		check.status = blockedMerge("A current repository participant requested changes.")
+		return check, nil
+	}
+	if approved < required {
+		check.status = blockedMerge(fmt.Sprintf("Independent approvals required: %d of %d received.", approved, required))
 		return check, nil
 	}
 	if pull.MergeRevision != "" {
@@ -272,7 +284,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		claim := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET merge_revision = ?
 			WHERE id = ? AND repository_id = ? AND state = 'open' AND COALESCE(merge_revision,'') = ''
 			AND base_revision = ? AND head_revision = ? AND source_branch_id = ? AND target_branch_id = ?
-			AND `+mergeRepoPermission+" AND NOT "+mergeBlockingReviews,
+			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy,
 			revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user)
 		if claim.Error != nil {
 			fail(w, r, 500, "unable to reserve the verified merge revision")
@@ -298,7 +310,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var allowed bool
-	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND NOT "+mergeBlockingReviews+
+	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+
 		" FROM pull_requests WHERE id = ? AND repository_id = ? AND state = 'open' AND merge_revision = ?",
 		user, pull.ID, repo.ID, pull.MergeRevision).Row().Scan(&allowed)
 	if err != nil || !allowed {

@@ -33,6 +33,13 @@ export const milestoneSchema = z.object({
   state: milestoneStateSchema,
   created_at: z.string(),
   closed_at: z.string().nullable(),
+  progress: z
+    .object({
+      closed: z.int().nonnegative(),
+      total: z.int().nonnegative(),
+    })
+    .refine(({ closed, total }) => closed <= total)
+    .optional(),
 });
 
 export const milestoneSummarySchema = z.object({
@@ -111,10 +118,8 @@ export type UpdateMilestoneInput = z.input<typeof updateMilestoneInputSchema>;
 const repositoryLabelsPath = (repositoryId: string): string =>
   `/api/v1/repos/${encodeURIComponent(repositoryId)}/labels`;
 
-const repositoryLabelPath = (
-  repositoryId: string,
-  labelId: string,
-): string => `${repositoryLabelsPath(repositoryId)}/${encodeURIComponent(labelId)}`;
+const repositoryLabelPath = (repositoryId: string, labelId: string): string =>
+  `${repositoryLabelsPath(repositoryId)}/${encodeURIComponent(labelId)}`;
 
 const repositoryMilestonesPath = (repositoryId: string): string =>
   `/api/v1/repos/${encodeURIComponent(repositoryId)}/milestones`;

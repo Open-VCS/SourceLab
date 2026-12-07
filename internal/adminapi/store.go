@@ -151,11 +151,13 @@ func (s *server) patchUser(
 			if err := tx.Exec("DELETE FROM sessions WHERE user_id = ?", id).Error; err != nil {
 				return err
 			}
-			if err := tx.Exec(
+			for _, query := range []string{
 				"UPDATE lore_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
-				now, id,
-			).Error; err != nil {
-				return err
+				"UPDATE repository_lore_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+			} {
+				if err := tx.Exec(query, now, id).Error; err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -202,6 +204,7 @@ func (s *server) removeUser(ctx context.Context, id string) error {
 		statements := []string{
 			"DELETE FROM sessions WHERE user_id = ?",
 			"DELETE FROM lore_tokens WHERE user_id = ?",
+			"DELETE FROM repository_lore_tokens WHERE user_id = ?",
 			"DELETE FROM repository_collaborators WHERE user_id = ?",
 			"DELETE FROM memberships WHERE user_id = ?",
 			"DELETE FROM users WHERE id = ?",

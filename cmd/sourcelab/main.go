@@ -369,7 +369,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		cfg.loreJWTSecret = authapi.TemporaryLoreJWTSecret()
 	}
 	credentials := newManagedTokenStore(managedTokenStoreOptions{
-		Persistent:    loreauth.SQLTokenStore{DB: db},
+		Persistent:    loreauth.RepositoryTokenStore{DB: db, Personal: loreauth.SQLTokenStore{DB: db}},
 		Issuer:        endpoints.Signing,
 		Audience:      cfg.loreAudience,
 		PublicURL:     cfg.publicURL,
@@ -433,6 +433,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		RemoteBaseURL:       remoteScheme + "://" + supervisor.GRPCAddress(),
 		PublicRemoteBaseURL: cfg.lorePublicURL,
 		Tokens:              credentials,
+		IssueRepositoryToken: authService.IssueRepositoryToken,
 	}, cfg.configuration)
 	mux := http.NewServeMux()
 	deviceapi.Register(mux, db, authService, cfg.configuration)
