@@ -5,6 +5,7 @@ import {
   logout as apiLogout,
   type UserProfile,
 } from './api/auth';
+import { ReadTimeoutError } from './api/read-deadline';
 
 // ---------------------------------------------------------------------------
 // Reactive auth state – Svelte 5 module-level runes
@@ -15,6 +16,7 @@ export type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
 let _user = $state<UserProfile | null>(null);
 let _status = $state<AuthStatus>('loading');
 let _error = $state<string | null>(null);
+let _sessionCheckTimedOut = $state(false);
 let _started = false;
 
 export const authState = {
@@ -33,6 +35,9 @@ export const authState = {
   /** Instance administrator flag as reported by `/api/v1/auth/me`. */
   get isAdmin(): boolean {
     return _user?.is_admin === true;
+  },
+  get sessionCheckTimedOut(): boolean {
+    return _sessionCheckTimedOut;
   },
   get isLoading(): boolean {
     return _status === 'loading';
@@ -57,7 +62,9 @@ const probe = async (): Promise<void> => {
     _user = user;
     _status = 'authenticated';
     _error = null;
-  } catch {
+    _sessionCheckTimedOut = false;
+  } catch (cause) {
+    _sessionCheckTimedOut = cause instanceof ReadTimeoutError;
     _user = null;
     _status = 'anonymous';
     _error = null;
@@ -73,6 +80,7 @@ export const authenticate = async (
     const { user } = await apiLogin(email, password);
     _user = user;
     _status = 'authenticated';
+    _sessionCheckTimedOut = false;
     return true;
   } catch (err: unknown) {
     _error = err instanceof Error ? err.message : 'Login failed';
@@ -90,6 +98,7 @@ export const registerUser = async (
     const { user } = await apiRegister(username, email, password);
     _user = user;
     _status = 'authenticated';
+    _sessionCheckTimedOut = false;
     return true;
   } catch (err: unknown) {
     _error = err instanceof Error ? err.message : 'Registration failed';
@@ -104,5 +113,6 @@ export const signOut = async (): Promise<void> => {
   } finally {
     _user = null;
     _status = 'anonymous';
+    _sessionCheckTimedOut = false;
   }
 };

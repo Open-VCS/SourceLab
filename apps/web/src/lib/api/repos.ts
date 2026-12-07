@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { requestJson } from './request';
+import { readWithDeadline } from './read-deadline';
 
 export const repositoryResponseSchema = z.object({
   id: z.uuid(),
@@ -40,7 +41,11 @@ export const fetchRepositoryByOwnerAndSlug = async (
   owner: string,
   slug: string,
 ): Promise<RepositoryResponse> => {
-  const payload = await requestJson(`/api/v1/repos/by-path/${owner}/${slug}`);
+  const path = `/api/v1/repos/by-path/${encodeURIComponent(owner)}/${encodeURIComponent(slug)}`;
+  const payload = await readWithDeadline(
+    (signal) => requestJson(path, { signal }),
+    'SourceLab did not respond to the repository lookup.',
+  );
   return repositoryResponseSchema.parse(payload);
 };
 

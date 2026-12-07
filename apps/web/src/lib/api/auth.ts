@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { readCsrfToken } from './csrf';
+import { readWithDeadline } from './read-deadline';
 
 // ---------------------------------------------------------------------------
 // Response schemas – validated at the API boundary, never trusted raw
@@ -175,7 +176,10 @@ export const logout = async (): Promise<void> => {
 
 /** GET /api/v1/auth/me – returns { user: UserProfile } when session is valid */
 export const fetchCurrentUser = async (): Promise<UserProfile> => {
-  const payload = await requestJson('/api/v1/auth/me', { allowNonOk: true });
+  const payload = await readWithDeadline(
+    (signal) => requestJson('/api/v1/auth/me', { allowNonOk: true, signal }),
+    'SourceLab did not respond to the session check.',
+  );
   // Backend returns { user: { id, username, email, created_at } }
   return parseAuthResponse(payload).user;
 };
