@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/Open-VCS/SourceLab/internal/websession"
 )
 
 func TestRequiresCSRF(t *testing.T) {
@@ -20,21 +22,23 @@ func TestRequiresCSRF(t *testing.T) {
 }
 
 func TestValidateCSRF(t *testing.T) {
+	const token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	digest := websession.CSRFDigest(token)
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
-	req.Header.Set("X-CSRF-Token", "token")
-	if err := validateCSRF(req, "token"); err != nil {
+	req.Header.Set("X-CSRF-Token", token)
+	if err := validateCSRF(req, digest); err != nil {
 		t.Fatalf("header token rejected: %v", err)
 	}
-	if err := validateCSRF(req, "other"); err == nil {
+	if err := validateCSRF(req, websession.CSRFDigest("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA")); err == nil {
 		t.Fatal("mismatched header token accepted")
 	}
 
-	query := httptest.NewRequest(http.MethodPost, "/?_csrf=token", nil)
-	if err := validateCSRF(query, "token"); err != nil {
+	query := httptest.NewRequest(http.MethodPost, "/?_csrf="+token, nil)
+	if err := validateCSRF(query, digest); err != nil {
 		t.Fatalf("query token rejected: %v", err)
 	}
 
-	if err := validateCSRF(httptest.NewRequest(http.MethodPost, "/", nil), "token"); err == nil {
+	if err := validateCSRF(httptest.NewRequest(http.MethodPost, "/", nil), digest); err == nil {
 		t.Fatal("missing token accepted")
 	}
 }
