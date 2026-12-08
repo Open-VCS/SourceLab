@@ -38,6 +38,9 @@ func scheduledBackup(cfg config) backup.Schedule {
 }
 
 func startScheduledBackups(ctx context.Context, cfg config, stderr io.Writer) func() {
+	if cfg.configuration == nil {
+		return func() {}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
