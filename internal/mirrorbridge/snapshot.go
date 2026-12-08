@@ -232,14 +232,19 @@ func (l *limited) Write(p []byte) (int, error) {
 	return l.Buffer.Write(p)
 }
 func command(ctx context.Context, binary, dir string, timeout time.Duration, limit int, input io.Reader, env []string, args ...string) ([]byte, error) {
+	return commandWithDiagnostic(ctx, binary, dir, timeout, limit, input, nil, env, args...)
+}
+
+func commandWithDiagnostic(ctx context.Context, binary, dir string, timeout time.Duration, limit int, input io.Reader, stderr io.Writer, env []string, args ...string) ([]byte, error) {
 	if timeout > 0 {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		return command(ctx, binary, dir, 0, limit, input, env, args...)
+		return commandWithDiagnostic(ctx, binary, dir, 0, limit, input, stderr, env, args...)
 	}
 	proc := exec.CommandContext(ctx, binary, args...)
 	proc.Dir = dir
 	proc.Stdin = input
+	proc.Stderr = stderr
 	if env != nil {
 		proc.Env = env
 	}

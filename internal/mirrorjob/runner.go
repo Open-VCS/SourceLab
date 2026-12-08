@@ -58,9 +58,11 @@ type Runner struct {
 	Wake <-chan struct{}
 	// Open must resolve a configured peer and recheck current repo/branch
 	// permissions. The returned cleanup removes job-private workspaces.
-	Open      func(context.Context, Job) (session Session, cleanup func(), err error)
-	clock     func() time.Time
-	heartbeat time.Duration
+	Open func(context.Context, Job) (session Session, cleanup func(), err error)
+	// ReportFailure receives only a generated job ID and an enumerated status.
+	ReportFailure func(jobID, status string)
+	clock         func() time.Time
+	heartbeat     time.Duration
 }
 
 type checkpoint struct {
@@ -121,6 +123,8 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 	session, cleanup, runErr := r.Open(work, *job)
 	if runErr == nil {
 		state, runErr = execute(work, *job, session, state, mark)
+	} else {
+		state.status = "mirror_setup_failed"
 	}
 	switch {
 	case errors.Is(runErr, mirrorbridge.ErrLFSOrigin):
@@ -131,6 +135,16 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		state.status = "lfs_object_invalid"
 	case errors.Is(runErr, mirrorbridge.ErrLFSRemote):
 		state.status = "lfs_transfer_failed"
+	case errors.Is(runErr, mirrorbridge.ErrGitDNS):
+		state.status = "git_dns_failed"
+	case errors.Is(runErr, mirrorbridge.ErrGitTLS):
+		state.status = "git_tls_failed"
+	case errors.Is(runErr, mirrorbridge.ErrGitHTTPRejected):
+		state.status = "git_http_rejected"
+	case errors.Is(runErr, mirrorbridge.ErrGitRemoteTransfer):
+		state.status = "git_https_failed"
+	case errors.Is(runErr, mirrorbridge.ErrGitTreeUnsupported):
+		state.status = "git_tree_unsupported"
 	}
 	if cleanup != nil {
 		cleanup()
@@ -144,7 +158,11 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 	// reachable. If the process crashed, lease expiry makes the job recoverable.
 	save, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelSave()
-	return true, finish(save, r.DB, *job, state, r.now(), runErr != nil)
+	err = finish(save, r.DB, *job, state, r.now(), runErr != nil)
+	if err == nil && runErr != nil && !errors.Is(runErr, context.Canceled) && r.ReportFailure != nil {
+		r.ReportFailure(job.ID, state.status)
+	}
+	return true, err
 }
 
 func read(ctx context.Context, endpoint Endpoint) (*mirrorbridge.Snapshot, mirrorpolicy.Tip, error) {
@@ -165,10 +183,12 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 	}
 	localSnap, local, err := read(ctx, s.Local)
 	if err != nil {
+		state.status = "local_read_failed"
 		return state, err
 	}
 	peerSnap, peer, err := read(ctx, s.Peer)
 	if err != nil {
+		state.status = "remote_read_failed"
 		return state, err
 	}
 	// Recover an interrupted external PR creation before planning new work.
@@ -227,13 +247,16 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 		return createReview(ctx, s.Reviews, state, local, peer, *peerSnap)
 	case mirrorpolicy.CopyLocal, mirrorpolicy.CopyPeer:
 		src, target, source, wanted := s.Local, s.Peer, localSnap, local
+		sourceFailure, targetFailure := "local_read_failed", "remote_publish_failed"
 		if plan.Action == mirrorpolicy.CopyLocal {
 			src, target, source, wanted = s.Peer, s.Local, peerSnap, peer
+			sourceFailure, targetFailure = "remote_read_failed", "local_publish_failed"
 		}
 		// Refuse to publish from a source that moved even before the write;
 		// the destination's own CAS is still required to close its race.
 		_, before, err := read(ctx, src)
 		if err != nil {
+			state.status = sourceFailure
 			return state, err
 		}
 		if before != wanted {
@@ -242,14 +265,17 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 		}
 		revision, err := target.Publish(ctx, plan.ExpectedTargetRevision, *source)
 		if err != nil {
+			state.status = targetFailure
 			return state, err
 		}
 		_, nowTarget, err := read(ctx, target)
 		if err != nil {
+			state.status = "publication_verification_failed"
 			return state, err
 		}
 		_, nowSource, err := read(ctx, src)
 		if err != nil {
+			state.status = sourceFailure
 			return state, err
 		}
 		if revision == "" || nowTarget.Revision != revision || nowTarget.Snapshot != wanted.Snapshot || nowSource != wanted {
