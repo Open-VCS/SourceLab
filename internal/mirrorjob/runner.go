@@ -13,6 +13,12 @@ import (
 	"gorm.io/gorm"
 )
 
+var (
+	ErrLocalTipUnavailable = errors.New("SourceLab mirror branch tip unavailable")
+	ErrLocalCheckoutFailed = errors.New("SourceLab mirror checkout could not be opened")
+	ErrLocalSnapshotFailed = errors.New("SourceLab mirror could not read pinned snapshot")
+)
+
 // Endpoint binds one configured branch to scoped credentials. A nil snapshot
 // denotes a confirmed absent branch, not an authorization or transport error.
 type Endpoint interface {
@@ -145,6 +151,12 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		state.status = "git_https_failed"
 	case errors.Is(runErr, mirrorbridge.ErrGitTreeUnsupported):
 		state.status = "git_tree_unsupported"
+	case errors.Is(runErr, ErrLocalTipUnavailable):
+		state.status = "local_tip_unavailable"
+	case errors.Is(runErr, ErrLocalCheckoutFailed):
+		state.status = "local_checkout_failed"
+	case errors.Is(runErr, ErrLocalSnapshotFailed):
+		state.status = "local_snapshot_failed"
 	}
 	if cleanup != nil {
 		cleanup()

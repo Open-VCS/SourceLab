@@ -187,9 +187,24 @@ func ReadRemoteLoreSnapshot(ctx context.Context, binary, dir, revision, scratch 
 	return loreSnapshot(ctx, binary, dir, revision, scratch, env, false)
 }
 
+// ReadRemoteLoreSnapshotWithEnvironment lets the owner renew its short-lived
+// native credential between commands. It must not change the pinned revision
+// or the identity used to authorize the read.
+func ReadRemoteLoreSnapshotWithEnvironment(ctx context.Context, binary, dir, revision, scratch string, environment func(context.Context) ([]string, error)) (Snapshot, error) {
+	return loreSnapshotWithEnvironment(ctx, binary, dir, revision, scratch, environment, false)
+}
+
 func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env []string, offline bool, reuse ...Snapshot) (Snapshot, error) {
+	return loreSnapshotWithEnvironment(ctx, binary, dir, revision, parent, func(context.Context) ([]string, error) { return env, nil }, offline, reuse...)
+}
+
+func loreSnapshotWithEnvironment(ctx context.Context, binary, dir, revision, parent string, environment func(context.Context) ([]string, error), offline bool, reuse ...Snapshot) (Snapshot, error) {
 	if !filepath.IsAbs(parent) {
 		return Snapshot{}, errors.New("Lore snapshot scratch path must be absolute")
+	}
+	env, err := environment(ctx)
+	if err != nil {
+		return Snapshot{}, err
 	}
 	nodes, err := loreManifest(ctx, binary, dir, revision, env, offline)
 	if err != nil {
@@ -242,6 +257,10 @@ func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env
 			return Snapshot{}, err
 		}
 		out := filepath.Join(slot, "content")
+		env, err := environment(ctx)
+		if err != nil {
+			return Snapshot{}, err
+		}
 		events, err := loreCLI(ctx, binary, dir, env, offline, "file", "write", "--path="+n.Name, "--revision", revision, "--output", out)
 		if err != nil {
 			return Snapshot{}, err
