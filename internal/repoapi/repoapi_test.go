@@ -93,6 +93,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE pull_request_discussion (pull_request_id TEXT NOT NULL)`,
 		`CREATE TABLE pull_review_threads (id TEXT PRIMARY KEY, pull_id TEXT NOT NULL)`,
 		`CREATE TABLE pull_review_replies (thread_id TEXT NOT NULL)`,
+		`CREATE TABLE pull_reviewed_files (pull_id TEXT NOT NULL)`,
 		`CREATE TABLE pull_request_people (pull_request_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL)`,
 		`CREATE TABLE user_work_visits (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE user_work_stars (repository_id TEXT NOT NULL)`,

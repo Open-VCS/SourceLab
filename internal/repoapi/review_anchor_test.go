@@ -78,6 +78,9 @@ func TestOfficialLoreReviewAnchorMatchesActualDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := &Server{orm: orm, lore: &cli, root: f.root, remote: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")}
+	if found, err := server.VerifyReviewFile(t.Context(), seed.OwnerID, repoID, base, head, "game.txt"); err != nil || !found {
+		t.Fatalf("could not verify a reviewed file against the stock Lore comparison: %v %v", found, err)
+	}
 	for _, tc := range []struct {
 		a     workqueue.ReviewAnchor
 		valid bool

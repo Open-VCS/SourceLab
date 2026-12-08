@@ -108,6 +108,9 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 
 	files := make([]compareFileResponse, 0)
 	totalAdditions, totalDeletions := 0, 0
+	includeReviewHunks := r.URL.Query().Get("review_hunks") == "true"
+	review := callerID != "" && includeReviewHunks
+	var reviewPaths []string
 	for _, event := range events {
 		if event.TagName != "fileDiff" {
 			continue
@@ -118,8 +121,11 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 		}
 		additions, deletions := patchStats(diff.Patch)
 		var hunks []reviewHunkView
-		if r.URL.Query().Get("review_hunks") == "true" {
+		if includeReviewHunks {
 			hunks = reviewHunkViews(diff.Patch)
+			if review && len(reviewPaths) <= reviewFilesCachePaths {
+				reviewPaths = append(reviewPaths, diff.Path)
+			}
 		}
 		files = append(files, compareFileResponse{
 			Path:        diff.Path,
@@ -134,6 +140,9 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 		totalDeletions += deletions
 	}
 
+	if review {
+		s.reviewFiles.add(reviewFilesKey{repoID, base, head}, reviewPaths)
+	}
 	writeJSON(w, http.StatusOK, compareResponse{
 		Base:         base,
 		Head:         head,
