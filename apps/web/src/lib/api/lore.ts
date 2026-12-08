@@ -55,6 +55,12 @@ export const compareFileSchema = z.object({
   binary: z.boolean(),
   additions: z.number().int().nonnegative(),
   deletions: z.number().int().nonnegative(),
+  review_hunks: z.array(z.object({
+    base_start: z.number().int().nonnegative(),
+    head_start: z.number().int().nonnegative(),
+    base_count: z.number().int().nonnegative(),
+    head_count: z.number().int().nonnegative(),
+  })).optional(),
 });
 
 export const compareResponseSchema = z.object({
@@ -176,9 +182,11 @@ export const fetchCompare = async (
   repoId: string,
   base: string,
   head?: string,
+  reviewHunks = false,
 ): Promise<CompareResponse> => {
   const params = new URLSearchParams({ base });
   if (head) params.set('head', head);
+  if (reviewHunks) params.set('review_hunks', 'true');
   const payload = await requestJson(`/api/v1/repos/${repoId}/compare?${params.toString()}`);
   return compareResponseSchema.parse(payload);
 };

@@ -21,7 +21,9 @@ type pullRequestPerson struct {
 func (pullRequestPerson) TableName() string { return "pull_request_people" }
 
 // SchemaModels gives the application migration the pull request work tables.
-func SchemaModels() []any { return []any{&pullRequestPerson{}, &discussionEventModel{}} }
+func SchemaModels() []any {
+	return []any{&pullRequestPerson{}, &discussionEventModel{}, &reviewThreadModel{}, &reviewReplyModel{}}
+}
 
 type person struct {
 	ID       string `json:"id"`

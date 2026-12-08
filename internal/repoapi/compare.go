@@ -16,12 +16,13 @@ import (
 const maxCompareOutputBytes = 16 << 20
 
 type compareFileResponse struct {
-	Path      string `json:"path"`
-	Action    string `json:"action"`
-	Patch     string `json:"patch"`
-	Binary    bool   `json:"binary"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
+	Path        string           `json:"path"`
+	Action      string           `json:"action"`
+	Patch       string           `json:"patch"`
+	Binary      bool             `json:"binary"`
+	Additions   int              `json:"additions"`
+	Deletions   int              `json:"deletions"`
+	ReviewHunks []reviewHunkView `json:"review_hunks,omitempty"`
 }
 
 type compareResponse struct {
@@ -116,13 +117,18 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		additions, deletions := patchStats(diff.Patch)
+		var hunks []reviewHunkView
+		if r.URL.Query().Get("review_hunks") == "true" {
+			hunks = reviewHunkViews(diff.Patch)
+		}
 		files = append(files, compareFileResponse{
-			Path:      diff.Path,
-			Action:    diff.Action,
-			Patch:     diff.Patch,
-			Binary:    isBinaryPatch(diff.Patch),
-			Additions: additions,
-			Deletions: deletions,
+			Path:        diff.Path,
+			Action:      diff.Action,
+			Patch:       diff.Patch,
+			Binary:      isBinaryPatch(diff.Patch),
+			Additions:   additions,
+			Deletions:   deletions,
+			ReviewHunks: hunks,
 		})
 		totalAdditions += additions
 		totalDeletions += deletions
