@@ -4,6 +4,7 @@ import { onMount, type Snippet, tick } from 'svelte';
 import type { FileResponse, TreeEntry } from '$lib/api/lore';
 import { fetchLastChanges, type LastChange } from '$lib/api/last-changes';
 import { formatRelativeTime } from '$lib/dashboard/format';
+import GLBPreview from '$lib/components/GLBPreview.svelte';
 import MediaAssetPreview from '$lib/components/MediaAssetPreview.svelte';
 import { fetchFile, fetchTree, findRepositoryFiles, rawFileUrl } from '$lib/api/lore';
 import CodeLines from '$lib/components/CodeLines.svelte';
@@ -430,6 +431,10 @@ onMount(() => {
       {/if}
       {#if selectedFile.is_binary && imageMime}
         <div class="image-preview"><img src={rawFileUrl(repoId, selectedFile.path, selectedFile.revision)} alt={`Preview of ${fileName(selectedFile.path)}`} /></div>
+      {:else if selectedFile.is_binary && /\.glb$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+        {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
+          <GLBPreview {repoId} file={selectedFile} />
+        {/key}
       {:else if selectedFile.is_binary && /\.(wav|webm)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
           <MediaAssetPreview {repoId} file={selectedFile} />
