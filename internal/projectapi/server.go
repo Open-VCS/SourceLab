@@ -8,6 +8,8 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // Register mounts the organisation, membership, project, and user-project
@@ -51,6 +53,7 @@ func (s *server) register(mux *http.ServeMux) {
 // caller resolves the authenticated user. It writes a 401 when no valid session
 // is available.
 func (s *server) caller(w http.ResponseWriter, r *http.Request) (string, bool) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	userID, err := s.userID(r)
 	if err != nil || userID == "" {
 		writeError(w, errAuthenticationRequired())
@@ -111,7 +114,11 @@ func (s *server) createOrganisation(w http.ResponseWriter, r *http.Request) {
 	}
 	org := organisation{ID: newUUID(), Slug: body.Slug, Name: body.Name, CreatedAt: nowUTC()}
 	if err := s.store.CreateOrganisation(r.Context(), org, callerID); err != nil {
-		writeInternal(w, err)
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			writeError(w, errConflict("organisation slug is already in use"))
+		} else {
+			writeInternal(w, err)
+		}
 		return
 	}
 	writeJSON(w, http.StatusCreated, org.response())
