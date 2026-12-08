@@ -1,70 +1,16 @@
 package repoapi
 
-import "context"
+import (
+	"context"
 
-// permission names mirror sourcelab_organisations::Permission.
-const (
-	permViewRepository       = "view_repository"
-	permPushRepository       = "push_repository"
-	permAdministerRepository = "administer_repository"
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 )
 
-func membershipAllows(role, permission string) bool {
-	switch role {
-	case "guest":
-		return permission == permViewRepository
-	case "reporter":
-		return permission == permViewRepository ||
-			permission == "create_issue" ||
-			permission == "comment_on_issue"
-	case "developer":
-		return permission == permViewRepository ||
-			permission == "create_issue" ||
-			permission == "comment_on_issue" ||
-			permission == permPushRepository
-	case "maintainer":
-		return permission == permViewRepository ||
-			permission == "create_issue" ||
-			permission == "comment_on_issue" ||
-			permission == permPushRepository ||
-			permission == "manage_project" ||
-			permission == permAdministerRepository
-	case "owner":
-		return true
-	default:
-		return false
-	}
-}
-
-func collaboratorSatisfies(actual, required string) bool {
-	switch required {
-	case "read":
-		return actual == "read" || actual == "write" || actual == "admin"
-	case "write":
-		return actual == "write" || actual == "admin"
-	case "admin":
-		return actual == "admin"
-	default:
-		return false
-	}
-}
-
-func minimumCollaboratorRole(permission string) (string, bool) {
-	switch permission {
-	case permViewRepository:
-		return "read", true
-	case "create_issue", "comment_on_issue":
-		// Match internal/issueapi: collaborator write/admin roles may create
-		// issues and comment, while read-only collaborators may not.
-		return "write", true
-	case permPushRepository:
-		return "write", true
-	case permAdministerRepository:
-		return "admin", true
-	default:
-		return "", false
-	}
-}
+const (
+	permViewRepository       = repositoryacl.ViewRepository
+	permPushRepository       = repositoryacl.PushRepository
+	permAdministerRepository = repositoryacl.AdministerRepository
+)
 
 // hasRepositoryPermission applies the same precedence as the Rust service:
 // owner, then explicit collaborator, then organisation membership.
@@ -80,12 +26,14 @@ func (s *Server) hasRepositoryPermission(
 		return true, nil
 	}
 
-	if minimum, ok := minimumCollaboratorRole(permission); ok {
+	switch permission {
+	case repositoryacl.ViewRepository, repositoryacl.PushRepository, repositoryacl.AdministerRepository,
+		repositoryacl.CreateIssue, repositoryacl.CommentOnIssue:
 		role, found, err := s.collaboratorRole(ctx, repo.ID, userID)
 		if err != nil {
 			return false, err
 		}
-		if found && collaboratorSatisfies(role, minimum) {
+		if found && repositoryacl.DirectAllows(role, permission) {
 			return true, nil
 		}
 	}
@@ -98,7 +46,7 @@ func (s *Server) hasRepositoryPermission(
 	if err != nil {
 		return false, err
 	}
-	return found && membershipAllows(role, permission), nil
+	return found && repositoryacl.MembershipAllows(role, permission), nil
 }
 
 func (s *Server) canView(ctx context.Context, repo *repository, userID string) (bool, error) {

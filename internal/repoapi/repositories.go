@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/instance"
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/google/uuid"
 )
 
@@ -154,7 +155,7 @@ func (s *Server) listProjectRepositories(w http.ResponseWriter, r *http.Request)
 			fail(w, r, api.status, api.message)
 			return
 		}
-		showAll = found && membershipAllows(role, permViewRepository)
+		showAll = found && repositoryacl.MembershipAllows(role, permViewRepository)
 	}
 
 	responses := make([]repositoryResponse, 0, len(repos))
@@ -236,7 +237,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
-	if !found || !membershipAllows(role, "manage_project") {
+	if !found || !repositoryacl.MembershipAllows(role, repositoryacl.ManageProject) {
 		fail(w, r, http.StatusForbidden, "insufficient permissions to create repositories")
 		return
 	}
