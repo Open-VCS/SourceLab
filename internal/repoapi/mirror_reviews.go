@@ -1,0 +1,176 @@
+package repoapi
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+type localMirrorReviews struct{ localMirrorEndpoint }
+
+var _ mirrorjob.Reviews = localMirrorReviews{}
+
+func mirrorIdentity(kind, key string) uuid.UUID {
+	return uuid.NewSHA1(uuid.NameSpaceURL, []byte("sourcelab:mirror:"+kind+":"+key))
+}
+
+func (m localMirrorReviews) Find(ctx context.Context, key string) (mirrorjob.Review, error) {
+	if !fullMergeHash(key, 64) {
+		return mirrorjob.Review{}, errors.New("invalid mirror conflict identifier")
+	}
+	id := mirrorIdentity("review", key).String()
+	var rows []struct{ ID, PeerRevision string }
+	result := m.server.orm.WithContext(ctx).Raw(`SELECT r.pull_id AS id,r.peer_revision
+		FROM mirror_resolution_reviews r JOIN pull_requests p ON p.id=r.pull_id
+		WHERE r.pull_id=? AND p.repository_id=? AND p.target_branch_id=?`, id, m.repositoryID, m.branch).Scan(&rows)
+	if result.Error != nil {
+		return mirrorjob.Review{}, result.Error
+	}
+	if len(rows) != 1 {
+		return mirrorjob.Review{}, nil
+	}
+	return mirrorjob.Review{ID: rows[0].ID, PeerRevision: rows[0].PeerRevision}, nil
+}
+
+func (m localMirrorReviews) MergedRevision(ctx context.Context, id string) (string, error) {
+	var row struct{ Revision string }
+	r := m.server.orm.WithContext(ctx).Raw(`SELECT COALESCE(p.merged_revision,'') AS revision
+		FROM mirror_resolution_reviews r JOIN pull_requests p ON p.id=r.pull_id
+		WHERE r.pull_id=? AND p.repository_id=? AND p.target_branch_id=? AND p.state='merged'`, id, m.repositoryID, m.branch).Scan(&row)
+	if r.Error != nil {
+		return "", r.Error
+	}
+	if !fullMergeHash(row.Revision, 64) {
+		return "", nil
+	}
+	return row.Revision, nil
+}
+
+func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Conflict) (mirrorjob.Review, error) {
+	if existing, err := m.Find(ctx, conflict.Key); err != nil || existing.ID != "" {
+		return existing, err
+	}
+	repo, base, token, err := m.access(ctx, true)
+	if err != nil {
+		return mirrorjob.Review{}, err
+	}
+	if !repo.PullsEnabled {
+		return mirrorjob.Review{}, errors.New("pull requests are disabled")
+	}
+	tip, err := m.server.actualMergeBranch(ctx, base, token, m.branch)
+	if err != nil || tip != conflict.Local.Revision {
+		return mirrorjob.Review{}, errors.New("mirror resolution target moved")
+	}
+	id := mirrorIdentity("review", conflict.Key).String()
+	branchID := strings.ReplaceAll(mirrorIdentity("branch", conflict.Key).String(), "-", "")
+	name := "mirror-sync-" + conflict.Key[:12]
+	ancestor := conflict.CommonLocal
+	description := "Both mirror branches changed since their last matching snapshot. Review and resolve this pull request to resume synchronization."
+	if ancestor == "" {
+		ancestor = tip
+		description = "There is no verified common snapshot. This pull request shows the incoming mirror tree against the entire local tree. Review all changes, including deletions, before resolving."
+	}
+	// Existing branch means a prior run may have stopped between publishing
+	// it and inserting the PR. Reuse it only if its tree still matches.
+	rows, err := m.server.readWorkbenchBranches(ctx, base, m.actor)
+	if err != nil {
+		return mirrorjob.Review{}, errors.New("cannot enumerate mirror resolution branches")
+	}
+	targetInfo, err := m.server.mergeLore(ctx, base, token, false, "--remote", "branch", "info", m.branch)
+	target, ok := branchFromInfo(targetInfo, m.branch)
+	if err != nil || !ok || target.Revision != tip {
+		return mirrorjob.Review{}, errors.New("mirror resolution target moved")
+	}
+	targetLabel := (pullBranch{Name: target.Name, Category: target.Category}).label()
+	var candidate string
+	for _, row := range rows {
+		label := (pullBranch{Name: row.Name, Category: row.Category}).label()
+		if (row.ID == branchID) != (label == name) {
+			return mirrorjob.Review{}, errors.New("mirror resolution branch conflicts with an existing branch")
+		}
+	}
+	if sourceInfo, err := m.server.mergeLore(ctx, base, token, false, "--remote", "branch", "info", branchID); err == nil {
+		if row, ok := branchFromInfo(sourceInfo, branchID); ok {
+			if (pullBranch{Name: row.Name, Category: row.Category}).label() != name {
+				return mirrorjob.Review{}, errors.New("mirror resolution branch has unexpected name")
+			}
+			candidate = row.Revision
+		}
+	}
+	if candidate != "" {
+		dir, clean, err := m.pinnedClone(ctx, repo, token, branchID, candidate)
+		if err != nil {
+			return mirrorjob.Review{}, err
+		}
+		defer clean()
+		got, err := mirrorbridge.LoreSnapshot(ctx, m.binary, dir, candidate)
+		if err != nil {
+			return mirrorjob.Review{}, err
+		}
+		digest, err := got.Digest()
+		if err != nil || digest != conflict.Peer.Snapshot {
+			return mirrorjob.Review{}, errors.New("existing resolution branch has unexpected changes")
+		}
+	} else {
+		dir, clean, err := m.pinnedClone(ctx, repo, token, m.branch, ancestor)
+		if err != nil {
+			return mirrorjob.Review{}, err
+		}
+		defer clean()
+		if _, err := m.server.mergeLore(ctx, dir, "", true, "branch", "create", "--id", branchID, name); err != nil {
+			return mirrorjob.Review{}, errors.New("cannot create isolated mirror resolution branch")
+		}
+		events, err := m.server.mergeLore(ctx, dir, "", true, "branch", "list")
+		if err != nil || !hasMergeBranch(events, branchID, ancestor) {
+			return mirrorjob.Review{}, errors.New("mirror resolution branch was not based on the expected revision")
+		}
+		result, err := mirrorbridge.LoreCandidate(ctx, m.binary, dir, ancestor, conflict.Incoming)
+		if err != nil || result.Digest != conflict.Peer.Snapshot {
+			return mirrorjob.Review{}, errors.New("cannot prepare mirror resolution snapshot")
+		}
+		candidate = result.Revision
+		if _, err := m.server.mergeLore(ctx, dir, token, false, "push"); err != nil {
+			return mirrorjob.Review{}, errors.New("cannot publish mirror resolution branch")
+		}
+	}
+	published, err := m.server.actualMergeBranch(ctx, base, token, branchID)
+	if err != nil || published != candidate {
+		return mirrorjob.Review{}, errors.New("cannot verify mirror resolution branch")
+	}
+	latest, err := m.server.actualMergeBranch(ctx, base, token, m.branch)
+	if err != nil || latest != tip {
+		return mirrorjob.Review{}, errors.New("mirror resolution target moved")
+	}
+	now := nowTimestamp()
+	err = m.server.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		r := tx.Exec(`INSERT INTO pull_requests
+			(id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id)
+			SELECT ?,r.id,?,'Resolve mirror sync conflict',?,'open',?,?,?,?,?,?,?,? FROM repositories r
+			WHERE r.id=? AND r.archived=FALSE AND r.pulls_enabled=TRUE AND r.provisioning_state='active'
+			AND (r.owner_id=?
+			OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id=r.id AND c.user_id=? AND c.role IN ('write','admin'))
+			OR EXISTS (SELECT 1 FROM projects p JOIN memberships u ON u.organisation_id=p.organisation_id
+			           WHERE p.id=r.project_id AND u.user_id=? AND u.role IN ('developer','maintainer','owner')))`,
+			id, m.actor, description, name, targetLabel, now, now, tip, candidate, branchID, m.branch, repo.ID, m.actor, m.actor, m.actor)
+		if r.Error != nil {
+			return r.Error
+		}
+		if r.RowsAffected != 1 {
+			return errors.New("repository permissions or settings changed")
+		}
+		return tx.Create(&mirrorjob.ResolutionRecord{PullID: id, PeerRevision: conflict.Peer.Revision}).Error
+	})
+	if err != nil {
+		// In the unlikely event a concurrent retry won, reuse its committed PR.
+		if existing, findErr := m.Find(ctx, conflict.Key); findErr == nil && existing.ID != "" {
+			return existing, nil
+		}
+		return mirrorjob.Review{}, errors.New("cannot save mirror resolution PR")
+	}
+	return mirrorjob.Review{ID: id, PeerRevision: conflict.Peer.Revision}, nil
+}

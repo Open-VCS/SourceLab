@@ -1,0 +1,317 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+const (
+	mirrorOrgID     = "11111111-1111-4111-8111-111111111111"
+	mirrorProjectID = "22222222-2222-4222-8222-222222222222"
+)
+
+type mirrorInstance struct {
+	root, webURL, loreURL, ca, dbPath, workspaces string
+	owner                                         *sessionClient
+}
+
+type mirrorRepo struct {
+	ID     string `json:"id"`
+	Native string `json:"lore_remote_name"`
+}
+
+func startMirrorInstance(t *testing.T, binary, server string) mirrorInstance {
+	t.Helper()
+	root := t.TempDir()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = listener.Close()
+	port, health := freePort(t), freePort(t)
+	for health == port {
+		health = freePort(t)
+	}
+
+	d := mirrorInstance{root: root, webURL: fmt.Sprintf("http://localhost:%d", listener.Addr().(*net.TCPAddr).Port),
+		loreURL: fmt.Sprintf("lores://localhost:%d", port), dbPath: filepath.Join(root, "database.db"),
+		workspaces: filepath.Join(root, "workspaces"), ca: filepath.Join(root, "lore", "tls", "ca.crt")}
+	seedOrgProject(t, d.dbPath, mirrorOrgID, mirrorProjectID)
+	configPath := filepath.Join(root, "sourcelab.toml")
+	fixture := fmt.Sprintf(`[server]
+bind_address = %q
+public_url = %q
+[database]
+url = %q
+[repositories]
+root = %q
+[lore]
+cli_binary = %q
+server_binary = %q
+data_root = %q
+expected_version = "0.15.0"
+public_url = %q
+port = %d
+health_port = %d
+[security]
+signing_key_directory = %q
+[database_backups]
+enabled = false
+`, listener.Addr().String(), d.webURL, "sqlite://"+d.dbPath, d.workspaces,
+		binary, server, filepath.Join(root, "lore"), d.loreURL, port, health, root)
+	mirrorWrite(t, configPath, []byte(fixture))
+	output := &lockedBuffer{}
+	child := exec.Command(os.Args[0], "-test.run=^TestAuthenticatedMirrorServerHelper$")
+	child.Dir = root
+	child.Env = []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + filepath.Join(root, "home"),
+		"XDG_CONFIG_HOME=" + filepath.Join(root, "home", "config"), "XDG_DATA_HOME=" + filepath.Join(root, "home", "data"),
+		"SOURCELAB_CONFIG_FILE=" + configPath, "SOURCELAB_TEST_MIRROR_CHILD=1",
+		"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1",
+	}
+	child.Stdout, child.Stderr = output, output
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var stopped error
+	done := make(chan struct{})
+	go func() { stopped = child.Wait(); close(done) }()
+	t.Cleanup(func() {
+		_ = child.Process.Signal(os.Interrupt)
+		select {
+		case <-done:
+			if stopped != nil {
+				t.Errorf("disposable SourceLab shutdown: %v", stopped)
+			}
+		case <-time.After(60 * time.Second):
+			_ = child.Process.Kill()
+			<-done
+			t.Error("disposable SourceLab did not stop")
+		}
+	})
+	e2eWaitReady(t, d.webURL+"/ready", done, &stopped, output)
+	d.owner = newSessionClient(t, d.webURL)
+	id := d.owner.register(t, "mirrorowner", "mirrorowner@example.test", "disposable-strong-password")
+	insertMembership(t, d.dbPath, mirrorOrgID, id, "owner")
+	return d
+}
+
+func TestAuthenticatedMirrorServerHelper(t *testing.T) {
+	if os.Getenv("SOURCELAB_TEST_MIRROR_CHILD") != "1" {
+		t.Skip("disposable subprocess entry")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, []string{"serve"}, io.Discard, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mirrorLogin(t *testing.T, binary, dir, home, ca, auth, remote, token string) {
+	t.Helper()
+	cmd := e2eLoreCommand(binary, dir, home, ca, "auth", "login", remote, "--token-type", "lore", "--auth-url", auth, "--no-browser", "--non-interactive")
+	cmd.Env = append(cmd.Env, "LORE_TOKEN="+token)
+	if raw, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("disposable native login failed: %v (%s)", err, strings.ReplaceAll(string(raw), token, "[redacted]"))
+	}
+}
+
+func mirrorWrite(t *testing.T, path string, data []byte) {
+	t.Helper()
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (d mirrorInstance) create(t *testing.T, slug string) mirrorRepo {
+	t.Helper()
+	code, body := d.owner.request(t, http.MethodPost, "/api/v1/projects/"+mirrorProjectID+"/repos", map[string]string{"slug": slug, "visibility": "private"})
+	var repo mirrorRepo
+	if code != http.StatusCreated || json.Unmarshal(body, &repo) != nil || repo.ID == "" || repo.Native == "" {
+		t.Fatalf("create disposable repository %s: HTTP %d (%s)", slug, code, body)
+	}
+	return repo
+}
+
+func (d mirrorInstance) seed(t *testing.T, repo mirrorRepo, filename string, data []byte) string {
+	t.Helper()
+	work := workspaceFor(t, d.dbPath, d.workspaces, repo.ID)
+	mirrorWrite(t, filepath.Join(work, filename), data)
+	code, body := d.owner.request(t, http.MethodPost, "/api/v1/repos/"+repo.ID+"/commit", map[string]any{"message": "Seed mirror fixture", "files": []string{filename}})
+	var result struct{ Revision string }
+	if code != http.StatusOK || json.Unmarshal(body, &result) != nil || len(result.Revision) != 64 {
+		t.Fatalf("seed fixture: HTTP %d (%s)", code, body)
+	}
+	return result.Revision
+}
+
+func (d mirrorInstance) scoped(t *testing.T, repo mirrorRepo, requestedScope string) string {
+	t.Helper()
+	body := map[string]any{"name": "disposable-mirror", "expires_in_days": 1}
+	if requestedScope != "" {
+		body["scopes"] = requestedScope
+	}
+	code, raw := d.owner.request(t, http.MethodPost, "/api/v1/repos/"+repo.ID+"/access-tokens", body)
+	if requestedScope != "" && (code == http.StatusBadRequest || code == http.StatusUnprocessableEntity) {
+		return ""
+	}
+	var result struct{ Token string }
+	if code != http.StatusCreated || json.Unmarshal(raw, &result) != nil || result.Token == "" {
+		t.Fatalf("cannot issue disposable token: HTTP %d (redacted)", code)
+	}
+	return result.Token
+}
+
+func mirrorCLI(t *testing.T, binary, dir, home, ca string, args ...string) string {
+	t.Helper()
+	cmd := e2eLoreCommand(binary, dir, home, ca, append([]string{"--json", "--non-interactive"}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("native %s failed: %v\n%s", args[0], err, out)
+	}
+	return string(out)
+}
+
+func mirrorField(t *testing.T, out, tag, field string) string {
+	t.Helper()
+	for _, line := range strings.Split(out, "\n") {
+		var row struct {
+			Tag  string `json:"tagName"`
+			Data map[string]json.RawMessage
+		}
+		var value string
+		if json.Unmarshal([]byte(line), &row) == nil && row.Tag == tag && json.Unmarshal(row.Data[field], &value) == nil && value != "" {
+			return value
+		}
+	}
+	t.Fatalf("native output did not contain %s/%s", tag, field)
+	return ""
+}
+
+func TestAuthenticatedLoreSnapshotMirrorBoundary(t *testing.T) {
+	binary, server := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
+	if binary == "" || server == "" {
+		t.Skip("official stock 0.15.0 binaries not supplied")
+	}
+	for _, bin := range []string{binary, server} {
+		out, err := exec.Command(bin, "--version").CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "0.15.0") {
+			t.Fatal("test requires official 0.15.0 binaries")
+		}
+	}
+	for _, variable := range []string{"LORE_TOKEN", "LORE_ACCESS_TOKEN", "LORE_IDENTITY_TOKEN", "LORE_TLS_INSECURE", "LORE_INSECURE", "SOURCELAB_LORE_TLS_INSECURE"} {
+		t.Setenv(variable, "")
+	}
+	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
+	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")
+	src, dst := startMirrorInstance(t, binary, server), startMirrorInstance(t, binary, server)
+	from, to, other := src.create(t, "mirror-source"), dst.create(t, "mirror-target"), dst.create(t, "other-private")
+	seedData := []byte("native\x00binary snapshot\xff")
+	pin := src.seed(t, from, "payload.dat", seedData)
+	expected := dst.seed(t, to, "baseline.txt", []byte("target baseline"))
+	dst.seed(t, other, "private.txt", []byte("must not cross repo"))
+	fromURL, toURL, otherURL := src.loreURL+"/"+from.Native, dst.loreURL+"/"+to.Native, dst.loreURL+"/"+other.Native
+	local := t.TempDir()
+	readHome, targetReadHome, writerHome, ownerHome := filepath.Join(local, "reader"), filepath.Join(local, "target-reader"), filepath.Join(local, "target-writer"), filepath.Join(local, "other-writer")
+	mirrorLogin(t, binary, local, readHome, src.ca, src.webURL, fromURL, src.scoped(t, from, ""))
+	pinned := filepath.Join(local, "pinned")
+	mirrorCLI(t, binary, local, readHome, src.ca, "clone", fromURL, pinned, "--revision", pin)
+	if actual := mirrorField(t, mirrorCLI(t, binary, pinned, readHome, src.ca, "--offline", "history", "--oneline", "1"), "revisionHistoryEntry", "revision"); actual != pin {
+		t.Fatal("source authenticated clone did not pin exact revision")
+	}
+	data, err := os.ReadFile(filepath.Join(pinned, "payload.dat"))
+	if err != nil || !bytes.Equal(data, seedData) {
+		t.Fatal("wrong source bytes")
+	}
+
+	readToken := dst.scoped(t, to, "lore:read lore:write")
+	if readToken == "" {
+		readToken = dst.scoped(t, to, "")
+	}
+	mirrorLogin(t, binary, local, targetReadHome, dst.ca, dst.webURL, toURL, readToken)
+	readClone := filepath.Join(local, "target-reader-clone")
+	mirrorCLI(t, binary, local, targetReadHome, dst.ca, "clone", toURL, readClone)
+	mirrorWrite(t, filepath.Join(readClone, "payload.dat"), data)
+	mirrorCLI(t, binary, readClone, targetReadHome, dst.ca, "stage", "payload.dat")
+	mirrorCLI(t, binary, readClone, targetReadHome, dst.ca, "commit", "Scoped token must not publish")
+	if out, err := e2eLoreRunErr(binary, readClone, targetReadHome, dst.ca, "push"); err == nil || !loreAuthorizationDenied(out) {
+		t.Fatalf("expected authorization denial from destination repository token, got: %v\n%s", err, out)
+	}
+	t.Log("confirmed stock repository token reads but cannot write, even when write scope was supplied at creation")
+
+	// The positive proof uses an ordinary personal key restricted by an actual
+	// write collaborator ACL. This is not a repository-scoped write token.
+	writer := newSessionClient(t, dst.webURL)
+	writerID := writer.register(t, "mirrorwriter", "mirrorwriter@example.test", "disposable-collaborator-password")
+	if code, _ := dst.owner.request(t, http.MethodPost, "/api/v1/repos/"+to.ID+"/collaborators", map[string]string{"user_id": writerID, "role": "write"}); code != http.StatusCreated {
+		t.Fatalf("grant narrow collaborator role: HTTP %d", code)
+	}
+	mirrorLogin(t, binary, local, writerHome, dst.ca, dst.webURL, toURL, writer.createManagedToken(t, "mirror-fixture-writer"))
+	if out, err := e2eLoreRunErr(binary, local, writerHome, dst.ca, "clone", otherURL, filepath.Join(local, "outside-scope")); err == nil || (!loreAuthorizationDenied(out) && !strings.Contains(out, "[Error] Not found")) {
+		t.Fatalf("ordinary writer unexpectedly acquired an unrelated repo grant: %v\n%s", err, out)
+	}
+	target := filepath.Join(local, "target")
+	mirrorCLI(t, binary, local, writerHome, dst.ca, "clone", toURL, target)
+	head := func(dir, home string) string {
+		return mirrorField(t, mirrorCLI(t, binary, dir, home, dst.ca, "--remote", "branch", "info", "main"), "branchInfo", "latestRemote")
+	}
+	if old := head(target, writerHome); old != expected {
+		t.Fatal("destination precondition changed before first import")
+	}
+	mirrorWrite(t, filepath.Join(target, "payload.dat"), data)
+	mirrorCLI(t, binary, target, writerHome, dst.ca, "stage", "payload.dat")
+	mirrorCLI(t, binary, target, writerHome, dst.ca, "commit", "Snapshot of "+pin)
+	mirrorCLI(t, binary, target, writerHome, dst.ca, "push")
+	imported := head(target, writerHome)
+	if imported == expected || imported == pin {
+		t.Fatal("destination did not commit an independent import")
+	}
+	check := filepath.Join(local, "recheck")
+	mirrorCLI(t, binary, local, writerHome, dst.ca, "clone", toURL, check)
+	if got, err := os.ReadFile(filepath.Join(check, "payload.dat")); err != nil || !bytes.Equal(got, seedData) {
+		t.Fatal("authenticated import bytes differed")
+	}
+
+	mirrorLogin(t, binary, local, ownerHome, dst.ca, dst.webURL, toURL, dst.owner.createManagedToken(t, "independent-writer"))
+	competing := filepath.Join(local, "competing")
+	mirrorCLI(t, binary, local, ownerHome, dst.ca, "clone", toURL, competing)
+	mirrorWrite(t, filepath.Join(target, "stale.dat"), []byte("stale"))
+	mirrorCLI(t, binary, target, writerHome, dst.ca, "stage", "stale.dat")
+	mirrorCLI(t, binary, target, writerHome, dst.ca, "commit", "Stale mirror attempt")
+	mirrorWrite(t, filepath.Join(competing, "external.dat"), []byte("external writer wins"))
+	mirrorCLI(t, binary, competing, ownerHome, dst.ca, "stage", "external.dat")
+	mirrorCLI(t, binary, competing, ownerHome, dst.ca, "commit", "Concurrent independent edit")
+	mirrorCLI(t, binary, competing, ownerHome, dst.ca, "push")
+	moved := head(competing, ownerHome)
+	if moved == imported || head(target, writerHome) != moved {
+		t.Fatal("stock remote expected-head check did not reveal divergence")
+	}
+	if out, err := e2eLoreRunErr(binary, target, writerHome, dst.ca, "push"); err == nil {
+		t.Fatalf("stale unforced push accepted:\n%s", out)
+	}
+	if head(competing, ownerHome) != moved {
+		t.Fatal("stale push changed independent target")
+	}
+	final := filepath.Join(local, "final")
+	mirrorCLI(t, binary, local, ownerHome, dst.ca, "clone", toURL, final)
+	if got, err := os.ReadFile(filepath.Join(final, "external.dat")); err != nil || string(got) != "external writer wins" {
+		t.Fatal("independent write was lost")
+	}
+	if _, err := os.Lstat(filepath.Join(final, "stale.dat")); !os.IsNotExist(err) {
+		t.Fatal("stale candidate leaked to destination")
+	}
+	t.Log("confirmed separate authenticated endpoints, narrow writer ACL, binary parity and no divergent-head overwrite")
+}
