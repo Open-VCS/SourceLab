@@ -12,6 +12,7 @@
     target_revision: 'Target revision',
     approvals: 'Independent approvals',
     change_requests: 'Requests for changes',
+    required_revision_checks: 'Required external checks',
     previous_attempt: 'Previous merge attempt',
     native_conflicts: 'File conflicts',
   };

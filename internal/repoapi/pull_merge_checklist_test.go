@@ -33,7 +33,7 @@ func readChecklist(t *testing.T, mux *http.ServeMux, actor, path string, expecte
 func checklistStatus(t *testing.T, response *httptest.ResponseRecorder, want map[string]string) pullMergeResponse {
 	t.Helper()
 	got := decode[pullMergeResponse](t, response)
-	if len(got.Checks) != 7 {
+	if len(got.Checks) != 8 {
 		t.Fatalf("incomplete checklist: %+v", got)
 	}
 	for key, itemStatus := range want {
@@ -90,7 +90,7 @@ func TestMergeChecklistKeepsLocalFactsWhenNativeServiceUnavailable(t *testing.T)
 	rec := readChecklist(t, mux, seed.OwnerID, path, 200)
 	got := checklistStatus(t, rec, map[string]string{"pull_state": checkPassed, "source_revision": checkUnavailable,
 		"target_revision": checkUnavailable, "approvals": checkPassed, "change_requests": checkPassed,
-		"previous_attempt": checkPassed, "native_conflicts": checkNotChecked})
+		"required_revision_checks": checkPassed, "previous_attempt": checkPassed, "native_conflicts": checkNotChecked})
 	if got.State != "blocked" || strings.Contains(rec.Body.String(), "private fixture") {
 		t.Fatalf("unsafe unavailable response: %s", rec.Body)
 	}
@@ -172,7 +172,7 @@ func TestOfficialLoreMergeChecklistShowsIndependentPinAndReviewFailures(t *testi
 	}
 	got := checklistStatus(t, readChecklist(t, mux, seed.OwnerID, path, 200), map[string]string{
 		"target_revision": checkPassed, "source_revision": checkPassed, "approvals": checkPassed,
-		"change_requests": checkPassed, "previous_attempt": checkPassed, "native_conflicts": checkNotChecked})
+		"change_requests": checkPassed, "required_revision_checks": checkPassed, "previous_attempt": checkPassed, "native_conflicts": checkNotChecked})
 	if got.State != "ready" {
 		t.Fatalf("independent approval did not clear readiness: %+v", got)
 	}

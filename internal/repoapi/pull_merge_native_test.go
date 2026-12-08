@@ -19,6 +19,20 @@ import (
 	"github.com/google/uuid"
 )
 
+type requiredCheckPublishProbe struct {
+	lore.CLI
+	beforePushAuthorization func()
+}
+
+func (probe *requiredCheckPublishProbe) Run(ctx context.Context, dir string, offline bool, args ...string) (string, error) {
+	result, err := probe.CLI.Run(ctx, dir, offline, args...)
+	if err == nil && probe.beforePushAuthorization != nil && !offline && len(args) >= 4 &&
+		strings.Join(args[len(args)-4:len(args)-1], " ") == "--remote branch info" {
+		probe.beforePushAuthorization()
+	}
+	return result, err
+}
+
 type nativeMergeTrial struct {
 	t                          *testing.T
 	bin, home, root, remoteURL string
@@ -151,7 +165,8 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	}
 	seed := seedBase(t, db)
 	mux := http.NewServeMux()
-	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	probe := &requiredCheckPublishProbe{CLI: cli}
+	RegisterWithOptions(mux, db, testUserID, probe, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
 	workqueue.RegisterManaged(mux, db, testUserID, true)
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
@@ -296,6 +311,75 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	checks := map[string]any{"required_check_contexts": []string{"ci/build"}}
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OutsiderID, checks); rec.Code != http.StatusForbidden {
+		t.Fatalf("read participant changed status requirements: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, checks); rec.Code != http.StatusOK {
+		t.Fatalf("configure status requirements: %d %s", rec.Code, rec.Body)
+	}
+	report := func(revision, state string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO revision_status_reports
+		 (repository_id,revision,status_context,state,description,target_url,credential_id,updated_at)
+		 VALUES (?,?,'ci/build',?,'','',?,1)
+		 ON CONFLICT (repository_id,revision,status_context) DO UPDATE SET state=excluded.state`,
+			repoID, revision, state, uuid.NewString()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertBlocked := func(reason string) {
+		t.Helper()
+		if rec := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, nil); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), reason) {
+			t.Fatalf("expected web merge blocked for %s: %d %s", reason, rec.Code, rec.Body)
+		}
+		if got := f.get(workspace, "main", true).Latest; got != target.Latest {
+			t.Fatal("blocked web merge changed native target")
+		}
+	}
+	report(prior, "success")
+	assertBlocked("not reported")
+	for state, reason := range map[string]string{"pending": "pending", "running": "running", "failure": "failed", "cancelled": "cancelled"} {
+		report(source.Latest, state)
+		assertBlocked(reason)
+	}
+	report(source.Latest, "success")
+	probe.beforePushAuthorization = func() {
+		var prepared string
+		if err := db.QueryRow("SELECT COALESCE(merge_revision,'') FROM pull_requests WHERE id=?", id).Scan(&prepared); err != nil {
+			t.Fatal(err)
+		}
+		if prepared != "" {
+			probe.beforePushAuthorization = nil
+			report(source.Latest, "failure")
+		}
+	}
+	assertBlocked("No push was attempted")
+	if probe.beforePushAuthorization != nil {
+		t.Fatal("did not simulate late status update after candidate claim")
+	}
+	report(source.Latest, "success")
+
+	// Start with a prepared candidate. Let both branch reads in inspection
+	// finish; then add an unreported requirement during final revalidation.
+	remainingBranchReads := 3
+	probe.beforePushAuthorization = func() {
+		remainingBranchReads--
+		if remainingBranchReads == 0 {
+			probe.beforePushAuthorization = nil
+			if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]any{"required_check_contexts": []string{"ci/build", "ci/new-policy"}}); rec.Code != http.StatusOK {
+				t.Fatalf("change policy before final authorization: %d %s", rec.Code, rec.Body)
+			}
+		}
+	}
+	assertBlocked("No push was attempted")
+	if remainingBranchReads != 0 {
+		t.Fatal("did not simulate concurrent policy change before final authorization")
+	}
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, checks); rec.Code != http.StatusOK {
+		t.Fatalf("restore policy: %d %s", rec.Code, rec.Body)
+	}
+
 	for _, test := range []struct {
 		method, user string
 		code         int
@@ -341,7 +425,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	if _, err := db.Exec("UPDATE pull_requests SET state = 'open', merge_revision = merged_revision, merged_revision = NULL WHERE id = ?", id); err != nil {
 		t.Fatal(err)
 	}
-	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]int{"minimum_approvals": 2}); rec.Code != http.StatusOK {
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]any{"minimum_approvals": 2, "required_check_contexts": []string{"ci/recovery-not-reported"}}); rec.Code != http.StatusOK {
 		t.Fatalf("update merge policy after native acceptance: %d %s", rec.Code, rec.Body)
 	}
 	f.commit(clone, "later.txt", "native work after merge")
@@ -355,7 +439,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	}
 
 	f.run(workspace, "branch", "switch", target.Name)
-	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}); rec.Code != http.StatusOK {
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true, RequiredCheckContexts: []string{}}); rec.Code != http.StatusOK {
 		t.Fatalf("reset merge policy: %d %s", rec.Code, rec.Body)
 	}
 

@@ -18,17 +18,26 @@ const (
 )
 
 type pullSettings struct {
-	PullsEnabled                       bool   `json:"pulls_enabled"`
-	InvalidateApprovalsOnSourceRefresh bool   `json:"invalidate_approvals_on_source_refresh"`
-	MinimumApprovals                   int    `json:"minimum_approvals" gorm:"column:minimum_pull_approvals"`
-	MergeMessageTemplate               string `json:"merge_message_template" gorm:"column:merge_message_template"`
+	RequiredCheckContexts              []string `json:"required_check_contexts" gorm:"-"`
+	PullsEnabled                       bool     `json:"pulls_enabled"`
+	InvalidateApprovalsOnSourceRefresh bool     `json:"invalidate_approvals_on_source_refresh"`
+	MinimumApprovals                   int      `json:"minimum_approvals" gorm:"column:minimum_pull_approvals"`
+	MergeMessageTemplate               string   `json:"merge_message_template" gorm:"column:merge_message_template"`
 }
 
 func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSettings, error) {
 	var settings pullSettings
 	res := s.orm.WithContext(ctx).Raw(`SELECT pulls_enabled, invalidate_approvals_on_source_refresh, minimum_pull_approvals, COALESCE(merge_message_template, '') AS merge_message_template
 		FROM repositories WHERE id = ?`, repoID).Scan(&settings)
-	return settings, res.Error
+	if res.Error != nil {
+		return settings, res.Error
+	}
+	checks, err := s.requiredRevisionChecks(ctx, repoID, "")
+	settings.RequiredCheckContexts = make([]string, 0, len(checks))
+	for _, check := range checks {
+		settings.RequiredCheckContexts = append(settings.RequiredCheckContexts, check.Context)
+	}
+	return settings, err
 }
 
 func (s *Server) getPullSettings(w http.ResponseWriter, r *http.Request) {
@@ -52,10 +61,11 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		PullsEnabled                       *bool   `json:"pulls_enabled"`
-		InvalidateApprovalsOnSourceRefresh *bool   `json:"invalidate_approvals_on_source_refresh"`
-		MinimumApprovals                   *int    `json:"minimum_approvals"`
-		MergeMessageTemplate               *string `json:"merge_message_template"`
+		RequiredCheckContexts              *[]string `json:"required_check_contexts"`
+		PullsEnabled                       *bool     `json:"pulls_enabled"`
+		InvalidateApprovalsOnSourceRefresh *bool     `json:"invalidate_approvals_on_source_refresh"`
+		MinimumApprovals                   *int      `json:"minimum_approvals"`
+		MergeMessageTemplate               *string   `json:"merge_message_template"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	decoder.DisallowUnknownFields()
@@ -85,12 +95,26 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		updates["merge_message_template"] = template
 	}
-	if len(updates) == 0 {
+	if body.RequiredCheckContexts != nil {
+		if err := validateRequiredRevisionChecks(*body.RequiredCheckContexts); err != nil {
+			fail(w, r, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+	}
+	if len(updates) == 0 && body.RequiredCheckContexts == nil {
 		fail(w, r, http.StatusUnprocessableEntity, "no pull request settings supplied")
 		return
 	}
 	if err := s.auditMutation(r.Context(), caller, repo.ID, "update_pull_settings", func(tx *Server) error {
-		return tx.updateRepositorySettings(r.Context(), repo.ID, updates)
+		if len(updates) != 0 {
+			if err := tx.updateRepositorySettings(r.Context(), repo.ID, updates); err != nil {
+				return err
+			}
+		}
+		if body.RequiredCheckContexts != nil {
+			return tx.replaceRequiredRevisionChecks(r.Context(), repo.ID, *body.RequiredCheckContexts)
+		}
+		return nil
 	}); err != nil {
 		fail(w, r, http.StatusInternalServerError, "unable to save pull request settings")
 		return

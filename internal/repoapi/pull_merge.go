@@ -226,6 +226,11 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 		check.status = blockedMerge(fmt.Sprintf("Independent approvals required: %d of %d received.", approved, required))
 		return check, nil
 	}
+	external := s.revisionChecklistItem(ctx, repo.ID, pull.HeadRevision)
+	if external.Status != checkPassed {
+		check.status = blockedMerge(external.Detail)
+		return check, nil
+	}
 	if pull.MergeRevision != "" {
 		check.status = pendingMerge("A merge is prepared but not yet confirmed. Retry the same merge.", pull.MergeRevision)
 	} else {
@@ -342,7 +347,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		claim := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET merge_revision = ?
 			WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND COALESCE(merge_revision,'') = ''
 			AND base_revision = ? AND head_revision = ? AND source_branch_id = ? AND target_branch_id = ?
-			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy,
+			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy+" AND "+mergeRevisionPolicy,
 			revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user)
 		if claim.Error != nil {
 			fail(w, r, 500, "unable to reserve the verified merge revision")
@@ -350,7 +355,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		}
 		if claim.RowsAffected != 1 {
 			_ = os.RemoveAll(dir)
-			writeJSON(w, 409, blockedMerge("Pull request permissions, readiness, or reviews changed. Check again before merging."))
+			writeJSON(w, 409, blockedMerge("Pull request permissions, readiness, reviews, or required checks changed. Check again before merging."))
 			return
 		}
 		pull.MergeRevision = revision
@@ -372,12 +377,20 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 503, pendingMerge("Native Lore credential unavailable. No push was attempted.", pull.MergeRevision))
 		return
 	}
-	var allowed bool
-	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+
-		" FROM pull_requests WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND merge_revision = ?",
-		user, pull.ID, repo.ID, pull.MergeRevision).Row().Scan(&allowed)
+	var allowed, revisionChecksPassed bool
+	// This statement is the final publication authorization. All policies,
+	// including exact-pin checks, are evaluated in one DB snapshot. Nothing
+	// mutable is read before initiating the push after authorization.
+	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+", "+mergeRevisionPolicy+
+		" FROM pull_requests WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND merge_revision = ? AND head_revision = ? AND base_revision = ? AND source_branch_id = ? AND target_branch_id = ?",
+		user, pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID).Row().Scan(&allowed, &revisionChecksPassed)
 	if err != nil || !allowed {
 		fail(w, r, 403, "repository access or reviews changed before the push")
+		return
+	}
+
+	if !revisionChecksPassed {
+		writeJSON(w, http.StatusConflict, blockedMerge("Required external checks no longer pass for this source revision. No push was attempted."))
 		return
 	}
 

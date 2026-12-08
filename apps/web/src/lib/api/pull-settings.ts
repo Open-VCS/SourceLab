@@ -7,6 +7,7 @@ const pullSettingsSchema = z.object({
   pulls_enabled: z.boolean(),
   invalidate_approvals_on_source_refresh: z.boolean().default(true),
   minimum_approvals: z.number().int().min(0).max(20),
+  required_check_contexts: z.array(z.string()).max(20).default([]),
   merge_message_template: z.string(),
 });
 
