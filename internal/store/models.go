@@ -390,6 +390,7 @@ func schemaModels() []any {
 		&issueMilestoneModel{},
 		&issueAssigneeModel{},
 		&pullRequestModel{},
+		&reviewSuggestionModel{},
 		&repositoryCollaboratorModel{},
 		&repositoryReleaseModel{},
 		&repositoryPackageModel{},
