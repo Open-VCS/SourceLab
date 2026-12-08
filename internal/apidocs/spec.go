@@ -3677,6 +3677,20 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/backups/database": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Read automatic database backup status",
+        "operationId": "getAdminDatabaseBackupStatus",
+        "description": "Read the independent online database backup policy status and last verified database recovery point without revealing credentials or absolute paths.",
+        "responses": {
+          "200": { "description": "Backup status.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminBackupStatus" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Backup status unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/api/v1/admin/settings": {
       "get": {
         "tags": ["admin"],

@@ -21,18 +21,24 @@ func scheduledBackup(cfg config) backup.Schedule {
 		Policy: backup.Policy{
 			Enabled:            values["backups.enabled"].(bool),
 			Mode:               backup.Mode(values["backups.mode"].(string)),
+			FullKeep:           int(values["backups.full_keep"].(int64)),
 			ResticPasswordFile: values["backups.restic_password_file"].(string),
 			Scope:              backup.Scope(values["backups.scope"].(string)),
+			Frequency:          values["backups.frequency"].(string),
+			Weekday:            values["backups.weekday"].(string),
+			MonthDay:           int(values["backups.month_day"].(int64)),
 			DailyUTC:           values["backups.daily_utc"].(string),
 			StorageRoot:        values["backups.storage_root"].(string),
 			Destination:        values["backups.destination"].(string),
 		},
 		StateFile: cfg.configurationPath + ".backup-status.json",
 		CreateOptions: backup.CreateOptions{
-			Roots:            backupRoots(cfg),
-			DatabaseURL:      cfg.databaseURL,
-			SourceLabVersion: version,
-			LoreVersion:      appconfig.LoreVersion(),
+			CompressionFormat: backup.CompressionFormat(values["backups.full_compression"].(string)),
+			CompressionLevel:  backup.CompressionLevel(values["backups.full_compression_level"].(string)),
+			Roots:             backupRoots(cfg),
+			DatabaseURL:       cfg.databaseURL,
+			SourceLabVersion:  version,
+			LoreVersion:       appconfig.LoreVersion(),
 		},
 	}
 }

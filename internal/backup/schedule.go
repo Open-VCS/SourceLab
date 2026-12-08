@@ -15,7 +15,11 @@ type Policy struct {
 	Enabled            bool
 	Scope              Scope
 	Mode               Mode
+	FullKeep           int
 	ResticPasswordFile string
+	Frequency          string
+	Weekday            string
+	MonthDay           int
 	DailyUTC           string
 	StorageRoot        string
 	Destination        string
@@ -38,17 +42,23 @@ type ScheduleStatus struct {
 // the configuration lets the serving and stopped-container runner agree on
 // which slot was attempted, including after restarts.
 type scheduleJournal struct {
-	LastAttemptAt *time.Time
-	LastSuccessAt *time.Time
-	Archive       string
-	Result        string
-	Slot          string
+	LastAttemptAt    *time.Time
+	LastSuccessAt    *time.Time
+	Archive          string
+	Result           string
+	Slot             string
+	FullArchives     []scheduledFullArchive `json:",omitempty"`
+	RetentionWarning bool                   `json:",omitempty"`
 }
 
 type Schedule struct {
-	Policy        Policy
-	StateFile     string
-	CreateOptions CreateOptions
+	Policy    Policy
+	StateFile string
+	// ArchivePrefix separates cooperating schedules sharing a mount. Blank retains the legacy name.
+	ArchivePrefix string
+	// PrepareDestination lets the built-in database schedule create its private default directory.
+	PrepareDestination func() error
+	CreateOptions      CreateOptions
 }
 
 func (s Schedule) journal() (scheduleJournal, error) {
@@ -86,13 +96,41 @@ func (s Schedule) save(j scheduleJournal) error {
 	return os.Rename(f.Name(), s.StateFile)
 }
 
+// slot returns the first scheduled time on or after the given UTC calendar
+// date. Calling after today's time permits a same-day catch-up, not replay.
 func (s Schedule) slot(now time.Time) (time.Time, error) {
 	at, err := time.Parse("15:04", s.Policy.DailyUTC)
 	if err != nil || at.Format("15:04") != s.Policy.DailyUTC {
 		return time.Time{}, errors.New("invalid scheduled backup time")
 	}
 	now = now.UTC()
-	return time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, time.UTC), nil
+	today := time.Date(now.Year(), now.Month(), now.Day(), at.Hour(), at.Minute(), 0, 0, time.UTC)
+	switch s.Policy.Frequency {
+	case "", "daily":
+		return today, nil
+	case "weekly":
+		for day := time.Sunday; day <= time.Saturday; day++ {
+			if strings.EqualFold(day.String(), s.Policy.Weekday) {
+				return today.AddDate(0, 0, (int(day)-int(today.Weekday())+7)%7), nil
+			}
+		}
+		return time.Time{}, errors.New("invalid weekly backup day")
+	case "monthly":
+		if s.Policy.MonthDay < 1 || s.Policy.MonthDay > 31 {
+			return time.Time{}, errors.New("invalid monthly backup day")
+		}
+		inMonth := func(year int, month time.Month) time.Time {
+			last := time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
+			return time.Date(year, month, min(last, s.Policy.MonthDay), at.Hour(), at.Minute(), 0, 0, time.UTC)
+		}
+		date := inMonth(today.Year(), today.Month())
+		if date.Day() < today.Day() {
+			date = inMonth(today.Year(), today.Month()+1)
+		}
+		return date, nil
+	default:
+		return time.Time{}, errors.New("invalid scheduled backup frequency")
+	}
 }
 
 func (s Schedule) Status(now time.Time) (ScheduleStatus, error) {
@@ -115,6 +153,9 @@ func (s Schedule) Status(now time.Time) (ScheduleStatus, error) {
 		result.Message = "Backup did not finish and verify. Check the server or host runner logs."
 	case "verified":
 		result.Message = "The latest scheduled backup passed verification."
+		if j.RetentionWarning {
+			result.Message += " Older archives could not all be removed; check the backup runner logs."
+		}
 	}
 	if s.Policy.Enabled {
 		due, err := s.slot(now)
@@ -122,7 +163,10 @@ func (s Schedule) Status(now time.Time) (ScheduleStatus, error) {
 			return result, err
 		}
 		if j.Slot == due.Format(time.DateOnly) {
-			due = due.AddDate(0, 0, 1)
+			due, err = s.slot(due.AddDate(0, 0, 1))
+			if err != nil {
+				return result, err
+			}
 		}
 		result.NextRunAt = &due
 	}
@@ -193,14 +237,14 @@ func (s Schedule) destination() (string, error) {
 }
 
 // Preflight checks paths and native dump tools before a host runner stops the
-// service. It does not write an archive or reserve the daily slot.
+// service. It does not write an archive or reserve the scheduled slot.
 func (s Schedule) Preflight(ctx context.Context, runner Scope) error {
 	dest, err := s.destination()
 	if err != nil {
 		return err
 	}
 	opts := s.CreateOptions
-	opts.Scope, opts.OutputPath, opts.DryRun = runner, filepath.Join(dest, ".sourcelab-backup-preflight.tar.gz"), true
+	opts.Scope, opts.OutputPath, opts.DryRun = runner, filepath.Join(dest, ".sourcelab-backup-preflight"+opts.CompressionFormat.Extension()), true
 	if runner == ScopeDatabase {
 		opts.Roots = nil
 	}
@@ -213,9 +257,10 @@ func (s Schedule) Preflight(ctx context.Context, runner Scope) error {
 	return nil
 }
 
-// Try claims at most one attempt per UTC day across restarts and cooperating
+// Try claims at most one attempt per scheduled UTC date across restarts and cooperating
 // processes. It succeeds only after re-reading and verifying the published
-// archive. It never overwrites or rotates archives.
+// archive. Configured full archive retention runs only after verified success
+// has been persisted, and never applies to incremental or unmanaged archives.
 func (s Schedule) Try(ctx context.Context, now time.Time, runner Scope) (bool, error) {
 	if due, err := s.Due(now, runner); !due || err != nil {
 		return false, err
@@ -237,6 +282,7 @@ func (s Schedule) Try(ctx context.Context, now time.Time, runner Scope) (bool, e
 		return false, err
 	}
 	j.Slot, j.LastAttemptAt, j.Result = now.Format(time.DateOnly), &now, "running"
+	j.RetentionWarning = false
 	if err := s.save(j); err != nil {
 		return false, err
 	}
@@ -246,7 +292,13 @@ func (s Schedule) Try(ctx context.Context, now time.Time, runner Scope) (bool, e
 	if runner == ScopeDatabase {
 		opts.Roots = nil
 	}
+	var newArchive *scheduledFullArchive
 	resultErr := func() error {
+		if s.PrepareDestination != nil {
+			if err := s.PrepareDestination(); err != nil {
+				return err
+			}
+		}
 		dest, err := s.destination()
 		if err != nil {
 			return err
@@ -263,7 +315,14 @@ func (s Schedule) Try(ctx context.Context, now time.Time, runner Scope) (bool, e
 		if s.Policy.Mode != "" && s.Policy.Mode != ModeFull {
 			return errors.New("unsupported scheduled backup mode")
 		}
-		name := fmt.Sprintf("sourcelab-%s-%s.tar.gz", runner, now.Format("20060102T150405Z"))
+		prefix := s.ArchivePrefix
+		if prefix == "" {
+			prefix = "sourcelab"
+		}
+		if !validArchivePrefix(prefix) {
+			return errors.New("invalid scheduled archive prefix")
+		}
+		name := fmt.Sprintf("%s-%s-%s%s", prefix, runner, now.Format("20060102T150405Z"), opts.CompressionFormat.Extension())
 		opts.OutputPath = filepath.Join(dest, name)
 		if _, err := Create(ctx, opts); err != nil {
 			return err
@@ -277,10 +336,25 @@ func (s Schedule) Try(ctx context.Context, now time.Time, runner Scope) (bool, e
 		}
 		finished := time.Now().UTC()
 		j.Archive, j.LastSuccessAt, j.Result = name, &finished, "verified"
+		record, err := recordScheduledFull(dest, name, prefix, runner)
+		if err != nil {
+			j.RetentionWarning = s.Policy.FullKeep > 0
+			return fmt.Errorf("could not record verified full archive for retention: %w", err)
+		}
+		j.FullArchives = append(j.FullArchives, record)
+		newArchive = &record
 		return nil
 	}()
-	if resultErr != nil {
+	if resultErr != nil && j.Result != "verified" {
 		j.Result = "failed"
 	}
-	return true, errors.Join(resultErr, s.save(j))
+	if err := s.save(j); err != nil || resultErr != nil {
+		return true, errors.Join(resultErr, err)
+	}
+	if newArchive == nil || s.Policy.FullKeep <= 0 {
+		return true, nil
+	}
+	retentionErr := pruneScheduledFull(ctx, &j, *newArchive, s.Policy.FullKeep)
+	j.RetentionWarning = retentionErr != nil
+	return true, errors.Join(retentionErr, s.save(j))
 }
