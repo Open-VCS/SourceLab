@@ -86,7 +86,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := gormDB.WithContext(ctx).AutoMigrate(schemaModels()...); err != nil {
 		return fmt.Errorf("store: auto-migrate %s schema: %w", dialect, err)
 	}
-	return nil
+	return migrateSessionDigests(ctx, db, dialect)
 }
 
 // SchemaStatus reports how many application tables exist out of the total that

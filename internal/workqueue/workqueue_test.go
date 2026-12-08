@@ -13,6 +13,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/websession"
 	"github.com/Open-VCS/SourceLab/internal/workqueue"
 )
 
@@ -332,6 +333,8 @@ func TestPullAssignmentsAndReviewRequests(t *testing.T) {
 }
 
 func TestPullMutationsRequireSessionAndCSRF(t *testing.T) {
+	const rawSession = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	const rawCSRF = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
 	const origin = "http://localhost:8080"
 	t.Setenv("SOURCELAB_PUBLIC_URL", origin)
 	db, _ := newFixture(t)
@@ -339,7 +342,8 @@ func TestPullMutationsRequireSessionAndCSRF(t *testing.T) {
 	pull(t, db, "pr", "repo", "open", "owner")
 	now := time.Now().UTC()
 	execute(t, db, `INSERT INTO sessions (id, user_id, session_token, csrf_token, created_at, expires_at, last_rotated_at)
-		VALUES ('session', 'owner', 'test-session-token', 'test-csrf-token', ?, ?, ?)`,
+		VALUES ('session', 'owner', ?, ?, ?, ?, ?)`,
+		websession.IDDigest(rawSession), websession.CSRFDigest(rawCSRF),
 		now.Format(time.RFC3339Nano), now.Add(time.Hour).Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 	mux := http.NewServeMux()
 	workqueue.Register(mux, db, func(r *http.Request) (string, error) {
@@ -349,11 +353,11 @@ func TestPullMutationsRequireSessionAndCSRF(t *testing.T) {
 		session, csrf, origin string
 		status                int
 	}{
-		{"", "test-csrf-token", origin, http.StatusUnauthorized},
-		{"test-session-token", "", origin, http.StatusForbidden},
-		{"test-session-token", "invalid", origin, http.StatusForbidden},
-		{"test-session-token", "test-csrf-token", "https://untrusted.example", http.StatusForbidden},
-		{"test-session-token", "test-csrf-token", origin, http.StatusNoContent},
+		{"", rawCSRF, origin, http.StatusUnauthorized},
+		{rawSession, "", origin, http.StatusForbidden},
+		{rawSession, "invalid", origin, http.StatusForbidden},
+		{rawSession, rawCSRF, "https://untrusted.example", http.StatusForbidden},
+		{rawSession, rawCSRF, origin, http.StatusNoContent},
 	} {
 		for _, endpoint := range []struct {
 			method, path, body string

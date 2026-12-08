@@ -17,6 +17,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/websession"
 )
 
 const testOrigin = "http://localhost:8080"
@@ -388,8 +389,8 @@ func TestSuspensionInvalidatesSessionsAndBlocksLogin(t *testing.T) {
 
 	// Even a session inserted out-of-band (for example by another process
 	// between suspension and cleanup) is ignored by /me.
-	insertSession(t, env.db, bob.UserID, "stale-session-token")
-	stale := testClient{Session: "stale-session-token"}
+	insertSession(t, env.db, bob.UserID, "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA")
+	stale := testClient{Session: "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA"}
 	if rec := env.request(http.MethodGet, "/api/v1/auth/me", stale, nil); rec.Code != http.StatusForbidden ||
 		!strings.Contains(rec.Body.String(), "suspended") {
 		t.Fatalf("stale session for suspended user = %d: %s", rec.Code, rec.Body.String())
@@ -417,8 +418,8 @@ func TestSuspensionInvalidatesSessionsAndBlocksLogin(t *testing.T) {
 	}); rec.Code != http.StatusOK {
 		t.Fatalf("promote suspended user = %d: %s", rec.Code, rec.Body.String())
 	}
-	insertSession(t, env.db, bob.UserID, "suspended-admin-session")
-	suspendedAdmin := testClient{Session: "suspended-admin-session"}
+	insertSession(t, env.db, bob.UserID, "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDA")
+	suspendedAdmin := testClient{Session: "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDA"}
 	if rec := env.request(http.MethodGet, "/api/v1/admin/settings", suspendedAdmin, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("suspended admin session = %d, want 403: %s", rec.Code, rec.Body.String())
 	}
@@ -631,7 +632,7 @@ func insertSession(t *testing.T, db *sql.DB, userID, token string) {
 	if _, err := db.Exec(
 		`INSERT INTO sessions (id, user_id, session_token, csrf_token, created_at, expires_at, last_rotated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		"77777777-7777-7777-7777-777777777777", userID, token, "csrf-"+token,
+		"77777777-7777-7777-7777-777777777777", userID, websession.IDDigest(token), websession.CSRFDigest(token),
 		now.Format(time.RFC3339Nano), now.Add(24*time.Hour).Format(time.RFC3339Nano), now.Format(time.RFC3339Nano),
 	); err != nil {
 		t.Fatalf("insert session: %v", err)
