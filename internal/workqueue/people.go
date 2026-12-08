@@ -54,7 +54,7 @@ func (h handler) canManagePeople(ctx context.Context, q queryer, repositoryID, u
 	var exists bool
 	err := q.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM repositories r WHERE r.id = ? AND r.pulls_enabled = TRUE
-			AND r.provisioning_state NOT IN ('failed', 'deleting') AND (
+			AND r.provisioning_state = 'active' AND (
 			r.owner_id = ?
 			OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id
 				AND c.user_id = ? AND c.role IN ('write', 'admin'))

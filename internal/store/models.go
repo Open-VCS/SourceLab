@@ -111,6 +111,22 @@ type repositoryModel struct {
 
 func (repositoryModel) TableName() string { return "repositories" }
 
+// Repository creation receipts reserve a native identity without creating
+// a repository visible to SourceLab users or granting native access.
+type repositoryCreationModel struct {
+	RepositoryID string `gorm:"column:repository_id;type:varchar(36);primaryKey"`
+	ProjectID    string `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repo_creations_project_slug,priority:1"`
+	Slug         string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repo_creations_project_slug,priority:2"`
+	OwnerID      string `gorm:"column:owner_id;type:varchar(36);not null"`
+	StorageID    string `gorm:"column:storage_id;type:varchar(36);not null"`
+	LoreID       string `gorm:"column:lore_id;type:varchar(32);not null"`
+	RemoteName   string `gorm:"column:remote_name;type:varchar(255);not null;uniqueIndex:idx_repo_creations_remote_name"`
+	LeaseID      string `gorm:"column:lease_id;type:varchar(36);not null"`
+	LeaseUntil   int64  `gorm:"column:lease_until;not null"`
+}
+
+func (repositoryCreationModel) TableName() string { return "repository_creations" }
+
 type issueModel struct {
 	ID           string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
 	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_issues_repository_state,priority:1"`
@@ -283,6 +299,7 @@ func schemaModels() []any {
 		&membershipModel{},
 		&projectModel{},
 		&repositoryModel{},
+		&repositoryCreationModel{},
 		&issueModel{},
 		&issueCommentModel{},
 		&labelModel{},

@@ -1,0 +1,244 @@
+package repoapi
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const (
+	repositoryCreationTimeout = 75 * time.Second
+	repositoryCreationLease   = 2 * time.Minute
+)
+
+type repositoryCreation struct {
+	fresh        bool   `gorm:"-"`
+	RepositoryID string `gorm:"primaryKey"`
+	ProjectID    string
+	Slug         string
+	OwnerID      string
+	StorageID    string
+	LoreID       string
+	RemoteName   string
+	LeaseID      string
+	LeaseUntil   int64
+}
+
+func (repositoryCreation) TableName() string { return "repository_creations" }
+
+func retryableRepositoryState(state string) bool {
+	return state == "failed" || state == "provisioning" || state == "pending"
+}
+
+// acquireRepositoryCreation reserves both the project slug and the owner's
+// native name, but not a repository row. A timed lease prevents two requests
+// (or processes) from using the same workspace. Expiration lets a process
+// restart safely reuse the immutable native identity.
+func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository, legacy bool) (repositoryCreation, error) {
+	loreID := ""
+	if repo.LoreRepositoryID != nil && validLoreRepositoryID(*repo.LoreRepositoryID) {
+		loreID = *repo.LoreRepositoryID
+	}
+	if loreID == "" {
+		var err error
+		loreID, err = newLoreRepositoryID()
+		if err != nil {
+			return repositoryCreation{}, err
+		}
+	}
+	now := time.Now()
+	receipt := repositoryCreation{
+		RepositoryID: repo.ID, ProjectID: repo.ProjectID, Slug: repo.Slug, OwnerID: repo.OwnerID,
+		StorageID: repo.StorageID, LoreID: loreID, RemoteName: repo.LoreRemoteName,
+		LeaseID: uuid.NewString(), LeaseUntil: now.Add(repositoryCreationLease).Unix(),
+	}
+	result := s.orm.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&receipt)
+	if result.Error != nil {
+		return repositoryCreation{}, result.Error
+	}
+	// Do not trust RowsAffected on MySQL/MariaDB: clientFoundRows can count
+	// the no-op duplicate-key statement as one.
+	var stored repositoryCreation
+	err := s.orm.WithContext(ctx).Where("project_id = ? AND slug = ?", repo.ProjectID, repo.Slug).Take(&stored).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "another request has reserved this repository name"}
+	}
+	if err != nil {
+		return repositoryCreation{}, err
+	}
+	if stored.OwnerID != repo.OwnerID || stored.RemoteName != repo.LoreRemoteName || (legacy && stored.RepositoryID != repo.ID) {
+		return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "another request has reserved this repository name"}
+	}
+	if stored.LeaseID == receipt.LeaseID {
+		stored.fresh = true
+		return stored, nil
+	}
+	result = s.orm.WithContext(ctx).Model(&repositoryCreation{}).
+		Where("repository_id = ? AND lease_until <= ?", stored.RepositoryID, now.Unix()).
+		Updates(map[string]any{"lease_id": receipt.LeaseID, "lease_until": receipt.LeaseUntil})
+	if result.Error != nil {
+		return repositoryCreation{}, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "repository creation is already in progress"}
+	}
+	stored.LeaseID, stored.LeaseUntil = receipt.LeaseID, receipt.LeaseUntil
+	return stored, nil
+}
+
+func (s *Server) releaseRepositoryCreation(ctx context.Context, receipt repositoryCreation, retain bool) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	query := s.orm.WithContext(ctx).Where("repository_id = ? AND lease_id = ?", receipt.RepositoryID, receipt.LeaseID)
+	var err error
+	if retain {
+		err = query.Model(&repositoryCreation{}).Update("lease_until", int64(0)).Error
+	} else {
+		err = query.Delete(&repositoryCreation{}).Error
+	}
+	if err != nil {
+		log.Printf("sourcelab: release repository creation %s: %v", receipt.RepositoryID, err)
+	}
+}
+
+func (s *Server) createRepositorySafely(ctx context.Context, repo repository, legacy bool) (*repository, error) {
+	if !validLoreRemoteName(repo.LoreRemoteName) {
+		return nil, &apiError{status: http.StatusUnprocessableEntity, message: "invalid Lore remote name"}
+	}
+	receipt, err := s.acquireRepositoryCreation(ctx, repo, legacy)
+	if err != nil {
+		return nil, err
+	}
+	// A remote attempt can have committed even when its output or context was
+	// lost. Never delete by remote name on this path. Retain the same identity.
+	retain := !receipt.fresh
+	defer func() { s.releaseRepositoryCreation(ctx, receipt, retain) }()
+	// Requests may have read metadata before another lease published or an
+	// administrator changed the name. Do not start a second native creation.
+	current, err := s.getRepositoryByProjectSlug(ctx, repo.ProjectID, repo.Slug)
+	if err != nil {
+		return nil, err
+	}
+	if (!legacy && current != nil) || (legacy && (current == nil || current.ID != repo.ID ||
+		current.OwnerID != repo.OwnerID || !retryableRepositoryState(current.ProvisioningState))) {
+		return nil, &apiError{status: http.StatusConflict, message: "repository name is no longer available"}
+	}
+	exceptID := ""
+	if legacy {
+		exceptID = repo.ID
+	}
+	owned, err := s.repositorySlugOwnedBy(ctx, repo.OwnerID, repo.Slug, exceptID)
+	if err != nil {
+		return nil, err
+	}
+	if owned {
+		return nil, &apiError{status: http.StatusConflict, message: "repository name is no longer available"}
+	}
+	repo.ID, repo.StorageID = receipt.RepositoryID, receipt.StorageID
+	workspace, err := s.workspacePath(repo.StorageID)
+	if err != nil {
+		return nil, &apiError{status: http.StatusInternalServerError, message: "invalid repository storage path"}
+	}
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		return nil, &apiError{status: http.StatusInternalServerError, message: "failed to create repository workspace"}
+	}
+	// Remove only an empty temporary workspace that cannot contain local or
+	// recovered native data. A failed or interrupted bind can contain files
+	// worth preserving, even if the CLI could not read the identity yet.
+	published := false
+	defer func() {
+		if !published && !legacy {
+			_ = os.Remove(workspace)
+		}
+	}()
+	loreID := receipt.LoreID
+	if s.remote != "" {
+		bind := workspace
+		if id, ok := s.workspaceLoreID(ctx, workspace); ok {
+			if id != loreID {
+				return nil, &apiError{status: http.StatusConflict, message: "repository workspace holds a different Lore identity"}
+			}
+			// Revalidate the native name with an exact-id create in an empty
+			// workspace. Stock Lore accepts that idempotently. Preserve the
+			// original workspace, including any files not pushed to Lore.
+			bind, err = os.MkdirTemp(filepath.Dir(workspace), ".create-check-")
+			if err != nil {
+				return nil, err
+			}
+			defer os.RemoveAll(bind)
+		} else if _, err := os.Lstat(filepath.Join(workspace, ".lore")); !errors.Is(err, os.ErrNotExist) {
+			return nil, &apiError{status: http.StatusConflict, message: "unverified Lore workspace requires recovery"}
+		}
+		retain = true
+		if err := s.provisionRemoteRepository(ctx, &repo, bind, loreID); err != nil {
+			return nil, err
+		}
+	} else {
+		if id, ok := s.workspaceLoreID(ctx, workspace); ok {
+			if repo.LoreRepositoryID != nil && *repo.LoreRepositoryID != "" && *repo.LoreRepositoryID != id {
+				return nil, &apiError{status: http.StatusConflict, message: "repository workspace holds a different Lore identity"}
+			}
+			loreID = id
+		} else {
+			if _, err := os.Lstat(filepath.Join(workspace, ".lore")); !errors.Is(err, os.ErrNotExist) {
+				return nil, &apiError{status: http.StatusConflict, message: "unverified Lore workspace requires recovery"}
+			}
+			retain = true
+			loreID, err = s.lore.Create(ctx, workspace, repo.Slug)
+			if err != nil {
+				// A clean local failure has no external native state. Keep a
+				// receipt only if initialization may have written files.
+				if contents, readErr := os.ReadDir(workspace); readErr == nil && len(contents) == 0 {
+					retain = !receipt.fresh
+				}
+				return nil, &apiError{status: http.StatusInternalServerError, message: "lore provisioning failed: " + err.Error()}
+			}
+		}
+	}
+	if loreID == "" {
+		return nil, &apiError{status: http.StatusBadGateway, message: "native Lore did not confirm a repository identity"}
+	}
+	retain = true
+	repo.LoreRepositoryID = &loreID
+	repo.ProvisioningState = "active"
+	if err := s.publishRepositoryCreation(ctx, receipt, repo, legacy); err != nil {
+		return nil, err
+	}
+	published = true
+	return &repo, nil
+}
+
+func (s *Server) publishRepositoryCreation(ctx context.Context, receipt repositoryCreation, repo repository, legacy bool) error {
+	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		removed := tx.Where("repository_id = ? AND lease_id = ? AND lease_until > ?",
+			receipt.RepositoryID, receipt.LeaseID, time.Now().Unix()).Delete(&repositoryCreation{})
+		if removed.Error != nil {
+			return removed.Error
+		}
+		if removed.RowsAffected != 1 {
+			return &apiError{status: http.StatusConflict, message: "repository creation reservation expired; retry the same name"}
+		}
+		if !legacy {
+			return tx.Create(repositoryRowFor(repo)).Error
+		}
+		result := tx.Model(&repositoryRow{}).
+			Where("id = ? AND owner_id = ? AND project_id = ? AND storage_id = ? AND lore_remote_name = ? AND provisioning_state IN ?",
+				repo.ID, repo.OwnerID, repo.ProjectID, repo.StorageID, repo.LoreRemoteName, []string{"failed", "provisioning", "pending"}).
+			Updates(map[string]any{"lore_repository_id": repo.LoreRepositoryID, "provisioning_state": "active"})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return &apiError{status: http.StatusConflict, message: "legacy repository changed during recovery"}
+		}
+		return nil
+	})
+}
