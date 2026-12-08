@@ -53,7 +53,10 @@ func DirectLevel(role string) Level { return roleLevel(directRoles[:], role) }
 func MembershipLevel(role string) Level { return roleLevel(membershipRoles[:], role) }
 
 func DirectAllows(role, permission string) bool {
-	level := DirectLevel(role)
+	return Canonical.DirectAllows(role, permission)
+}
+
+func directLevelAllows(level Level, permission string) bool {
 	switch permission {
 	case ViewRepository:
 		return level >= Read

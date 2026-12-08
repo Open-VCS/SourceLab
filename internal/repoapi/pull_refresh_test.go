@@ -17,7 +17,9 @@ func TestRefreshSourceRejectsRacingMergePinAndPermissionChanges(t *testing.T) {
 		{"merge claimed", "UPDATE pull_requests SET merge_revision='prepared' WHERE id=?"},
 		{"new source pin", "UPDATE pull_requests SET head_revision='concurrent-pin' WHERE id=?"},
 		{"closed", "UPDATE pull_requests SET state='closed' WHERE id=?"},
-		{"permissions changed", "UPDATE repositories SET archived=TRUE WHERE id=(SELECT repository_id FROM pull_requests WHERE id=?)"},
+		{"repository archived", "UPDATE repositories SET archived=TRUE WHERE id=(SELECT repository_id FROM pull_requests WHERE id=?)"},
+		{"writer downgraded", "UPDATE repository_collaborators SET role='read' WHERE repository_id=(SELECT repository_id FROM pull_requests WHERE id=?)"},
+		{"writer revoked", "DELETE FROM repository_collaborators WHERE repository_id=(SELECT repository_id FROM pull_requests WHERE id=?)"},
 		{"pulls disabled", "UPDATE repositories SET pulls_enabled=FALSE WHERE id=(SELECT repository_id FROM pull_requests WHERE id=?)"},
 	} {
 		t.Run(value.name, func(t *testing.T) {
@@ -32,6 +34,10 @@ func TestRefreshSourceRejectsRacingMergePinAndPermissionChanges(t *testing.T) {
 			}
 			seed := seedBase(t, db)
 			repoID, _ := insertActiveRepository(t, db, seed, "private")
+			if _, err := db.Exec("INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?,?,?,'write',?)",
+				uuid.NewString(), repoID, seed.OutsiderID, nowTimestamp()); err != nil {
+				t.Fatal(err)
+			}
 			id := uuid.NewString()
 			base, old, head := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("d", 64)
 			source, target := strings.Repeat("c", 32), strings.Repeat("f", 32)
@@ -64,7 +70,7 @@ func TestRefreshSourceRejectsRacingMergePinAndPermissionChanges(t *testing.T) {
 			}}
 			mux := http.NewServeMux()
 			RegisterWithOptions(mux, db, testUserID, cli, Options{Root: t.TempDir(), RemoteBaseURL: remote})
-			answer := request(t, mux, http.MethodPost, "/api/v1/repos/"+repoID+"/pulls/"+id+"/refresh-source", seed.OwnerID, map[string]string{"head_revision": old})
+			answer := request(t, mux, http.MethodPost, "/api/v1/repos/"+repoID+"/pulls/"+id+"/refresh-source", seed.OutsiderID, map[string]string{"head_revision": old})
 			var current string
 			var refreshed bool
 			if err := db.QueryRow("SELECT head_revision, source_refreshed FROM pull_requests WHERE id=?", id).Scan(&current, &refreshed); err != nil {
