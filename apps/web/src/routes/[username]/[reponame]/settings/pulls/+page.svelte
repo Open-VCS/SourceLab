@@ -19,6 +19,7 @@
   const repositoryId = $derived(repository?.id ?? '');
   let pullsEnabled = $state(true);
   let minimumApprovals = $state<number | undefined>(0);
+  let invalidateApprovals = $state(true);
   let template = $state('');
   let loadError = $state('');
   let saveError = $state('');
@@ -28,7 +29,7 @@
 
   const changed = $derived(original !== undefined && (
     pullsEnabled !== original.pulls_enabled || minimumApprovals !== original.minimum_approvals ||
-    template !== original.merge_message_template
+    invalidateApprovals !== original.invalidate_approvals_on_source_refresh || template !== original.merge_message_template
   ));
 
   $effect(() => {
@@ -49,6 +50,7 @@
       if (!current) return;
       pullsEnabled = settings.pulls_enabled;
       minimumApprovals = settings.minimum_approvals;
+      invalidateApprovals = settings.invalidate_approvals_on_source_refresh;
       template = settings.merge_message_template;
       original = settings;
       repository = repo;
@@ -71,6 +73,7 @@
       const changes: Partial<PullSettings> = {};
       if (pullsEnabled !== previous.pulls_enabled) changes.pulls_enabled = pullsEnabled;
       if (minimumApprovals !== previous.minimum_approvals) changes.minimum_approvals = minimumApprovals;
+      if (invalidateApprovals !== previous.invalidate_approvals_on_source_refresh) changes.invalidate_approvals_on_source_refresh = invalidateApprovals;
       if (template !== previous.merge_message_template) changes.merge_message_template = template;
       const settings = await savePullSettings(id, changes);
       if (!repository || id !== repositoryId) return;
@@ -81,6 +84,7 @@
       pullsEnabled = settings.pulls_enabled;
       original = settings;
       minimumApprovals = settings.minimum_approvals;
+      invalidateApprovals = settings.invalidate_approvals_on_source_refresh;
       template = settings.merge_message_template;
       saved = true;
     } catch (cause: unknown) {
@@ -123,6 +127,11 @@
           <label for="minimum-approvals">Minimum independent approvals</label>
           <input id="minimum-approvals" type="number" min="0" max="20" step="1" required aria-describedby="approval-help" bind:value={minimumApprovals} oninput={() => { saved = false; }} />
           <p id="approval-help">Only the latest verdict from each current repository participant counts. The pull request author cannot count toward the minimum. Use 0 to require no approvals; outstanding change requests still block merges.</p>
+          <label class="toggle">
+            <input type="checkbox" bind:checked={invalidateApprovals} aria-describedby="approval-refresh-help" onchange={() => { saved = false; }} />
+            Require fresh approvals when the source revision is refreshed
+          </label>
+          <p id="approval-refresh-help">For ordinary pull requests, a refresh updates the pinned source revision without changing the target. While this rule is on, only approvals for the refreshed revision count. Mirror resolution pull requests always require approvals for their current revision.</p>
         </div>
         <div class="panel">
           <h2>Merge commit message</h2>

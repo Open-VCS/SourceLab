@@ -1,7 +1,7 @@
 <script lang="ts">
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { onDestroy, tick } from 'svelte';
-  import { checkPullMerge, mergeWorkPull, refreshMirrorResolution, type WorkPullDetail, type WorkPullMergeStatus } from '$lib/api/work';
+  import { checkPullMerge, mergeWorkPull, refreshMirrorResolution, refreshPullSource, type WorkPullDetail, type WorkPullMergeStatus } from '$lib/api/work';
   import WorkIcon from './WorkIcon.svelte';
 
   let { pull, refresh, busyChanged, externalBusy = false }: {
@@ -12,7 +12,7 @@
   } = $props();
 
   let result = $state<WorkPullMergeStatus>();
-  type Operation = 'check' | 'merge' | 'refresh';
+  type Operation = 'check' | 'merge' | 'refresh' | 'refresh-source';
   let operation = $state<Operation>();
   let warning = $state('');
   let detailWarning = $state('');
@@ -33,6 +33,9 @@
   ));
   const canRefreshMirror = $derived(Boolean(
     canCheck && pull.state === 'open' && checkedFacts === facts && result?.can_refresh_mirror && !detailWarning,
+  ));
+  const canRefreshSource = $derived(Boolean(
+    canCheck && pull.state === 'open' && pull.head_revision && checkedFacts === facts && result?.can_refresh_source && !detailWarning,
   ));
   const revision = $derived(pull.merged_revision ?? result?.revision);
   const recording = $derived(!merged && result?.state === 'merged');
@@ -106,6 +109,30 @@
     }
   }
 
+  async function refreshSource(): Promise<void> {
+    if (!canRefreshSource || !pull.head_revision || operation || externalBusy) return;
+    const request = ++attempt;
+    warning = '';
+    refreshSuccess = '';
+    result = undefined;
+    setOperation('refresh-source');
+    try {
+      const next = await refreshPullSource(pull.repository_id, pull.id, pull.head_revision);
+      if (request !== attempt) return;
+      const refreshed = await syncDetail();
+      if (request !== attempt || !refreshed) return;
+      if (next.head_revision !== pull.head_revision) {
+        detailWarning = 'The displayed revision does not match the refreshed source. Refresh the pull request before proceeding.';
+        return;
+      }
+      refreshSuccess = 'Source revision refreshed. Review the updated changes and check merge status again.';
+    } catch (cause) {
+      if (request === attempt) warning = cause instanceof Error ? cause.message : 'Could not refresh the source revision.';
+    } finally {
+      if (request === attempt) setOperation();
+    }
+  }
+
   async function openConfirmation(): Promise<void> {
     if (!canProceed) return;
     confirmation?.showModal();
@@ -172,7 +199,7 @@
   {#if canRefreshMirror}
     <p>Push the resolved changes to the Lore branch <code>{pull.source_branch}</code> before refreshing it here. Refreshing pins the new revision and requires new approvals.</p>
   {/if}
-  {#if operation}<p role="status">{operation === 'check' ? 'Checking merge status…' : operation === 'refresh' ? 'Refreshing the resolution branch…' : 'Verifying and merging…'}</p>{/if}
+  {#if operation}<p role="status">{operation === 'check' ? 'Checking merge status…' : operation === 'refresh' ? 'Refreshing the resolution branch…' : operation === 'refresh-source' ? 'Refreshing the source revision…' : 'Verifying and merging…'}</p>{/if}
   {#if canCheck}
     <div class="actions">
       <button type="button" disabled={Boolean(operation) || externalBusy} onclick={() => void runCheck()}>
@@ -181,6 +208,11 @@
       {#if canRefreshMirror}
         <button type="button" class="primary" disabled={Boolean(operation) || externalBusy} onclick={() => void refreshResolution()}>
           Refresh resolution branch
+        </button>
+      {/if}
+      {#if canRefreshSource}
+        <button type="button" class="primary" disabled={Boolean(operation) || externalBusy} onclick={() => void refreshSource()}>
+          Refresh source revision
         </button>
       {/if}
       {#if result && result.state !== 'blocked'}

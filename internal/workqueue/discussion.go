@@ -175,9 +175,10 @@ func (h handler) discussionSummary(ctx context.Context, pullID string) (reviewSu
 	// Adding/removing a request changes pending work, not an existing verdict.
 	var result reviewSummary
 	err := h.db.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(CASE WHEN e.verdict = 'approve' AND NOT EXISTS (
-			SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=work.id
-			AND COALESCE(e.head_revision,'') <> COALESCE(work.head_revision,'')
+		SELECT COALESCE(SUM(CASE WHEN e.verdict = 'approve' AND (
+			COALESCE(e.head_revision,'') = COALESCE(work.head_revision,'')
+			OR (NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=work.id)
+				AND (NOT work.source_refreshed OR NOT r.invalidate_approvals_on_source_refresh))
 		) THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN e.verdict = 'request_changes' THEN 1 ELSE 0 END), 0)
 		FROM pull_request_discussion e
@@ -271,21 +272,22 @@ func (h handler) addDiscussionEvent(w http.ResponseWriter, r *http.Request) {
 		Body: submission.Body, Kind: submission.Kind, Verdict: submission.Verdict,
 		OccurredAt: time.Now().UTC().Format(workTimestampFormat),
 	}
-	// Reject stale/missing pins on actual mirror decisions. Binding the
-	// review to its observed revision also makes a concurrent refresh
-	// harmless even on transaction engines with snapshot isolation.
+	// Decisive reviews for refreshed ordinary PRs and any mirror resolution
+	// must identify the exact observed pin. Older ordinary, pre-refresh
+	// clients can still submit a review without a pin. The stored pin also
+	// preserves the policy if a native refresh races a review transaction.
 	decisive := submission.Verdict == "approve" || submission.Verdict == "request_changes"
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO pull_request_discussion (id, pull_request_id, author_id, body, kind, verdict, occurred_at, head_revision)
 		SELECT ?, p.id, ?, ?, ?, ?, ?, NULLIF(?, '')
 		FROM pull_requests p WHERE p.id=? AND (? = FALSE OR (p.state='open' AND COALESCE(p.merge_revision,'')='')) AND (? = FALSE OR
-			NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=p.id) OR
-			(? <> '' AND ? = p.head_revision))`, event.ID, event.AuthorID, event.Body, event.Kind, event.Verdict, event.OccurredAt,
-		submission.HeadRevision, pullID, isReview, decisive, submission.HeadRevision, submission.HeadRevision)
+			(? <> '' AND ? = p.head_revision) OR
+			(? = '' AND NOT p.source_refreshed AND NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=p.id)))`, event.ID, event.AuthorID, event.Body, event.Kind, event.Verdict, event.OccurredAt,
+		submission.HeadRevision, pullID, isReview, decisive, submission.HeadRevision, submission.HeadRevision, submission.HeadRevision)
 	if err == nil {
 		count, countErr := result.RowsAffected()
 		if countErr == nil && count == 0 {
-			writeError(w, http.StatusConflict, "the mirror resolution changed; reload and review the current revision")
+			writeError(w, http.StatusConflict, "the pull request changed; reload and review the current revision")
 			return
 		}
 		err = countErr

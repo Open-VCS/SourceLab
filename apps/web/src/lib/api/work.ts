@@ -110,6 +110,7 @@ const pullMergeStatus = z.object({
   reason: z.string().optional(),
   revision: z.string().min(1).optional(),
   can_refresh_mirror: z.boolean().optional(),
+  can_refresh_source: z.boolean().optional(),
   head_revision: z.string().min(1).optional(),
 });
 export type WorkPullMergeStatus = z.infer<typeof pullMergeStatus>;
@@ -139,6 +140,22 @@ export async function mergeWorkPull(
       headers: mutationHeaders(),
       cache: 'no-store',
       errorLabel: 'Pull merge',
+    }),
+  );
+}
+
+export async function refreshPullSource(
+  repositoryId: string,
+  pullId: string,
+  headRevision: string,
+): Promise<{ head_revision: string }> {
+  return z.object({ head_revision: z.string().regex(/^[0-9a-f]{64}$/i) }).parse(
+    await requestJson(`/api/v1/repos/${encodeURIComponent(repositoryId)}/pulls/${encodeURIComponent(pullId)}/refresh-source`, {
+      method: 'POST',
+      headers: mutationHeaders(),
+      body: JSON.stringify({ head_revision: headRevision }),
+      cache: 'no-store',
+      errorLabel: 'Pull request source refresh',
     }),
   );
 }

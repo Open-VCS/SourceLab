@@ -595,9 +595,10 @@ const openAPISpecJSON = `{
       },
       "RepositoryPullSettings": {
         "type": "object",
-        "required": ["pulls_enabled", "minimum_approvals", "merge_message_template"],
+        "required": ["pulls_enabled", "minimum_approvals", "invalidate_approvals_on_source_refresh", "merge_message_template"],
         "additionalProperties": false,
         "properties": {
+          "invalidate_approvals_on_source_refresh": { "type": "boolean", "default": true },
           "pulls_enabled": { "type": "boolean", "default": true },
           "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
           "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new SourceLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }
@@ -608,6 +609,7 @@ const openAPISpecJSON = `{
         "minProperties": 1,
         "additionalProperties": false,
         "properties": {
+          "invalidate_approvals_on_source_refresh": { "type": "boolean" },
           "pulls_enabled": { "type": "boolean", "default": true },
           "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
           "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new SourceLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }
@@ -3972,9 +3974,27 @@ const openAPISpecJSON = `{
     "/api/v1/repos/{repo_id}/pulls/{id}/refresh-mirror": {
       "post": {"tags": ["work"],"summary": "Refresh the pinned revision of a mirror resolution pull request","operationId": "refreshMirrorResolution","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string","format": "uuid"}},{"$ref": "#/components/parameters/CSRFToken"}],"responses": {"200": {"description": "Refresh the pinned revision of a mirror resolution pull request","content": {"application/json": {"schema": {"type": "object","properties": {"state": {"type": "string","enum": ["ready","blocked","pending","merged"]},"reason": {"type": "string"},"revision": {"type": "string"},"head_revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"}}}}}},"400": {"description": "Malformed request."},"401": {"description": "Authentication required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Not found."},"409": {"description": "Repository, mirror or native branch changed."},"422": {"description": "Invalid inputs."}}}
     },
+    "/api/v1/repos/{repo_id}/pulls/{id}/refresh-source": {
+      "post": {
+        "tags": ["work"],
+        "summary": "Refresh an ordinary pull request’s pinned source revision",
+        "description": "Verifies the pinned target and source branch continuity. Does not push, merge, or rebase.",
+        "operationId": "refreshPullSource",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["head_revision"], "properties": { "head_revision": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$", "description": "The currently displayed source pin." } } } } } },
+        "responses": {
+          "200": { "description": "New pinned source revision.", "content": { "application/json": { "schema": { "type": "object", "required": ["head_revision"], "properties": { "head_revision": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" } } } } } },
+          "400": { "description": "Malformed request or source pin." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Active repository write permissions required." },
+          "404": { "description": "Pull request not found or not visible." },
+          "409": { "description": "Pull request is not refreshable, pins changed, or native history could not be verified." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/pulls/{id}/merge": {
-      "get": {"tags": ["work"],"summary": "Check native merge readiness and recorded result","operationId": "getPullMerge","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string"}}],"responses": {"200": {"description": "Check native merge readiness and recorded result","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}},
-      "post": {"tags": ["work"],"summary": "Merge the reviewed Lore revisions or reconcile the same candidate","operationId": "mergePull","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"}],"responses": {"200": {"description": "Merge the reviewed Lore revisions or reconcile the same candidate","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."},"409": {"description": "Merge blocked or awaiting confirmation.","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"}}}}}}}}
+      "get": {"tags": ["work"],"summary": "Check native merge readiness and recorded result","operationId": "getPullMerge","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string"}}],"responses": {"200": {"description": "Check native merge readiness and recorded result","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"},"can_refresh_source": {"type": "boolean"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}},
+      "post": {"tags": ["work"],"summary": "Merge the reviewed Lore revisions or reconcile the same candidate","operationId": "mergePull","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"}],"responses": {"200": {"description": "Merge the reviewed Lore revisions or reconcile the same candidate","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"},"can_refresh_source": {"type": "boolean"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."},"409": {"description": "Merge blocked or awaiting confirmation.","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"},"can_refresh_source": {"type": "boolean"}}}}}}}}
     },
     "/api/v1/repos/{repo_id}/labels": {
       "get": {
