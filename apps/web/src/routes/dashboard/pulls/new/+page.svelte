@@ -18,6 +18,7 @@
   let target = $state('');
   let title = $state('');
   let description = $state('');
+  let draft = $state(false);
   let error = $state('');
   let branchError = $state('');
   let loading = $state(false);
@@ -66,7 +67,7 @@
     saving = true;
     error = '';
     try {
-      const pull = await createPull(repository, { title, description, source, target });
+      const pull = await createPull(repository, { title, description, source, target, ...(draft ? { draft: true } : {}) });
       if (alive) await goto(resolve('/dashboard/pulls/[id]', { id: pull.id }));
     } catch (cause: unknown) {
       if (alive) error = cause instanceof Error ? cause.message : 'Unable to create the pull request.';
@@ -135,7 +136,9 @@
       <input id="pull-title" bind:value={title} maxlength="255" disabled={saving} required />
       <label for="pull-description">Description (optional)</label>
       <textarea id="pull-description" bind:value={description} maxlength="16000" rows="6" disabled={saving}></textarea>
-      <button class="primary" type="submit" disabled={saving || !title.trim() || !source || !target}>{saving ? 'Creating…' : 'Create pull request'}</button>
+      <label class="draft-choice"><input type="checkbox" bind:checked={draft} disabled={saving} aria-describedby="draft-help" /> Create as a draft</label>
+      <p id="draft-help">Drafts are visible to people with access to the repository, but cannot be merged until marked ready.</p>
+      <button class="primary" type="submit" disabled={saving || !title.trim() || !source || !target}>{saving ? 'Creating…' : draft ? 'Create draft pull request' : 'Create pull request'}</button>
     {/if}
     {#if error}<p role="alert">{error}{#if !repositories.length} <button type="button" onclick={() => { void loadRepos(); }}>Retry</button>{/if}</p>{/if}
   </form>
@@ -147,6 +150,8 @@
   label { font: 600 var(--type-meta) var(--font-ui); }
   .branch-grid label { display: grid; gap: var(--space-1); flex: 1 1 12rem; min-width: 0; }
   select, input, textarea, button { min-width: 0; min-height: 40px; max-width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .draft-choice { display: flex; align-items: center; gap: var(--space-2); }
+  .draft-choice input { min-height: auto; margin: 0; padding: 0; accent-color: var(--color-signal-1); }
   button { cursor: pointer; }
   .primary { justify-self: start; color: var(--color-on-accent, white); background: var(--color-signal-3); }
   p { margin: 0; color: var(--color-ink-2); }

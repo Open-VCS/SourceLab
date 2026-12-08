@@ -315,6 +315,7 @@ const repositoryPull = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   state: z.string(),
+  draft: z.boolean().optional(),
   source_branch: z.string(),
   target_branch: z.string(),
   updated_at: z.string(),

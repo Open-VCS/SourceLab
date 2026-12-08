@@ -13,7 +13,7 @@ const itemBase = z.object({
   occurred_at: z.string().min(1),
   href: internalPath,
 });
-const workItem = itemBase.extend({ state: z.string() });
+const workItem = itemBase.extend({ state: z.string(), draft: z.boolean().optional() });
 const workActivity = itemBase.extend({ actor: z.string() });
 const workAccess = itemBase.extend({
   repository_id: z.string().min(1),
@@ -26,6 +26,7 @@ export type WorkPersonRole = 'assignee' | 'reviewer';
 const pullDetail = workItem.extend({
   can_manage_people: z.boolean(),
   can_change_state: z.boolean().optional(),
+  can_change_draft: z.boolean().optional(),
   can_merge: z.boolean().optional(),
   merged_revision: z.string().min(1).optional(),
   assignees: z.array(workPerson),
@@ -256,11 +257,18 @@ export async function createPull(repositoryID: string, draft: {
   description: string;
   source: string;
   target: string;
+  draft?: boolean;
 }) {
   return z.object({ id: z.string().min(1) }).parse(await requestJson(
     `/api/v1/repos/${encodeURIComponent(repositoryID)}/pulls`,
     { method: 'POST', headers: mutationHeaders(), body: JSON.stringify(draft), errorLabel: 'Pull request API' },
   ));
+}
+
+export async function setPullDraft(id: string, draft: boolean): Promise<void> {
+  await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}/draft`, {
+    method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify({ draft }), errorLabel: 'Pull request readiness API',
+  });
 }
 
 export type WorkTarget = 'repository' | 'issue' | 'pull';

@@ -85,6 +85,27 @@ func TestPullBranchesAndCreate(t *testing.T) {
 	}
 }
 
+func TestCreateDraftPullPersistsOpenStateAndRepositoryListing(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	id, _ := insertActiveRepository(t, db, seed, "private")
+	cli := &fakeCLI{run: func(context.Context, string, bool, []string) (string, error) { return pullFixtureEvents(), nil }}
+	mux := newTestMux(t, db, cli, t.TempDir())
+	endpoint := "/api/v1/repos/" + id + "/pulls"
+	rec := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, map[string]any{
+		"title": "Draft changes", "description": "Early feedback", "source": pullFeature, "target": pullMain, "draft": true,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	created := decode[map[string]string](t, rec)["id"]
+	res := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil)
+	got := decode[struct{ Items []workbenchPull }](t, res)
+	if res.Code != http.StatusOK || len(got.Items) != 1 || got.Items[0].ID != created || !got.Items[0].Draft || got.Items[0].State != "open" {
+		t.Fatal(res.Code, res.Body)
+	}
+}
+
 func TestPullCreationRejectsInvalidBranchesAndPayloads(t *testing.T) {
 	db := newTestDB(t)
 	seed := seedBase(t, db)

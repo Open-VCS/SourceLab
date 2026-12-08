@@ -40,7 +40,7 @@ async function load(offset: number): Promise<void> {
             <a href={pull.href}>{pull.title}</a>
             <p><code>{pull.source_branch}</code> → <code>{pull.target_branch}</code></p>
           </div>
-          <span>{pull.state}</span>
+          <span>{pull.draft && pull.state === 'open' ? 'Draft' : pull.state}</span>
         </li>
       {/each}
     </ul>
