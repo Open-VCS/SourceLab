@@ -155,13 +155,13 @@
             Expires in days (1–365)
             <input type="number" required min="1" max="365" bind:value={expiry} class="input" />
           </label>
-          <label class="field">
-            Access
-            <select bind:value={mode} class="input">
+          <div class="field">
+            <label for="repository-token-access-mode">Access</label>
+            <select id="repository-token-access-mode" bind:value={mode} class="input">
               <option value="read">Read only</option>
               {#if listing.can_create_mirror_write}<option value="mirror_write">Mirror write</option>{/if}
             </select>
-          </label>
+          </div>
         </div>
         {#if mode === 'mirror_write'}
           <p class="muted">Allows reading and publishing to unprotected branches in this repository. It cannot bypass branch protection or change repository settings.</p>
