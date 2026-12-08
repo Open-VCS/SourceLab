@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -22,6 +23,13 @@ func newPullSettingsDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	return db
+}
+
+func samePullSettings(got, want pullSettings) bool {
+	if len(got.RequiredCheckContexts) == 0 {
+		got.RequiredCheckContexts = nil
+	}
+	return reflect.DeepEqual(got, want)
 }
 
 func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
@@ -49,7 +57,7 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 		}
 		return decode[pullSettings](t, rec)
 	}
-	if got := get(repoID); got != (pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}) {
+	if got := get(repoID); !samePullSettings(got, pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}) {
 		t.Fatalf("wrong defaults: %+v", got)
 	}
 	valid := pullSettings{PullsEnabled: true, MinimumApprovals: 2, MergeMessageTemplate: "%{title}\nMerge %{source_branch} into %{target_branch}"}
@@ -66,7 +74,7 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 			}
 		}
 	}
-	if rec := request(t, mux, http.MethodPatch, path, seed.OwnerID, valid); rec.Code != http.StatusOK || decode[pullSettings](t, rec) != valid {
+	if rec := request(t, mux, http.MethodPatch, path, seed.OwnerID, valid); rec.Code != http.StatusOK || !samePullSettings(decode[pullSettings](t, rec), valid) {
 		t.Fatalf("save settings: %d %s", rec.Code, rec.Body)
 	}
 	for _, invalid := range []struct {
@@ -88,10 +96,10 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux = newTestMux(t, db, &fakeCLI{}, root)
-	if got := get(repoID); got != valid {
+	if got := get(repoID); !samePullSettings(got, valid) {
 		t.Fatalf("saved settings lost after validation/migration/restart: %+v", got)
 	}
-	if got := get(otherID); got != (pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}) {
+	if got := get(otherID); !samePullSettings(got, pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}) {
 		t.Fatalf("policy affected other repository: %+v", got)
 	}
 	if rec := request(t, mux, http.MethodPatch, path, seed.OwnerID, map[string]bool{"pulls_enabled": false}); rec.Code != http.StatusOK {
@@ -99,14 +107,14 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 	}
 	disabled := valid
 	disabled.PullsEnabled = false
-	if got := get(repoID); got != disabled {
+	if got := get(repoID); !samePullSettings(got, disabled) {
 		t.Fatalf("feature toggle overwrote unrelated policy: %+v", got)
 	}
 	perms := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+"/permissions", seed.OwnerID, nil)
 	if perms.Code != http.StatusOK || decode[repositoryPermissionsResponse](t, perms).PullsEnabled {
 		t.Fatalf("feature toggle did not affect repository permissions: %d %s", perms.Code, perms.Body)
 	}
-	if rec := request(t, mux, http.MethodPatch, path, seed.OwnerID, pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}); rec.Code != http.StatusOK || get(repoID) != (pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}) {
+	if rec := request(t, mux, http.MethodPatch, path, seed.OwnerID, pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}); rec.Code != http.StatusOK || !samePullSettings(get(repoID), pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}) {
 		t.Fatalf("reset failed: %d %s", rec.Code, rec.Body)
 	}
 }

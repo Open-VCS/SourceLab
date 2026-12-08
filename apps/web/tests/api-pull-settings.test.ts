@@ -30,12 +30,20 @@ afterEach(() => {
 describe('repository pull request settings', () => {
   it('parses and bounds the policy returned by the server', async () => {
     const transport = mockResponse(payload);
-    await expect(fetchPullSettings(id)).resolves.toEqual(payload);
+    await expect(fetchPullSettings(id)).resolves.toEqual({
+      ...payload,
+      required_check_contexts: [],
+    });
     expect(transport).toHaveBeenCalledWith(
       '/api/v1/repos/example%20repo/pull-settings',
       expect.objectContaining({ credentials: 'same-origin' }),
     );
     mockResponse({ ...payload, minimum_approvals: 21 });
+    await expect(fetchPullSettings(id)).rejects.toThrow();
+    const required = { ...payload, required_check_contexts: ['ci/build'] };
+    mockResponse(required);
+    await expect(fetchPullSettings(id)).resolves.toEqual(required);
+    mockResponse({ ...payload, required_check_contexts: Array(21).fill('ci/build') });
     await expect(fetchPullSettings(id)).rejects.toThrow();
   });
 

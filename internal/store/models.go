@@ -380,6 +380,7 @@ func schemaModels() []any {
 		&repositoryAuditEventModel{},
 		revisionStatusCredentialModel(),
 		revisionStatusReportModel(),
+		requiredRevisionCheckModel(),
 		&mirrorjob.Job{},
 		&mirrorconfig.ManagedPeer{},
 		&mirrorjob.ResolutionRecord{},

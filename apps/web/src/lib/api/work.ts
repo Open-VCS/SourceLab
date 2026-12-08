@@ -107,7 +107,7 @@ export async function fetchWorkPull(id: string): Promise<WorkPullDetail> {
 }
 
 const pullMergeChecklistItem = z.object({
-  key: z.enum(['pull_state', 'source_revision', 'target_revision', 'approvals', 'change_requests', 'previous_attempt', 'native_conflicts']),
+  key: z.enum(['pull_state', 'source_revision', 'target_revision', 'approvals', 'change_requests', 'required_revision_checks', 'previous_attempt', 'native_conflicts']),
   status: z.enum(['passed', 'failed', 'unavailable', 'not_checked', 'pending']),
   detail: z.string().min(1),
 });

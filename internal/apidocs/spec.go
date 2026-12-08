@@ -601,19 +601,20 @@ const openAPISpecJSON = `{
         "type": "object",
         "required": ["key", "status", "detail"],
         "properties": {
-          "key": { "type": "string", "enum": ["pull_state", "source_revision", "target_revision", "approvals", "change_requests", "previous_attempt", "native_conflicts"] },
+          "key": { "type": "string", "enum": ["pull_state", "source_revision", "target_revision", "approvals", "change_requests", "required_revision_checks", "previous_attempt", "native_conflicts"] },
           "status": { "type": "string", "enum": ["passed", "failed", "unavailable", "not_checked", "pending"] },
           "detail": { "type": "string" }
         }
       },
       "RepositoryPullSettings": {
         "type": "object",
-        "required": ["pulls_enabled", "minimum_approvals", "invalidate_approvals_on_source_refresh", "merge_message_template"],
+        "required": ["pulls_enabled", "minimum_approvals", "invalidate_approvals_on_source_refresh", "merge_message_template", "required_check_contexts"],
         "additionalProperties": false,
         "properties": {
           "invalidate_approvals_on_source_refresh": { "type": "boolean", "default": true },
           "pulls_enabled": { "type": "boolean", "default": true },
           "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
+          "required_check_contexts": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 }, "description": "Contexts that must report success for the current source pin before a SourceLab web merge. An empty array clears this rule." },
           "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new SourceLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }
         }
       },
@@ -625,6 +626,7 @@ const openAPISpecJSON = `{
           "invalidate_approvals_on_source_refresh": { "type": "boolean" },
           "pulls_enabled": { "type": "boolean", "default": true },
           "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
+          "required_check_contexts": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 }, "description": "Contexts that must report success for the current source pin before a SourceLab web merge. An empty array clears this rule." },
           "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new SourceLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }
         }
       },
