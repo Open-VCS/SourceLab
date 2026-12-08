@@ -1,7 +1,11 @@
 <script lang="ts">
 import { type FileResponse, rawFileUrl } from '$lib/api/lore';
 
-let { repoId, file }: { repoId: string; file: FileResponse } = $props();
+let { repoId, file, showDownload = true }: {
+  repoId: string;
+  file: Pick<FileResponse, 'path' | 'revision' | 'size'>;
+  showDownload?: boolean;
+} = $props();
 
 const tooLarge = $derived((file.size ?? 0) > 32 * 1024 * 1024);
 const isAudio = $derived(/\.wav$/i.test(file.path));
@@ -30,7 +34,7 @@ let failed = $state(false);
   {:else}
     <button type="button" onclick={() => { opened = true; }}>Open {isAudio ? 'audio' : 'video'} preview</button>
   {/if}
-  <a href={rawFileUrl(repoId, file.path, file.revision, true)}>Download original</a>
+  {#if showDownload}<a href={rawFileUrl(repoId, file.path, file.revision, true)}>Download original</a>{/if}
 </section>
 
 <style>

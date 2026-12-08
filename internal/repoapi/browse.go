@@ -291,39 +291,48 @@ func (s *Server) resolveRevision(ctx context.Context, workspace, callerID, reque
 	return ""
 }
 
-// prepareFileRead resolves permissions, path, and revision for a file read and
-// returns a temporary file holding the content. The caller must remove the
-// returned path. Shared by the JSON file view and the raw download surface.
-func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, preview string) (temp *loreFileRead, filePath, revision string, ok bool) {
+type browseFileTarget struct {
+	repo                      *repository
+	workspace, callerID, path string
+}
+
+// authorizeBrowseFile shares the existing repository and path checks between
+// file metadata, content inspection, and raw transfer.
+func (s *Server) authorizeBrowseFile(w http.ResponseWriter, r *http.Request) (browseFileTarget, bool) {
 	callerID, ok := s.caller(w, r, false)
 	if !ok {
-		return nil, "", "", false
+		return browseFileTarget{}, false
 	}
 	repoID := r.PathValue("repo_id")
 	if !isUUID(repoID) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
-		return nil, "", "", false
+		return browseFileTarget{}, false
 	}
 	if !s.requireLore(w, r) {
-		return nil, "", "", false
+		return browseFileTarget{}, false
 	}
 	repo, err := s.repositoryForView(r.Context(), repoID, callerID)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
-		return nil, "", "", false
+		return browseFileTarget{}, false
 	}
 	workspace, err := s.repositoryWorkspace(r.Context(), repo)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
-		return nil, "", "", false
+		return browseFileTarget{}, false
 	}
 
-	filePath = r.URL.Query().Get("path")
+	filePath := r.URL.Query().Get("path")
 	if !validRepositoryPath(filePath) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid file path")
-		return nil, "", "", false
+		return browseFileTarget{}, false
 	}
+	return browseFileTarget{repo: repo, workspace: workspace, callerID: callerID, path: filePath}, true
+}
+
+// prepareFileRead stages file content for the caller to consume and clean up.
+func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, target browseFileTarget, preview string) (temp *loreFileRead, revision string, ok bool) {
 	ctx := r.Context()
 	if preview != "" {
 		var cancel context.CancelFunc
@@ -331,49 +340,57 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, preview
 		defer cancel()
 		if !fullMergeHash(r.URL.Query().Get("revision"), 64) {
 			fail(w, r, http.StatusUnprocessableEntity, "image previews require an exact revision")
-			return nil, "", "", false
+			return nil, "", false
 		}
-		if (preview == "raster" && comparisonRasterMIME(filePath) == "") || !isImagePath(filePath) {
+		if (preview == "raster" && comparisonRasterMIME(target.path) == "") || !isImagePath(target.path) {
 			fail(w, r, http.StatusUnsupportedMediaType, "unsupported image preview format")
-			return nil, "", "", false
+			return nil, "", false
 		}
 	}
 	if preview != "" {
 		// The request is already pinned. Do not sync the working tree (or
 		// hydrate the file) before checking native tracked size.
 		revision = r.URL.Query().Get("revision")
-		size, err := s.pinnedOwnTreeFileSize(ctx, workspace, callerID, repo, filePath, revision)
+		size, err := s.pinnedOwnTreeFileSize(ctx, target.workspace, target.callerID, target.repo, target.path, revision)
 		if err != nil {
 			if ctx.Err() != nil {
 				fail(w, r, http.StatusServiceUnavailable, "pinned preview is temporarily unavailable")
-				return nil, "", "", false
+				return nil, "", false
 			}
 			api := normalizeError(err)
 			fail(w, r, api.status, api.message)
-			return nil, "", "", false
+			return nil, "", false
 		}
 		if size > maxRasterPreviewBytes {
 			fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the preview render limit")
-			return nil, "", "", false
+			return nil, "", false
 		}
 	} else {
-		s.syncForBrowse(r.Context(), workspace, callerID)
-		revision = s.resolveRevision(r.Context(), workspace, callerID, r.URL.Query().Get("revision"))
+		s.syncForBrowse(r.Context(), target.workspace, target.callerID)
+		revision = s.resolveRevision(r.Context(), target.workspace, target.callerID, r.URL.Query().Get("revision"))
 	}
-	temp, err = s.fetchFileTemp(ctx, workspace, callerID, filePath, revision)
+	temp, err := s.fetchFileTemp(ctx, target.workspace, target.callerID, target.path, revision)
 	if err != nil {
 		api := loreFailure(err)
 		fail(w, r, api.status, api.message)
-		return nil, "", "", false
+		return nil, "", false
 	}
-	return temp, filePath, revision, true
+	return temp, revision, true
 }
 
 func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
-	temp, filePath, revision, ok := s.prepareFileRead(w, r, "")
+	target, ok := s.authorizeBrowseFile(w, r)
 	if !ok {
 		return
 	}
+	if r.URL.Query().Get("view") == "asset-metadata" && s.serveAssetMetadata(w, r, target) {
+		return
+	}
+	temp, revision, ok := s.prepareFileRead(w, r, target, "")
+	if !ok {
+		return
+	}
+	filePath := target.path
 	defer temp.cleanup()
 
 	preview, size, truncated, err := readFilePreview(temp.path)
@@ -424,11 +441,16 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	temp, filePath, _, ok := s.prepareFileRead(w, r, preview)
+	target, ok := s.authorizeBrowseFile(w, r)
+	if !ok {
+		return
+	}
+	temp, _, ok := s.prepareFileRead(w, r, target, preview)
 	if !ok {
 		return
 	}
 	defer temp.cleanup()
+	filePath := target.path
 
 	file, err := os.Open(temp.path)
 	if err != nil {
