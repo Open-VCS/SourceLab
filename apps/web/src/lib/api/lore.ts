@@ -49,6 +49,7 @@ export type HistoryResponse = z.infer<typeof historyResponseSchema>;
 
 // Revision comparison schemas
 export const compareFileSchema = z.object({
+  previous_path: z.string().optional(),
   path: z.string(),
   action: z.enum(['add', 'delete', 'keep', 'move']),
   patch: z.string(),
@@ -64,6 +65,7 @@ export const compareFileSchema = z.object({
 });
 
 export const compareResponseSchema = z.object({
+  repository_id: z.uuid().optional(),
   base: z.string(),
   head: z.string(),
   files: z.array(compareFileSchema),
@@ -134,6 +136,10 @@ export const rawFileUrl = (repoId: string, path: string, revision: string, downl
   if (download) params.set('download', '1');
   return `/api/v1/repos/${encodeURIComponent(repoId)}/raw?${params.toString()}`;
 };
+
+/** A size- and type-checked preview at a full immutable Lore revision. */
+export const rasterPreviewUrl = (repoId: string, path: string, revision: string) =>
+  `${rawFileUrl(repoId, path, revision)}&preview=raster`;
 
 /**
  * Fetch commit history for a repository.
