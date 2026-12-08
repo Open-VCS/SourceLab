@@ -58,9 +58,21 @@ func TestCompareRevisionsReturnsPatchAndStats(t *testing.T) {
 	if !body.Files[1].Binary || body.Files[1].Action != "add" {
 		t.Fatalf("binary file was not flagged: %+v", body.Files[1])
 	}
+	if len(body.Files[0].ReviewHunks) != 0 {
+		t.Fatal("normal comparisons should not add review hunk metadata")
+	}
 	if len(fake.diffCalls) != 1 || !strings.Contains(fake.diffCalls[0], "--source "+olderRevision) {
 		t.Fatalf("diff was not requested with the base revision: %v", fake.diffCalls)
 	}
+	review := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+"/compare?base="+olderRevision+"&head="+latestRevision+"&review_hunks=true", seed.OwnerID, nil)
+	if review.Code != http.StatusOK {
+		t.Fatal(review.Code, review.Body)
+	}
+	files := decode[compareResponse](t, review).Files
+	if len(files[0].ReviewHunks) != 1 || files[0].ReviewHunks[0] != (reviewHunkView{1, 1, 2, 2}) || len(files[1].ReviewHunks) != 0 {
+		t.Fatalf("review hunk metadata = %+v", files)
+	}
+
 }
 
 func TestCompareDefaultsHeadToLatestAndRejectsBadInput(t *testing.T) {

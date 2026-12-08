@@ -1,27 +1,24 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { CompareFile } from '$lib/api/lore';
+  import { type PatchLine, type ReviewSide, reviewPatchLines } from '$lib/repositories/review-patch';
 
-  type Props = { files: readonly CompareFile[] };
-  let { files }: Props = $props();
-
-  const MAX_RENDERED_LINES = 4000;
-
-  type PatchLine = { kind: 'add' | 'delete' | 'hunk' | 'meta' | 'context'; text: string };
-
-  const classify = (line: string): PatchLine => {
-    if (line.startsWith('+++') || line.startsWith('---'))
-      return { kind: 'meta', text: line };
-    if (line.startsWith('@@')) return { kind: 'hunk', text: line };
-    if (line.startsWith('+')) return { kind: 'add', text: line.slice(1) };
-    if (line.startsWith('-')) return { kind: 'delete', text: line.slice(1) };
-    return { kind: 'context', text: line.startsWith(' ') ? line.slice(1) : line };
+  type Props = {
+    files: readonly CompareFile[];
+    chooseLine?: (path: string, side: ReviewSide, line: number, end: number) => void;
+    afterLine?: Snippet<[string, PatchLine]>;
   };
+  let { files, chooseLine, afterLine }: Props = $props();
 
-  const patchLines = (patch: string): PatchLine[] => {
-    const lines = patch.split('\n');
-    if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
-    return lines.map(classify);
-  };
+  function rangeEnd(lines: PatchLine[], current: PatchLine, side: ReviewSide): number {
+    const line = current[side] ?? 0;
+    let end = line;
+    for (const candidate of lines) {
+      const number = candidate[side] ?? 0;
+      if (candidate.hunk === current.hunk && number > end && number < line + 200) end = number;
+    }
+    return end;
+  }
 
   const marker = (kind: PatchLine['kind']): string => {
     switch (kind) {
@@ -58,16 +55,28 @@
         {#if file.binary}
           <p class="diff-binary">Binary file changed; no textual diff.</p>
         {:else}
-          {@const lines = patchLines(file.patch)}
+          {@const patch = reviewPatchLines(file)}
           <div class="diff-body">
-            {#each lines.slice(0, MAX_RENDERED_LINES) as line}
+            {#each patch.lines as line, index (index)}
               <div class="diff-line diff-line--{line.kind}">
+                {#if file.review_hunks}
+                  {#each ['base', 'head'] as sideValue (sideValue)}
+                    {@const side = sideValue as ReviewSide}
+                    {@const number = line[side]}
+                    {#if number && chooseLine}
+                      <button class="diff-number" type="button"
+                        aria-label={`Comment on ${file.path}, ${side === 'base' ? 'old' : 'new'} line ${number}`}
+                        onclick={() => chooseLine?.(file.path, side, number, rangeEnd(patch.lines, line, side))}>{number}</button>
+                    {:else}<span aria-hidden="true" class="diff-number">{number ?? ''}</span>{/if}
+                  {/each}
+                {/if}
                 <span class="diff-marker" aria-hidden="true">{marker(line.kind)}</span><code>{line.text || ' '}</code>
               </div>
+              {#if afterLine && (line.base || line.head)}{@render afterLine(file.path, line)}{/if}
             {/each}
-            {#if lines.length > MAX_RENDERED_LINES}
+            {#if patch.total > patch.lines.length}
               <p class="diff-truncated" role="status">
-                Showing the first {MAX_RENDERED_LINES} of {lines.length} patch lines.
+                Showing the first {patch.lines.length} of {patch.total} patch lines.
               </p>
             {/if}
           </div>
@@ -91,6 +100,9 @@
   .diff-body { max-height: 60vh; overflow: auto; padding: var(--space-2) 0; background: var(--color-surface-2); font: var(--type-code) var(--font-mono); }
   .diff-line { display: flex; min-height: 1.6em; white-space: pre; }
   .diff-line code { display: block; padding-right: var(--space-4); }
+  .diff-number { width: 4.5em; flex: 0 0 4.5em; text-align: end; padding-inline: var(--space-1); color: var(--color-ink-2); }
+  button.diff-number { border: 0; background: none; font: inherit; cursor: pointer; }
+  button.diff-number:hover, button.diff-number:focus-visible { background: var(--color-surface-selected); color: var(--color-signal-1); }
   .diff-marker { width: 2.2em; flex: 0 0 2.2em; color: var(--color-ink-3); text-align: center; user-select: none; }
   .diff-line--add { background: color-mix(in srgb, var(--color-status-info) 14%, transparent); }
   .diff-line--delete { background: color-mix(in srgb, var(--color-status-error) 14%, transparent); }

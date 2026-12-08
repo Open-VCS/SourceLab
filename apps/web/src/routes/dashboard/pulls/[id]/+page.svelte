@@ -5,7 +5,7 @@
   import { type CompareResponse, fetchCompare } from '$lib/api/lore';
   import { fetchWorkPull, recordWorkVisit, setPullState, type WorkPullDetail } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
-  import DiffView from '$lib/components/DiffView.svelte';
+  import PullReviewChanges from '$lib/dashboard/PullReviewChanges.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
   import PullDiscussion from '$lib/dashboard/PullDiscussion.svelte';
@@ -66,7 +66,7 @@
     const current = () => request === generation && detail?.id === pull.id &&
       detail.base_revision === pull.base_revision && detail.head_revision === pull.head_revision;
     try {
-      const result = await fetchCompare(pull.repository_id, pull.base_revision, pull.head_revision);
+      const result = await fetchCompare(pull.repository_id, pull.base_revision, pull.head_revision, true);
       if (current()) changes = result;
     } catch (cause: unknown) {
       if (current()) changesError = cause instanceof Error ? cause.message : 'Unable to load changes.';
@@ -147,8 +147,8 @@
         {:else if changesError}
           <p role="alert">{changesError}</p>
           <button type="button" onclick={() => { if (detail) void loadChanges(detail); }}>Try again</button>
-        {:else if changes?.files.length}
-          <DiffView files={changes.files} />
+        {:else if changes}
+          <PullReviewChanges pullId={detail.id} comparison={changes} />
         {:else}<p>No file changes between these revisions.</p>
         {/if}
       </div>
