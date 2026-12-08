@@ -16,6 +16,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/pquerna/otp/totp"
 )
 
 // TestOfficialLoreTLSDiscoveryPATClonePushAndScope is the host-side release
@@ -91,6 +92,7 @@ func TestOfficialLoreTLSDiscoveryPATClonePushAndScope(t *testing.T) {
 		t.Setenv(name, "")
 	}
 	t.Setenv("SOURCELAB_LORE_JWT_SECRET", legacySecret)
+	t.Setenv("SOURCELAB_TOTP_ENCRYPTION_KEY", strings.Repeat("42", 32))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -395,6 +397,43 @@ signing_key_directory = %q
 	if text := e2eReadFile(t, filepath.Join(mergedClone, "review.txt")); text != "review preview\n" {
 		t.Fatalf("native clone did not include the merged revision: %q", text)
 	}
+
+	const ownerPassword = "strong-test-password"
+	code, body = owner.request(t, http.MethodPost, "/api/v1/auth/totp/setup", map[string]string{"password": ownerPassword})
+	var enrollment struct {
+		Secret string `json:"secret"`
+	}
+	if code != 200 || json.Unmarshal(body, &enrollment) != nil || enrollment.Secret == "" {
+		t.Fatalf("MFA setup HTTP %d", code)
+	}
+	otp, err := totp.GenerateCode(enrollment.Secret, time.Now().UTC())
+	if err != nil {
+		t.Fatal("could not generate test proof")
+	}
+	code, body = owner.request(t, http.MethodPost, "/api/v1/auth/totp/confirm", map[string]string{"password": ownerPassword, "code": otp})
+	var after struct {
+		Codes []string `json:"recovery_codes"`
+	}
+	if code != 200 || json.Unmarshal(body, &after) != nil || len(after.Codes) == 0 {
+		t.Fatalf("MFA confirm HTTP %d", code)
+	}
+	owner = newSessionClient(t, publicURL)
+	login := map[string]string{"email": "owner@example.com", "password": ownerPassword}
+	code, body = owner.request(t, http.MethodPost, "/api/v1/auth/login", login)
+	if code != 401 || !strings.Contains(string(body), "mfa_required") || owner.cookie("sourcelab_session") != "" {
+		t.Fatalf("MFA password-only flow HTTP %d", code)
+	}
+	code, _ = owner.request(t, http.MethodPost, "/api/v1/auth/device/approve", map[string]string{"user_code": "TEST-CODE"})
+	if code != 401 {
+		t.Fatalf("unverified device approval HTTP %d", code)
+	}
+	login["mfa_code"] = after.Codes[0]
+	code, _ = owner.request(t, http.MethodPost, "/api/v1/auth/login", login)
+	owner.csrf = owner.cookie("sourcelab_csrf")
+	if code != 200 || owner.csrf == "" {
+		t.Fatalf("MFA login HTTP %d", code)
+	}
+	e2eLoreRun(t, loreCLI, root, writeHome, caFile, "clone", remote, filepath.Join(root, "post-mfa-pat-clone"))
 
 	t.Run("interactive-0.15", func(t *testing.T) {
 		e2eProveInteractiveLogin(t, loreCLI, root, caFile, publicURL, remote, created.LoreRemoteName, owner)

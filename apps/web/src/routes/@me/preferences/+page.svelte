@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AuthenticatorSettings from './AuthenticatorSettings.svelte';
   import { goto } from '$app/navigation';
   import {
     createLoreToken,
@@ -148,6 +149,8 @@ let loaded = $state(false);
       <h1 id="preferences-title">Preferences</h1>
       <p class="intro">Manage the credentials and settings that help your source work stay connected.</p>
     </div>
+
+    <AuthenticatorSettings />
 
     <section class="token-panel" aria-labelledby="token-title">
       <div class="panel-heading">

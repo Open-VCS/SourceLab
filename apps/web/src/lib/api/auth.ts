@@ -30,7 +30,12 @@ export type AuthResponse = z.infer<typeof authResponseSchema>;
  *
  * The Actix `AppError` handler emits this shape for all domain errors.
  */
+export class AuthRequestError extends Error {
+  constructor(message: string, public readonly code?: string) { super(message); }
+}
+
 export const authErrorSchema = z.object({
+  code: z.string().optional(),
   error: z.string().min(1),
 });
 
@@ -120,10 +125,11 @@ const requestJson = async (
   if (!response.ok && !allowNonOk) {
     const body = await response.json().catch(() => null);
     const parsed = authErrorSchema.safeParse(body);
-    throw new Error(
+    throw new AuthRequestError(
       parsed.success
         ? parsed.data.error
         : `Auth API returned ${response.status}`,
+      parsed.success ? parsed.data.code : undefined,
     );
   }
 
@@ -156,13 +162,29 @@ export const register = async (
 export const login = async (
   email: string,
   password: string,
+  proof?: string,
 ): Promise<AuthResponse> => {
   const payload = await requestJson('/api/v1/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, ...(proof ? { mfa_code: proof } : {}) }),
   });
   return parseAuthResponse(payload);
 };
+
+const factorStatus = z.object({ enabled: z.boolean(), enrollment_available: z.boolean() });
+const factorSetup = z.object({ secret: z.string().regex(/^[A-Z2-7]{32}$/), uri: z.string().startsWith('otpauth://totp/'), expires_at: z.iso.datetime() });
+const recovery = z.object({ recovery_codes: z.array(z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{8}){3}$/)).length(10) });
+export type FactorStatus = z.infer<typeof factorStatus>;
+export type FactorSetup = z.infer<typeof factorSetup>;
+export const loadTOTP = async () => factorStatus.parse(await requestJson('/api/v1/auth/totp'));
+const factorAction = (action: 'setup' | 'confirm' | 'disable', password: string, code?: string) => {
+  const csrf = readCsrfToken();
+  return requestJson(`/api/v1/auth/totp/${action}`, { method: 'POST',
+    body: JSON.stringify({ password, code }), headers: csrf ? { 'X-CSRF-Token': csrf } : {} });
+};
+export const beginTOTP = async (password: string) => factorSetup.parse(await factorAction('setup', password));
+export const confirmTOTP = async (password: string, code: string) => recovery.parse(await factorAction('confirm', password, code)).recovery_codes;
+export const disableTOTP = async (password: string, code: string) => { await factorAction('disable', password, code); };
 
 /** POST /api/v1/auth/logout – sends CSRF header read from cookie */
 export const logout = async (): Promise<void> => {

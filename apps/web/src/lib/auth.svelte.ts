@@ -1,4 +1,5 @@
 import {
+  AuthRequestError,
   fetchCurrentUser,
   login as apiLogin,
   register as apiRegister,
@@ -18,6 +19,7 @@ let _status = $state<AuthStatus>('loading');
 let _error = $state<string | null>(null);
 let _sessionCheckTimedOut = $state(false);
 let _started = false;
+let _needsFactor = $state(false);
 
 export const authState = {
   get user(): UserProfile | null {
@@ -26,6 +28,7 @@ export const authState = {
   get status(): AuthStatus {
     return _status;
   },
+  get needsSecondFactor(): boolean { return _needsFactor; },
   get error(): string | null {
     return _error;
   },
@@ -74,16 +77,23 @@ const probe = async (): Promise<void> => {
 export const authenticate = async (
   email: string,
   password: string,
+  proof?: string,
 ): Promise<boolean> => {
   _error = null;
   try {
-    const { user } = await apiLogin(email, password);
+    const { user } = await (proof ? apiLogin(email, password, proof) : apiLogin(email, password));
     _user = user;
     _status = 'authenticated';
+    _needsFactor = false;
     _sessionCheckTimedOut = false;
     return true;
   } catch (err: unknown) {
-    _error = err instanceof Error ? err.message : 'Login failed';
+    if (err instanceof AuthRequestError && (err.code === 'mfa_required' || err.code === 'mfa_invalid')) {
+      _needsFactor = true;
+      _error = err.code === 'mfa_invalid' ? err.message : null;
+    } else {
+      _error = err instanceof Error ? err.message : 'Login failed';
+    }
     return false;
   }
 };
