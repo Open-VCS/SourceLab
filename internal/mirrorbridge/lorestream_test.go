@@ -73,3 +73,43 @@ func TestLoreManifestStreamsAboveFormerMetadataAndFileLimits(t *testing.T) {
 		t.Fatalf("large tree not read: %d files: %v", len(got), err)
 	}
 }
+
+func TestLoreManifestAcceptsCallerBitsAndDeprecatedNamesButNotLinks(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		flags    uint32
+		mode     uint32
+		typeData string
+		want     bool
+	}{
+		{"caller flags on a regular file", 5, 0o644, "addr native", true},
+		{"link is not a file", 2, 0, "link other", false},
+		{"staged bits are not persisted file metadata", 0x11, 0, "addr native", false},
+		{"mode outside caller mask", 1, 0x2000, "addr native", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scratch := t.TempDir()
+			pin := strings.Repeat("a", 64)
+			node, err := json.Marshal(loreNode{Name: "file", TypeData: tc.typeData, Mode: tc.mode, Flags: tc.flags})
+			if err != nil {
+				t.Fatal(err)
+			}
+			script := fmt.Sprintf(`#!/bin/sh
+cat <<'DUMP'
+{"tagName":"repositoryDumpBegin","data":{"revision":%q}}
+{"tagName":"repositoryStateDumpNode","data":%s}
+{"tagName":"repositoryDumpEnd","data":{}}
+{"tagName":"complete","data":{"status":0}}
+DUMP
+`, pin, node)
+			bin := filepath.Join(scratch, "fixture-cli")
+			if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			nodes, err := loreManifest(t.Context(), bin, scratch, pin, nil, true)
+			if tc.want != (err == nil && len(nodes) == 1) {
+				t.Fatalf("unsupported or unexpected native metadata: %v", err)
+			}
+		})
+	}
+}
