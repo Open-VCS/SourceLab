@@ -4,6 +4,7 @@ import { requestJson } from './request';
 
 const instanceInfoSchema = z.object({
   name: z.string().min(1),
+  icon_url: z.string().regex(/^\/api\/v1\/instance\/icon\?v=[a-f0-9]{64}$/).optional(),
   allow_public_registration: z.boolean(),
   default_repository_visibility: z.enum(['public', 'private']),
 });

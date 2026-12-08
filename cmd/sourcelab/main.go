@@ -784,6 +784,7 @@ func authenticationExemptPath(path string) bool {
 	case "/health",
 		"/ready",
 		"/api/v1/instance",
+		"/api/v1/instance/icon",
 		"/api/v1/auth/login",
 		"/api/v1/auth/register",
 		"/sign-in",
