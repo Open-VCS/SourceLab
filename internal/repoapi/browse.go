@@ -4,17 +4,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/Open-VCS/SourceLab/internal/workfeed"
 	"io"
 	"log"
 	"mime"
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Open-VCS/SourceLab/internal/previewplugins"
+	"github.com/Open-VCS/SourceLab/internal/workfeed"
 )
 
 // maxFilePreviewBytes bounds how much text is returned in the JSON file view so
@@ -291,51 +294,51 @@ func (s *Server) resolveRevision(ctx context.Context, workspace, callerID, reque
 // prepareFileRead resolves permissions, path, and revision for a file read and
 // returns a temporary file holding the content. The caller must remove the
 // returned path. Shared by the JSON file view and the raw download surface.
-func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, rasterPreview bool) (tmpName, filePath, revision string, ok bool) {
+func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, preview string) (temp *loreFileRead, filePath, revision string, ok bool) {
 	callerID, ok := s.caller(w, r, false)
 	if !ok {
-		return "", "", "", false
+		return nil, "", "", false
 	}
 	repoID := r.PathValue("repo_id")
 	if !isUUID(repoID) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
-		return "", "", "", false
+		return nil, "", "", false
 	}
 	if !s.requireLore(w, r) {
-		return "", "", "", false
+		return nil, "", "", false
 	}
 	repo, err := s.repositoryForView(r.Context(), repoID, callerID)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
-		return "", "", "", false
+		return nil, "", "", false
 	}
 	workspace, err := s.repositoryWorkspace(r.Context(), repo)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
-		return "", "", "", false
+		return nil, "", "", false
 	}
 
 	filePath = r.URL.Query().Get("path")
 	if !validRepositoryPath(filePath) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid file path")
-		return "", "", "", false
+		return nil, "", "", false
 	}
 	ctx := r.Context()
-	if rasterPreview {
+	if preview != "" {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		if !fullMergeHash(r.URL.Query().Get("revision"), 64) {
-			fail(w, r, http.StatusUnprocessableEntity, "image comparisons require an exact revision")
-			return "", "", "", false
+			fail(w, r, http.StatusUnprocessableEntity, "image previews require an exact revision")
+			return nil, "", "", false
 		}
-		if comparisonRasterMIME(filePath) == "" {
-			fail(w, r, http.StatusUnsupportedMediaType, "image comparisons support PNG and JPEG")
-			return "", "", "", false
+		if (preview == "raster" && comparisonRasterMIME(filePath) == "") || !isImagePath(filePath) {
+			fail(w, r, http.StatusUnsupportedMediaType, "unsupported image preview format")
+			return nil, "", "", false
 		}
 	}
-	if rasterPreview {
+	if preview != "" {
 		// The request is already pinned. Do not sync the working tree (or
 		// hydrate the file) before checking native tracked size.
 		revision = r.URL.Query().Get("revision")
@@ -343,37 +346,37 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, rasterP
 		if err != nil {
 			if ctx.Err() != nil {
 				fail(w, r, http.StatusServiceUnavailable, "pinned preview is temporarily unavailable")
-				return "", "", "", false
+				return nil, "", "", false
 			}
 			api := normalizeError(err)
 			fail(w, r, api.status, api.message)
-			return "", "", "", false
+			return nil, "", "", false
 		}
 		if size > maxRasterPreviewBytes {
-			fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the comparison render limit")
-			return "", "", "", false
+			fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the preview render limit")
+			return nil, "", "", false
 		}
 	} else {
 		s.syncForBrowse(r.Context(), workspace, callerID)
 		revision = s.resolveRevision(r.Context(), workspace, callerID, r.URL.Query().Get("revision"))
 	}
-	tmpName, err = s.fetchFileTemp(ctx, workspace, callerID, filePath, revision)
+	temp, err = s.fetchFileTemp(ctx, workspace, callerID, filePath, revision)
 	if err != nil {
 		api := loreFailure(err)
 		fail(w, r, api.status, api.message)
-		return "", "", "", false
+		return nil, "", "", false
 	}
-	return tmpName, filePath, revision, true
+	return temp, filePath, revision, true
 }
 
 func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
-	tmpName, filePath, revision, ok := s.prepareFileRead(w, r, false)
+	temp, filePath, revision, ok := s.prepareFileRead(w, r, "")
 	if !ok {
 		return
 	}
-	defer os.Remove(tmpName)
+	defer temp.cleanup()
 
-	preview, size, truncated, err := readFilePreview(tmpName)
+	preview, size, truncated, err := readFilePreview(temp.path)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "could not read file content")
 		return
@@ -401,9 +404,18 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
-	rasterPreview := r.URL.Query().Get("preview") == "raster"
-	if rasterPreview {
-		w.Header().Set("Cache-Control", "private, no-store")
+	preview := r.URL.Query().Get("preview")
+	if preview != "raster" && preview != "image" {
+		preview = ""
+	}
+	if preview != "" {
+		surface := previewplugins.RasterFile
+		if preview == "raster" {
+			surface = previewplugins.RasterComparison
+		}
+		if !s.requirePreviewPlugin(w, r, surface) {
+			return
+		}
 		select {
 		case rasterPreviewSlots <- struct{}{}:
 			defer func() { <-rasterPreviewSlots }()
@@ -412,13 +424,13 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	tmpName, filePath, _, ok := s.prepareFileRead(w, r, rasterPreview)
+	temp, filePath, _, ok := s.prepareFileRead(w, r, preview)
 	if !ok {
 		return
 	}
-	defer os.Remove(tmpName)
+	defer temp.cleanup()
 
-	file, err := os.Open(tmpName)
+	file, err := os.Open(temp.path)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "could not read file content")
 		return
@@ -430,18 +442,24 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if rasterPreview {
-		media := comparisonRasterMIME(filePath)
-		switch rasterPreviewStatus(file, media, info.Size()) {
-		case http.StatusRequestEntityTooLarge:
-			fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the comparison render limit")
-			return
-		case http.StatusUnsupportedMediaType:
-			fail(w, r, http.StatusUnsupportedMediaType, "invalid or unsupported comparison image")
+	if preview != "" {
+		media := imageContentTypes[strings.ToLower(path.Ext(filePath))]
+		if info.Size() > maxRasterPreviewBytes {
+			fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the preview render limit")
 			return
 		}
+		if comparisonRasterMIME(filePath) != "" {
+			switch rasterPreviewStatus(file, media, info.Size()) {
+			case http.StatusRequestEntityTooLarge:
+				fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the comparison render limit")
+				return
+			case http.StatusUnsupportedMediaType:
+				fail(w, r, http.StatusUnsupportedMediaType, "invalid or unsupported image")
+				return
+			}
+		}
 		if _, err := file.Seek(0, io.SeekStart); err != nil {
-			fail(w, r, http.StatusInternalServerError, "could not read comparison image")
+			fail(w, r, http.StatusInternalServerError, "could not read preview image")
 			return
 		}
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
@@ -485,35 +503,41 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, file)
 }
 
-// fetchFileTemp writes the requested file revision to a temporary file and
-// returns its path. Lore streams the content to disk, so SourceLab never has to
-// buffer a whole repository file in memory. The caller must remove the path.
-func (s *Server) fetchFileTemp(ctx context.Context, workspace, callerID, filePath, revision string) (string, error) {
-	tmp, err := os.CreateTemp(workspace, ".sourcelab-file-*")
-	if err != nil {
-		return "", err
-	}
-	tmpName := tmp.Name()
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return "", err
-	}
-	_ = os.Remove(tmpName)
+// loreFileRead owns one private request directory, including native
+// sidecars created while writing. It survives a successful handoff until the
+// caller finishes consuming the file.
+type loreFileRead struct {
+	root string
+	path string
+}
 
-	args := []string{"file", "write", "--path", filePath, "--output", tmpName}
+func (f *loreFileRead) cleanup() { _ = os.RemoveAll(f.root) }
+
+// fetchFileTemp streams the requested file revision directly to disk. Only
+// the returned request owns this directory; an aborted Lore command can leave
+// a .~loretemp sidecar that must be removed together with its output.
+func (s *Server) fetchFileTemp(ctx context.Context, workspace, callerID, filePath, revision string) (*loreFileRead, error) {
+	root, err := os.MkdirTemp(workspace, ".sourcelab-file-*")
+	if err != nil {
+		return nil, err
+	}
+	temp := &loreFileRead{root: root, path: filepath.Join(root, "local")}
+	args := []string{"file", "write", "--path", filePath, "--output", temp.path}
 	if revision != "" {
 		args = append(args, "--revision", revision)
 	}
 	_, err = s.runLore(ctx, workspace, true, args...)
-	if err != nil && revision != "" && s.remote != "" {
-		_ = os.Remove(tmpName)
+	if err != nil && ctx.Err() == nil && revision != "" && s.remote != "" {
+		// Don't let a partial local write collide with the native fallback.
+		temp.path = filepath.Join(root, "remote")
+		args[5] = temp.path
 		_, err = s.runLoreLimited(ctx, workspace, callerID, false, args...)
 	}
 	if err != nil {
-		_ = os.Remove(tmpName)
-		return "", err
+		temp.cleanup()
+		return nil, err
 	}
-	return tmpName, nil
+	return temp, nil
 }
 
 // readFilePreview reads at most maxFilePreviewBytes from name and reports the
@@ -786,12 +810,12 @@ func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
 	revision = s.resolveRevision(r.Context(), workspace, callerID, revision)
 	candidates := []string{"README.md", "readme.md", "README.rst", "README.txt", "README"}
 	for _, candidate := range candidates {
-		tmpName, fileErr := s.fetchFileTemp(r.Context(), workspace, callerID, candidate, revision)
+		temp, fileErr := s.fetchFileTemp(r.Context(), workspace, callerID, candidate, revision)
 		if fileErr != nil {
 			continue
 		}
-		content, _, _, readErr := readFilePreview(tmpName)
-		_ = os.Remove(tmpName)
+		content, _, _, readErr := readFilePreview(temp.path)
+		temp.cleanup()
 		if readErr != nil {
 			continue
 		}

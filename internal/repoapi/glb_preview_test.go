@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 )
@@ -137,8 +138,9 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
+	manager := testPreviewManager(t, previewplugins.GLB)
 	RegisterWithOptions(mux, db, testUserID, cli, Options{
-		Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
+		Configuration: manager, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
 	})
 	previewURL := func(name, rev string) string {
 		return "/api/v1/repos/" + repoID + "/glb-preview?" + url.Values{"path": {name}, "revision": {rev}}.Encode()
@@ -166,6 +168,16 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 			t.Fatalf("%s: expected %d, got %d", name, want, got.Code)
 		}
 	}
+	setTestPlugin(t, manager, previewplugins.GLB, false)
+	if got := request(t, mux, http.MethodGet, previewURL("geometry.glb", head), seed.OwnerID, nil); got.Code != 404 {
+		t.Fatalf("disabled glb endpoint: %d", got.Code)
+	}
+	original := "/api/v1/repos/" + repoID + "/raw?" + url.Values{"path": {"geometry.glb"}, "revision": {head}, "download": {"1"}}.Encode()
+	if got := request(t, mux, http.MethodGet, original, seed.OwnerID, nil); got.Code != 200 ||
+		!bytes.Equal(got.Body.Bytes(), headBytes) || !strings.HasPrefix(got.Header().Get("Content-Disposition"), "attachment") {
+		t.Fatalf("disabled plugin changed the original download: %d %v", got.Code, got.Header())
+	}
+	setTestPlugin(t, manager, previewplugins.GLB, true)
 	if script := os.Getenv("SOURCELAB_TEST_GLB_BROWSER"); script != "" {
 		root := os.Getenv("SOURCELAB_TEST_GLB_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {

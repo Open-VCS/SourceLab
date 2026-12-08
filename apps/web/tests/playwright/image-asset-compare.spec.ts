@@ -33,6 +33,10 @@ for (const [width, scheme, route] of [
       };
       return [make(32, 30, '#a41c32'), make(42, 37, '#271ca4')] as const;
     });
+    let rasterEnabled = true;
+    await page.route('**/api/v1/preview-plugins', (req) => req.fulfill({ json: {
+      plugins: ['raster', 'media', 'glb'].map((id) => ({ id, name: id, description: id, enabled: id === 'raster' && rasterEnabled })),
+    } }));
     await page.route('**/api/v1/auth/me', (req) => req.fulfill({ json: { user: { id: actor, username: 'river', email: 'river@example.test' } } }));
     await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true } }));
     await page.route('**/api/v1/user/work/**', (req) => req.fulfill({ json: { items: [], counts: {}, total: 0, next_offset: null, saved: false } }));
@@ -85,8 +89,9 @@ for (const [width, scheme, route] of [
       return req.fulfill({ contentType: 'image/png', body: Buffer.from(pin === head ? after : before, 'base64') });
     });
 
-    await page.goto(route);
-    if (width < 500) await page.getByRole('button', { name: 'Changes', exact: true }).click();
+    await page.route(`${api}/revision-statuses?*`, (req) => req.fulfill({ json: { revision: head, items: [] } }));
+    const diffFragment = width < 500 ? `#${encodeURIComponent(`review-file-${encodeURIComponent(image)}`)}` : '';
+    await page.goto(`${route}${diffFragment}`);
     const change = page.getByRole('region', { name: image, exact: true });
     const svg = page.getByRole('region', { name: 'safe-unpreviewed.svg', exact: true });
     await expect(svg.getByRole('button', { name: 'Compare image' })).toHaveCount(0);
@@ -113,5 +118,11 @@ for (const [width, scheme, route] of [
     await viewer.getByRole('button', { name: 'Side by side' }).click();
     await expect(slider).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    rasterEnabled = false;
+    const refreshed = page.waitForResponse('**/api/v1/preview-plugins');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await refreshed;
+    await expect(viewer).toHaveCount(0);
+    await expect(change.getByText('Binary file changed; no textual diff.')).toBeVisible();
   });
 }

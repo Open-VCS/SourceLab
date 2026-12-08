@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { CompareFile, CompareResponse } from '$lib/api/lore';
+  import { previewPlugins } from '$lib/preview-plugins.svelte';
   import { rasterSides } from '$lib/repositories/asset-comparison';
   import RasterAssetCompare from './RasterAssetCompare.svelte';
   import { type PatchLine, type ReviewSide, reviewPatchLines, splitReviewRows } from '$lib/repositories/review-patch';
@@ -63,7 +64,7 @@
 {:else}
   <div class="diff-files">
     {#each files as file (file.path)}
-      {@const images = rasterSides(file, assetComparison)}
+      {@const images = previewPlugins.visible('raster') ? rasterSides(file, assetComparison) : undefined}
       <section class="diff-file" aria-label={file.path} id={fileId?.(file.path)} tabindex="-1">
         <header class="diff-file-header">
           <span class="diff-path">{file.path}</span>

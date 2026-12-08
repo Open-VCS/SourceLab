@@ -1,5 +1,8 @@
 # Pinned GLB geometry preview
 
+Enable the corresponding [preview plugin](PREVIEW_PLUGINS.md) in Server settings first; previews are off by default.
+
+
 Open a tracked .glb in the repository browser and select **Open 3D preview**.
 Drag to orbit and pinch to zoom, or use the controls below the canvas. Focus
 the canvas and use arrow keys to orbit, plus and minus to zoom, and Home to
