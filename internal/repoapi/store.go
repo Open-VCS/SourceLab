@@ -27,6 +27,7 @@ type repository struct {
 	LoreRepositoryID  *string
 	LoreRemoteName    string
 	ProvisioningState string
+	IconVersion       string
 	CreatedAt         string
 }
 
@@ -66,6 +67,7 @@ type repositoryRow struct {
 	LoreRepositoryID  *string `gorm:"column:lore_repository_id"`
 	LoreRemoteName    string  `gorm:"column:lore_remote_name"`
 	ProvisioningState string  `gorm:"column:provisioning_state"`
+	IconVersion       string  `gorm:"column:icon_version"`
 	CreatedAt         string  `gorm:"column:created_at"`
 }
 
@@ -457,12 +459,17 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 			`DELETE FROM pull_requests WHERE repository_id = ?`,
 			`DELETE FROM user_work_visits WHERE repository_id = ?`,
 			`DELETE FROM user_work_stars WHERE repository_id = ?`,
+			`DELETE FROM repository_notification_reads WHERE watch_id IN (SELECT id FROM repository_watches WHERE repository_id = ?)`,
+			`DELETE FROM repository_watches WHERE repository_id = ?`,
 			`DELETE FROM user_work_todos WHERE repository_id = ?`,
 			`DELETE FROM work_lore_revisions WHERE repository_id = ?`,
 			`DELETE FROM work_lore_native_cursors WHERE repository_id = ?`,
 			`DELETE FROM repository_releases WHERE repository_id = ?`,
+			`DELETE FROM repository_package_blobs WHERE package_id IN (SELECT id FROM repository_packages WHERE repository_id = ?)`,
+			`DELETE FROM repository_packages WHERE repository_id = ?`,
 			`DELETE FROM repository_collaborators WHERE repository_id = ?`,
 			`DELETE FROM repository_lore_tokens WHERE repository_id = ?`,
+			`DELETE FROM repository_icons WHERE repository_id = ?`,
 			`DELETE FROM repositories WHERE id = ?`,
 		}
 		for _, statement := range statements {
@@ -514,6 +521,7 @@ func repositoryFromRow(row repositoryRow) repository {
 		LoreRepositoryID:  row.LoreRepositoryID,
 		LoreRemoteName:    row.LoreRemoteName,
 		ProvisioningState: row.ProvisioningState,
+		IconVersion:       row.IconVersion,
 		CreatedAt:         row.CreatedAt,
 	}
 }

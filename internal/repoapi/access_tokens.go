@@ -105,11 +105,16 @@ func (s *Server) createRepositoryToken(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: now.Format(time.RFC3339), ExpiresAt: expiry.Format(time.RFC3339),
 	}
 	secret, err := s.issueRepositoryToken(caller, username, record.JTI, expiry)
-	if err != nil || s.orm.WithContext(r.Context()).Create(&record).Error != nil {
+	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "could not issue repository access token")
 		return
 	}
-	s.audit(r.Context(), caller, repo.ID, "create-access-token")
+	if err := s.auditMutation(r.Context(), caller, repo.ID, "create_access_token", func(tx *Server) error {
+		return tx.orm.Create(&record).Error
+	}); err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not issue repository access token")
+		return
+	}
 	writeJSON(w, http.StatusCreated, struct {
 		repositoryAccessTokenSummary
 		Token string `json:"token"`
@@ -126,17 +131,22 @@ func (s *Server) revokeRepositoryToken(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusNotFound, "repository access token not found")
 		return
 	}
-	result := s.orm.WithContext(r.Context()).Model(&repositoryAccessTokenRecord{}).
-		Where("repository_id = ? AND id = ? AND revoked_at IS NULL", repo.ID, id).
-		Update("revoked_at", time.Now().UTC().Format(time.RFC3339))
-	if result.Error != nil {
-		fail(w, r, http.StatusInternalServerError, "could not revoke repository access token")
+	err := s.auditMutation(r.Context(), caller, repo.ID, "revoke_access_token", func(tx *Server) error {
+		result := tx.orm.Model(&repositoryAccessTokenRecord{}).
+			Where("repository_id = ? AND id = ? AND revoked_at IS NULL", repo.ID, id).
+			Update("revoked_at", time.Now().UTC().Format(time.RFC3339))
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return &apiError{http.StatusNotFound, "active repository access token not found"}
+		}
+		return nil
+	})
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
 		return
 	}
-	if result.RowsAffected == 0 {
-		fail(w, r, http.StatusNotFound, "active repository access token not found")
-		return
-	}
-	s.audit(r.Context(), caller, repo.ID, "revoke-access-token")
 	w.WriteHeader(http.StatusNoContent)
 }

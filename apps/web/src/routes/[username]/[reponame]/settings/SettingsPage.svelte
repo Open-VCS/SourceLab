@@ -37,6 +37,7 @@
       get repositoryPath() {
         return `/${encodeURIComponent(settings.owner.username)}/${encodeURIComponent(settings.repository.slug)}`;
       },
+      applyIconVersion(version) { report({ ...settings, repository: { ...settings.repository, icon_version: version } }); },
       async refresh() { report(await fetchRepositorySettings(id)); },
       async update(changes) { return report(await updateRepositorySettings(id, changes)); },
     };

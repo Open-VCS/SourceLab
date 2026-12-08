@@ -90,6 +90,7 @@
     <aside class="repository-sidebar" aria-label="Project">
       <RepositoryNav owner={repository.owner} repo={repository.slug} {active} settingsPage={settingsPage?.slug} {issuesEnabled} {pullsEnabled}
         collapsed={sidebarCollapsed} onCollapsedChange={setSidebarCollapsed}
+        repositoryId={repository.id} iconVersion={settings ? settings.icon_version : repository.icon_version}
         canAdmin={permissions?.can_admin === true} openIssuesCount={visibleCounts?.open_issues ?? undefined}
         openPullsCount={visibleCounts?.open_pull_requests ?? undefined} />
     </aside>

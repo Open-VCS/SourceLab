@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { mutationHeaders } from './csrf';
+import { repositoryIconVersionSchema } from './repository-icon';
 import { requestJson } from './request';
 
 export const repositoryPermissionsSchema = z.object({
@@ -20,6 +21,7 @@ export const repositorySettingsDetailSchema = z.object({
   description: z.string(),
   website: z.string().optional(),
   topics: z.array(z.string()).optional(),
+  icon_version: repositoryIconVersionSchema.optional(),
   visibility: z.enum(['public', 'private']),
   archived: z.boolean(),
   issues_enabled: z.boolean(),

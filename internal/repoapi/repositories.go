@@ -77,6 +77,7 @@ type repositoryResponse struct {
 	LoreRemoteURL     *string  `json:"lore_remote_url"`
 	CreatedAt         string   `json:"created_at"`
 	Owner             string   `json:"owner"`
+	IconVersion       string   `json:"icon_version,omitempty"`
 }
 
 func (s *Server) repositoryResponseFor(repo *repository, owner string) repositoryResponse {
@@ -94,6 +95,7 @@ func (s *Server) repositoryResponseFor(repo *repository, owner string) repositor
 		ProvisioningState: repo.ProvisioningState,
 		LoreRemoteName:    repo.LoreRemoteName,
 		LoreRemoteURL:     nil,
+		IconVersion:       repo.IconVersion,
 		CreatedAt:         normalizeTimestamp(repo.CreatedAt),
 		Owner:             owner,
 	}
@@ -434,12 +436,13 @@ func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "no repository settings supplied")
 		return
 	}
-	if err := s.updateRepositorySettings(r.Context(), repoID, updates); err != nil {
+	if err := s.auditMutation(r.Context(), callerID, repoID, "update_settings", func(tx *Server) error {
+		return tx.updateRepositorySettings(r.Context(), repoID, updates)
+	}); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
 		return
 	}
-	s.audit(r.Context(), callerID, repoID, "update_settings")
 	updated, err := s.findRepository(r.Context(), repoID)
 	if err != nil || updated == nil {
 		api := normalizeError(err)

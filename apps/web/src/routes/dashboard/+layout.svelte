@@ -13,13 +13,14 @@
   const destination = $derived.by(() => {
     const path = page.url.pathname.replace(/\/$/, '');
     const view = page.url.searchParams.get('view');
+    if (path.endsWith('/dashboard/notifications')) return 'notifications';
     if (path.endsWith('/dashboard/directory')) return view === 'milestones' ? 'milestones' : 'organisations';
     if (path.includes('/dashboard/pulls/')) return 'pulls';
     return view && paths.includes(view) ? view : 'home';
   });
   const labels: Record<string, string> = {
     home: 'Home', issues: 'Issues', pulls: 'Pull requests', activity: 'Activity',
-    repositories: 'Repositories', milestones: 'Milestones', organisations: 'Organisations', todo: 'To-do list',
+    repositories: 'Repositories', milestones: 'Milestones', organisations: 'Organisations', notifications: 'Notifications', todo: 'To-do list',
   };
 
   let collapsed = $state(false);

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +37,18 @@ func TestCreateVerifyRestoreSQLite(t *testing.T) {
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO app_metadata (key, value, updated_at) VALUES (?, ?, ?)`,
 		"install", "backup-roundtrip", "2026-12-06T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	packageBytes := []byte{0, 0xff, 0x80, '\n', 0x1a, 0x27}
+	digest := fmt.Sprintf("%x", sha256.Sum256(packageBytes))
+	if _, err := db.ExecContext(ctx, `INSERT INTO repository_packages
+		(id, repository_id, name, version, version_key, filename, sha256, size_bytes, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, "package-1", "repo-1", "artifact", "1.0", "1.0",
+		"artifact.bin", digest, len(packageBytes), "2026-12-06T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO repository_package_blobs (package_id, payload) VALUES (?, ?)`,
+		"package-1", packageBytes); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -117,6 +131,14 @@ func TestCreateVerifyRestoreSQLite(t *testing.T) {
 		t.Fatal(err)
 	} else if value != "backup-roundtrip" {
 		t.Fatalf("restored metadata = %q", value)
+	}
+	var restoredBytes []byte
+	var restoredDigest string
+	if err := restored.QueryRowContext(ctx, `SELECT b.payload, p.sha256
+		FROM repository_package_blobs b JOIN repository_packages p ON p.id = b.package_id
+		WHERE p.id = ?`, "package-1").Scan(&restoredBytes, &restoredDigest); err != nil ||
+		restoredDigest != digest || !bytes.Equal(restoredBytes, packageBytes) {
+		t.Fatalf("package bytes or digest did not survive backup/restore: %v", err)
 	}
 	if data, err := os.ReadFile(filepath.Join(restoreRepos, "repo-1", "README.md")); err != nil || string(data) != "hello backup" {
 		t.Fatalf("restored repository file = %q, %v", data, err)
@@ -346,6 +368,9 @@ func TestDumpMySQLKeepsPasswordOutOfArguments(t *testing.T) {
 		t.Fatalf("calls = %d", len(runner.calls))
 	}
 	call := runner.calls[0]
+	if !slices.Contains(call.args, "--hex-blob") || !slices.Contains(call.args, "--max-allowed-packet=64M") {
+		t.Fatal("MySQL backup should preserve binary artifact payloads")
+	}
 	for _, arg := range call.args {
 		if strings.Contains(arg, "pw") {
 			t.Fatalf("password leaked into argument %q", arg)

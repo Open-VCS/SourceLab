@@ -35,6 +35,7 @@ type repositorySettingsDetail struct {
 	LoreRemoteName    string   `json:"lore_remote_name"`
 	LoreRemoteURL     *string  `json:"lore_remote_url"`
 	CreatedAt         string   `json:"created_at"`
+	IconVersion       string   `json:"icon_version,omitempty"`
 }
 
 type repositoryStorageResponse struct {
@@ -196,6 +197,7 @@ func repositorySettingsDetailFrom(repo *repository, remoteURL *string) repositor
 		ProvisioningState: repo.ProvisioningState,
 		LoreRemoteName:    repo.LoreRemoteName,
 		LoreRemoteURL:     remoteURL,
+		IconVersion:       repo.IconVersion,
 		CreatedAt:         normalizeTimestamp(repo.CreatedAt),
 	}
 }
@@ -279,16 +281,24 @@ func (s *Server) setArchived(w http.ResponseWriter, r *http.Request, archived bo
 		s.respondRepository(r.Context(), w, http.StatusOK, repo, "")
 		return
 	}
-	if err := s.updateRepositorySettings(r.Context(), repo.ID, map[string]any{"archived": archived}); err != nil {
-		api := normalizeError(err)
-		fail(w, r, api.status, api.message)
-		return
-	}
 	action := "archive"
 	if !archived {
 		action = "unarchive"
 	}
-	s.audit(r.Context(), callerID, repo.ID, action)
+	if err := s.auditMutation(r.Context(), callerID, repo.ID, action, func(tx *Server) error {
+		current, err := tx.findRepository(r.Context(), repo.ID)
+		if err != nil {
+			return err
+		}
+		if current != nil && current.Archived == archived {
+			return errAuditNoChange
+		}
+		return tx.updateRepositorySettings(r.Context(), repo.ID, map[string]any{"archived": archived})
+	}); err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
 	updated, err := s.findRepository(r.Context(), repo.ID)
 	if err != nil || updated == nil {
 		api := normalizeError(err)
@@ -342,12 +352,13 @@ func (s *Server) transferRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusConflict, "target user already owns a repository named '"+repo.Slug+"'")
 		return
 	}
-	if err := s.updateRepositorySettings(r.Context(), repo.ID, map[string]any{"owner_id": targetID}); err != nil {
+	if err := s.auditMutation(r.Context(), callerID, repo.ID, "transfer", func(tx *Server) error {
+		return tx.updateRepositorySettings(r.Context(), repo.ID, map[string]any{"owner_id": targetID})
+	}); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
 		return
 	}
-	s.audit(r.Context(), callerID, repo.ID, "transfer")
 	updated, err := s.findRepository(r.Context(), repo.ID)
 	if err != nil || updated == nil {
 		api := normalizeError(err)
@@ -378,9 +389,8 @@ func (s *Server) searchRegisteredUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, users)
 }
 
-// audit records an administrative change through the process logger. SourceLab
-// has no dedicated audit store yet; the structured line is the available
-// operator record.
+// audit preserves the operator's process-log audit sink. Durable audited
+// SQL actions use auditMutation; completed repository deletion is log-only.
 func (s *Server) audit(_ context.Context, actorID, repoID, action string) {
 	log.Printf("sourcelab: repository_audit actor=%s repository=%s action=%s", actorID, repoID, action)
 }
