@@ -950,7 +950,8 @@ const openAPISpecJSON = `{
         "properties": {
           "name": { "type": "string", "description": "Public name of this SourceLab instance." },
           "allow_public_registration": { "type": "boolean" },
-          "default_repository_visibility": { "type": "string", "enum": ["public", "private"] }
+          "default_repository_visibility": { "type": "string", "enum": ["public", "private"] },
+          "icon_url": { "type": "string", "description": "Versioned same-origin image URL when a custom instance icon is configured." }
         }
       },
       "ConfigurationValue": {
@@ -2506,6 +2507,25 @@ const openAPISpecJSON = `{
         "security": [],
         "responses": {
           "200": { "description": "Public instance information.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstanceProfile" } } } }
+        }
+      }
+    },
+    "/api/v1/instance/icon": {
+      "get": {
+        "tags": ["system"],
+        "summary": "Read the configured instance icon",
+        "operationId": "getInstanceIcon",
+        "security": [],
+        "parameters": [
+          { "name": "v", "in": "query", "schema": { "type": "string" }, "description": "Optional version from the instance profile; stale versions return 404." },
+          { "name": "size", "in": "query", "schema": { "type": "integer", "enum": [192, 512] }, "description": "Optional square PNG size for web app icons." }
+        ],
+        "responses": {
+          "200": { "description": "Configured image.", "content": {
+            "image/png": { "schema": { "type": "string", "format": "binary" } },
+            "image/jpeg": { "schema": { "type": "string", "format": "binary" } }
+          } },
+          "404": { "description": "No custom icon exists, or the requested version or size is unavailable." }
         }
       }
     },

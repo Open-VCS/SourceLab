@@ -93,7 +93,8 @@ func (s *server) getPublicInstance(w http.ResponseWriter, r *http.Request) {
 		Name                        string `json:"name"`
 		AllowPublicRegistration     bool   `json:"allow_public_registration"`
 		DefaultRepositoryVisibility string `json:"default_repository_visibility"`
-	}{settings.InstanceName, settings.AllowPublicRegistration, settings.DefaultRepositoryVisibility})
+		IconURL                     string `json:"icon_url,omitempty"`
+	}{settings.InstanceName, settings.AllowPublicRegistration, settings.DefaultRepositoryVisibility, iconURL(s.configuredIcon())})
 }
 
 func (body updateSettingsRequest) configurationChanges() map[string]json.RawMessage {

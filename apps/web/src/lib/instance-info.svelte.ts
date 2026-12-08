@@ -9,6 +9,9 @@ let current = $state(fallback);
 let requestSequence = 0;
 
 export const instanceInfo = {
+  get iconURL(): string | undefined {
+    return current.icon_url;
+  },
   get name(): string {
     return current.name;
   },
