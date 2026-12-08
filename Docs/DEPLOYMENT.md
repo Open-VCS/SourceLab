@@ -211,6 +211,33 @@ A release may claim MySQL support only after schema creation, integration tests,
 
 A release may claim MariaDB support only after the same suite has passed against its declared MariaDB version. Driver compatibility alone is not sufficient evidence.
 
+### Database integration checks
+
+The CI workflow runs the same SourceLab startup/migration and HTTP persistence
+smoke against a temporary on-disk SQLite database and disposable PostgreSQL 18,
+MySQL 8.4, and MariaDB 11.8 services. Every cell creates a fresh schema, reopens
+and migrates it after writing data, and checks that accounts, sessions, and
+administrative and private-repository access still work. The test asserts the
+actual engine and server series, including distinguishing MariaDB from MySQL.
+
+Run the file-backed cell locally:
+
+```sh
+SOURCELAB_TEST_DATABASE_ENGINE=sqlite go test -count=1 -v -run '^TestDatabaseMatrix$' ./cmd/sourcelab
+```
+
+To reproduce a server cell, start a fresh service using the matching image and
+test-only environment in the CI workflow. Bind its database port to a temporary
+loopback host port. Set `SOURCELAB_TEST_DATABASE_ENGINE` (`postgres`, `mysql`, or
+`mariadb`), `SOURCELAB_TEST_DATABASE_PORT`, and
+`SOURCELAB_TEST_DATABASE_VERSION_PREFIX` before running the same Go test.
+The harness only accepts the service port, not an arbitrary connection URL.
+Do not point it at an existing database.
+
+These jobs cover application metadata. They are not backup/restore certification,
+an exhaustive upgrade suite, or a test of replicas, production TLS, or native
+Lore storage.
+
 PostgreSQL remains the recommended and first supported backend for multiple SourceLab replicas.
 
 ## Backup and restore
