@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 )
 
 // SQLTokenStore implements TokenStore against the existing lore_tokens table.
@@ -123,11 +125,11 @@ type sqlRepository struct {
 }
 
 const (
-	levelNone = iota
-	levelRead
-	levelWrite
-	levelAdmin
-	levelOwner
+	levelNone  = repositoryacl.None
+	levelRead  = repositoryacl.Read
+	levelWrite = repositoryacl.Write
+	levelAdmin = repositoryacl.Admin
+	levelOwner = repositoryacl.Owner
 )
 
 func (a SQLRepositoryAccess) Permissions(ctx context.Context, userID, resourceID string) ([]string, error) {
@@ -234,7 +236,7 @@ func (a SQLRepositoryAccess) findRepository(ctx context.Context, loreID string) 
 	return repo, true, nil
 }
 
-func (a SQLRepositoryAccess) levelFor(ctx context.Context, repo sqlRepository, userID string) (int, error) {
+func (a SQLRepositoryAccess) levelFor(ctx context.Context, repo sqlRepository, userID string) (repositoryacl.Level, error) {
 	level := levelNone
 	if repo.Visibility == "public" {
 		level = levelRead
@@ -246,82 +248,40 @@ func (a SQLRepositoryAccess) levelFor(ctx context.Context, repo sqlRepository, u
 		return capArchivedLevel(repo, levelOwner), nil
 	}
 
-	var collaboratorRole string
-	err := a.DB.QueryRowContext(ctx, `
-		SELECT role FROM repository_collaborators
-		WHERE repository_id = ? AND user_id = ? LIMIT 1`, repo.ID, userID,
-	).Scan(&collaboratorRole)
-	switch {
-	case err == nil:
-		if mapped := collaboratorLevel(collaboratorRole); mapped > level {
-			level = mapped
-		}
-	case !errors.Is(err, sql.ErrNoRows):
-		return 0, err
-	}
-
-	var organisationID string
-	err = a.DB.QueryRowContext(ctx, `SELECT organisation_id FROM projects WHERE id = ?`, repo.ProjectID).Scan(&organisationID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return capArchivedLevel(repo, level), nil
-	}
+	role, found, err := repositoryacl.DirectRole(ctx, a.DB.QueryRowContext, repo.ID, userID)
 	if err != nil {
 		return 0, err
 	}
-	var membershipRole string
-	err = a.DB.QueryRowContext(ctx, `
-		SELECT role FROM memberships
-		WHERE organisation_id = ? AND user_id = ?
-		ORDER BY created_at LIMIT 1`, organisationID, userID,
-	).Scan(&membershipRole)
-	if err == nil {
-		if mapped := membershipLevel(membershipRole); mapped > level {
-			level = mapped
-		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	if found {
+		level = max(level, repositoryacl.DirectLevel(role))
+	}
+	org, found, err := repositoryacl.ProjectOrganisation(ctx, a.DB.QueryRowContext, repo.ProjectID)
+	if err != nil {
 		return 0, err
+	}
+	if !found {
+		return capArchivedLevel(repo, level), nil
+	}
+	role, found, err = repositoryacl.MembershipRole(ctx, a.DB.QueryRowContext, org, userID)
+	if err != nil {
+		return 0, err
+	}
+	if found {
+		level = max(level, repositoryacl.MembershipLevel(role))
 	}
 	return capArchivedLevel(repo, level), nil
 }
 
 // capArchivedLevel keeps read access on archived repositories but removes every
 // action that could advance the repository through a native client.
-func capArchivedLevel(repo sqlRepository, level int) int {
+func capArchivedLevel(repo sqlRepository, level repositoryacl.Level) repositoryacl.Level {
 	if repo.Archived && level > levelRead {
 		return levelRead
 	}
 	return level
 }
 
-func collaboratorLevel(role string) int {
-	switch role {
-	case "read":
-		return levelRead
-	case "write":
-		return levelWrite
-	case "admin":
-		return levelAdmin
-	default:
-		return levelNone
-	}
-}
-
-func membershipLevel(role string) int {
-	switch role {
-	case "guest", "reporter":
-		return levelRead
-	case "developer":
-		return levelWrite
-	case "maintainer":
-		return levelAdmin
-	case "owner":
-		return levelOwner
-	default:
-		return levelNone
-	}
-}
-
-func actionsForLevel(level int) []string {
+func actionsForLevel(level repositoryacl.Level) []string {
 	switch level {
 	case levelRead:
 		return []string{"read"}

@@ -2,12 +2,14 @@ package repoapi
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"gorm.io/gorm"
 )
 
@@ -223,34 +225,23 @@ func (s *Server) candidatesForOwnerSlug(ctx context.Context, owner, slug string)
 	return repositoriesFromRows(rows), nil
 }
 
+func (s *Server) readACLRow(ctx context.Context, statement string, args ...any) *sql.Row {
+	return s.orm.WithContext(ctx).Raw(statement, args...).Row()
+}
+
 func (s *Server) projectOrg(ctx context.Context, projectID string) (string, error) {
-	var row projectRow
-	err := s.orm.WithContext(ctx).
-		Select("organisation_id").
-		Where("id = ?", projectID).
-		Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", &apiError{status: http.StatusNotFound, message: fmt.Sprintf("project %q", projectID)}
-	}
+	org, found, err := repositoryacl.ProjectOrganisation(ctx, s.readACLRow, projectID)
 	if err != nil {
 		return "", err
 	}
-	return row.OrganisationID, nil
+	if !found {
+		return "", &apiError{status: http.StatusNotFound, message: fmt.Sprintf("project %q", projectID)}
+	}
+	return org, nil
 }
 
 func (s *Server) membershipRole(ctx context.Context, orgID, userID string) (string, bool, error) {
-	var row membershipRow
-	err := s.orm.WithContext(ctx).
-		Where("organisation_id = ? AND user_id = ?", orgID, userID).
-		Order("created_at ASC").
-		Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return row.Role, true, nil
+	return repositoryacl.MembershipRole(ctx, s.readACLRow, orgID, userID)
 }
 
 func (s *Server) membershipOrgIDs(ctx context.Context, userID string) ([]string, error) {
@@ -333,17 +324,7 @@ func (s *Server) ownerUsernameForRepository(ctx context.Context, repoID string) 
 }
 
 func (s *Server) collaboratorRole(ctx context.Context, repoID, userID string) (string, bool, error) {
-	var row collaboratorRow
-	err := s.orm.WithContext(ctx).
-		Where("repository_id = ? AND user_id = ?", repoID, userID).
-		Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return row.Role, true, nil
+	return repositoryacl.DirectRole(ctx, s.readACLRow, repoID, userID)
 }
 
 func (s *Server) listCollaboratorRows(ctx context.Context, repoID string) ([]collaborator, error) {
