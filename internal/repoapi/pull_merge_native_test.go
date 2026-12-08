@@ -129,7 +129,7 @@ func TestOfficialRemotePlainPushRejectsMovedMergeTarget(t *testing.T) {
 	writer := f.clone("native-writer", target)
 	f.commit(writer, "other.txt", "concurrent native commit")
 	advanced := f.get(writer, target, false)
-	_, err := f.cli(merger, "push")
+	_, err := f.cli(merger, "push", base.ID)
 	if err == nil || advanced.Latest == base.Latest || !strings.Contains(f.run(merger, "--remote", "branch", "info", base.ID), `"latestRemote":"`+advanced.Latest+`"`) {
 		t.Fatalf("plain push did not reject changed target: %v", err)
 	}
