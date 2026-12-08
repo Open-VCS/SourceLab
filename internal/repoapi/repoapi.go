@@ -184,6 +184,7 @@ func RegisterWithOptions(
 	}
 	server.registerMirrors(mux)
 	server.registerReviewSuggestions(mux)
+	server.registerFileLocks(mux)
 
 	mux.HandleFunc("GET /api/v1/projects/{project_id}/repos", server.listProjectRepositories)
 	mux.HandleFunc("POST /api/v1/projects/{project_id}/repos", server.createRepository)
