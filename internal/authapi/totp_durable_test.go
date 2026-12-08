@@ -57,7 +57,11 @@ func TestDurableTOTPProofAcrossIndependentServers(t *testing.T) {
 			s.totpCipher = key
 		}
 		s.totpClock = func() time.Time { return time.Unix(clock.Load(), 0) }
-		h := httptest.NewServer(newTestMux(s))
+		mux := newTestMux(s)
+		// Move the real login buckets forward with the simulated TOTP steps.
+		// Both requests in each race still share the same instant and guard.
+		s.loginGuard.now = s.totpClock
+		h := httptest.NewServer(mux)
 		t.Cleanup(h.Close)
 		return h
 	}
