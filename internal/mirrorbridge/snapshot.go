@@ -37,6 +37,9 @@ type Snapshot struct {
 	VCS      string
 	Revision string
 	Files    []File
+	// Verified content-address metadata from stock Lore materialization.
+	// Never included in the cross-VCS snapshot digest.
+	loreBlobs map[string]loreBlob
 }
 type Result struct {
 	Revision string

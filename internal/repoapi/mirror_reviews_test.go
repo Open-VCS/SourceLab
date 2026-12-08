@@ -2,6 +2,7 @@ package repoapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"encoding/pem"
 	"net/http"
@@ -16,9 +17,11 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/workqueue"
 	"github.com/google/uuid"
 )
 
@@ -145,11 +148,11 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	if err != nil || digest != peerDigest || verified.Revision != published {
 		t.Fatal(digest, verified, err)
 	}
-	checkScheduledGitLoreMirror(t, f, endpoint, reviews, mux)
+	checkScheduledGitLoreMirror(t, f, endpoint, db, seed.OutsiderID)
 
 }
 
-func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMirrorEndpoint, reviews localMirrorReviews, mux http.Handler) {
+func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMirrorEndpoint, sqlDB *sql.DB, outsider string) {
 	t.Helper()
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -188,34 +191,81 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		t.Fatal(err)
 	}
 	cfg := mirrorbridge.GitHTTPSRemote{URL: srv.URL + "/mirror.git", AllowedOrigin: srv.URL, Branch: "main", Username: "mirror", Password: "disposable-test-credential", CAFile: ca}
-	db := local.server.orm
-	job, err := mirrorjob.Create(ctx, db, mirrorjob.Job{
-		RepositoryID: local.repositoryID, LocalBranch: local.branch, PeerRef: "fixture", PeerBranch: "main",
-		Direction: mirrorpolicy.TwoWay, IntervalSeconds: 3600, Enabled: true,
-	}, time.Now())
-	if err != nil {
+	secretPath := filepath.Join(root, "git.token")
+	if err := os.WriteFile(secretPath, []byte(cfg.Password), 0600); err != nil {
 		t.Fatal(err)
 	}
-	runner := mirrorjob.Runner{DB: db, Open: func(ctx context.Context, job mirrorjob.Job) (mirrorjob.Session, func(), error) {
-		peer, close, err := mirrorjob.OpenGitEndpoint(ctx, root, cfg)
-		return mirrorjob.Session{Local: local, Peer: peer, Reviews: reviews}, close, err
+	otherPeer := uuid.NewString()
+	operator := &mirrorconfig.Config{WorkspaceRoot: root, Peers: []mirrorconfig.Peer{
+		{ID: "fixture", Label: "Test Git", Kind: "git", RepositoryID: local.repositoryID,
+			URL: cfg.URL, AllowedOrigin: cfg.AllowedOrigin, Branch: cfg.Branch, Username: cfg.Username, SecretFile: secretPath, CAFile: cfg.CAFile},
+		{ID: "not-yours", Label: "Other", Kind: "git", RepositoryID: otherPeer, Branch: "other"},
 	}}
-	run := func(status string) mirrorjob.Job {
-		t.Helper()
-		if _, err := mirrorjob.ScheduleNow(ctx, db, job.RepositoryID, job.ID, time.Now()); err != nil {
-			t.Fatal(err)
-		}
-		done, err := runner.ProcessDue(ctx)
-		if err != nil || !done {
-			t.Fatal(done, err)
-		}
-		var got mirrorjob.Job
-		if err := db.First(&got, "id=?", job.ID).Error; err != nil || got.Status != status {
-			t.Fatalf("want %s, job=%+v error=%v", status, got, err)
-		}
-		return got
+	db := local.server.orm
+	mux := http.NewServeMux()
+	var runner mirrorjob.Runner
+	RegisterWithOptions(mux, sqlDB, testUserID, local.server.lore, Options{
+		Root: local.server.root, RemoteBaseURL: local.server.remote, Mirrors: operator, MirrorBinary: local.binary,
+		SetMirrorRunner: func(r mirrorjob.Runner) { runner = r },
+	})
+	worker, cancelWorker := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); runner.Run(worker, func(err error) { t.Error(err) }) }()
+	t.Cleanup(func() { cancelWorker(); <-done })
+	workqueue.RegisterManaged(mux, sqlDB, testUserID, true, nil)
+	path := "/api/v1/repos/" + local.repositoryID + "/mirrors"
+	if rec := request(t, mux, http.MethodGet, path, outsider, nil); rec.Code != http.StatusForbidden {
+		t.Fatal(rec.Code)
 	}
-	run("synced") // existing Lore branch to previously absent Git branch
+	if rec := request(t, mux, http.MethodGet, path, local.actor, nil); rec.Code != http.StatusOK ||
+		strings.Contains(rec.Body.String(), cfg.URL) || strings.Contains(rec.Body.String(), cfg.Password) || strings.Contains(rec.Body.String(), "not-yours") {
+		t.Fatalf("peer settings exposed private operator data: %d %s", rec.Code, rec.Body)
+	}
+	in := map[string]any{"local_branch": local.branch, "peer_ref": "not-yours", "direction": "two_way",
+		"interval_minutes": 60, "enabled": true}
+	if rec := request(t, mux, http.MethodPost, path, local.actor, in); rec.Code != http.StatusConflict {
+		t.Fatal(rec.Code)
+	}
+	in["peer_ref"] = "fixture"
+	in["overwrite"] = true
+	if rec := request(t, mux, http.MethodPost, path, local.actor, in); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatal(rec.Code)
+	}
+	in["overwrite"] = false
+	created := request(t, mux, http.MethodPost, path, local.actor, in)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create mirror returned %d %s", created.Code, created.Body)
+	}
+	job := decode[mirrorView](t, created)
+	last := int64(0)
+	finish := func(status string, queue bool) mirrorjob.Job {
+		t.Helper()
+		if queue {
+			rec := request(t, mux, http.MethodPost, path+"/"+job.ID+"/run", local.actor, nil)
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("run returned %d %s", rec.Code, rec.Body)
+			}
+		}
+		until := time.Now().Add(15 * time.Second)
+		for time.Now().Before(until) {
+			var got mirrorjob.Job
+			if err := db.First(&got, "id=?", job.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if (got.LastRun > last || got.LastRun == last && got.NextDue > time.Now().Unix()) && got.LeaseUntil == 0 {
+				if got.Status != status {
+					t.Fatalf("want %s, job=%+v", status, got)
+				}
+				last = got.LastRun
+				return got
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+		t.Fatalf("mirror did not reach %s", status)
+		return mirrorjob.Job{}
+	}
+	run := func(status string) mirrorjob.Job { return finish(status, true) }
+	finish("synced", false) // startup worker creates previously absent Git branch
 	gitSide := func(newName string) {
 		t.Helper()
 		ep, close, err := mirrorjob.OpenGitEndpoint(ctx, root, cfg)
@@ -229,6 +279,13 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		}
 		if newName != "" {
 			val.Files = append(val.Files, mirrorbridge.File{Path: newName, Data: []byte(newName)})
+			if newName == "git-second.txt" {
+				for i := range val.Files {
+					if val.Files[i].Path == "common.txt" {
+						val.Files[i].Data = []byte("peer conflict")
+					}
+				}
+			}
 			if _, err := ep.Publish(ctx, val.Revision, *val); err != nil {
 				t.Fatal(err)
 			}
@@ -236,6 +293,9 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 			got := map[string]string{}
 			for _, file := range val.Files {
 				got[file.Path] = string(file.Data)
+			}
+			if got["common.txt"] != "local conflict" {
+				t.Fatalf("native conflict resolution not propagated: %v", got)
 			}
 			for _, name := range []string{"git-incoming.txt", "local-second.txt", "git-second.txt"} {
 				if got[name] != name {
@@ -248,6 +308,7 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	pulled := run("synced") // authenticated Git back into native Lore
 	fresh := f.clone("scheduled-local-writer", "main")
 	f.commit(fresh, "local-second.txt", "local-second.txt")
+	f.commit(fresh, "common.txt", "local conflict")
 	gitSide("git-second.txt")
 	pending := run("awaiting_resolution")
 	if pending.ReviewID == "" || pending.CommonLocalRevision != pulled.CommonLocalRevision {
@@ -256,7 +317,50 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	if retry := run("awaiting_resolution"); retry.ReviewID != pending.ReviewID {
 		t.Fatal(retry)
 	}
-	rec := request(t, mux, http.MethodPost, "/api/v1/repos/"+job.RepositoryID+"/pulls/"+pending.ReviewID+"/merge", local.actor, nil)
+	pullPath := "/api/v1/repos/" + local.repositoryID + "/pulls/" + pending.ReviewID
+	// Both sides edited the same file: no automatic merge is allowed.
+	if rec := request(t, mux, http.MethodPost, pullPath+"/merge", local.actor, nil); rec.Code != http.StatusConflict {
+		t.Fatalf("unresolved file conflict merged: %d %s", rec.Code, rec.Body)
+	}
+	branch := "mirror-sync-" + pending.IntentKey[:12]
+	resolver := f.clone("actual-conflict-resolver", branch)
+	// Contributor chooses the local version for the conflicting file. The
+	// other independently authored additions remain available for merging.
+	f.commit(resolver, "common.txt", "local conflict")
+	if rec := request(t, mux, http.MethodGet, pullPath+"/merge", local.actor, nil); rec.Code != http.StatusOK ||
+		!decode[pullMergeResponse](t, rec).CanRefreshMirror {
+		t.Fatalf("cannot find refresh action: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := sqlDB.Exec("UPDATE repositories SET minimum_pull_approvals=1 WHERE id=?", local.repositoryID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec("INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?,?,?,'write',?)",
+		uuid.NewString(), local.repositoryID, outsider, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	var oldPin string
+	if err := sqlDB.QueryRow("SELECT head_revision FROM pull_requests WHERE id=?", pending.ReviewID).Scan(&oldPin); err != nil {
+		t.Fatal(err)
+	}
+	discussion := "/api/v1/user/work/pulls/" + pending.ReviewID + "/discussion"
+	approve := func(pin string, want int) {
+		t.Helper()
+		if r := request(t, mux, http.MethodPost, discussion, outsider, map[string]any{"kind": "review", "verdict": "approve", "body": "", "head_revision": pin}); r.Code != want {
+			t.Fatalf("review expected %d got %d %s", want, r.Code, r.Body)
+		}
+	}
+	approve(oldPin, http.StatusCreated)
+	refresh := request(t, mux, http.MethodPost, pullPath+"/refresh-mirror", local.actor, nil)
+	if refresh.Code != http.StatusOK {
+		t.Fatalf("refresh failed: %d %s", refresh.Code, refresh.Body)
+	}
+	status := decode[pullMergeResponse](t, refresh)
+	if status.HeadRevision == "" || status.Reason != "Independent approvals required: 0 of 1 received." {
+		t.Fatal(status)
+	}
+	approve(oldPin, http.StatusConflict)
+	approve(status.HeadRevision, http.StatusCreated)
+	rec := request(t, mux, http.MethodPost, pullPath+"/merge", local.actor, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("scheduled conflict merge: %d %s", rec.Code, rec.Body)
 	}
@@ -265,4 +369,11 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		t.Fatal(synced)
 	}
 	gitSide("")
+	if rec := request(t, mux, http.MethodDelete, path+"/"+job.ID, local.actor, nil); rec.Code != http.StatusNoContent {
+		t.Fatal(rec.Code)
+	}
+	if rec := request(t, mux, http.MethodPost, path+"/"+job.ID+"/run", local.actor, nil); rec.Code != http.StatusNotFound {
+		t.Fatal(rec.Code)
+	}
+	gitSide("") // removing a configuration never alters either branch
 }

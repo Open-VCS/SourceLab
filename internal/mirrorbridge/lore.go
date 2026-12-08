@@ -3,6 +3,7 @@ package mirrorbridge
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -23,11 +24,18 @@ type event struct {
 }
 
 func lore(ctx context.Context, binary, dir string, args ...string) ([]event, error) {
+	return loreCLI(ctx, binary, dir, nil, true, args...)
+}
+
+func loreCLI(ctx context.Context, binary, dir string, env []string, offline bool, args ...string) ([]event, error) {
 	if !filepath.IsAbs(binary) || !filepath.IsAbs(dir) {
 		return nil, errors.New("Lore requires an absolute binary and disposable workspace path")
 	}
-	fixed := []string{"--json", "--offline", "--non-interactive", "--no-pager", "--repository", dir}
-	raw, err := command(ctx, binary, dir, 30*time.Second, maxMetadata, nil, nil, append(fixed, args...)...)
+	fixed := []string{"--json", "--non-interactive", "--no-pager", "--repository", dir}
+	if offline {
+		fixed = append(fixed, "--offline")
+	}
+	raw, err := command(ctx, binary, dir, 30*time.Second, maxMetadata, nil, env, append(fixed, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -59,24 +67,31 @@ func confirmed(events []event) bool {
 	return false
 }
 
-func LoreSnapshot(ctx context.Context, binary, dir, revision string) (Snapshot, error) {
-	var s Snapshot
+type loreNode struct {
+	Name, TypeData string
+	Mode, Flags    uint32
+	Size           uint64
+}
+
+type loreBlob struct {
+	Address string
+	Hash    [32]byte
+}
+
+// loreManifest inspects regular tracked files at an exact immutable revision.
+// Validate the entire manifest before writing any working-tree files.
+func loreManifest(ctx context.Context, binary, dir, revision string, env []string, offline bool) ([]loreNode, error) {
 	if !validRevision(revision, 64) {
-		return s, errors.New("Lore snapshot requires a full revision hash")
+		return nil, errors.New("Lore snapshot requires a full revision hash")
 	}
-	events, err := lore(ctx, binary, dir, "repository", "dump", "--revision", revision)
+	events, err := loreCLI(ctx, binary, dir, env, offline, "repository", "dump", "--revision", revision)
 	if err != nil {
-		return s, err
+		return nil, err
 	}
 	if !confirmed(events) {
-		return s, errors.New("Lore dump did not complete")
+		return nil, errors.New("Lore dump did not complete")
 	}
-	type node struct {
-		Name, TypeData string
-		Mode, Flags    uint32
-		Size           uint64
-	}
-	var nodes []node
+	var nodes []loreNode
 	var files, dirs []string
 	var began, ended bool
 	var total uint64
@@ -85,49 +100,90 @@ func LoreSnapshot(ctx context.Context, binary, dir, revision string) (Snapshot, 
 		case "repositoryDumpBegin":
 			var d struct{ Revision string }
 			if began || json.Unmarshal(e.Data, &d) != nil || d.Revision != revision {
-				return s, errors.New("Lore did not dump the requested pin")
+				return nil, errors.New("Lore did not dump the requested pin")
 			}
 			began = true
 		case "repositoryStateDumpNode":
-			var n node
+			var n loreNode
 			if !began || ended || json.Unmarshal(e.Data, &n) != nil || n.Flags != 0 && n.Flags != 1 || len(nodes)+len(dirs) >= MaxFiles*2 {
-				return s, errors.New("unsupported or oversized Lore tree")
+				return nil, errors.New("unsupported or oversized Lore tree")
 			}
 			if strings.HasPrefix(n.TypeData, "child ") && strings.HasSuffix(n.Name, "/") && (n.Mode == 0 || n.Mode == 1) {
 				dirs = append(dirs, strings.TrimSuffix(n.Name, "/"))
 				continue
 			}
 			if !strings.HasPrefix(n.TypeData, "addr ") || n.Mode > 1 || n.Size > MaxBytes-total || len(nodes) >= MaxFiles {
-				return s, errors.New("Lore tree has an unsupported node, mode or size")
+				return nil, errors.New("Lore tree has an unsupported node, mode or size")
 			}
 			total += n.Size
 			nodes = append(nodes, n)
 			files = append(files, n.Name)
 		case "repositoryDumpEnd":
 			if !began || ended {
-				return s, errors.New("ambiguous Lore dump")
+				return nil, errors.New("ambiguous Lore dump")
 			}
 			ended = true
 		}
 	}
 	if !began || !ended {
-		return s, errors.New("incomplete Lore dump")
+		return nil, errors.New("incomplete Lore dump")
 	}
 	if err := validatePaths(files); err != nil {
-		return s, err
+		return nil, err
 	}
 	if err := checkDirectories(files, dirs); err != nil {
-		return s, err
+		return nil, err
 	}
-	scratch, err := os.MkdirTemp("", "sourcelab-mirror-lore-read-")
+	return nodes, nil
+}
+
+func LoreSnapshot(ctx context.Context, binary, dir, revision string) (Snapshot, error) {
+	return loreSnapshot(ctx, binary, dir, revision, "", nil, true)
+}
+
+// ReadRemoteLoreSnapshot materializes bounded regular file contents without
+// checking untrusted repository paths out. The caller owns scratch and the
+// environment used to authenticate official Lore.
+func ReadRemoteLoreSnapshot(ctx context.Context, binary, dir, revision, scratch string, env []string) (Snapshot, error) {
+	if !filepath.IsAbs(scratch) {
+		return Snapshot{}, errors.New("Lore snapshot scratch path must be absolute")
+	}
+	return loreSnapshot(ctx, binary, dir, revision, scratch, env, false)
+}
+
+func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env []string, offline bool, reuse ...Snapshot) (Snapshot, error) {
+	nodes, err := loreManifest(ctx, binary, dir, revision, env, offline)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	var s Snapshot
+	scratch, err := os.MkdirTemp(parent, "sourcelab-mirror-lore-read-")
 	if err != nil {
 		return s, err
 	}
 	defer os.RemoveAll(scratch)
 	out := filepath.Join(scratch, "blob")
-	s = Snapshot{VCS: "lore", Revision: revision}
+	s = Snapshot{VCS: "lore", Revision: revision, loreBlobs: map[string]loreBlob{}}
+	// Lore may retain an unchanged content address in an offline candidate
+	// while leaving its payload on the server. Reuse bytes only when they
+	// were independently read for that exact address and still hash the
+	// same. New addresses must be materialized and verified normally.
+	retained := map[string][]byte{}
+	for _, old := range reuse {
+		for _, file := range old.Files {
+			blob, ok := old.loreBlobs[file.Path]
+			if ok && sha256.Sum256(file.Data) == blob.Hash {
+				retained[blob.Address] = file.Data
+			}
+		}
+	}
 	for _, n := range nodes {
-		events, err := lore(ctx, binary, dir, "file", "write", "--path="+n.Name, "--revision", revision, "--output", out)
+		if prior, ok := retained[n.TypeData]; ok && uint64(len(prior)) == n.Size {
+			s.Files = append(s.Files, File{n.Name, n.Mode == 1, prior})
+			s.loreBlobs[n.Name] = loreBlob{n.TypeData, sha256.Sum256(prior)}
+			continue
+		}
+		events, err := loreCLI(ctx, binary, dir, env, offline, "file", "write", "--path="+n.Name, "--revision", revision, "--output", out)
 		if err != nil {
 			return Snapshot{}, err
 		}
@@ -150,6 +206,7 @@ func LoreSnapshot(ctx context.Context, binary, dir, revision string) (Snapshot, 
 			return Snapshot{}, err
 		}
 		s.Files = append(s.Files, File{n.Name, n.Mode == 1, data})
+		s.loreBlobs[n.Name] = loreBlob{n.TypeData, sha256.Sum256(data)}
 	}
 	return s, nil
 }
@@ -175,8 +232,8 @@ func checkDirectories(files, dirs []string) error {
 
 type status struct{ Revision, RevisionLocal, RevisionStaged, Branch string }
 
-func loreStatus(ctx context.Context, binary, dir string) (status, error) {
-	events, err := lore(ctx, binary, dir, "status")
+func loreStatus(ctx context.Context, binary, dir string, env []string) (status, error) {
+	events, err := loreCLI(ctx, binary, dir, env, true, "status")
 	if err != nil {
 		return status{}, err
 	}
@@ -205,6 +262,24 @@ func loreStatus(ctx context.Context, binary, dir string) (status, error) {
 // caller must discard that checkout if it fails and must never reuse a live
 // repository workspace. This function does not publish the candidate.
 func LoreCandidate(ctx context.Context, binary, dir, parent string, source Snapshot) (Result, error) {
+	return loreCandidate(ctx, binary, dir, parent, source, nil, nil)
+}
+
+// LoreCandidateFromSnapshot uses an independently verified canonical snapshot
+// for the pinned parent. Stock Lore can materialize a complete clone without
+// retaining all source fragments locally for subsequent offline file reads.
+// The clone's exact revision and working files are rechecked before staging.
+func LoreCandidateFromSnapshot(ctx context.Context, binary, dir, parent string, source, base Snapshot, env []string) (Result, error) {
+	if base.VCS != "lore" || base.Revision != parent {
+		return Result{}, errors.New("Lore candidate base must match exact parent revision")
+	}
+	if _, err := base.Digest(); err != nil {
+		return Result{}, err
+	}
+	return loreCandidate(ctx, binary, dir, parent, source, &base, env)
+}
+
+func loreCandidate(ctx context.Context, binary, dir, parent string, source Snapshot, preflight *Snapshot, env []string) (Result, error) {
 	var result Result
 	files, err := source.validated()
 	if err != nil {
@@ -218,7 +293,7 @@ func LoreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	if parent != "" && !validRevision(parent, 64) {
 		return result, errors.New("Lore destination requires a full expected parent")
 	}
-	stat, err := loreStatus(ctx, binary, dir)
+	stat, err := loreStatus(ctx, binary, dir, env)
 	if err != nil {
 		return result, err
 	}
@@ -230,8 +305,10 @@ func LoreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 		return result, errors.New("Lore checkout moved from the expected parent")
 	}
 	base := Snapshot{}
-	if parent != "" {
-		base, err = LoreSnapshot(ctx, binary, dir, parent)
+	if preflight != nil {
+		base = *preflight
+	} else if parent != "" {
+		base, err = loreSnapshot(ctx, binary, dir, parent, dir, env, true)
 		if err != nil {
 			return result, err
 		}
@@ -285,14 +362,14 @@ func LoreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 			return result, err
 		}
 	}
-	events, err := lore(ctx, binary, dir, "stage", "--scan", ".")
+	events, err := loreCLI(ctx, binary, dir, env, true, "stage", "--scan", ".")
 	if err != nil {
 		return result, err
 	}
 	if !confirmed(events) {
 		return result, errors.New("Lore stage did not complete")
 	}
-	events, err = lore(ctx, binary, dir, "commit", message)
+	events, err = loreCLI(ctx, binary, dir, env, true, "commit", message)
 	if err != nil {
 		return result, err
 	}
@@ -311,7 +388,7 @@ func LoreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 		}
 		revision = c.Revision
 	}
-	candidate, err := LoreSnapshot(ctx, binary, dir, revision)
+	candidate, err := loreSnapshot(ctx, binary, dir, revision, dir, env, true, base)
 	if err != nil {
 		return result, err
 	}

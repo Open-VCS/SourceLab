@@ -18,6 +18,7 @@ func (r Runner) Run(ctx context.Context, onDatabaseError func(error)) {
 		}
 		select {
 		case <-ctx.Done():
+		case <-r.Wake:
 		case <-time.After(15 * time.Second):
 		}
 	}

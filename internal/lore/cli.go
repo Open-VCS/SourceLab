@@ -17,6 +17,9 @@ import (
 
 type CLI struct{ binary string }
 
+// BinaryPath returns the resolved absolute path to the official CLI.
+func (c CLI) BinaryPath() string { return c.binary }
+
 // trustedCA is passed to CLI subprocesses as SSL_CERT_FILE so they can verify
 // SourceLab's generated Lore transport CA. It is scoped to the child process
 // instead of the SourceLab environment, which must keep its normal system roots
@@ -91,6 +94,16 @@ func (c CLI) Run(ctx context.Context, dir string, offline bool, args ...string) 
 
 // RunLimited executes a CLI command with an explicit stdout cap.
 func (c CLI) RunLimited(ctx context.Context, dir string, offline bool, limit int, args ...string) (string, error) {
+	return c.runLimited(ctx, dir, offline, limit, nil, args...)
+}
+
+// RunWithAccessToken supplies a native credential via the child environment,
+// never via argv. Clear other inherited credentials for this explicit call.
+func (c CLI) RunWithAccessToken(ctx context.Context, dir, token string, args ...string) (string, error) {
+	return c.runLimited(ctx, dir, false, defaultOutputLimit, &token, args...)
+}
+
+func (c CLI) runLimited(ctx context.Context, dir string, offline bool, limit int, token *string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if dir != "" {
@@ -110,6 +123,23 @@ func (c CLI) RunLimited(ctx context.Context, dir string, offline bool, limit int
 		// the CLI process avoids replacing SourceLab's own root store.
 		cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+ca)
 	}
+	if token != nil {
+		env := cmd.Env
+		if env == nil {
+			env = os.Environ()
+		}
+		cmd.Env = make([]string, 0, len(env)+1)
+		for _, entry := range env {
+			name, _, _ := strings.Cut(entry, "=")
+			switch name {
+			case "LORE_ACCESS_TOKEN", "LORE_TOKEN", "LORE_IDENTITY_TOKEN":
+				continue
+			}
+			cmd.Env = append(cmd.Env, entry)
+		}
+		cmd.Env = append(cmd.Env, "LORE_ACCESS_TOKEN="+*token)
+	}
+
 	if limit <= 0 {
 		limit = defaultOutputLimit
 	}

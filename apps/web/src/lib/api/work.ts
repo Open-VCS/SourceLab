@@ -109,6 +109,8 @@ const pullMergeStatus = z.object({
   state: z.enum(['ready', 'blocked', 'merged', 'pending']),
   reason: z.string().optional(),
   revision: z.string().min(1).optional(),
+  can_refresh_mirror: z.boolean().optional(),
+  head_revision: z.string().min(1).optional(),
 });
 export type WorkPullMergeStatus = z.infer<typeof pullMergeStatus>;
 
@@ -137,6 +139,20 @@ export async function mergeWorkPull(
       headers: mutationHeaders(),
       cache: 'no-store',
       errorLabel: 'Pull merge',
+    }),
+  );
+}
+
+export async function refreshMirrorResolution(
+  repositoryId: string,
+  pullId: string,
+): Promise<WorkPullMergeStatus> {
+  return pullMergeStatus.parse(
+    await requestJson(`/api/v1/repos/${encodeURIComponent(repositoryId)}/pulls/${encodeURIComponent(pullId)}/refresh-mirror`, {
+      method: 'POST',
+      headers: mutationHeaders(),
+      cache: 'no-store',
+      errorLabel: 'Mirror resolution branch refresh',
     }),
   );
 }
@@ -270,7 +286,7 @@ const discussionPage = z.object({
 });
 export type PullDiscussionEvent = z.infer<typeof discussionEvent>;
 export type PullDiscussionPage = z.infer<typeof discussionPage>;
-export type PullDiscussionDraft = Pick<PullDiscussionEvent, 'kind' | 'body' | 'verdict'>;
+export type PullDiscussionDraft = Pick<PullDiscussionEvent, 'kind' | 'body' | 'verdict'> & { head_revision?: string };
 
 export async function fetchPullDiscussion(id: string, offset = 0): Promise<PullDiscussionPage> {
   return discussionPage.parse(await requestJson(

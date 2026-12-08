@@ -54,7 +54,8 @@ type Session struct {
 }
 
 type Runner struct {
-	DB *gorm.DB
+	DB   *gorm.DB
+	Wake <-chan struct{}
 	// Open must resolve a configured peer and recheck current repo/branch
 	// permissions. The returned cleanup removes job-private workspaces.
 	Open  func(context.Context, Job) (session Session, cleanup func(), err error)

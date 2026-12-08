@@ -1,0 +1,320 @@
+<script lang="ts">
+  import { resolve } from '$app/paths';
+  import { fetchBranchCatalog, type RepositoryBranch } from '$lib/api/lore';
+  import {
+    createMirror, listMirrors, removeMirror, scheduleMirror, updateMirror,
+    type Mirror, type MirrorDirection, type MirrorListing, type MirrorOptions,
+  } from '$lib/api/repository-mirrors';
+  import SettingsSection from '../SettingsSection.svelte';
+
+  let { repositoryId, archived }: { repositoryId: string; archived: boolean } = $props();
+
+  let listing = $state.raw<MirrorListing>();
+  let branches = $state.raw<RepositoryBranch[]>([]);
+  let error = $state('');
+  let branchesLoading = $state(true);
+  let branchError = $state('');
+  let message = $state('');
+  let loading = $state(true);
+  let busy = $state(false);
+  let editing = $state('');
+  let reviewLocked = $derived(Boolean(listing?.mirrors.find(({ id }) => id === editing)?.review_id));
+  let deleting = $state('');
+  let formOpen = $state(false);
+  let branch = $state('');
+  let peer = $state('');
+  let direction = $state<MirrorDirection>('pull');
+  let overwrite = $state(false);
+  let interval = $state<number | undefined>(60);
+  let enabled = $state(true);
+  let scope: AbortController | undefined;
+  let revision = 0;
+
+  const directionLabels: Record<MirrorDirection, string> = {
+    pull: 'Pull to SourceLab', push: 'Push from SourceLab', two_way: 'Two-way sync',
+  };
+  const statuses: Record<string, string> = {
+    pending: 'Waiting for first sync',
+    synced: 'In sync',
+    sync_failed: 'Sync failed; will retry',
+    awaiting_resolution: 'Paused for conflict review',
+    destination_changed: 'Paused: destination changed',
+    branch_missing_since_last_sync: 'Paused: a tracked branch is missing',
+    source_branch_missing: 'Paused: source branch is missing',
+    source_moved: 'Source changed during the run; will recheck',
+    tips_changed_during_sync: 'Branch tips moved during the run; will recheck',
+    resolved_branch_moved: 'Paused: resolved branch has moved',
+    reviewed_peer_moved: 'Paused: reviewed peer has moved',
+    review_intent_tips_moved: 'Paused: branches changed before review was created',
+    review_disabled: 'Paused: pull requests are disabled',
+    peer_unavailable: 'Paused: approved peer is unavailable',
+    queued: 'Queued',
+  };
+
+  const date = (value: Mirror['last_run']) => {
+    if (!value) return '—';
+    const parsed = new Date(typeof value === 'number' ? value * 1000 : value);
+    if (Number.isNaN(parsed.getTime())) return '—';
+    return parsed.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  };
+  const branchName = ({ category, name }: RepositoryBranch) => category ? `${category}/${name}` : name;
+  const localName = (id: string) => {
+    const found = branches.find((entry) => entry.id === id);
+    return found ? branchName(found) : id;
+  };
+  const statusFor = (mirror: Mirror) => {
+    if (mirror.running) return 'Sync running';
+    if (!mirror.enabled) return 'Disabled';
+    return statuses[mirror.status] ?? 'Status unavailable';
+  };
+  const reason = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
+
+  async function refresh(id: string, guard: AbortController, quiet = false) {
+    const version = ++revision;
+    try {
+      const current = await listMirrors(id, guard.signal);
+      if (!guard.signal.aborted && version === revision) {
+        listing = current;
+        if (!quiet) error = '';
+      }
+    } catch (cause) {
+      if (!guard.signal.aborted && version === revision && !quiet) error = reason(cause, 'Could not load mirrors.');
+    } finally {
+      if (!guard.signal.aborted && version === revision && !quiet) loading = false;
+    }
+  }
+
+  async function readBranches(id: string, guard: AbortController) {
+    if (archived) return;
+    branchesLoading = true;
+    try {
+      const result = await fetchBranchCatalog(id);
+      if (!guard.signal.aborted) {
+        branches = result.branches;
+        branchError = '';
+      }
+    } catch (cause) {
+      if (!guard.signal.aborted) branchError = reason(cause, 'Could not load local branches.');
+    } finally {
+      if (!guard.signal.aborted) branchesLoading = false;
+    }
+  }
+
+  $effect(() => {
+    const id = repositoryId;
+    const guard = new AbortController();
+    scope = guard;
+    void refresh(id, guard);
+    void readBranches(id, guard);
+    const timer = window.setInterval(() => {
+      if (!document.hidden && !busy && listing?.mirrors.some((entry) => entry.enabled)) void refresh(id, guard, true);
+    }, 5000);
+    return () => {
+      guard.abort();
+      window.clearInterval(timer);
+    };
+  });
+
+  function edit(mirror?: Mirror) {
+    editing = mirror?.id ?? '';
+    branch = mirror?.local_branch ?? '';
+    peer = mirror?.peer_ref ?? '';
+    direction = mirror?.direction ?? 'pull';
+    overwrite = mirror?.overwrite ?? false;
+    interval = mirror?.interval_minutes ?? 60;
+    enabled = mirror?.enabled ?? true;
+    formOpen = true;
+    deleting = '';
+    error = '';
+    message = '';
+  }
+
+  async function perform(run: () => Promise<void>, success: string) {
+    if (busy || !scope) return;
+    const guard = scope;
+    const id = repositoryId;
+    busy = true;
+    error = '';
+    message = '';
+    try {
+      await run();
+      if (guard.signal.aborted) return;
+      formOpen = false;
+      deleting = '';
+      message = success;
+      await refresh(id, guard);
+    } catch (cause) {
+      if (!guard.signal.aborted) error = reason(cause, 'Could not save the mirror change.');
+    } finally {
+      if (!guard.signal.aborted) busy = false;
+    }
+  }
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault();
+    if (!interval || !Number.isInteger(interval)) return;
+    const options: MirrorOptions = {
+      direction, overwrite: direction !== 'two_way' && overwrite, interval_minutes: interval, enabled,
+    };
+    if (editing) {
+      const id = editing;
+      const changes = reviewLocked ? { interval_minutes: options.interval_minutes, enabled: options.enabled } : options;
+      await perform(() => updateMirror(repositoryId, id, changes), 'Mirror settings saved.');
+    } else if (branch && peer) {
+      const localBranch = branch;
+      const peerRef = peer;
+      await perform(() => createMirror(repositoryId, { ...options, local_branch: localBranch, peer_ref: peerRef }), 'Mirror created.');
+    }
+  }
+</script>
+
+{#if error}
+  <p class="message message--error" role="alert">{error}</p>
+{/if}
+{#if message}
+  <p class="message message--ok" role="status">{message}</p>
+{/if}
+
+<SettingsSection id="repository-mirrors" title="Repository mirrors">
+  <p class="section-intro">Mirrors copy the files at the tip of each selected branch into a new commit. Commit history is not copied. A two-way conflict pauses the mirror and opens a SourceLab pull request for resolution.</p>
+
+  {#if loading}
+    <p role="status" class="section-intro">Loading mirrors…</p>
+  {:else}
+    <div class="toolbar">
+      <button type="button" class="button" disabled={busy} onclick={() => { if (scope) { void refresh(repositoryId, scope); void readBranches(repositoryId, scope); } }}>Refresh status</button>
+      {#if !archived && listing?.available && listing.peers.length && branches.length}
+        <button type="button" class="button button--primary" disabled={busy} onclick={() => edit()}>Add mirror</button>
+      {/if}
+    </div>
+    {#if archived}
+      <p class="section-intro">This repository is archived. You can view or remove mirror configurations, but cannot create or run mirrors.</p>
+    {:else if listing && !listing.available}
+      <p class="section-intro">Mirroring is not enabled on this instance. Ask an instance administrator about enabling it.</p>
+    {:else if listing?.peers.length === 0}
+      <p class="section-intro">No mirror peers have been approved for this repository. Ask an instance administrator to configure a peer before adding a mirror.</p>
+    {:else if branchError}
+      <p class="message message--error" role="status">{branchError}</p>
+    {:else if branchesLoading}
+      <p class="section-intro" role="status">Loading local branches…</p>
+    {:else if listing && branches.length === 0}
+      <p class="section-intro">Publish a commit to a Lore branch before adding a mirror.</p>
+    {/if}
+
+    {#if listing && formOpen && !archived}
+      <form class="settings-form edit-panel mirror-form" onsubmit={save}>
+        <h3>{editing ? 'Edit mirror' : 'Add mirror'}</h3>
+        {#if !editing}
+          <div class="mirror-fields">
+            <div class="field">
+              <label for="mirror-branch">Local Lore branch</label>
+              <select id="mirror-branch" bind:value={branch} required disabled={busy}>
+                <option value="">Select a branch</option>
+                {#each branches as candidate (candidate.id)}
+                  <option value={candidate.id}>{branchName(candidate)}</option>
+                {/each}
+              </select>
+            </div>
+            <div class="field">
+              <label for="mirror-peer">Approved peer</label>
+              <select id="mirror-peer" bind:value={peer} required disabled={busy}>
+                <option value="">Select a peer</option>
+                {#each listing.peers as candidate (candidate.id)}
+                  <option value={candidate.id}>{candidate.label} ({candidate.kind === 'git' ? 'Git' : 'Lore'} · {candidate.branch})</option>
+                {/each}
+              </select>
+            </div>
+          </div>
+        {/if}
+        <div class="mirror-fields">
+          <div class="field">
+            <label for="mirror-direction">Direction</label>
+            <select id="mirror-direction" bind:value={direction} onchange={() => { if (direction === 'two_way') overwrite = false; }} disabled={busy || reviewLocked}>
+              {#each Object.entries(directionLabels) as [value, label] (value)}
+                <option {value}>{label}</option>
+              {/each}
+            </select>
+          </div>
+          <label class="field">
+            <span>Sync interval (minutes)</span>
+            <input type="number" bind:value={interval} min="1" max="43200" step="1" required disabled={busy} />
+          </label>
+        </div>
+        <div class="checks">
+          <label class="check"><input type="checkbox" bind:checked={enabled} disabled={busy} /> Enable scheduled sync</label>
+          {#if direction !== 'two_way'}
+            <label class="check"><input type="checkbox" bind:checked={overwrite} disabled={busy || reviewLocked} /> Overwrite destination changes</label>
+            <p class="help">Off by default. When enabled, SourceLab replaces the destination files in a new commit without rewriting history or bypassing branch protection.</p>
+          {:else}
+            <p class="help">Neither side is overwritten automatically if both have changed. A contributor must resolve the conflict.</p>
+          {/if}
+        </div>
+        {#if reviewLocked}
+          <p class="help">The direction and overwrite setting cannot change until this conflict review is resolved.</p>
+        {/if}
+        <div class="row-actions">
+          <button type="button" class="button" disabled={busy} onclick={() => { formOpen = false; }}>Cancel</button>
+          <button type="submit" class="button button--primary" disabled={busy}>{editing ? 'Save mirror' : 'Create mirror'}</button>
+        </div>
+      </form>
+    {/if}
+
+    {#if listing?.mirrors.length}
+      <ul class="mirror-list">
+        {#each listing.mirrors as mirror (mirror.id)}
+          {@const remote = listing.peers.find(({ id }) => id === mirror.peer_ref)}
+          <li>
+            <div class="mirror-title">
+              <h3>{localName(mirror.local_branch)} <span>·</span> {remote?.label ?? mirror.peer_ref}</h3>
+              <span class="mirror-status">{statusFor(mirror)}</span>
+            </div>
+            <p class="help">{directionLabels[mirror.direction]} · Remote branch: {mirror.peer_branch} · Every {mirror.interval_minutes} min{mirror.overwrite ? ' · Overwrite enabled' : ''}</p>
+            <p class="help">Last run: {date(mirror.last_run)} · Next run: {mirror.enabled ? date(mirror.next_due) : '—'}</p>
+            {#if mirror.review_id}
+              <a class="text-link review-link" href={resolve('/dashboard/pulls/[id]', { id: mirror.review_id })}>Review sync conflict</a>
+            {/if}
+            {#if deleting === mirror.id}
+              <p class="help">Remove this mirror? Existing branches, commits, and pull requests won’t be deleted.</p>
+              <div class="row-actions">
+                <button type="button" class="button" disabled={busy} onclick={() => { deleting = ''; }}>Cancel</button>
+                <button type="button" class="button button--danger" disabled={busy} onclick={() => perform(() => removeMirror(repositoryId, mirror.id), 'Mirror removed.')}>Confirm removal</button>
+              </div>
+            {:else}
+              <div class="row-actions">
+                {#if !archived && mirror.enabled && remote}
+                  <button type="button" class="button" disabled={busy || mirror.running} onclick={() => perform(() => scheduleMirror(repositoryId, mirror.id), 'Sync requested.')}>Sync now</button>
+                {/if}
+                {#if !archived}
+                  <button type="button" class="button" disabled={busy || mirror.running} onclick={() => edit(mirror)}>Edit</button>
+                {/if}
+                <button type="button" class="button" disabled={busy || mirror.running} onclick={() => { deleting = mirror.id; formOpen = false; }}>Remove</button>
+              </div>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {:else if listing?.peers.length}
+      <p class="section-intro">No mirrors configured yet.</p>
+    {/if}
+  {/if}
+</SettingsSection>
+
+<style>
+  .toolbar, .mirror-title { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-3); }
+  .mirror-list { display: grid; gap: var(--space-3); list-style: none; padding: 0; margin: var(--space-4) 0 0; }
+  .mirror-list li { display: grid; gap: var(--space-2); min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-4); background: var(--color-surface-2); }
+  .mirror-title { margin: 0; }
+  h3 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-subheading) var(--font-ui); overflow-wrap: anywhere; }
+  h3 span { color: var(--color-ink-3); }
+  p.help { margin: 0; overflow-wrap: anywhere; }
+  .mirror-status { color: var(--color-ink-2); background: var(--color-surface-3); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-3); font: 550 var(--type-meta) var(--font-ui); }
+  .mirror-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+  .mirror-form { gap: var(--space-4); }
+  .field label { color: var(--color-ink-2); font: 500 var(--type-body) var(--font-ui); }
+  .checks { display: grid; gap: var(--space-2); }
+  .review-link { justify-self: start; }
+  @media (max-width: 640px) {
+    .mirror-fields { grid-template-columns: minmax(0, 1fr); }
+    .toolbar { justify-content: flex-start; }
+  }
+</style>

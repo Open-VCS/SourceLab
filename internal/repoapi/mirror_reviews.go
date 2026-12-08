@@ -62,7 +62,7 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 	if !repo.PullsEnabled {
 		return mirrorjob.Review{}, errors.New("pull requests are disabled")
 	}
-	tip, err := m.server.actualMergeBranch(ctx, base, token, m.branch)
+	tip, err := m.server.mirrorBranchTip(ctx, base, token, m.branch)
 	if err != nil || tip != conflict.Local.Revision {
 		return mirrorjob.Review{}, errors.New("mirror resolution target moved")
 	}
@@ -77,24 +77,24 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 	}
 	// Existing branch means a prior run may have stopped between publishing
 	// it and inserting the PR. Reuse it only if its tree still matches.
-	rows, err := m.server.readWorkbenchBranches(ctx, base, m.actor)
+	events, err := m.server.runMirrorLore(ctx, base, token, false, "--remote", "branch", "list")
 	if err != nil {
 		return mirrorjob.Review{}, errors.New("cannot enumerate mirror resolution branches")
 	}
-	targetInfo, err := m.server.mergeLore(ctx, base, token, false, "--remote", "branch", "info", m.branch)
+	targetInfo, err := m.server.runMirrorLore(ctx, base, token, false, "--remote", "branch", "info", m.branch)
 	target, ok := branchFromInfo(targetInfo, m.branch)
 	if err != nil || !ok || target.Revision != tip {
 		return mirrorjob.Review{}, errors.New("mirror resolution target moved")
 	}
 	targetLabel := (pullBranch{Name: target.Name, Category: target.Category}).label()
 	var candidate string
-	for _, row := range rows {
-		label := (pullBranch{Name: row.Name, Category: row.Category}).label()
+	for _, row := range pullBranches(events) {
+		label := row.label()
 		if (row.ID == branchID) != (label == name) {
 			return mirrorjob.Review{}, errors.New("mirror resolution branch conflicts with an existing branch")
 		}
 	}
-	if sourceInfo, err := m.server.mergeLore(ctx, base, token, false, "--remote", "branch", "info", branchID); err == nil {
+	if sourceInfo, err := m.server.runMirrorLore(ctx, base, token, false, "--remote", "branch", "info", branchID); err == nil {
 		if row, ok := branchFromInfo(sourceInfo, branchID); ok {
 			if (pullBranch{Name: row.Name, Category: row.Category}).label() != name {
 				return mirrorjob.Review{}, errors.New("mirror resolution branch has unexpected name")
@@ -134,15 +134,15 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 			return mirrorjob.Review{}, errors.New("cannot prepare mirror resolution snapshot")
 		}
 		candidate = result.Revision
-		if _, err := m.server.mergeLore(ctx, dir, token, false, "push"); err != nil {
+		if _, err := m.server.runMirrorLore(ctx, dir, token, false, "push"); err != nil {
 			return mirrorjob.Review{}, errors.New("cannot publish mirror resolution branch")
 		}
 	}
-	published, err := m.server.actualMergeBranch(ctx, base, token, branchID)
+	published, err := m.server.mirrorBranchTip(ctx, base, token, branchID)
 	if err != nil || published != candidate {
 		return mirrorjob.Review{}, errors.New("cannot verify mirror resolution branch")
 	}
-	latest, err := m.server.actualMergeBranch(ctx, base, token, m.branch)
+	latest, err := m.server.mirrorBranchTip(ctx, base, token, m.branch)
 	if err != nil || latest != tip {
 		return mirrorjob.Review{}, errors.New("mirror resolution target moved")
 	}

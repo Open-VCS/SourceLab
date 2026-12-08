@@ -21,6 +21,8 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
+	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
 )
@@ -53,7 +55,10 @@ func (f TokenProviderFunc) LoreAccessToken(ctx context.Context, userID string) (
 
 // Options configures the repository HTTP surface.
 type Options struct {
-	Configuration *instanceconfig.Manager
+	Mirrors         *mirrorconfig.Config
+	MirrorBinary    string
+	SetMirrorRunner func(mirrorjob.Runner)
+	Configuration   *instanceconfig.Manager
 	// Root is the directory holding per-repository workspaces. Each workspace is
 	// named by the repository's generated storage UUID.
 	Root string
@@ -81,6 +86,9 @@ type Options struct {
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
+	mirrorWake           chan struct{}
+	mirrors              *mirrorconfig.Config
+	mirrorBinary         string
 	orm                  *gorm.DB
 	userID               func(*http.Request) (string, error)
 	lore                 LoreCLI
@@ -139,6 +147,7 @@ func RegisterWithOptions(
 	opts Options,
 ) {
 	server := &Server{
+		mirrors: opts.Mirrors, mirrorBinary: opts.MirrorBinary,
 		userID:               userID,
 		lore:                 cli,
 		root:                 opts.Root,
@@ -155,6 +164,12 @@ func RegisterWithOptions(
 		}
 		server.orm = orm
 	}
+
+	if opts.Mirrors != nil && opts.SetMirrorRunner != nil {
+		server.mirrorWake = make(chan struct{}, 1)
+		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake})
+	}
+	server.registerMirrors(mux)
 
 	mux.HandleFunc("GET /api/v1/projects/{project_id}/repos", server.listProjectRepositories)
 	mux.HandleFunc("POST /api/v1/projects/{project_id}/repos", server.createRepository)
@@ -221,6 +236,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls", server.createPull)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls/{id}/merge", server.pullMergeStatus)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/merge", server.mergePull)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/refresh-mirror", server.refreshMirrorResolution)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/readme", server.getReadme)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/commit", server.commitFiles)
 }

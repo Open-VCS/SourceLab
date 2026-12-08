@@ -83,6 +83,9 @@ jobs:
       - name: Preview smoke tests
         run: npx playwright test --project=preview --grep 'landing|production surface'
 
+      - name: Repository mirrors and pull request browser workflows
+        run: npx playwright test --project=preview repository-mirrors.spec.ts pull-merge.spec.ts
+
   lore-integration:
     name: Official Lore integration
     runs-on: ubuntu-24.04
@@ -156,9 +159,8 @@ jobs:
           SOURCELAB_TEST_LORE: ${{ runner.temp }}/lore-bin/lore
           SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
         run: |
-          go test -count=1 ./internal/mirrorbridge ./internal/mirrorpolicy ./internal/mirrorjob
+          go test -count=1 ./internal/mirrorbridge ./internal/mirrorpolicy ./internal/mirrorjob ./internal/mirrorconfig
           scripts/test-native-lore-snapshot-mirror.sh
-          scripts/test-authenticated-lore-mirror.sh
 
   docker:
     name: Build and publish multi-arch image

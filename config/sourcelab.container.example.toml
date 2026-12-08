@@ -264,6 +264,13 @@ root = '/data/repos'
 # Environment: SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY.
 default_visibility = 'private'
 
+[mirroring]
+# Absolute path to the operator-managed TOML file that approves Git and Lore destinations for specific repositories. Empty disables the mirror worker.
+# Default: ''. Restart required: yes.
+# Supported: Absolute filesystem path or empty.
+# Environment: SOURCELAB_MIRROR_PEER_MANIFEST.
+peer_manifest = ''
+
 [logging]
 # Optional OTLP endpoint for exporting Lore telemetry. Empty disables exporting; use a trusted collector.
 # Default: ''. Restart required: yes.

@@ -14,8 +14,8 @@ import (
 // localMirrorEndpoint never uses the shared browse workspace for a write. The
 // actor is an explicitly configured principal, not a remotely supplied ID.
 type localMirrorEndpoint struct {
-	server                              *Server
-	repositoryID, branch, actor, binary string
+	server                                         *Server
+	repositoryID, branch, actor, binary, workspace string
 }
 
 var _ mirrorjob.Endpoint = localMirrorEndpoint{}
@@ -52,7 +52,10 @@ func (e localMirrorEndpoint) pinnedClone(ctx context.Context, repo *repository, 
 		return "", nil, errors.New("local mirror requires a pinned Lore revision")
 	}
 	s := e.server
-	parent := filepath.Join(s.root, ".sourcelab-mirrors")
+	parent := e.workspace
+	if parent == "" {
+		parent = filepath.Join(s.root, ".sourcelab-mirrors")
+	}
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return "", nil, errors.New("cannot open private mirror workspace")
 	}
@@ -62,7 +65,7 @@ func (e localMirrorEndpoint) pinnedClone(ctx context.Context, repo *repository, 
 	}
 	cleanup := func() { _ = os.RemoveAll(scratch) }
 	dir := filepath.Join(scratch, "checkout")
-	if _, err := s.mergeLore(ctx, scratch, token, false, "--cache", "clone", "--revision", branch+"@"+revision,
+	if _, err := s.runMirrorLore(ctx, scratch, token, false, "--cache", "clone", "--revision", branch+"@"+revision,
 		"--max-size", fmt.Sprint(mirrorbridge.MaxBytes), s.remoteURL(repo), dir); err != nil || !mergeCloneMatches(dir, repo) {
 		cleanup()
 		return "", nil, errors.New("cannot clone pinned Lore mirror tree")
@@ -75,7 +78,7 @@ func (e localMirrorEndpoint) Read(ctx context.Context) (*mirrorbridge.Snapshot, 
 	if err != nil {
 		return nil, err
 	}
-	tip, err := e.server.actualMergeBranch(ctx, base, token, e.branch)
+	tip, err := e.server.mirrorBranchTip(ctx, base, token, e.branch)
 	if err != nil {
 		// Missing/configured wrong branch, denied requests, and unreachable
 		// remotes must not be conflated. This endpoint requires an existing
@@ -115,20 +118,45 @@ func (e localMirrorEndpoint) Publish(ctx context.Context, expected string, sourc
 	if err != nil {
 		return "", err
 	}
-	tip, err := e.server.actualMergeBranch(ctx, base, token, e.branch)
+	tip, err := e.server.mirrorBranchTip(ctx, base, token, e.branch)
 	if err != nil || tip != expected {
 		return "", errors.New("local mirror destination moved")
 	}
 	if candidate.Changed {
 		// Stock Lore rejects an unforced stale push, including a concurrent
 		// writer after the preflight above, and enforces branch policy.
-		if _, err := e.server.mergeLore(ctx, dir, token, false, "push"); err != nil {
+		if _, err := e.server.runMirrorLore(ctx, dir, token, false, "push"); err != nil {
 			return "", errors.New("local mirror push was rejected")
 		}
 	}
-	tip, err = e.server.actualMergeBranch(ctx, base, token, e.branch)
+	tip, err = e.server.mirrorBranchTip(ctx, base, token, e.branch)
 	if err != nil || tip != candidate.Revision {
 		return "", errors.New("local mirror publication could not be verified")
 	}
 	return tip, nil
+}
+
+func (s *Server) runMirrorLore(ctx context.Context, dir, token string, offline bool, args ...string) ([]loreEvent, error) {
+	if offline || token == "" {
+		return s.mergeLore(ctx, dir, "", offline, args...)
+	}
+	cli, ok := s.lore.(interface {
+		RunWithAccessToken(context.Context, string, string, ...string) (string, error)
+	})
+	if !ok {
+		return nil, errors.New("private mirror credentials unavailable")
+	}
+	raw, err := cli.RunWithAccessToken(ctx, dir, token, append([]string{"--json", "--no-block"}, args...)...)
+	if err != nil {
+		return nil, errors.New("native mirror operation failed")
+	}
+	return parseLoreEvents(raw), nil
+}
+
+func (s *Server) mirrorBranchTip(ctx context.Context, dir, token, id string) (string, error) {
+	rows, err := s.runMirrorLore(ctx, dir, token, false, "--remote", "branch", "info", id)
+	if row, ok := branchFromInfo(rows, id); err == nil && ok {
+		return row.Revision, nil
+	}
+	return "", errors.New("native mirror branch unavailable")
 }

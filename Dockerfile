@@ -78,7 +78,7 @@ RUN set -eux; \
 # ---- Runtime --------------------------------------------------------------
 FROM ubuntu:24.04
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl libgcc-s1 \
+    && apt-get install -y --no-install-recommends ca-certificates curl git libgcc-s1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/sourcelab
