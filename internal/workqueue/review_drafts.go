@@ -79,7 +79,7 @@ func (h threadHandler) listReviewDrafts(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"items": drafts, "can_save": access.write && h.verify != nil})
 }
 
-const eligibleDraftPull = ` AND work.id=? AND r.archived=FALSE AND work.state='open'
+var eligibleDraftPull = ` AND work.id=? AND r.archived=FALSE AND work.state='open'
 	AND COALESCE(work.merge_revision,'')='' AND work.base_revision=? AND work.head_revision=?
 	AND (u.id=work.author_id OR ` + discussionParticipant + `)`
 

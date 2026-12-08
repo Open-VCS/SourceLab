@@ -74,6 +74,9 @@ func TestDatabaseMatrix(t *testing.T) {
 		}
 		for _, cookie := range cookies {
 			r.AddCookie(cookie)
+			if cookie.Name == "sourcelab_csrf" && body != "" {
+				r.Header.Set("X-CSRF-Token", cookie.Value)
+			}
 		}
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
@@ -106,7 +109,7 @@ func TestDatabaseMatrix(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatalf("close original pool: %v", err)
 	}
-	_, handler = start() // Migrate again over live rows and create fresh handlers.
+	db, handler = start() // Migrate again over live rows and create fresh handlers.
 	request(http.MethodGet, "/api/v1/auth/me", "", member, http.StatusOK)
 	request(http.MethodGet, "/api/v1/admin/settings", "", member, http.StatusForbidden)
 	request(http.MethodGet, "/api/v1/admin/settings", "", nil, http.StatusUnauthorized)
@@ -115,6 +118,48 @@ func TestDatabaseMatrix(t *testing.T) {
 	request(http.MethodGet, privatePath, "", admin, http.StatusOK)
 	request(http.MethodGet, privatePath, "", member, http.StatusNotFound)
 	request(http.MethodGet, privatePath, "", nil, http.StatusNotFound)
+
+	// Exercise a real correlated final write gate on every CI database. A legacy
+	// issue collaborator may edit an issue board without acquiring repository
+	// web/native permission. Both routes must observe demotion immediately.
+	var repositoryID, ownerID, memberID string
+	for _, row := range []struct {
+		query string
+		value *string
+	}{
+		{"SELECT id FROM repositories WHERE slug='private-repo'", &repositoryID},
+		{"SELECT id FROM users WHERE username='matrix-admin'", &ownerID},
+		{"SELECT id FROM users WHERE username='matrix-member'", &memberID},
+	} {
+		if err := db.QueryRow(row.query).Scan(row.value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const collaboratorID = "883c97ee-1dbe-456c-a274-7318496c4191"
+	const boardIssueID = "574fcb58-4f81-42ca-ae58-f9e15b23d981"
+	const aclTime = "2026-12-08T12:00:00Z"
+	for _, stmt := range []struct {
+		query  string
+		values []any
+	}{
+		{`INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?,?,?,'developer',?)`,
+			[]any{collaboratorID, repositoryID, memberID, aclTime}},
+		{`INSERT INTO issues (id,repository_id,author_id,title,body,state,created_at) VALUES (?,?,?,'Matrix issue','','open',?)`,
+			[]any{boardIssueID, repositoryID, ownerID, aclTime}},
+	} {
+		if _, err := db.Exec(stmt.query, stmt.values...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	boardPath := "/api/v1/repos/" + repositoryID + "/issue-board"
+	request(http.MethodGet, privatePath, "", member, http.StatusNotFound)
+	request(http.MethodGet, boardPath, "", member, http.StatusOK)
+	request(http.MethodPatch, boardPath, fmt.Sprintf(`{"revision":0,"operation":"add","issue_id":%q,"lane":"todo"}`, boardIssueID), member, http.StatusOK)
+	if _, err := db.Exec("UPDATE repository_collaborators SET role='read' WHERE id=?", collaboratorID); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodGet, privatePath, "", member, http.StatusOK)
+	request(http.MethodPatch, boardPath, fmt.Sprintf(`{"revision":1,"operation":"remove","issue_id":%q}`, boardIssueID), member, http.StatusForbidden)
 
 	// A fresh login after the restart must still find and validate the stored
 	// password. The old session checks above cover stored sessions separately.

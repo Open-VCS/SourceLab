@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 )
 
 type suggestionThread struct {
@@ -176,10 +178,7 @@ func (s *Server) createReviewSuggestion(w http.ResponseWriter, r *http.Request) 
 		  AND r.archived=FALSE AND r.pulls_enabled=TRUE AND p.state='open'
 		  AND COALESCE(p.merge_revision,'')='' AND p.base_revision=t.base AND p.head_revision=t.head
 		  AND NOT EXISTS (SELECT 1 FROM pull_review_suggestions g WHERE g.thread_id=t.id)
-		  AND (r.owner_id=u.id OR EXISTS (SELECT 1 FROM repository_collaborators c
-			WHERE c.repository_id=r.id AND c.user_id=u.id AND c.role IN ('read','write','admin'))
-		  OR EXISTS (SELECT 1 FROM projects j JOIN memberships m ON m.organisation_id=j.organisation_id
-			WHERE j.id=r.project_id AND m.user_id=u.id AND m.role IN ('guest','reporter','developer','maintainer','owner')))`,
+		  AND `+repositoryacl.Canonical.SQL(repositoryacl.ViewRepository, "r", "u.id")+``,
 		*body.Replacement, suggestionDigest(old), row.ID, user, pull.ID, repo.ID)
 	if result.Error != nil || result.RowsAffected != 1 {
 		fail(w, r, 409, "the pull request changed or the suggestion is already present")

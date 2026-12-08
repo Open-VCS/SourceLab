@@ -134,7 +134,7 @@ func (h reviewedFilesHandler) save(w http.ResponseWriter, r *http.Request) {
 	id := hex.EncodeToString(sum[:])
 	// Repeat the live permissions and pin test in the same statement that
 	// writes the private marker. Never move a marker to a newer revision.
-	const guard = pullViewerScope + ` AND work.id=? AND work.base_revision=? AND work.head_revision=?
+	var guard = pullViewerScope + ` AND work.id=? AND work.base_revision=? AND work.head_revision=?
 		AND r.archived=FALSE AND work.state='open' AND COALESCE(work.merge_revision,'')=''
 		AND (u.id=work.author_id OR ` + discussionParticipant + `)`
 	if *in.Done {

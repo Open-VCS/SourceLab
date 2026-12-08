@@ -4,14 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
-	"strings"
-
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"path/filepath"
+	"strings"
 )
 
 type localMirrorReviews struct{ localMirrorEndpoint }
@@ -236,10 +236,7 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 			(id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id)
 			SELECT ?,r.id,?,'Resolve mirror sync conflict',?,'open',?,?,?,?,?,?,?,? FROM repositories r
 			WHERE r.id=? AND r.archived=FALSE AND r.pulls_enabled=TRUE AND r.provisioning_state='active'
-			AND (r.owner_id=?
-			OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id=r.id AND c.user_id=? AND c.role IN ('write','admin'))
-			OR EXISTS (SELECT 1 FROM projects p JOIN memberships u ON u.organisation_id=p.organisation_id
-			           WHERE p.id=r.project_id AND u.user_id=? AND u.role IN ('developer','maintainer','owner')))`,
+			AND `+repositoryacl.Canonical.SQL(repositoryacl.PushRepository, "r", "?")+``,
 			id, m.actor, description, name, targetLabel, now, now, tip, candidate, branchID, m.branch, repo.ID, m.actor, m.actor, m.actor)
 		if r.Error != nil {
 			return r.Error
