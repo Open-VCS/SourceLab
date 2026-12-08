@@ -510,7 +510,7 @@ Persistent data includes:
 - Lore repositories;
 - instance secrets and keys where they are not supplied externally.
 
-Application binaries and images remain disposable.
+Application binaries and images remain disposable. See [Web session credential storage](WEB_SESSION_STORAGE.md) for session upgrade and rollback behavior.
 
 ## Health and readiness
 

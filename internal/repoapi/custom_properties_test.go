@@ -10,6 +10,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/websession"
 	"github.com/google/uuid"
 )
 
@@ -68,9 +69,10 @@ func TestRepositoryCustomProperties(t *testing.T) {
 	if hidden := request(t, mux, http.MethodGet, path, seed.OutsiderID, nil); hidden.Code != http.StatusNotFound {
 		t.Fatalf("private field leakage = %d %s", hidden.Code, hidden.Body)
 	}
+	const rawSession, rawCSRF = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
 	now := time.Now().UTC()
 	if _, err := db.Exec(`INSERT INTO sessions (id,user_id,session_token,csrf_token,created_at,expires_at,last_rotated_at)
-		VALUES (?, ?, 'test-session', 'test-csrf', ?, ?, ?)`, uuid.NewString(), seed.OwnerID,
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, uuid.NewString(), seed.OwnerID, websession.IDDigest(rawSession), websession.CSRFDigest(rawCSRF),
 		now.Format(time.RFC3339Nano), now.Add(time.Hour).Format(time.RFC3339Nano), now.Format(time.RFC3339Nano)); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +81,7 @@ func TestRepositoryCustomProperties(t *testing.T) {
 	submit := func(properties, csrf, origin string) *httptest.ResponseRecorder {
 		body := `{"revision":"` + saved.Revision + `","properties":` + properties + `}`
 		r := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
-		r.AddCookie(&http.Cookie{Name: "sourcelab_session", Value: "test-session"})
+		r.AddCookie(&http.Cookie{Name: "sourcelab_session", Value: rawSession})
 		r.Header.Set("X-CSRF-Token", csrf)
 		r.Header.Set("Origin", origin)
 		w := httptest.NewRecorder()
@@ -90,7 +92,7 @@ func TestRepositoryCustomProperties(t *testing.T) {
 	if denied := submit("[]", "", origin); denied.Code < 400 {
 		t.Fatalf("empty CSRF allowed mutation: %d", denied.Code)
 	}
-	if denied := submit("[]", "test-csrf", "https://untrusted.example.com"); denied.Code < 400 {
+	if denied := submit("[]", rawCSRF, "https://untrusted.example.com"); denied.Code < 400 {
 		t.Fatalf("cross-origin mutation allowed: %d", denied.Code)
 	}
 	for _, wrong := range []string{
@@ -98,12 +100,12 @@ func TestRepositoryCustomProperties(t *testing.T) {
 		`[{"name":"x","value":9007199254740992}]`, `[{"name":"-bad","value":5}]`,
 		`[{"name":"x","value":5},{"name":" X ","value":false}]`, `[{"name":"x","value":"multiline\ntext"}]`,
 	} {
-		if invalid := submit(wrong, "test-csrf", origin); invalid.Code != http.StatusUnprocessableEntity {
+		if invalid := submit(wrong, rawCSRF, origin); invalid.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("invalid value %s: %d %s", wrong, invalid.Code, invalid.Body)
 		}
 	}
 	// Archiving protects content, not administrator-owned metadata.
-	cleared := submit("[]", "test-csrf", origin)
+	cleared := submit("[]", rawCSRF, origin)
 	if cleared.Code != http.StatusOK || len(decode[customPropertiesResponse](t, cleared).Properties) != 0 {
 		t.Fatalf("archived metadata replacement = %d %s", cleared.Code, cleared.Body)
 	}

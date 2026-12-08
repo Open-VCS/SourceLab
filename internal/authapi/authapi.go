@@ -145,7 +145,7 @@ func (s *server) userID(r *http.Request) (string, error) {
 		return "", err
 	}
 	if requiresCSRF(r.Method) {
-		if err := validateCSRF(r, session.csrfToken); err != nil {
+		if err := validateCSRF(r, session.csrfDigest); err != nil {
 			return "", err
 		}
 		if err := validateOrigin(r, s.cfg.allowedOrigins); err != nil {
@@ -425,7 +425,7 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err)
 		return
 	}
-	if err := validateCSRF(r, session.csrfToken); err != nil {
+	if err := validateCSRF(r, session.csrfDigest); err != nil {
 		WriteError(w, err)
 		return
 	}
