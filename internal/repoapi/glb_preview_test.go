@@ -1,0 +1,194 @@
+package repoapi
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/google/uuid"
+)
+
+func previewModelFixture(t *testing.T, positions []float32, uri string) []byte {
+	t.Helper()
+	size := len(positions) * 4
+	meta := map[string]any{
+		"asset": map[string]any{"version": "2.0"},
+		"scene": 0, "scenes": []any{map[string]any{"nodes": []int{0}}},
+		"nodes":       []any{map[string]any{"mesh": 0}},
+		"meshes":      []any{map[string]any{"primitives": []any{map[string]any{"attributes": map[string]int{"POSITION": 0}}}}},
+		"buffers":     []any{map[string]any{"byteLength": size}},
+		"bufferViews": []any{map[string]any{"buffer": 0, "byteLength": size}},
+		"accessors":   []any{map[string]any{"bufferView": 0, "count": len(positions) / 3, "componentType": 5126, "type": "VEC3"}},
+	}
+	if uri != "" {
+		meta["buffers"].([]any)[0].(map[string]any)["uri"] = uri
+	}
+	metadata, err := json.Marshal(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for len(metadata)%4 != 0 {
+		metadata = append(metadata, ' ')
+	}
+	out := make([]byte, 28+len(metadata)+size)
+	word := func(at int, value uint32) { binary.LittleEndian.PutUint32(out[at:], value) }
+	copy(out, "glTF")
+	word(4, 2)
+	word(8, uint32(len(out)))
+	word(12, uint32(len(metadata)))
+	copy(out[16:], "JSON")
+	copy(out[20:], metadata)
+	payload := len(metadata) + 20
+	word(payload, uint32(size))
+	copy(out[payload+4:], "BIN\x00")
+	for i, v := range positions {
+		word(payload+8+i*4, math.Float32bits(v))
+	}
+	return out
+}
+
+func TestGLBEnvelopeValidation(t *testing.T) {
+	asset := previewModelFixture(t, []float32{0, 0, 0, 1, 0, 0, 0, 1, 0}, "")
+	if !glbEnvelope([20]byte(asset[:20]), int64(len(asset))) {
+		t.Fatal("valid model envelope refused")
+	}
+	invalid := [20]byte(asset[:20])
+	invalid[4] = 1
+	if glbEnvelope(invalid, int64(len(asset))) || glbEnvelope([20]byte(asset[:20]), int64(len(asset)-1)) {
+		t.Fatal("wrong version or declared size admitted")
+	}
+}
+
+func TestOfficialPinnedGLBPreviews(t *testing.T) {
+	f := newNativeMergeTrial(t)
+	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "glb.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	cli, err := lore.Open(f.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := seedBase(t, db)
+	repoID, storageID := uuid.NewString(), uuid.NewString()
+	workspace := filepath.Join(f.root, storageID)
+	if err := os.Mkdir(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.run(workspace, "repository", "create", f.remoteURL)
+	identity, err := os.ReadFile(filepath.Join(workspace, ".lore", "id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO repositories (id,project_id,storage_id,owner_id,slug,visibility,lore_repository_id,
+		lore_remote_name,provisioning_state,created_at) VALUES (?,?,?,?,'native-merge','private',?,'owner/native-merge','active',?)`,
+		repoID, seed.ProjectID, storageID, seed.OwnerID, hex.EncodeToString(identity), nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	triangle := []float32{-1, -1, 0, 1, -1, 0, 0, 1, 0}
+	square := []float32{-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0}
+	baseBytes, headBytes := previewModelFixture(t, triangle, ""), previewModelFixture(t, square, "")
+	f.commit(workspace, "geometry.glb", string(baseBytes))
+	base := f.get(workspace, "main", false)
+	if err := os.WriteFile(filepath.Join(workspace, "geometry.glb"), headBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "network.glb"), previewModelFixture(t, triangle, "/inert.txt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "wrong.glb"), []byte("<html>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oversize, err := os.Create(filepath.Join(workspace, "oversize.glb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := oversize.Truncate(maxGLBPreviewBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := oversize.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.run(workspace, "stage", "geometry.glb", "network.glb", "wrong.glb", "oversize.glb")
+	f.run(workspace, "commit", "test pinned model variants")
+	f.run(workspace, "push")
+	head, err := (&Server{lore: cli}).actualMergeBranch(t.Context(), workspace, "", base.ID)
+	if err != nil || head == base.Latest {
+		t.Fatalf("fixture did not advance: %q %v", head, err)
+	}
+
+	mux := http.NewServeMux()
+	t.Setenv("HOME", f.home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
+	RegisterWithOptions(mux, db, testUserID, cli, Options{
+		Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
+	})
+	previewURL := func(name, rev string) string {
+		return "/api/v1/repos/" + repoID + "/glb-preview?" + url.Values{"path": {name}, "revision": {rev}}.Encode()
+	}
+	for _, c := range []struct {
+		actor, pin string
+		want       []byte
+		status     int
+	}{
+		{seed.OwnerID, base.Latest, baseBytes, 200}, {seed.OwnerID, head, headBytes, 200},
+		{seed.OutsiderID, head, nil, 404}, {seed.OwnerID, "main", nil, 422},
+	} {
+		result := request(t, mux, http.MethodGet, previewURL("geometry.glb", c.pin), c.actor, nil)
+		if result.Code != c.status {
+			t.Fatalf("preview status %d, want %d: %s", result.Code, c.status, result.Body)
+		}
+		if c.want != nil && (!bytes.Equal(result.Body.Bytes(), c.want) || result.Header().Get("Content-Type") != "model/gltf-binary" ||
+			result.Header().Get("Cache-Control") != "private, no-store" || result.Header().Get("X-Content-Type-Options") != "nosniff") {
+			t.Fatalf("did not serve expected pinned GLB: %v", result.Header())
+		}
+	}
+	for name, want := range map[string]int{"wrong.glb": 415, "oversize.glb": 413, "geometry.gltf": 415} {
+		got := request(t, mux, http.MethodGet, previewURL(name, head), seed.OwnerID, nil)
+		if got.Code != want {
+			t.Fatalf("%s: expected %d, got %d", name, want, got.Code)
+		}
+	}
+	if script := os.Getenv("SOURCELAB_TEST_GLB_BROWSER"); script != "" {
+		root := os.Getenv("SOURCELAB_TEST_GLB_WEB_ROOT")
+		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{"id": seed.OwnerID, "username": "owner", "email": "owner@example.com"}})
+		})
+		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]any{"name": "SourceLab", "allow_public_registration": true, "default_repository_visibility": "private"})
+		})
+		mux.HandleFunc("GET /_app/", http.FileServer(http.Dir(root)).ServeHTTP)
+		mux.HandleFunc("GET /isolated-glb.html", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; frame-ancestors 'self'")
+			http.ServeFile(w, r, filepath.Join(root, "isolated-glb.html"))
+		})
+		mux.HandleFunc("GET /owner/native-merge", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, filepath.Join(root, "index.html")) })
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Header.Set("X-Test-User", seed.OwnerID)
+			mux.ServeHTTP(w, r)
+		}))
+		defer server.Close()
+		cmd := exec.CommandContext(t.Context(), "node", script, server.URL, base.Latest, head)
+		cmd.Stderr, cmd.Stdout = os.Stderr, os.Stdout
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -156,6 +156,11 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 		}
 		if f, err := web.Open(name); err == nil {
 			_ = f.Close()
+			if name == "isolated-glb.html" {
+				w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; frame-ancestors 'self'")
+				w.Header().Set("Referrer-Policy", "no-referrer")
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+			}
 			files.ServeHTTP(w, r)
 			return
 		}

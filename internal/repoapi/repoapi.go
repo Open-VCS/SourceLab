@@ -272,6 +272,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/branches", server.createWorkbenchBranch)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/find-files", server.findWorkbenchFiles)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/media-preview", server.getMediaPreview)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/glb-preview", server.getGLBPreview)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/star", server.workbenchStar)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls", server.listWorkbenchPulls)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/file", server.getFile)
