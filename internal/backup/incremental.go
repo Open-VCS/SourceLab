@@ -23,13 +23,18 @@ const (
 )
 
 type incrementalSnapshot struct {
-	FormatVersion    int               `json:"format_version"`
-	SourceLabVersion string            `json:"sourcelab_version"`
-	LoreVersion      string            `json:"lore_version"`
-	Scope            Scope             `json:"scope"`
-	DatabaseFile     string            `json:"database_file"`
-	DatabaseBackend  string            `json:"database_backend"`
-	Roots            map[string]string `json:"storage_roots,omitempty"`
+	FormatVersion      int               `json:"format_version"`
+	SourceLabVersion   string            `json:"sourcelab_version"`
+	LoreVersion        string            `json:"lore_version"`
+	Scope              Scope             `json:"scope"`
+	DatabaseFile       string            `json:"database_file"`
+	DatabaseBackend    string            `json:"database_backend"`
+	Roots              map[string]string `json:"storage_roots,omitempty"`
+	StageRoot          string            `json:"stage_root,omitempty"`
+	DatabaseSHA256     string            `json:"database_sha256,omitempty"`
+	DatabaseBytes      int64             `json:"database_bytes,omitempty"`
+	PackageObjectsRoot string            `json:"package_objects_root,omitempty"`
+	PackageObjects     []PackageObject   `json:"package_objects,omitempty"`
 }
 
 func (s Schedule) incrementalSettings(dest string) (CommandRunner, []string, []string, error) {
@@ -90,6 +95,11 @@ func (s Schedule) incrementalPreflight(ctx context.Context, dest string) error {
 }
 
 func (s Schedule) incremental(ctx context.Context, scope Scope, dest string) (string, error) {
+	if s.CreateOptions.PackageRoot != "" && scope != ScopeFull {
+		if err := checkIncrementalPackageInputs(ctx, s.CreateOptions, scope); err != nil {
+			return "", err
+		}
+	}
 	runner, args, env, err := s.incrementalSettings(dest)
 	if err != nil {
 		return "", err
@@ -102,6 +112,11 @@ func (s Schedule) incremental(ctx context.Context, scope Scope, dest string) (st
 	if err != nil {
 		return "", err
 	}
+	blobs, objects, release, err := startIncrementalPackages(ctx, s.CreateOptions, scope, stage, dest, s.Policy.ResticPasswordFile)
+	if err != nil {
+		return "", err
+	}
+	defer func() { release() }()
 	// Fixed private staging path lets restic reuse and locate successive
 	// uncompressed DB snapshots. Never repurpose an existing directory
 	// unless it can be proven to be the prior controlled staging directory.
@@ -109,7 +124,7 @@ func (s Schedule) incremental(ctx context.Context, scope Scope, dest string) (st
 		return "", err
 	}
 	defer os.RemoveAll(stage)
-	db, err := dumpDatabase(ctx, dialect, s.CreateOptions.DatabaseURL, stage, runner)
+	db, err := dumpDatabaseWithPackages(ctx, dialect, s.CreateOptions.DatabaseURL, stage, runner, len(objects) != 0)
 	if err != nil {
 		return "", err
 	}
@@ -136,24 +151,67 @@ func (s Schedule) incremental(ctx context.Context, scope Scope, dest string) (st
 			src = append(src, root.abs)
 		}
 	}
+	if blobs != nil {
+		metadata.FormatVersion = packageIncrementalVersion
+		metadata.StageRoot = stage
+		metadata.PackageObjectsRoot = blobs.ObjectsPath()
+		metadata.PackageObjects = objects
+		if dialect == store.DialectSQLite {
+			if err := checkSQLitePackageSnapshot(ctx, db.Path, objects); err != nil {
+				return "", err
+			}
+		}
+		f, err := os.Open(db.Path)
+		if err != nil {
+			return "", err
+		}
+		metadata.DatabaseSHA256, metadata.DatabaseBytes, err = hashReader(contextReader{ctx, f})
+		if err := errors.Join(err, f.Close()); err != nil {
+			return "", err
+		}
+		if err := metadata.validatePackageSnapshot(); err != nil {
+			return "", err
+		}
+	}
 	data, err := json.MarshalIndent(metadata, "", "  ")
 	if err != nil {
 		return "", err
+	}
+	if len(data) > maxManifestBytes {
+		return "", errors.New("backup: incremental manifest exceeds limit")
 	}
 	if err := os.WriteFile(filepath.Join(stage, "manifest.json"), data, 0o600); err != nil {
 		return "", err
 	}
 	out := &resticSummary{}
-	backupArgs := append(append([]string{}, args...), "backup", "--json", "--host", "sourcelab", "--tag", "sourcelab", "--tag", string(scope), "--group-by", "host,paths,tags", "--")
-	backupArgs = append(backupArgs, src...)
+	backupArgs := append(append([]string{}, args...), "backup", "--json", "--host", "sourcelab", "--tag", "sourcelab", "--tag", string(scope), "--group-by", "host,paths,tags")
+	if blobs != nil {
+		list, err := incrementalPackageList(stage, src, metadata)
+		if err != nil {
+			return "", err
+		}
+		defer os.Remove(list)
+		backupArgs = append(backupArgs, "--files-from-raw", list)
+	} else {
+		backupArgs = append(backupArgs, "--")
+		backupArgs = append(backupArgs, src...)
+	}
 	if err := runner.Run(ctx, "restic", backupArgs, env, nil, out, io.Discard); err != nil {
 		return "", fmt.Errorf("restic backup did not complete: %w", err)
 	}
+	release()
+	release = func() {}
 	if !validSnapshotID(out.id) {
 		return "", errors.New("restic did not return a valid snapshot ID")
 	}
 	// Restic checks authenticity while decoding uploaded blobs. Stream a full
 	// read-back of this snapshot without writing a second plaintext copy.
+	if blobs != nil {
+		if err := readBackIncrementalPackages(ctx, runner, args, env, out.id, metadata, data); err != nil {
+			return "", fmt.Errorf("restic package snapshot could not be fully read back: %w", err)
+		}
+		return out.id, nil
+	}
 	if err := runner.Run(ctx, "restic", append(args, "dump", out.id, "/"), env, nil, io.Discard, io.Discard); err != nil {
 		return "", fmt.Errorf("restic snapshot could not be fully read back: %w", err)
 	}

@@ -356,8 +356,8 @@ func (f *fakeRunner) Run(_ context.Context, name string, args, env []string, _ i
 func TestDumpMySQLKeepsPasswordOutOfArguments(t *testing.T) {
 	runner := &fakeRunner{tools: map[string]string{"mysqldump": "/usr/bin/mysqldump"}}
 	databaseURL := fmt.Sprintf("%s://%s:%s@%s", "mysql", "user", "pw", "db.internal:3307/sourcelab?parseTime=true")
-	manifest, err := dumpDatabase(context.Background(), store.DialectMySQL,
-		databaseURL, t.TempDir(), runner)
+	manifest, err := dumpDatabaseWithPackages(context.Background(), store.DialectMySQL,
+		databaseURL, t.TempDir(), runner, false)
 	if err != nil {
 		t.Fatal(err)
 	}

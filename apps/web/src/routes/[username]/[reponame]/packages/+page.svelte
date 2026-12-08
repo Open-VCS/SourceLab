@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { fetchRepositoryPackages, fetchRepositoryPackageFile, publishRepositoryPackage, removeRepositoryPackage, type RepositoryPackage, type RepositoryPackageList } from '$lib/api/packages';
+  import { fetchRepositoryPackages, repositoryPackageDownloadHref, publishRepositoryPackage, removeRepositoryPackage, type RepositoryPackage, type RepositoryPackageList } from '$lib/api/packages';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
@@ -136,19 +136,6 @@
       if (scope === original) message = 'SHA-256 copied.';
     });
   }
-
-  async function download(entry: RepositoryPackage) {
-    await perform(async (original) => {
-      const blob = await fetchRepositoryPackageFile(entry);
-      if (scope !== original) return;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = entry.filename;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    });
-  }
 </script>
 
 <svelte:head><title>Packages · {page.params.reponame} · SourceLab</title></svelte:head>
@@ -198,7 +185,7 @@
             <p>{entry.filename} · {bytes(entry.size_bytes)} · <time datetime={entry.created_at}>{date(entry.created_at)}</time></p>
           </div>
           <div class="actions">
-            <button class="button" type="button" disabled={busy} onclick={() => download(entry)}>Download file</button>
+            <a class="button download" target="_blank" rel="noopener" href={repositoryPackageDownloadHref(repoId, entry.id)} data-sveltekit-reload>Download file</a>
             {#if listing.can_publish && !opened && confirming !== entry.id}
               <button class="button" type="button" disabled={busy} onclick={() => { confirming = entry.id; }}>Remove version</button>
             {/if}
@@ -239,6 +226,7 @@
   label { display: grid; gap: var(--space-2); min-width: 0; font: var(--type-body) var(--font-ui); color: var(--color-ink-1); }
   input { min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
   .button { display: inline-flex; align-items: center; justify-content: center; justify-self: start; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: 500 var(--type-body) var(--font-ui); cursor: pointer; }
+  .download { text-decoration: none; }
   .button:hover:not(:disabled) { background: var(--color-surface-3); }
   .button:disabled { opacity: .55; cursor: default; }
   .primary { border-color: var(--color-signal-1); color: var(--color-signal-1); background: var(--color-surface-selected); }

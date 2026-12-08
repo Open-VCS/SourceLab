@@ -48,6 +48,7 @@ func independentDatabaseBackup(cfg config) (backup.Schedule, bool, error) {
 			// Roots are used to reject storage overlaps; the scheduler strips
 			// them before constructing a database-scoped archive.
 			Roots:             backupRoots(cfg),
+			PackageRoot:       cfg.packageRoot,
 			CompressionFormat: backup.CompressionFormat(values["database_backups.full_compression"].(string)),
 			CompressionLevel:  backup.CompressionLevel(values["database_backups.full_compression_level"].(string)),
 			DatabaseURL:       cfg.databaseURL,

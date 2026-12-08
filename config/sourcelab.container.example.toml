@@ -463,3 +463,28 @@ storage_root = ''
 # Supported: A relative directory without parent references.
 # Environment: SOURCELAB_DATABASE_BACKUPS_DESTINATION.
 destination = '.'
+
+[packages]
+# Private local storage for new repository package payloads. Empty keeps database-only storage. Existing database payloads stay readable and are not migrated.
+# Default: ''. Restart required: yes.
+# Supported: A dedicated canonical absolute directory, or empty.
+# Environment: SOURCELAB_PACKAGE_STORAGE_ROOT.
+storage_root = ''
+
+# Maximum bytes per new upload when the filesystem package backend is enabled. Database-only deployments retain the 8 MiB limit.
+# Default: 268435456. Restart required: yes.
+# Supported: 1–1073741824 bytes; no larger than the repository quota.
+# Environment: SOURCELAB_PACKAGE_MAX_FILE_BYTES.
+max_file_bytes = 268435456
+
+# Maximum total active package bytes in one repository when the filesystem backend is enabled, including legacy database payloads. Lowering this does not remove existing packages.
+# Default: 2147483648. Restart required: yes.
+# Supported: 1–1099511627776 bytes.
+# Environment: SOURCELAB_PACKAGE_MAX_REPOSITORY_BYTES.
+max_repository_bytes = 2147483648
+
+# Time budget for upload and download in filesystem package mode. Database-only deployments retain their existing timeouts.
+# Default: 600. Restart required: yes.
+# Supported: 30–3600 seconds.
+# Environment: SOURCELAB_PACKAGE_TRANSFER_TIMEOUT_SECONDS.
+transfer_timeout_seconds = 600
