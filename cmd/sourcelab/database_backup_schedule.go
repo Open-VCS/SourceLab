@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,7 +11,6 @@ import (
 	appconfig "github.com/Open-VCS/SourceLab/config"
 	"github.com/Open-VCS/SourceLab/internal/backup"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
 const databaseBackupFolder = "database-backups"
@@ -94,6 +92,7 @@ func startIndependentDatabaseBackups(ctx context.Context, cfg config, stderr io.
 	if cfg.configuration == nil || cfg.configurationPath == "" {
 		return func() {}
 	}
+	events := newOperationalLog(cfg, stderr)
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -104,10 +103,8 @@ func startIndependentDatabaseBackups(ctx context.Context, cfg config, stderr io.
 			op, stop := context.WithTimeout(ctx, 4*time.Hour)
 			ran, err := tryIndependentDatabaseBackup(op, cfg, time.Now())
 			stop()
-			if err != nil && ctx.Err() == nil {
-				fmt.Fprintln(stderr, "sourcelab: automatic database backup:", store.RedactDatabaseError(cfg.databaseURL, err))
-			} else if ran && err == nil {
-				fmt.Fprintln(stderr, "sourcelab: automatic database backup verified")
+			if ctx.Err() == nil {
+				events.databaseBackup(true, ran, err)
 			}
 			select {
 			case <-ctx.Done():
