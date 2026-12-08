@@ -84,11 +84,12 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "no pull request settings supplied")
 		return
 	}
-	if err := s.updateRepositorySettings(r.Context(), repo.ID, updates); err != nil {
+	if err := s.auditMutation(r.Context(), caller, repo.ID, "update_pull_settings", func(tx *Server) error {
+		return tx.updateRepositorySettings(r.Context(), repo.ID, updates)
+	}); err != nil {
 		fail(w, r, http.StatusInternalServerError, "unable to save pull request settings")
 		return
 	}
-	s.audit(r.Context(), caller, repo.ID, "update_pull_settings")
 	settings, err := s.readPullSettings(r.Context(), repo.ID)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "unable to read saved pull request settings")

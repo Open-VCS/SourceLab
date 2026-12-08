@@ -159,12 +159,13 @@ func (s *Server) addCollaborator(w http.ResponseWriter, r *http.Request) {
 		Role:         body.Role,
 		CreatedAt:    nowTimestamp(),
 	}
-	if err := s.insertCollaborator(r.Context(), created); err != nil {
+	if err := s.auditMutation(r.Context(), callerID, repoID, "add_collaborator", func(tx *Server) error {
+		return tx.insertCollaborator(r.Context(), created)
+	}); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
 		return
 	}
-	s.audit(r.Context(), callerID, repoID, "add_collaborator")
 	writeJSON(w, http.StatusCreated, s.collaboratorUserResponseFor(r.Context(), created))
 }
 
@@ -223,12 +224,13 @@ func (s *Server) updateCollaborator(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if role != body.Role {
-		if err := s.updateCollaboratorRole(r.Context(), repoID, userID, body.Role); err != nil {
+		if err := s.auditMutation(r.Context(), callerID, repoID, "update_collaborator", func(tx *Server) error {
+			return tx.updateCollaboratorRole(r.Context(), repoID, userID, body.Role)
+		}); err != nil {
 			api := normalizeError(err)
 			fail(w, r, api.status, api.message)
 			return
 		}
-		s.audit(r.Context(), callerID, repoID, "update_collaborator")
 	}
 	updated, err := s.listCollaboratorUsers(r.Context(), repoID)
 	if err != nil {
@@ -281,11 +283,12 @@ func (s *Server) removeCollaborator(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusForbidden, "insufficient permissions to manage collaborators")
 		return
 	}
-	if err := s.deleteCollaboratorRow(r.Context(), repoID, userID); err != nil {
+	if err := s.auditMutation(r.Context(), callerID, repoID, "remove_collaborator", func(tx *Server) error {
+		return tx.deleteCollaboratorRow(r.Context(), repoID, userID)
+	}); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
 		return
 	}
-	s.audit(r.Context(), callerID, repoID, "remove_collaborator")
 	w.WriteHeader(http.StatusNoContent)
 }

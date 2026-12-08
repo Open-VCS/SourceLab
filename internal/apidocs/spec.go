@@ -525,6 +525,22 @@ const openAPISpecJSON = `{
           "pulls_enabled": { "type": "boolean" }
         }
       },
+      "RepositoryCustomProperties": {
+        "type": "object", "required": ["revision", "properties"], "additionalProperties": false,
+        "properties": {
+          "revision": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Opaque version token from the last read." },
+          "properties": {
+            "type": "array", "maxItems": 20,
+            "items": {
+              "type": "object", "required": ["name", "value"], "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string", "maxLength": 40, "pattern": "^[A-Za-z][A-Za-z0-9_. -]{0,39}$", "description": "Trimmed on save; unique ignoring case." },
+                "value": { "oneOf": [{ "type": "string", "maxLength": 250 }, { "type": "number", "minimum": -9007199254740991, "maximum": 9007199254740991 }, { "type": "boolean" }], "description": "Reader-visible metadata, not a secret store." }
+              }
+            }
+          }
+        }
+      },
       "RepositoryPermissions": {
         "type": "object",
         "required": ["can_view", "can_write", "can_admin", "can_create_issue", "archived", "issues_enabled", "pulls_enabled"],
@@ -765,7 +781,8 @@ const openAPISpecJSON = `{
         "required": ["content", "path"],
         "properties": {
           "content": { "type": "string" },
-          "path": { "type": "string" }
+          "path": { "type": "string" },
+          "revision": { "type": "string", "description": "Lore revision used to read the README, when available." }
         }
       },
       "CommitRequest": {
@@ -1242,6 +1259,36 @@ const openAPISpecJSON = `{
     }
   },
   "paths": {
+    "/api/v1/repos/{repo_id}/icon": {
+      "get": {
+        "summary": "Read the custom raster icon for a viewable repository.",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "responses": {
+          "200": { "description": "The raster icon.", "content": { "image/png": { "schema": { "type": "string", "format": "binary" } }, "image/jpeg": { "schema": { "type": "string", "format": "binary" } } } },
+          "404": { "description": "No custom icon or repository not visible." }
+        }
+      },
+      "put": {
+        "summary": "Replace the repository icon as a repository administrator.",
+        "security": [ { "sessionCookie": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": [ "icon" ], "properties": { "icon": { "type": "string", "description": "Base64 PNG or JPEG data URI, up to 64 KiB decoded and 512 by 512 pixels." } } } } } },
+        "responses": {
+          "200": { "description": "The new icon version.", "content": { "application/json": { "schema": { "type": "object", "required": ["icon_version"], "properties": { "icon_version": { "type": "string" } } } } } },
+          "403": { "description": "Repository administrator permission is required." },
+          "422": { "description": "Unsupported, corrupt, or oversized image." }
+        }
+      },
+      "delete": {
+        "summary": "Reset the repository icon to its default initials.",
+        "security": [ { "sessionCookie": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": {
+          "200": { "description": "An empty icon version, indicating default initials.", "content": { "application/json": { "schema": { "type": "object", "required": ["icon_version"], "properties": { "icon_version": { "type": "string" } } } } } },
+          "403": { "description": "Repository administrator permission is required." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/releases": {
       "get": {
         "summary": "List releases for a readable repository.",
@@ -2764,6 +2811,114 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/audit-log": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "List recorded repository administration events",
+        "operationId": "getRepositoryAuditLog",
+        "parameters": [
+          { "name": "repo_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 10000 } }
+        ],
+        "responses": {
+          "200": { "description": "Newest events first; requires current repository administration permission.", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["items", "next_offset"], "properties": {
+              "items": { "type": "array", "items": { "type": "object", "required": ["id", "action", "actor_id", "actor", "occurred_at"], "properties": {
+                "id": { "type": "string", "format": "uuid" }, "action": { "type": "string" }, "actor_id": { "type": "string", "format": "uuid" },
+                "actor": { "type": "string", "description": "Current username, or empty for a deleted account." },
+                "occurred_at": { "type": "string", "format": "date-time" }
+              } } },
+              "next_offset": { "type": "integer", "nullable": true }
+            }
+          } } } },
+          "400": { "description": "Invalid page offset." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration permission required." },
+          "404": { "description": "Repository not found." },
+          "422": { "description": "Invalid repository ID." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/packages": {
+      "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+      "get": {
+        "tags": ["repositories"],
+        "summary": "List repository package versions",
+        "operationId": "listRepositoryPackages",
+        "parameters": [
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 50, "default": 20 }, "description": "Use zero to request only the total and permissions." },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 256 } },
+          { "name": "id", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Return only a specific package version." }
+        ],
+        "responses": {
+          "200": { "description": "Package version metadata and download URLs, total, publishing permission, and maximum file size. Never includes the file bytes." },
+          "404": { "description": "Repository is not visible or the requested package version does not exist." }
+        }
+      },
+      "post": {
+        "tags": ["repositories"],
+        "summary": "Publish an immutable generic repository package version",
+        "operationId": "publishRepositoryPackage",
+        "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "multipart/form-data": { "schema": {
+            "type": "object",
+            "required": ["name", "version", "file"],
+            "properties": {
+              "name": { "type": "string", "maxLength": 64 },
+              "version": { "type": "string", "maxLength": 64 },
+              "file": { "type": "string", "format": "binary", "description": "One non-empty file, up to 8 MiB." }
+            }
+          } } }
+        },
+        "responses": {
+          "201": { "description": "Published package metadata, SHA-256 digest and download URL." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration permission required." },
+          "404": { "description": "Repository is not visible." },
+          "409": { "description": "Version already exists, repository is read-only, or quota is exhausted." },
+          "413": { "description": "Upload exceeds the allowed size." },
+          "422": { "description": "Invalid package form." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/packages/{package_id}": {
+      "delete": {
+        "tags": ["repositories"],
+        "summary": "Remove a package payload while reserving its immutable version",
+        "operationId": "removeRepositoryPackage",
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "$ref": "#/components/parameters/CSRFToken" },
+          { "name": "package_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "204": { "description": "File removed. That package name and version cannot be re-used." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration permission required." },
+          "404": { "description": "Repository or package not found." },
+          "409": { "description": "Repository is read-only." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/package-download": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Download an integrity-verified package file as an attachment",
+        "operationId": "downloadRepositoryPackage",
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "id", "in": "query", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Package file attachment.", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
+          "206": { "description": "Requested byte range of the integrity-verified attachment." },
+          "404": { "description": "Repository or package is not visible." },
+          "503": { "description": "Package file unavailable or could not be verified." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/settings": {
       "get": {
         "tags": ["repositories"],
@@ -2794,6 +2949,79 @@ const openAPISpecJSON = `{
           "409": { "description": "Repository is not provisioned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or revision.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "No verifiable measurement is available or scans are busy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/watch": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Get repository watcher count and current viewer status",
+        "operationId": "getRepositoryWatch",
+        "security": [],
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "responses": { "200": { "description": "An aggregate watcher count and whether the current caller is watching." }, "404": { "description": "Repository not found or private." } }
+      },
+      "put": {
+        "tags": ["repositories"],
+        "summary": "Watch a readable repository for new SourceLab web collaboration",
+        "operationId": "watchRepository",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": { "200": { "description": "The caller is watching. No notifications are backfilled." }, "401": { "description": "Authentication required." }, "404": { "description": "Repository not found or private." } }
+      },
+      "delete": {
+        "tags": ["repositories"],
+        "summary": "Unwatch a repository and clear its notifications from the caller's inbox",
+        "operationId": "unwatchRepository",
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "responses": { "200": { "description": "The caller is not watching." }, "401": { "description": "Authentication required." }, "404": { "description": "Repository not found or private." } }
+      }
+    },
+    "/api/v1/user/work/notifications": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "List in-app notifications for watched repositories",
+        "description": "Only SourceLab web issues, pull requests and supported discussion events from other users. Current read access is required.",
+        "operationId": "getRepositoryNotifications",
+        "parameters": [ { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 5000 } } ],
+        "responses": { "200": { "description": "A page of notifications with per-item read status." }, "401": { "description": "Authentication required." } }
+      }
+    },
+    "/api/v1/user/work/notifications/{kind}/{event_id}/read": {
+      "put": {
+        "tags": ["repositories"],
+        "summary": "Mark a notification as read",
+        "operationId": "markRepositoryNotificationRead",
+        "parameters": [
+          { "name": "kind", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "event_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/CSRFToken" }
+        ],
+        "responses": { "204": { "description": "Notification marked as read." }, "401": { "description": "Authentication required." }, "404": { "description": "Notification is not visible to the caller." } }
+      }
+    },
+    "/api/v1/repos/{repo_id}/custom-properties": {
+      "parameters": [{ "$ref": "#/components/parameters/RepoID" }],
+      "get": {
+        "tags": ["repositories"], "summary": "Read repository-defined custom properties", "operationId": "getCustomProperties",
+        "description": "Visible to anyone who can read the repository.",
+        "responses": {
+          "200": { "description": "Properties and revision token.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryCustomProperties" } } } },
+          "404": { "description": "Repository not found or not readable." }
+        }
+      },
+      "put": {
+        "tags": ["repositories"], "summary": "Replace repository-defined custom properties", "operationId": "replaceCustomProperties",
+        "description": "Requires repository administration rights and a current revision token. Administrators can edit metadata on archived repositories.",
+        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryCustomProperties" } } } },
+        "responses": {
+          "200": { "description": "Saved properties and new revision token.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryCustomProperties" } } } },
+          "400": { "description": "Malformed payload." },
+          "401": { "description": "Session authorization required." },
+          "403": { "description": "Repository administration required." },
+          "404": { "description": "Repository not found." },
+          "409": { "description": "Properties or access changed while editing. Fetch a fresh snapshot." },
+          "422": { "description": "Invalid property name, value, or count." }
         }
       }
     },

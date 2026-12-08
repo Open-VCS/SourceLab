@@ -4,6 +4,7 @@ export type RepositorySettingsSession = {
   readonly settings: RepositorySettings;
   readonly repositoryId: string;
   readonly repositoryPath: string;
+  applyIconVersion(version?: string): void;
   refresh(): Promise<void>;
   update(changes: RepositorySettingsUpdate): Promise<RepositorySettings>;
 };

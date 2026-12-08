@@ -104,14 +104,29 @@ type repositoryModel struct {
 	LoreRepositoryID  *string `gorm:"column:lore_repository_id;type:text"`
 	LoreRemoteName    string  `gorm:"column:lore_remote_name;type:varchar(255);not null;uniqueIndex:idx_repositories_lore_remote_name"`
 	ProvisioningState string  `gorm:"column:provisioning_state;type:text;not null"`
+	IconVersion       string  `gorm:"column:icon_version;type:varchar(64);not null;default:''"`
 	CreatedAt         string  `gorm:"column:created_at;type:varchar(64);not null"`
 
 	// Web merge policy is optional and applies to this repository only.
 	MinimumPullApprovals int     `gorm:"column:minimum_pull_approvals;not null;default:0"`
 	MergeMessageTemplate *string `gorm:"column:merge_message_template;type:text"`
+
+	// Repository-defined, reader-visible metadata and its optimistic version.
+	CustomProperties         *string `gorm:"column:custom_properties;type:text"`
+	CustomPropertiesRevision *string `gorm:"column:custom_properties_revision;type:varchar(64)"`
 }
 
 func (repositoryModel) TableName() string { return "repositories" }
+
+// Keep icon bytes separate so repository and settings queries stay small.
+type repositoryIconModel struct {
+	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;primaryKey"`
+	Version      string `gorm:"column:version;type:varchar(64);not null"`
+	ContentType  string `gorm:"column:content_type;type:varchar(32);not null"`
+	Data         []byte `gorm:"column:data;not null"`
+}
+
+func (repositoryIconModel) TableName() string { return "repository_icons" }
 
 // Repository creation receipts reserve a native identity without creating
 // a repository visible to SourceLab users or granting native access.
@@ -242,6 +257,30 @@ type repositoryReleaseModel struct {
 
 func (repositoryReleaseModel) TableName() string { return "repository_releases" }
 
+type repositoryPackageModel struct {
+	ID           string  `gorm:"column:id;type:varchar(36);primaryKey"`
+	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;uniqueIndex:idx_package_version,priority:1;index:idx_package_list,priority:1"`
+	Name         string  `gorm:"column:name;type:varchar(64);not null;uniqueIndex:idx_package_version,priority:2"`
+	Version      string  `gorm:"column:version;type:varchar(64);not null"`
+	VersionKey   string  `gorm:"column:version_key;type:varchar(64);not null;uniqueIndex:idx_package_version,priority:3"`
+	Filename     string  `gorm:"column:filename;type:varchar(255);not null"`
+	SHA256       string  `gorm:"column:sha256;type:varchar(64);not null"`
+	SizeBytes    int64   `gorm:"column:size_bytes;not null"`
+	CreatedAt    string  `gorm:"column:created_at;type:varchar(64);not null;index:idx_package_list,priority:3"`
+	RemovedAt    *string `gorm:"column:removed_at;type:varchar(64);index:idx_package_list,priority:2"`
+}
+
+func (repositoryPackageModel) TableName() string { return "repository_packages" }
+
+// Keep payloads separate from the list/metadata table. Size tags select a
+// MEDIUMBLOB on MySQL, while SQLite and PostgreSQL use BLOB and bytea.
+type repositoryPackageBlobModel struct {
+	PackageID string `gorm:"column:package_id;type:varchar(36);primaryKey"`
+	Payload   []byte `gorm:"column:payload;size:8388608;not null"`
+}
+
+func (repositoryPackageBlobModel) TableName() string { return "repository_package_blobs" }
+
 type repositoryCollaboratorModel struct {
 	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
 	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;uniqueIndex:idx_collaborators_repository_user,priority:1"`
@@ -307,6 +346,16 @@ func (deviceCodeModel) TableName() string { return "lore_device_codes" }
 
 // schemaModels is ordered parents-first so AutoMigrate can create the schema
 // on every backend without external DDL.
+type repositoryAuditEventModel struct {
+	ID           string `gorm:"column:id;type:varchar(36);primaryKey;index:idx_repo_audit_page,priority:3"`
+	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;index:idx_repo_audit_page,priority:1"`
+	ActorID      string `gorm:"column:actor_id;type:varchar(36);not null"`
+	Action       string `gorm:"column:action;type:varchar(40);not null"`
+	OccurredAt   string `gorm:"column:occurred_at;type:varchar(35);not null;index:idx_repo_audit_page,priority:2"`
+}
+
+func (repositoryAuditEventModel) TableName() string { return "repository_audit_events" }
+
 func schemaModels() []any {
 	base := []any{
 		&appMetadataModel{},
@@ -318,6 +367,8 @@ func schemaModels() []any {
 		&projectModel{},
 		&repositoryModel{},
 		&RepositoryReport{},
+		&repositoryAuditEventModel{},
+		&repositoryIconModel{},
 		&repositoryCreationModel{},
 		&issueModel{},
 		&issueCommentModel{},
@@ -329,6 +380,8 @@ func schemaModels() []any {
 		&pullRequestModel{},
 		&repositoryCollaboratorModel{},
 		&repositoryReleaseModel{},
+		&repositoryPackageModel{},
+		&repositoryPackageBlobModel{},
 		&loreTokenModel{},
 		&repositoryLoreTokenModel{},
 		&deviceCodeModel{},

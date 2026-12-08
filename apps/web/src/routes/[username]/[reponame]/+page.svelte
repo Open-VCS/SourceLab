@@ -13,6 +13,7 @@ import { ReadTimeoutError } from '$lib/api/read-deadline';
 import type { Repository } from '$lib/api/repos';
 import { setWorkStar } from '$lib/api/work';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
+import RepositoryAvatar from '$lib/components/RepositoryAvatar.svelte';
 import Icon from '$lib/components/Icon.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
 
@@ -23,6 +24,9 @@ import RepositoryLanguages from './RepositoryLanguages.svelte';
 import RepositoryPulls from './RepositoryPulls.svelte';
 import RepositoryOverview from './RepositoryOverview.svelte';
 import RepositoryReleasesSummary from './RepositoryReleasesSummary.svelte';
+import RepositoryPackagesSummary from './RepositoryPackagesSummary.svelte';
+import RepositoryProperties from './RepositoryProperties.svelte';
+import RepositoryWatch from '$lib/components/RepositoryWatch.svelte';
 
 import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
@@ -230,7 +234,7 @@ async function toggleStar(): Promise<void> {
   <section aria-labelledby="repo-title">
       <header class="repo-header">
         <div class="project-title">
-          <div class="project-avatar" aria-hidden="true">{repository.slug.slice(0, 2).toUpperCase()}</div>
+          <div class="project-avatar" aria-hidden="true"><RepositoryAvatar slug={repository.slug} repositoryId={repository.id} version={repository.icon_version} /></div>
           <div class="project-title-text">
             <h1 id="repo-title">{repository.slug}</h1>
             <span class="visibility">{repository.visibility}</span>
@@ -268,6 +272,7 @@ async function toggleStar(): Promise<void> {
               <RepositoryBrowser
                 repoId={repository.id}
                 repoSlug={repository.slug}
+                {repositoryHref}
                 commitsHref={commitsHref}
                 {latestCommit}
                 {revision}
@@ -304,9 +309,11 @@ async function toggleStar(): Promise<void> {
               <section class="readme" aria-labelledby="readme-heading">
                 <header>
                   <h2 id="readme-heading"><Icon name="file-text" /> {readme.path.split('/').at(-1) ?? readme.path}</h2>
-                  <a href={fileHref(readme.path)} aria-label={`Open ${readme.path}`}>Open file</a>
+                  <a href={fileHref(readme.path, readme.revision || revision)} aria-label={`Open ${readme.path}`}>Open file</a>
                 </header>
-                <div class="readme__content"><MarkdownView source={readme.content} /></div>
+                <div class="readme__content"><MarkdownView source={readme.content} repository={{
+                  repositoryHref, path: readme.path, revision: readme.revision || revision, branch: selectedBranch,
+                }} /></div>
               </section>
             {/if}
           {:else}
@@ -324,14 +331,19 @@ async function toggleStar(): Promise<void> {
           {historyTotal}
           {recentContributors}
           branchCount={branches.length}
-          readmeHref={readme && !showingPulls ? (fileSelected ? fileHref(readme.path) : '#readme-heading') : undefined}
+          readmeHref={readme && !showingPulls ? (fileSelected ? fileHref(readme.path, readme.revision || revision) : '#readme-heading') : undefined}
           licensePath={license && !showingPulls ? license.path : undefined}
           licenseHref={license && !showingPulls ? fileHref(license.path, license.revision) : undefined}
           canEdit={canEditAbout}
           canReport={authState.isAuthenticated && repository.provisioning_state === 'active'}
           starCount={star?.count}
         >
+          {#if repository.provisioning_state === 'active'}
+            <RepositoryWatch repoId={repository.id} />
+          {/if}
+          <RepositoryProperties repoId={repository.id} {repositoryHref} canEdit={canEditAbout} />
           <RepositoryReleasesSummary repositoryId={repository.id} {repositoryHref} archived={repository.archived} />
+          <RepositoryPackagesSummary repositoryId={repository.id} {repositoryHref} archived={repository.archived} />
           {#if !showingPulls && repository.provisioning_state === 'active' && languageSource?.key === codeViewKey}
             {#key `${codeViewKey}:${languageSource.revision ?? ''}`}
               <RepositoryLanguages repoId={repository.id} revision={languageSource.revision} />

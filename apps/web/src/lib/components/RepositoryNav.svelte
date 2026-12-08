@@ -1,10 +1,11 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
+  import RepositoryAvatar from '$lib/components/RepositoryAvatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import type { IconName } from '$lib/components/icon';
   import { repositorySections, repositorySectionLabels, repositorySettingsPages, type RepositorySection, type RepositorySettingsSlug } from '$lib/repositories/navigation';
 
-  let { owner, repo, active, settingsPage, issuesEnabled, canAdmin, pullsEnabled = false, openIssuesCount, openPullsCount, collapsed = false, onCollapsedChange }: {
+  let { owner, repo, active, settingsPage, issuesEnabled, canAdmin, pullsEnabled = false, openIssuesCount, openPullsCount, repositoryId, iconVersion, collapsed = false, onCollapsedChange }: {
     owner: string;
     repo: string;
     active: RepositorySection;
@@ -14,6 +15,8 @@
     pullsEnabled?: boolean;
     openIssuesCount?: number;
     openPullsCount?: number;
+    repositoryId?: string;
+    iconVersion?: string;
     collapsed?: boolean;
     onCollapsedChange?: (value: boolean) => void;
   } = $props();
@@ -145,7 +148,7 @@
 <div class="repository-nav" class:collapsed bind:this={navRoot}>
   <span class="repo-sidebar-label">Project</span>
   <a class="repo-sidebar-project" href={repositoryHref} title={collapsed ? repo : undefined}>
-    <span class="repo-sidebar-project-icon" aria-hidden="true">{repo.slice(0, 2).toUpperCase()}</span><span class="rail-label">{repo}</span>
+    <span class="repo-sidebar-project-icon" aria-hidden="true"><RepositoryAvatar slug={repo} {repositoryId} version={iconVersion} /></span><span class="rail-label">{repo}</span>
   </a>
   <nav class="repo-tabs" id={navId} aria-label="Repository navigation">
     {#if planTabs.length > 0}

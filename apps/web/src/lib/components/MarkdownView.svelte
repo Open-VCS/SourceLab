@@ -1,9 +1,10 @@
 <script lang="ts">
   import { renderMarkdown } from '$lib/markdown';
+  import type { RepositoryMarkdownContext } from '$lib/repositories/markdown-links';
 
-  type Props = { readonly source: string; readonly compact?: boolean };
-  let { source, compact = false }: Props = $props();
-  const blocks = $derived(renderMarkdown(source));
+  type Props = { readonly source: string; readonly compact?: boolean; readonly repository?: RepositoryMarkdownContext };
+  let { source, compact = false, repository }: Props = $props();
+  const blocks = $derived(renderMarkdown(source, repository));
 </script>
 
 <article class="markdown-body" class:compact={compact}>

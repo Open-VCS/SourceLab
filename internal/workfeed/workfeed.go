@@ -49,6 +49,7 @@ type activityRow struct {
 // Register exposes activity to authenticated users. Repository visibility is
 // decided inside the query before event selection and paging.
 func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (string, error), readers ...RemoteHeadReader) {
+	registerNotifications(mux, db, userID)
 	observer := nativeObserver{active: make(chan struct{}, 1)}
 	if len(readers) != 0 {
 		observer.reader = readers[0]
@@ -247,9 +248,9 @@ func load(ctx context.Context, db *gorm.DB, caller string, query activityQuery) 
 		fmt.Fprintf(&q, `SELECT * FROM (
  SELECT '%s' AS kind, %s AS event_id, %s AS title, %s AS occurred_at,
         %s AS actor_id, %s AS subject_id, e.slug AS repository_slug, e.username AS owner_username,
-        REPLACE(REPLACE(REPLACE(%s,'T',' '),'Z',''),'+00:00','') AS sort_time
+        %s AS sort_time
  FROM %s %s JOIN eligible_repositories e ON e.id = %s`, source.kind, source.eventID, source.title,
-			source.occurredAt, source.actorID, source.subjectID, source.occurredAt, source.table, source.join, source.repositoryID)
+			source.occurredAt, source.actorID, source.subjectID, sortTimestamp(source.occurredAt), source.table, source.join, source.repositoryID)
 		var conditions []string
 		if source.condition != "" {
 			conditions = append(conditions, source.condition)

@@ -5,7 +5,7 @@ import { authState } from '$lib/auth.svelte';
 
 const key = Symbol('repository workspace');
 
-type Details = Pick<Repository, 'id' | 'archived' | 'issues_enabled' | 'pulls_enabled' | 'visibility' | 'description' | 'website' | 'topics'>;
+type Details = Pick<Repository, 'id' | 'archived' | 'issues_enabled' | 'pulls_enabled' | 'visibility' | 'description' | 'website' | 'topics' | 'icon_version'>;
 
 export function createRepositoryWorkspace() {
   let routeKey = '';
@@ -75,6 +75,7 @@ export function createRepositoryWorkspace() {
         description: value.description,
         website: value.website,
         topics: value.topics,
+        icon_version: value.icon_version,
       };
     },
     invalidateOpenCounts() {

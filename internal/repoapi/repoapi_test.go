@@ -52,8 +52,9 @@ func newTestDB(t *testing.T) *sql.DB {
 			visibility TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
 			issues_enabled INTEGER NOT NULL DEFAULT 1, pulls_enabled INTEGER NOT NULL DEFAULT 1,
 			lore_repository_id TEXT NULL, lore_remote_name TEXT NOT NULL UNIQUE,
-			provisioning_state TEXT NOT NULL, created_at TEXT NOT NULL,
+			provisioning_state TEXT NOT NULL, icon_version TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
 			UNIQUE(project_id, slug))`,
+		`CREATE TABLE repository_icons (repository_id TEXT PRIMARY KEY, version TEXT NOT NULL, content_type TEXT NOT NULL, data BLOB NOT NULL)`,
 		`CREATE TABLE repository_creations (
 			repository_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, owner_id TEXT NOT NULL,
 			storage_id TEXT NOT NULL, lore_id TEXT NOT NULL, remote_name TEXT NOT NULL UNIQUE, lease_id TEXT NOT NULL,
@@ -63,6 +64,12 @@ func newTestDB(t *testing.T) *sql.DB {
 			title TEXT NOT NULL, notes TEXT NOT NULL, branch_id TEXT NOT NULL, branch_name TEXT NOT NULL,
 			revision TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
 			UNIQUE(repository_id, version_key))`,
+		`CREATE TABLE repository_audit_events (id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, occurred_at TEXT NOT NULL)`,
+		`CREATE TABLE repository_packages (
+			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL,
+			version_key TEXT NOT NULL, filename TEXT NOT NULL, sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL,
+			created_at TEXT NOT NULL, removed_at TEXT NULL, UNIQUE(repository_id, name, version_key))`,
+		`CREATE TABLE repository_package_blobs (package_id TEXT PRIMARY KEY, payload BLOB NOT NULL)`,
 		`CREATE TABLE repository_collaborators (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, user_id TEXT NOT NULL,
 			role TEXT NOT NULL, created_at TEXT NOT NULL,
@@ -84,6 +91,8 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE pull_request_people (pull_request_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL)`,
 		`CREATE TABLE user_work_visits (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE user_work_stars (repository_id TEXT NOT NULL)`,
+		`CREATE TABLE repository_watches (id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, user_id TEXT NOT NULL, started_at TEXT NOT NULL, UNIQUE(repository_id, user_id))`,
+		`CREATE TABLE repository_notification_reads (watch_id TEXT NOT NULL, kind TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY(watch_id, kind, event_id))`,
 		`CREATE TABLE user_work_todos (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE work_lore_revisions (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE work_lore_native_cursors (repository_id TEXT NOT NULL)`,
@@ -416,7 +425,7 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 
 	readme := decode[readmeResponse](t, request(t, mux, http.MethodGet,
 		"/api/v1/repos/"+repoID+"/readme", seed.OwnerID, nil))
-	if readme.Content != fileContent || readme.Path != "README.md" {
+	if readme.Content != fileContent || readme.Path != "README.md" || readme.Revision != history.Entries[0].Revision {
 		t.Fatalf("readme = %+v", readme)
 	}
 
@@ -535,7 +544,7 @@ func TestOfficialLoreCLI(t *testing.T) {
 
 	readme := decode[readmeResponse](t, request(t, mux, http.MethodGet,
 		"/api/v1/repos/"+created.ID+"/readme", seed.OwnerID, nil))
-	if readme.Content != "# Integration\n" {
+	if readme.Content != "# Integration\n" || readme.Revision != commit.Revision {
 		t.Fatalf("official readme = %+v", readme)
 	}
 	tree := decode[treeResponse](t, request(t, mux, http.MethodGet,

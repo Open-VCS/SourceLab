@@ -36,7 +36,7 @@ func database(t *testing.T) *gorm.DB {
 		"CREATE TABLE organisations (id TEXT PRIMARY KEY, slug TEXT, name TEXT, created_at TEXT)",
 		"CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT, slug TEXT, name TEXT, created_at TEXT)",
 		"CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT, user_id TEXT, role TEXT, created_at TEXT)",
-		"CREATE TABLE repositories (id TEXT PRIMARY KEY, project_id TEXT, storage_id TEXT, owner_id TEXT, slug TEXT, visibility TEXT, pulls_enabled BOOLEAN NOT NULL DEFAULT TRUE, lore_remote_name TEXT, provisioning_state TEXT, created_at TEXT)",
+		"CREATE TABLE repositories (id TEXT PRIMARY KEY, project_id TEXT, storage_id TEXT, owner_id TEXT, slug TEXT, visibility TEXT, pulls_enabled BOOLEAN NOT NULL DEFAULT TRUE, issues_enabled BOOLEAN NOT NULL DEFAULT TRUE, lore_remote_name TEXT, provisioning_state TEXT, created_at TEXT)",
 		"CREATE TABLE repository_collaborators (id TEXT PRIMARY KEY, repository_id TEXT, user_id TEXT, role TEXT, created_at TEXT)",
 		"CREATE TABLE issues (id TEXT PRIMARY KEY, repository_id TEXT, author_id TEXT, title TEXT, body TEXT, state TEXT, created_at TEXT, closed_at TEXT)",
 		"CREATE TABLE user_work_stars (user_id TEXT, repository_id TEXT, PRIMARY KEY (user_id, repository_id))",
