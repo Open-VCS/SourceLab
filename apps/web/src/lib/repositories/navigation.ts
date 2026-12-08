@@ -75,6 +75,7 @@ export const repositorySettingsPages = [
   { slug: 'access-tokens', label: 'Access tokens' },
   { slug: 'revision-status', label: 'Revision status' },
   { slug: 'mirrors', label: 'Mirrors' },
+  { slug: 'webhooks', label: 'Webhooks' },
   { slug: 'pulls', label: 'Pull request rules' },
   { slug: 'labels', label: 'Labels' },
 ] as const;
