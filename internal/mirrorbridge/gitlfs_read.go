@@ -26,11 +26,12 @@ type LFSPointer struct {
 const lfsPointerCutoff = 1024 // Git LFS pointer specification, not an asset limit.
 
 var (
-	ErrLFSPointer  = errors.New("invalid or unsupported Git LFS pointer")
-	ErrLFSMismatch = errors.New("Git LFS object does not match the pointer size and SHA-256")
-	errGitTree     = errors.New("invalid or incomplete Git snapshot tree")
-	errGitBlob     = errors.New("invalid or incomplete Git snapshot blob")
-	errGitSpool    = errors.New("unable to spool the Git snapshot in the private mirror workspace")
+	ErrGitTreeUnsupported = errors.New("Git tree contains an unsupported object or mode, such as a symlink or submodule")
+	ErrLFSPointer         = errors.New("invalid or unsupported Git LFS pointer")
+	ErrLFSMismatch        = errors.New("Git LFS object does not match the pointer size and SHA-256")
+	errGitTree            = errors.New("invalid or incomplete Git snapshot tree")
+	errGitBlob            = errors.New("invalid or incomplete Git snapshot blob")
+	errGitSpool           = errors.New("unable to spool the Git snapshot in the private mirror workspace")
 )
 
 // ParseLFSPointer accepts the canonical v1 format and the version aliases
@@ -219,7 +220,7 @@ func diskGitTree(ctx context.Context, dir, revision string) ([]gitNode, error) {
 			continue
 		}
 		if fields[1] != "blob" || fields[0] != "100644" && fields[0] != "100755" {
-			return nil, errors.New("Git tree contains an unsupported object or mode (including symlinks and submodules)")
+			return nil, ErrGitTreeUnsupported
 		}
 		names = append(names, name)
 		nodes = append(nodes, gitNode{name, fields[2], fields[0] == "100755"})

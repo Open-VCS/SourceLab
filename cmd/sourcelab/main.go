@@ -604,6 +604,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	mirrorCtx, cancelMirror := context.WithCancel(ctx)
 	mirrorDone := make(chan struct{})
 	if mirrorRunner.DB != nil {
+		mirrorRunner.ReportFailure = func(id, status string) {
+			fmt.Fprintf(opts.stderr, "sourcelab: mirror run failed job=%q status=%s\n", id, status)
+		}
 		go func() {
 			defer close(mirrorDone)
 			mirrorRunner.Run(mirrorCtx, func(error) {
