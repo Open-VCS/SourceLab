@@ -45,7 +45,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
 	for _, statement := range []string{
-		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
 		`CREATE TABLE organisations (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
@@ -67,6 +67,12 @@ func newTestDB(t *testing.T) *sql.DB {
 			title TEXT NOT NULL, notes TEXT NOT NULL, branch_id TEXT NOT NULL, branch_name TEXT NOT NULL,
 			revision TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
 			UNIQUE(repository_id, version_key))`,
+		`CREATE TABLE repository_webhooks (
+			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL, dropped INTEGER NOT NULL)`,
+		`CREATE TABLE repository_webhook_deliveries (
+			id TEXT PRIMARY KEY, endpoint_id TEXT NOT NULL,event TEXT NOT NULL,payload TEXT NOT NULL,state TEXT NOT NULL,
+			attempts INTEGER NOT NULL,due_at INTEGER NOT NULL,created_at INTEGER NOT NULL,lease_until INTEGER NOT NULL,
+			lease_id TEXT NOT NULL,status_code INTEGER NOT NULL,error TEXT NOT NULL)`,
 		`CREATE TABLE repository_audit_events (id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, occurred_at TEXT NOT NULL)`,
 		`CREATE TABLE repository_packages (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL,

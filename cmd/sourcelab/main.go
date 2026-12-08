@@ -49,6 +49,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/projectapi"
 	"github.com/Open-VCS/SourceLab/internal/repoapi"
+	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/workaccess"
 	"github.com/Open-VCS/SourceLab/internal/workdirectory"
@@ -567,12 +568,14 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if supervisor.TLSConfigured() {
 		remoteScheme = "lores"
 	}
+	var hookWorker *repositoryhook.Service
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
 		Root:                 cfg.repoRoot,
 		MirrorManifest:       mirrorManifest,
 		MirrorWorkspace:      mirrorWorkspace,
 		MirrorSecretKey:      signingKeyPEM,
 		MirrorBinary:         cli.BinaryPath(),
+		SetWebhookWorker:     func(w *repositoryhook.Service) { hookWorker = w },
 		SetMirrorRunner:      func(r mirrorjob.Runner) { mirrorRunner = r },
 		RemoteBaseURL:        remoteScheme + "://" + supervisor.GRPCAddress(),
 		PublicRemoteBaseURL:  cfg.lorePublicURL,
@@ -640,6 +643,15 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	}
 	stopMirror := func() { cancelMirror(); <-mirrorDone }
 	defer stopMirror()
+	webhookCtx, cancelWebhook := context.WithCancel(ctx)
+	webhookDone := make(chan struct{})
+	go func() {
+		defer close(webhookDone)
+		hookWorker.Run(webhookCtx, func() {
+			fmt.Fprintln(opts.stderr, "sourcelab: repository webhook worker could not access persistent state")
+		})
+	}()
+	defer func() { cancelWebhook(); <-webhookDone }()
 
 	var runErr error
 	var internalErr <-chan error

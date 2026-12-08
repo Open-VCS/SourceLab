@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 )
@@ -140,7 +142,7 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: f.root, MirrorSecretKey: []byte(strings.Repeat("local-fixture-key", 4)), RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
 	repoID, storageID := uuid.NewString(), uuid.NewString()
 	workspace := filepath.Join(f.root, storageID)
 	if err := os.Mkdir(workspace, 0o700); err != nil {
@@ -156,6 +158,12 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 		repoID, seed.ProjectID, storageID, seed.OwnerID, hex.EncodeToString(identity), nowTimestamp()); err != nil {
 		t.Fatal(err)
 	}
+	hook := request(t, mux, http.MethodPost, "/api/v1/repos/"+repoID+"/webhooks", seed.OwnerID, map[string]string{
+		"url": "https://ci.example.com/events", "secret": strings.Repeat("test-only-key", 4),
+	})
+	if hook.Code != http.StatusCreated {
+		t.Fatalf("configure release webhook: %d %s", hook.Code, hook.Body)
+	}
 	f.commit(workspace, "version.txt", "original release")
 	head := f.get(workspace, "main", true)
 	path := "/api/v1/repos/" + repoID + "/releases"
@@ -166,6 +174,16 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 	release := decode[releaseView](t, rec)
 	if release.Revision != head.Latest || release.BranchID != head.ID || release.DownloadURL == "" {
 		t.Fatalf("wrong native pin: %+v", release)
+	}
+	var queued string
+	if err := db.QueryRow("SELECT payload FROM repository_webhook_deliveries WHERE event='release.published'").Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	var event repositoryhook.Payload
+	if err := json.Unmarshal([]byte(queued), &event); err != nil || event.RepositoryID != repoID ||
+		event.Event != repositoryhook.ReleasePublished || event.Release == nil || event.Release.Revision != head.Latest ||
+		event.Release.BranchID != head.ID || event.Release.Version != "v1.0" || event.DeliveryID == "" {
+		t.Fatalf("incorrect webhook release payload: %+v (%v)", event, err)
 	}
 	f.commit(workspace, "version.txt", "branch now advanced")
 	result := request(t, mux, http.MethodPost, path, seed.OwnerID, releaseInput("v2.0", head.ID, head.Latest))

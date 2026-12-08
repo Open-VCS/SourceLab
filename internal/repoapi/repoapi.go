@@ -23,6 +23,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
 )
@@ -55,13 +56,14 @@ func (f TokenProviderFunc) LoreAccessToken(ctx context.Context, userID string) (
 
 // Options configures the repository HTTP surface.
 type Options struct {
-	Mirrors         *mirrorconfig.Config
-	MirrorBinary    string
-	MirrorManifest  func() *mirrorconfig.Config
-	MirrorWorkspace string
-	MirrorSecretKey []byte
-	SetMirrorRunner func(mirrorjob.Runner)
-	Configuration   *instanceconfig.Manager
+	Mirrors          *mirrorconfig.Config
+	MirrorBinary     string
+	MirrorManifest   func() *mirrorconfig.Config
+	MirrorWorkspace  string
+	MirrorSecretKey  []byte
+	SetMirrorRunner  func(mirrorjob.Runner)
+	SetWebhookWorker func(*repositoryhook.Service)
+	Configuration    *instanceconfig.Manager
 	// Root is the directory holding per-repository workspaces. Each workspace is
 	// named by the repository's generated storage UUID.
 	Root string
@@ -89,6 +91,7 @@ type Options struct {
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
+	hooks                *repositoryhook.Service
 	mirrorManifest       func() *mirrorconfig.Config
 	mirrorWorkspace      string
 	mirrorKey            []byte
@@ -193,6 +196,11 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/releases", server.listReleases)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/releases", server.publishRelease)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/releases/{release_id}", server.editRelease)
+	server.hooks = repositoryhook.New(server.orm, opts.MirrorSecretKey)
+	if opts.SetWebhookWorker != nil {
+		opts.SetWebhookWorker(server.hooks)
+	}
+	server.registerWebhooks(mux)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/audit-log", server.repositoryAuditLog)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/packages", server.listPackages)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/packages", server.publishPackage)
