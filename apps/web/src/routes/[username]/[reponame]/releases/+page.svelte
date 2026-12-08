@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { downloadBranchZip } from '$lib/api/branch-actions';
+  import { branchZipHref } from '$lib/api/branch-actions';
   import { fetchBranchCatalog, type RepositoryBranch } from '$lib/api/lore';
   import {
     editRepositoryRelease,
@@ -28,7 +28,6 @@
   let loading = $state(true);
   let busy = $state(false);
   let paging = $state(false);
-  let downloading = $state('');
   let error = $state('');
   let formError = $state('');
   let opened = $state(false);
@@ -56,7 +55,6 @@
     loading = true;
     busy = false;
     paging = false;
-    downloading = '';
     opened = false;
     editing = '';
     error = '';
@@ -175,29 +173,6 @@
     }
   }
 
-  async function download(release: RepositoryRelease) {
-    if (downloading) return;
-    const scope = context;
-    downloading = release.id;
-    error = '';
-    try {
-      const zip = await downloadBranchZip(repoId, {
-        id: release.branch_id, revision: release.revision, name: release.branch_name, category: '', current: false,
-      });
-      if (scope !== context) return;
-      const url = URL.createObjectURL(zip);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${page.params.reponame}-${release.version}.zip`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (cause) {
-      if (scope === context) error = message(cause, 'Could not download pinned source.');
-    } finally {
-      if (scope === context) downloading = '';
-    }
-  }
-
   const detailUrl = (id: string) => `${releasesUrl}?${new URLSearchParams({ id })}`;
   const browseUrl = (release: RepositoryRelease) =>
     `${repoRoot}?${new URLSearchParams({ branch: release.branch_id, revision: release.revision })}`;
@@ -276,9 +251,8 @@
         {#if release.notes}<MarkdownView source={release.notes} />{:else}<p>No release notes.</p>{/if}
         {#if release.download_url}
           <div class="actions">
-            <button type="button" class="button" disabled={!!downloading} onclick={() => download(release)}>
-              {downloading === release.id ? 'Preparing ZIP…' : 'Download source ZIP'}
-            </button>
+            <a class="button" target="_blank" rel="noopener" data-sveltekit-reload
+              href={branchZipHref(repoId, { id: release.branch_id, revision: release.revision })}>Download source ZIP</a>
           </div>
         {/if}
       </article>

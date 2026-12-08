@@ -15,16 +15,23 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
 
-const branchSnapshotBytes = 64 << 20
-const branchSnapshotFiles = 4096
+const (
+	branchSnapshotBytes              = 4 << 30
+	branchSnapshotEntries            = 32 << 10
+	branchSnapshotPathBytes          = 16 << 20
+	branchSnapshotArchiveBytes int64 = branchSnapshotBytes + (128 << 20)
+	branchSnapshotTimeout            = 10 * time.Minute
+)
 
 var branchSnapshotSlots = make(chan struct{}, 2)
-var errBranchSnapshotSize = errors.New("snapshot exceeds the 64 MiB or 4,096-file download limit")
+var errBranchSnapshotSize = errors.New("snapshot exceeds the ZIP download limits (4 GiB tracked data, 32,768 paths, or 16 MiB of path metadata)")
 var errBranchSnapshotTree = errors.New("this snapshot contains an unsupported or unverifiable Lore tree")
 
 type snapshotEntry struct {
@@ -33,7 +40,7 @@ type snapshotEntry struct {
 }
 
 func portableZIPPath(name string) (string, bool) {
-	if !validRepositoryPath(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 ||
+	if !utf8.ValidString(name) || len(name) > 4096 || strings.Count(name, "/") >= 64 || !validRepositoryPath(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 ||
 		strings.ContainsAny(name, `:"<>|?*`) {
 		return "", false
 	}
@@ -56,17 +63,25 @@ func portableZIPPath(name string) (string, bool) {
 	return norm.NFC.String(fold.String(name)), true
 }
 
-func branchSnapshotManifest(events []loreEvent, revision string) ([]snapshotEntry, error) {
+// Count explicit and implicit paths, and detect case/normalization aliases
+// in ancestor names even when the server omits explicit directory nodes.
+type snapshotPath struct {
+	name                string
+	directory, explicit bool
+}
+
+func branchSnapshotManifest(walk func(func(string, json.RawMessage) error) error, revision string) ([]snapshotEntry, error) {
 	begin, end := false, false
 	var files []snapshotEntry
-	seen := make(map[string]bool)
-	var bytes uint64
-	for _, event := range events {
-		switch event.TagName {
+	seen := make(map[string]snapshotPath)
+	var size uint64
+	var pathBytes int
+	err := walk(func(tag string, data json.RawMessage) error {
+		switch tag {
 		case "repositoryDumpBegin":
 			var row struct{ Revision string }
-			if begin || json.Unmarshal(event.Data, &row) != nil || !strings.EqualFold(row.Revision, revision) {
-				return nil, errBranchSnapshotTree
+			if begin || json.Unmarshal(data, &row) != nil || !strings.EqualFold(row.Revision, revision) {
+				return errBranchSnapshotTree
 			}
 			begin = true
 		case "repositoryStateDumpNode":
@@ -75,39 +90,56 @@ func branchSnapshotManifest(events []loreEvent, revision string) ([]snapshotEntr
 				Size           uint64
 				Flags, Mode    uint32
 			}
-			if !begin || end || json.Unmarshal(event.Data, &row) != nil || row.Flags&2 != 0 {
-				return nil, errBranchSnapshotTree
+			if !begin || end || json.Unmarshal(data, &row) != nil || row.Flags&^uint32(0x5) != 0 {
+				return errBranchSnapshotTree
 			}
-			directory := strings.HasPrefix(row.TypeData, "child ")
+			directory := strings.HasPrefix(row.TypeData, "child ") && strings.HasSuffix(row.Name, "/") && row.Flags&1 == 0
 			name := strings.TrimSuffix(row.Name, "/")
 			normalized, ok := portableZIPPath(name)
 			root, _, _ := strings.Cut(normalized, "/")
-			// Reject aliases on case-insensitive or normalizing file systems,
-			// Windows device paths, and the native client's checkout metadata.
-			if !ok || root == ".lore" || seen[normalized] {
-				return nil, errBranchSnapshotTree
+			if !ok || root == ".lore" {
+				return errBranchSnapshotTree
 			}
-			seen[normalized] = true
-			if len(seen) > branchSnapshotFiles {
-				return nil, errBranchSnapshotSize
+			for candidate, key, direct := name, normalized, true; ; direct = false {
+				isDir := !direct || directory
+				prior, exists := seen[key]
+				if exists && (prior.name != candidate || prior.directory != isDir || direct && prior.explicit) {
+					return errBranchSnapshotTree
+				}
+				if !exists {
+					pathBytes += len(candidate) + len(key)
+					if len(seen) >= branchSnapshotEntries || pathBytes > branchSnapshotPathBytes {
+						return errBranchSnapshotSize
+					}
+				}
+				seen[key] = snapshotPath{candidate, isDir, direct || prior.explicit}
+				last := strings.LastIndexByte(candidate, '/')
+				if last < 0 {
+					break
+				}
+				candidate, key = candidate[:last], key[:strings.LastIndexByte(key, '/')]
 			}
 			if directory {
-				continue
+				return nil
 			}
-			if !strings.HasPrefix(row.TypeData, "addr ") || row.Mode&0o170000 != 0 && row.Mode&0o170000 != 0o100000 {
-				return nil, errBranchSnapshotTree
+			if name != row.Name || !strings.HasPrefix(row.TypeData, "addr ") || row.Mode > 0x1fff {
+				return errBranchSnapshotTree
 			}
-			if row.Size > branchSnapshotBytes-bytes {
-				return nil, errBranchSnapshotSize
+			if row.Size > branchSnapshotBytes-size {
+				return errBranchSnapshotSize
 			}
-			bytes += row.Size
+			size += row.Size
 			files = append(files, snapshotEntry{name, int64(row.Size)})
 		case "repositoryDumpEnd":
 			if !begin || end {
-				return nil, errBranchSnapshotTree
+				return errBranchSnapshotTree
 			}
 			end = true
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	if !begin || !end {
 		return nil, errBranchSnapshotTree
@@ -116,13 +148,39 @@ func branchSnapshotManifest(events []loreEvent, revision string) ([]snapshotEntr
 	return files, nil
 }
 
+type snapshotReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r snapshotReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
+}
+
+type snapshotWriter struct {
+	io.Writer
+	left int64
+}
+
+func (w *snapshotWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > w.left {
+		return 0, errBranchSnapshotSize
+	}
+	n, err := w.Writer.Write(p)
+	w.left -= int64(n)
+	return n, err
+}
+
 func zipBranchSnapshot(ctx context.Context, dst io.Writer, dir string, files []snapshotEntry) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	z := zip.NewWriter(dst)
+	z := zip.NewWriter(&snapshotWriter{Writer: dst, left: branchSnapshotArchiveBytes})
 	for _, entry := range files {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -151,7 +209,7 @@ func zipBranchSnapshot(ctx context.Context, dst io.Writer, dir string, files []s
 		if err != nil {
 			return err
 		}
-		n, err := io.Copy(out, io.LimitReader(file, entry.size+1))
+		n, err := io.Copy(out, io.LimitReader(snapshotReader{ctx, file}, entry.size+1))
 		_ = file.Close()
 		if err != nil {
 			return err
@@ -160,7 +218,22 @@ func zipBranchSnapshot(ctx context.Context, dst io.Writer, dir string, files []s
 			return errBranchSnapshotTree
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return z.Close()
+}
+
+// Reset the write deadline as each block is sent. Slow progressing
+// downloads are allowed, but a stalled peer cannot retain a slot and archive.
+type snapshotResponse struct {
+	http.ResponseWriter
+	controller *http.ResponseController
+}
+
+func (w snapshotResponse) Write(p []byte) (int, error) {
+	_ = w.controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	return w.ResponseWriter.Write(p)
 }
 
 func (s *Server) downloadBranchSnapshot(w http.ResponseWriter, r *http.Request) {
@@ -170,6 +243,15 @@ func (s *Server) downloadBranchSnapshot(w http.ResponseWriter, r *http.Request) 
 	}
 	if s.remote == "" || repo.ProvisioningState != "active" {
 		fail(w, r, http.StatusConflict, "ZIP snapshots require an active native repository")
+		return
+	}
+	cli, ok := s.lore.(interface {
+		BinaryPath() string
+		MirrorReadEnvironment(string, string) []string
+		RunMirrorTransfer(context.Context, string, string, ...string) error
+	})
+	if !ok {
+		fail(w, r, http.StatusServiceUnavailable, "native Lore snapshot streaming unavailable")
 		return
 	}
 	id, revision := r.PathValue("branch_id"), r.URL.Query().Get("revision")
@@ -184,26 +266,11 @@ func (s *Server) downloadBranchSnapshot(w http.ResponseWriter, r *http.Request) 
 		fail(w, r, http.StatusServiceUnavailable, "snapshot downloads are busy; try again shortly")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), branchSnapshotTimeout)
 	defer cancel()
 	workspace, err := s.repositoryWorkspace(ctx, repo)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "repository storage is unavailable")
-		return
-	}
-	pin := id + "@" + revision
-	events, err := s.runLoreLimited(ctx, workspace, user, false, "--remote", "repository", "dump", "--revision", pin)
-	if err != nil {
-		fail(w, r, http.StatusServiceUnavailable, "unable to read the pinned Lore tree within the download limit")
-		return
-	}
-	files, err := branchSnapshotManifest(events, revision)
-	if err != nil {
-		status := http.StatusConflict
-		if errors.Is(err, errBranchSnapshotSize) {
-			status = http.StatusRequestEntityTooLarge
-		}
-		fail(w, r, status, err.Error())
 		return
 	}
 	token, err := s.accessToken(ctx, user)
@@ -211,20 +278,49 @@ func (s *Server) downloadBranchSnapshot(w http.ResponseWriter, r *http.Request) 
 		fail(w, r, http.StatusServiceUnavailable, "native Lore credential unavailable")
 		return
 	}
-	staging, err := os.MkdirTemp(s.root, ".branch-download-")
+	// The managed server's private operation scratch is outside backup
+	// roots. Embedded servers without that workspace retain the root fallback.
+	scratch := s.mirrorWorkspace
+	if scratch == "" {
+		scratch = s.root
+	}
+	staging, err := os.MkdirTemp(scratch, ".branch-download-")
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "unable to prepare ZIP staging")
 		return
 	}
 	defer os.RemoveAll(staging)
+	pin := id + "@" + revision
+	files, err := branchSnapshotManifest(func(visit func(string, json.RawMessage) error) error {
+		env := cli.MirrorReadEnvironment(staging, token)
+		return mirrorbridge.WalkRemoteLoreDump(ctx, cli.BinaryPath(), workspace, pin, env, visit)
+	}, revision)
+	if err != nil {
+		status, message := http.StatusServiceUnavailable, "unable to read the pinned Lore tree"
+		if errors.Is(err, errBranchSnapshotSize) {
+			status, message = http.StatusRequestEntityTooLarge, errBranchSnapshotSize.Error()
+		} else if errors.Is(err, errBranchSnapshotTree) {
+			status, message = http.StatusConflict, errBranchSnapshotTree.Error()
+		}
+		fail(w, r, status, message)
+		return
+	}
+	// Mint a fresh native credential for the potentially longer clone.
+	token, err = s.accessToken(ctx, user)
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "native Lore credential unavailable")
+		return
+	}
 	dir := filepath.Join(staging, "clone")
-	_, err = s.mergeLore(ctx, staging, token, false, "clone", "--revision", pin,
-		"--max-size", fmt.Sprint(2*branchSnapshotBytes), s.remoteURL(repo), dir)
+	// --max-size is the private native store's compaction threshold, NOT
+	// a disk quota. Tracked bytes and final ZIP bytes are bounded separately.
+	err = cli.RunMirrorTransfer(ctx, staging, token, "--no-block", "clone", "--revision", pin,
+		"--max-size", fmt.Sprint(2*uint64(branchSnapshotBytes)), s.remoteURL(repo), dir)
 	if err != nil || !mergeCloneMatches(dir, repo) {
 		fail(w, r, http.StatusServiceUnavailable, "Lore could not materialize the pinned tree")
 		return
 	}
-	events, err = s.mergeLore(ctx, dir, "", true, "branch", "list")
+	events, err := s.mergeLore(ctx, dir, "", true, "branch", "list")
 	if err != nil || !hasMergeBranch(events, id, revision) {
 		fail(w, r, http.StatusServiceUnavailable, "the native checkout did not match the requested revision")
 		return
@@ -236,17 +332,43 @@ func (s *Server) downloadBranchSnapshot(w http.ResponseWriter, r *http.Request) 
 	}
 	defer archive.Close()
 	err = zipBranchSnapshot(ctx, archive, dir, files)
+	if errors.Is(err, errBranchSnapshotSize) {
+		fail(w, r, http.StatusRequestEntityTooLarge, "compressed ZIP exceeds the archive staging limit")
+		return
+	}
 	if err != nil {
 		fail(w, r, http.StatusServiceUnavailable, "the native checkout could not be verified for ZIP download")
+		return
+	}
+	// Surface deferred filesystem write failures before committing HTTP
+	// headers, rather than serving an apparently successful partial ZIP.
+	if err := archive.Sync(); err != nil || ctx.Err() != nil {
+		fail(w, r, http.StatusServiceUnavailable, "ZIP staging did not finish")
 		return
 	}
 	if _, err := archive.Seek(0, io.SeekStart); err != nil {
 		fail(w, r, http.StatusInternalServerError, "unable to read ZIP output")
 		return
 	}
-	name := repo.Slug + "-" + strings.ToLower(revision[:12]) + ".zip"
+	// Preparation can take minutes. Recheck current view permissions and
+	// native identity before releasing any bytes.
+	_, current, ok := s.workbenchRepo(w, r)
+	if !ok {
+		return
+	}
+	if current.StorageID != repo.StorageID || current.ProvisioningState != "active" || !mergeCloneMatches(dir, current) {
+		fail(w, r, http.StatusConflict, "repository changed while preparing the ZIP")
+		return
+	}
+	name := current.Slug + "-" + strings.ToLower(revision[:12]) + ".zip"
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	controller := http.NewResponseController(w)
+	if controller.SetWriteDeadline(time.Now().Add(30*time.Second)) == nil {
+		defer func() { _ = controller.SetWriteDeadline(time.Time{}) }()
+		w = snapshotResponse{w, controller}
+	}
 	http.ServeContent(w, r, name, time.Time{}, archive)
 }

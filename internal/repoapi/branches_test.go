@@ -3,6 +3,7 @@ package repoapi
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"io"
 
 	"encoding/hex"
@@ -52,7 +53,7 @@ func TestOfficialRemoteBranchCatalogAndPublish(t *testing.T) {
 	}
 	seed := seedBase(t, db)
 	mux := http.NewServeMux()
-	RegisterWithOptions(mux, db, testUserID, cli, Options{
+	service := RegisterWithOptions(mux, db, testUserID, cli, Options{
 		Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
 	})
 	t.Setenv("HOME", f.home)
@@ -154,6 +155,21 @@ func TestOfficialRemoteBranchCatalogAndPublish(t *testing.T) {
 	}
 	if len(contents) != 2 || contents["base.txt"] != "base" || contents["nested/feature.txt"] != "only on feature" {
 		t.Fatalf("wrong ZIP contents: %+v", contents)
+	}
+	// A session revoked while an archive is prepared must not get a file.
+	originalUserID := service.userID
+	var checks int
+	service.userID = func(r *http.Request) (string, error) {
+		checks++
+		if checks > 1 {
+			return "", errors.New("session revoked")
+		}
+		return originalUserID(r)
+	}
+	revoked := request(t, mux, http.MethodGet, downloadPath, seed.OwnerID, nil)
+	service.userID = originalUserID
+	if checks != 2 || revoked.Code != http.StatusNotFound || revoked.Header().Get("Content-Disposition") != "" {
+		t.Fatalf("snapshot after session revocation = %d, %d permission checks", revoked.Code, checks)
 	}
 	if granted := request(t, mux, http.MethodPost, repoPath+"/collaborators", seed.OwnerID,
 		map[string]string{"user_id": seed.OutsiderID, "role": "write"}); granted.Code != http.StatusCreated {
