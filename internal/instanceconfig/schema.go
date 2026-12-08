@@ -23,6 +23,8 @@ const (
 	DefaultRepositoryRoot = ".data/go-lore/repos"
 )
 
+var repositoryVisibilityChoices = []string{"private", "public"}
+
 // Schema is the table of settings consumed by SourceLab. All keys belong to
 // this schema, and are generated, reconciled, validated, and surfaced to
 // administrators by the manager. Defaults specific to the official container
@@ -77,7 +79,7 @@ var Schema = append([]Setting{
 	{Key: "authentication.lore_audience", Label: "Lore token audiences", Description: "JWT audiences minted and accepted for native Lore authentication.", Constraints: "Non-empty array of non-empty strings.", Default: []string{"lore"}, Env: []string{"SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"}, Restart: true, DeploymentReason: "The audience must agree between SourceLab’s issued credentials and Lore’s verifier. A mismatch can make credentials unusable.", Validate: validateAudiences},
 
 	{Key: "repositories.root", Label: "Workspace repository directory", Description: "Persistent root for SourceLab-managed repository content. Pointing it elsewhere does not move existing repositories.", Default: DefaultRepositoryRoot, ContainerDefault: "/data/repos", Env: []string{"SOURCELAB_LORE_REPO_ROOT", "SOURCELAB_REPOSITORY_ROOT"}, NativeEnv: []string{"SOURCELAB_LORE_DATA_ROOT"}, Restart: true, DeploymentReason: "This locates the managed workspaces. Changing it does not move them, and a wrong path can make repository content unavailable.", Validate: validateNotEmpty},
-	{Key: "repositories.default_visibility", Label: "Default repository visibility", Description: "Initial visibility for newly created repositories; existing repositories are unchanged.", Constraints: "public or private.", Default: "private", Env: []string{"SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY"}, Editable: true, Validate: oneOf("public", "private")},
+	{Key: "repositories.default_visibility", Label: "Default repository visibility", Description: "Initial visibility for newly created repositories; existing repositories are unchanged.", Constraints: "public or private.", Default: "private", Env: []string{"SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY"}, Editable: true, Choices: repositoryVisibilityChoices, Validate: oneOf(repositoryVisibilityChoices...)},
 
 	{Key: "logging.lore_otlp_endpoint", Label: "Lore telemetry collector", Description: "Optional OTLP endpoint for exporting Lore telemetry. Empty disables exporting; use a trusted collector.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_OTLP_ENDPOINT"}, Restart: true, DeploymentReason: "This forwards Lore telemetry to an external collector. Configure and verify the destination as part of the deployment.", Validate: validateHTTPURL},
 	{Key: "logging.lore_otlp_queue_size", Label: "Lore telemetry queue size", Description: "Number of records allowed in the Lore telemetry export queue.", Constraints: "1–2147483647 records.", Default: int64(2048), Env: []string{"SOURCELAB_LORE_OTLP_QUEUE_SIZE"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
