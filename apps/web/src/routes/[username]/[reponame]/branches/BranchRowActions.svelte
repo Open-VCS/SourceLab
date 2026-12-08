@@ -4,6 +4,7 @@
   import type { RepositoryBranch } from '$lib/api/lore';
   import Icon from '$lib/components/Icon.svelte';
   import { branchName } from '$lib/repositories/branches';
+  import BranchProtectionDialog from './BranchProtectionDialog.svelte';
 
   let {
     branch,
@@ -16,6 +17,8 @@
     canArchive = false,
     canDownload = false,
     onArchived,
+    canManageProtection = false,
+    onProtectionUpdated,
   }: {
     branch: RepositoryBranch;
     repoId: string;
@@ -27,6 +30,8 @@
     canArchive?: boolean;
     canDownload?: boolean;
     onArchived: (id: string) => void;
+    canManageProtection?: boolean;
+    onProtectionUpdated: (id: string, enabled: boolean) => void;
   } = $props();
 
   let menu = $state<HTMLDetailsElement>();
@@ -47,6 +52,15 @@
       menu.open = false;
       menu.querySelector('summary')?.focus();
     }
+  }
+
+  let protection = $state<{ open: (protectedState: boolean) => Promise<void> }>();
+
+  function askProtection(): void {
+    const current = details?.protected;
+    if (typeof current !== 'boolean' || !canManageProtection) return;
+    void protection?.open(current);
+    if (menu) menu.open = false;
   }
 
   function askArchive(): void {
@@ -115,6 +129,11 @@
     <div class="action-items overlay-glass">
       <a href={browseHref}>Browse files</a>
       {#if compareHref}<a href={compareHref}>Compare</a>{/if}
+      {#if canManageProtection && typeof details?.protected === 'boolean'}
+        <button class:danger={details.protected} type="button" onclick={askProtection}>
+          {details.protected ? 'Remove native protection' : 'Protect branch'}
+        </button>
+      {/if}
       {#if canArchive}<button class="danger" type="button" onclick={askArchive}>Archive branch</button>{/if}
     </div>
   </details>
@@ -135,6 +154,10 @@
       </button>
     </div>
   </dialog>
+{/if}
+
+{#if canManageProtection}
+  <BranchProtectionDialog {branch} {repoId} onUpdated={onProtectionUpdated} bind:this={protection} />
 {/if}
 
 <style>
