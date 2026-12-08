@@ -493,6 +493,18 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		}
 		return strings.TrimSpace(string(out))
 	}
+	loreTip := func() string {
+		t.Helper()
+		_, workspace, token, err := local.access(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tip, err := local.server.mirrorBranchTip(ctx, workspace, token, local.branch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tip
+	}
 	pullState := func(id, want string) {
 		t.Helper()
 		var state string
@@ -503,10 +515,10 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	writer := f.clone("pull-mirror-native-writer", "main")
 	f.commit(writer, "independent.txt", "local draft")
 	gitSide("independent.txt")
-	before := f.get(writer, "main", true).Latest
+	before := loreTip()
 	incoming := gitTip()
 	pending = run("awaiting_resolution")
-	if pending.ReviewID == "" || f.get(writer, "main", true).Latest != before || gitTip() != incoming {
+	if pending.ReviewID == "" || loreTip() != before || gitTip() != incoming {
 		t.Fatalf("pull conflict changed either branch or failed to open a PR: %+v", pending)
 	}
 	pullState(pending.ReviewID, "open")
@@ -514,9 +526,15 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		t.Fatal(retry)
 	}
 	f.commit(writer, "independent.txt", "independent.txt")
-	resolved := f.get(writer, "main", true).Latest
-	if done := run("synced"); done.ReviewID != "" || f.get(writer, "main", true).Latest != resolved || gitTip() != incoming {
-		t.Fatal(done)
+	resolved := f.get(writer, "main", false).Latest
+	if done := run("synced"); done.ReviewID != "" || done.CommonLocalRevision != resolved {
+		t.Fatalf("direct native push %s did not settle review or set the expected checkpoint: %+v", resolved, done)
+	}
+	if got := loreTip(); got != resolved {
+		t.Fatalf("settling review moved Lore from %s to %s", resolved, got)
+	}
+	if got := gitTip(); got != incoming {
+		t.Fatalf("settling review moved Git from %s to %s", incoming, got)
 	}
 	pullState(pending.ReviewID, "closed")
 
@@ -532,7 +550,7 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	merger := f.clone("pull-mirror-native-merge", "main")
 	f.run(merger, "--cache", "branch", "merge", "start", "--ignore-links", sourceID, "--message", "Resolve pull mirror natively")
 	f.run(merger, "push")
-	proven := f.get(merger, "main", true).Latest
+	proven := f.get(merger, "main", false).Latest
 	if done := run("reviewed"); done.ReviewID != "" || done.AcceptedPullPeerSnapshot == "" || gitTip() != incoming {
 		t.Fatal(done)
 	}
@@ -540,7 +558,7 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	run("reviewed")
 	gitSide("later-upstream.txt")
 	later := run("awaiting_resolution")
-	if later.ReviewID == "" || later.ReviewID == pending.ReviewID || f.get(merger, "main", true).Latest != proven {
+	if later.ReviewID == "" || later.ReviewID == pending.ReviewID || loreTip() != proven {
 		t.Fatal(later)
 	}
 
