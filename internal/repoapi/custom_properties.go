@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 )
 
 const maxCustomProperties = 20
@@ -184,11 +186,7 @@ func (s *Server) replaceCustomProperties(w http.ResponseWriter, r *http.Request)
 	result := s.orm.WithContext(r.Context()).Exec(`
 		UPDATE repositories SET custom_properties = ?, custom_properties_revision = ?
 		WHERE id = ? AND provisioning_state = 'active' AND COALESCE(custom_properties_revision, '') = ?
-			AND (owner_id = ?
-				OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = repositories.id
-					AND c.user_id = ? AND c.role = 'admin')
-				OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
-					WHERE p.id = repositories.project_id AND m.user_id = ? AND m.role IN ('owner','maintainer')))
+			AND `+repositoryacl.Canonical.SQL(repositoryacl.AdministerRepository, "repositories", "?")+`
 	`, string(next), snapshot.Revision, repo.ID, token, callerID, callerID, callerID)
 	if result.Error != nil {
 		fail(w, r, http.StatusInternalServerError, "unable to save custom properties")

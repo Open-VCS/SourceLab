@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 )
 
 type mergePullRecord struct {
@@ -41,41 +43,35 @@ func mergedPull(revision string) pullMergeResponse {
 
 var mergePreparation = make(chan struct{}, 1)
 
-const mergeRelevantReviews = `
+var mergeRelevantReviews = `
 		FROM pull_request_discussion d JOIN users reviewer ON reviewer.id = d.author_id
 		JOIN repositories rr ON rr.id = pull_requests.repository_id
 		WHERE d.pull_request_id = pull_requests.id AND d.author_id <> pull_requests.author_id
 			AND reviewer.suspended = FALSE AND d.kind = 'review'
-			AND (rr.owner_id = reviewer.id
-			  OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = rr.id
-				AND c.user_id = reviewer.id AND c.role IN ('read','write','admin'))
-			  OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
-				WHERE p.id = rr.project_id AND m.user_id = reviewer.id
-					AND m.role IN ('guest','reporter','developer','maintainer','owner')))
+			AND ` + repositoryacl.Canonical.SQL(repositoryacl.ViewRepository, "rr", "reviewer.id") + `
 			AND NOT EXISTS (SELECT 1 FROM pull_request_discussion later
 			  WHERE later.pull_request_id = d.pull_request_id AND later.author_id = d.author_id
 			    AND later.kind = 'review' AND later.verdict IN ('approve', 'request_changes')
 			    AND (later.occurred_at > d.occurred_at OR (later.occurred_at = d.occurred_at AND later.id > d.id)))
 `
 
-const mergeBlockingReviews = `EXISTS (SELECT 1 ` + mergeRelevantReviews + ` AND d.verdict = 'request_changes')`
-const mergeApprovalCount = `(SELECT COUNT(DISTINCT d.author_id) ` +
+var mergeBlockingReviews = `EXISTS (SELECT 1 ` + mergeRelevantReviews + ` AND d.verdict = 'request_changes')`
+var mergeApprovalCount = `(SELECT COUNT(DISTINCT d.author_id) ` +
 	mergeRelevantReviews + ` AND d.verdict = 'approve'
 	  AND (COALESCE(d.head_revision,'') = COALESCE(pull_requests.head_revision,'')
 	    OR (NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id = pull_requests.id)
 	      AND (NOT pull_requests.source_refreshed OR NOT rr.invalidate_approvals_on_source_refresh))))`
-const mergeApprovalsRequired = `(SELECT minimum_pull_approvals FROM repositories WHERE id = pull_requests.repository_id)`
-const mergeReviewPolicy = `NOT ` + mergeBlockingReviews + ` AND ` + mergeApprovalCount + ` >= ` + mergeApprovalsRequired
 
-const mergeRepoPermission = `
+const mergeApprovalsRequired = `(SELECT minimum_pull_approvals FROM repositories WHERE id = pull_requests.repository_id)`
+
+var mergeReviewPolicy = `NOT ` + mergeBlockingReviews + ` AND ` + mergeApprovalCount + ` >= ` + mergeApprovalsRequired
+
+var mergeRepoPermission = `
 	EXISTS (SELECT 1 FROM repositories r JOIN users u ON u.id = ? AND u.suspended = FALSE
 		WHERE r.id = pull_requests.repository_id AND r.archived = FALSE AND r.pulls_enabled = TRUE
 		  AND r.provisioning_state = 'active'
-		  AND (r.owner_id = u.id
-		    OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id
-		      AND c.user_id = u.id AND c.role IN ('write','admin'))
-		    OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
-		      WHERE p.id = r.project_id AND m.user_id = u.id AND m.role IN ('developer','maintainer','owner'))))
+		  AND ` + repositoryacl.Canonical.SQL(repositoryacl.PushRepository, "r", "u.id") + `
+	)
 `
 
 func (s *Server) readMergePull(ctx context.Context, repoID, id string) (mergePullRecord, bool, error) {
