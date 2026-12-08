@@ -159,14 +159,74 @@ jobs:
           go test -count=1 ./internal/mirrorbridge ./internal/mirrorpolicy ./internal/mirrorjob ./internal/mirrorconfig
           scripts/test-native-lore-snapshot-mirror.sh
 
+  database:
+    name: Database integration (${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: sqlite
+          - engine: postgres
+            image: postgres:18
+            version: '18'
+            port: '5432'
+            healthcheck: pg_isready -h 127.0.0.1 -U sourcelab_test -d sourcelab_ci
+          - engine: mysql
+            image: mysql:8.4
+            version: '8.4'
+            port: '3306'
+            healthcheck: mysqladmin ping -h 127.0.0.1 --silent
+          - engine: mariadb
+            image: mariadb:11.8
+            version: '11.8'
+            port: '3306'
+            healthcheck: healthcheck.sh --connect --innodb_initialized
+    services:
+      database:
+        # An empty image disables the service for the file-backed SQLite cell.
+        image: ${{ matrix.image }}
+        env:
+          POSTGRES_DB: sourcelab_ci
+          POSTGRES_USER: sourcelab_test
+          POSTGRES_PASSWORD: sourcelab_test
+          MYSQL_DATABASE: sourcelab_ci
+          MYSQL_USER: sourcelab_test
+          MYSQL_PASSWORD: sourcelab_test
+          MYSQL_ROOT_PASSWORD: unused-local-root-password
+          MARIADB_DATABASE: sourcelab_ci
+          MARIADB_USER: sourcelab_test
+          MARIADB_PASSWORD: sourcelab_test
+          MARIADB_ROOT_PASSWORD: unused-local-root-password
+        ports:
+          - ${{ matrix.port || '5432' }}/tcp
+        options: >-
+          --health-cmd "${{ matrix.healthcheck }}"
+          --health-interval 5s --health-timeout 4s --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Migrate and verify application persistence and permissions
+        env:
+          SOURCELAB_TEST_DATABASE_ENGINE: ${{ matrix.engine }}
+          SOURCELAB_TEST_DATABASE_VERSION_PREFIX: ${{ matrix.version }}
+          SOURCELAB_TEST_DATABASE_PORT: ${{ job.services.database.ports[matrix.port || '5432'] }}
+        run: go test -count=1 -v -run '^TestDatabaseMatrix$' ./cmd/sourcelab
+
   docker:
     name: Build and publish multi-arch image
     # Images are built for landed code only: pushes to Dev, v* tags, and manual
-    # dispatches. Pull requests run the Go, web, and Lore jobs but no image build.
+    # dispatches. Pull requests run checks but never build or publish the image.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    needs: [go, web, lore-integration]
+    needs: [go, web, lore-integration, database]
     permissions:
       contents: read
       packages: write
