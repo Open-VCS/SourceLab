@@ -1,6 +1,6 @@
 <script lang="ts">
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
-  import { archiveRepositoryBranch, downloadBranchZip, type BranchActions } from '$lib/api/branch-actions';
+  import { archiveRepositoryBranch, branchZipHref, type BranchActions } from '$lib/api/branch-actions';
   import type { RepositoryBranch } from '$lib/api/lore';
   import Icon from '$lib/components/Icon.svelte';
   import { branchName } from '$lib/repositories/branches';
@@ -8,7 +8,6 @@
   let {
     branch,
     repoId,
-    repoSlug,
     details,
     browseHref,
     compareHref,
@@ -19,7 +18,6 @@
   }: {
     branch: RepositoryBranch;
     repoId: string;
-    repoSlug: string;
     details?: BranchActions;
     browseHref: string;
     compareHref?: string;
@@ -32,9 +30,7 @@
   let menu = $state<HTMLDetailsElement>();
   let confirm = $state<HTMLDialogElement>();
   let busy = $state(false);
-  let downloading = $state(false);
   let archiveError = $state('');
-  let downloadError = $state('');
   const name = $derived(branchName(branch));
 
   function dismiss(event: PointerEvent): void {
@@ -70,26 +66,6 @@
     }
   }
 
-  async function download(): Promise<void> {
-    if (!canDownload || downloading) return;
-    downloading = true;
-    downloadError = '';
-    try {
-      const blob = await downloadBranchZip(repoId, branch);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${repoSlug}-${branch.revision.slice(0, 12).toLowerCase()}.zip`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (cause) {
-      downloadError = cause instanceof Error ? cause.message : 'Could not download this snapshot.';
-    } finally {
-      downloading = false;
-    }
-  }
 </script>
 
 <svelte:window onpointerdown={dismiss} onkeydown={leave} />
@@ -105,10 +81,10 @@
     <a class="control" href={pullHref} aria-label={`New pull request from ${name}`}><Icon name="plus" /> New PR</a>
   {/if}
   {#if canDownload}
-    <button class="control icon-control" type="button" onclick={() => { void download(); }} disabled={downloading}
-      aria-label={`Download ZIP for ${name}`} title="Download ZIP">
-      {#if downloading}<span role="status">…</span>{:else}<Icon name="download" />{/if}
-    </button>
+    <a class="control icon-control" href={branchZipHref(repoId, branch)} target="_blank" rel="noopener"
+      data-sveltekit-reload aria-label={`Download ZIP for ${name}`} title="Download ZIP">
+      <Icon name="download" />
+    </a>
   {/if}
   <details bind:this={menu}>
     <summary class="control icon-control" aria-label={`Actions for ${name}`} title="Branch actions"><span class="ellipsis" aria-hidden="true">⋮</span></summary>
@@ -118,7 +94,6 @@
       {#if canArchive}<button class="danger" type="button" onclick={askArchive}>Archive branch</button>{/if}
     </div>
   </details>
-  {#if downloadError}<span class="error" role="alert">{downloadError}</span>{/if}
 </div>
 
 {#if canArchive}

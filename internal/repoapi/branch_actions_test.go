@@ -1,9 +1,15 @@
 package repoapi
 
 import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -41,7 +47,7 @@ func TestInvalidSnapshotManifestsFailClosed(t *testing.T) {
 		`{"name":"../x","typeData":"addr hash","size":1}`,
 		`{"name":".lore/id","typeData":"addr hash","size":1}`,
 		`{"name":"link","typeData":"addr hash","size":1,"mode":40960}`,
-		`{"name":"large","typeData":"addr hash","size":67108865}`,
+		`{"name":"large","typeData":"addr hash","size":4294967297}`,
 		`{"name":"device/NUL.txt","typeData":"addr hash","size":1}`,
 		`{"name":"foo./bar","typeData":"addr hash","size":1}`,
 		`{"name":"stuff/port ","typeData":"addr hash","size":1}`,
@@ -49,7 +55,7 @@ func TestInvalidSnapshotManifestsFailClosed(t *testing.T) {
 		events := parseLoreEvents(fmt.Sprintf(`{"tagName":"repositoryDumpBegin","data":{"revision":"%s"}}
 {"tagName":"repositoryStateDumpNode","data":%s}
 {"tagName":"repositoryDumpEnd","data":{}}`, revision, node))
-		if _, err := branchSnapshotManifest(events, revision); err == nil {
+		if _, err := branchSnapshotManifest(walkSnapshotTestEvents(events), revision); err == nil {
 			t.Fatalf("snapshot accepted invalid node %s", node)
 		}
 	}
@@ -57,13 +63,79 @@ func TestInvalidSnapshotManifestsFailClosed(t *testing.T) {
 
 func TestSnapshotRejectsPortableAliases(t *testing.T) {
 	revision := strings.Repeat("d", 64)
-	for _, paths := range [][2]string{{"Docs/Foo", "docs/foo"}, {"café", "cafe\u0301"}} {
+	for _, paths := range [][2]string{{"Docs/Foo", "docs/foo"}, {"Docs/Foo", "docs/bar"}, {"dir", "dir/child"}, {"café", "cafe\u0301"}} {
 		events := parseLoreEvents(fmt.Sprintf(`{"tagName":"repositoryDumpBegin","data":{"revision":"%s"}}
 {"tagName":"repositoryStateDumpNode","data":{"name":%q,"typeData":"addr hash","size":1}}
 {"tagName":"repositoryStateDumpNode","data":{"name":%q,"typeData":"addr hash","size":1}}
 {"tagName":"repositoryDumpEnd","data":{}}`, revision, paths[0], paths[1]))
-		if _, err := branchSnapshotManifest(events, revision); err == nil {
+		if _, err := branchSnapshotManifest(walkSnapshotTestEvents(events), revision); err == nil {
 			t.Fatalf("snapshot accepted aliased nodes %v", paths)
 		}
+	}
+}
+
+func walkSnapshotTestEvents(events []loreEvent) func(func(string, json.RawMessage) error) error {
+	return func(visit func(string, json.RawMessage) error) error {
+		for _, event := range events {
+			if err := visit(event.TagName, event.Data); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+func TestSnapshotManifestBeyondOldEntryLimit(t *testing.T) {
+	revision := strings.Repeat("a", 64)
+	for _, count := range []int{5000, branchSnapshotEntries + 1} {
+		files, err := branchSnapshotManifest(func(emit func(string, json.RawMessage) error) error {
+			if err := emit("repositoryDumpBegin", json.RawMessage(fmt.Sprintf(`{"revision":%q}`, revision))); err != nil {
+				return err
+			}
+			for i := range count {
+				if err := emit("repositoryStateDumpNode", json.RawMessage(fmt.Sprintf(`{"name":"%06d.txt","typeData":"addr hash","size":1}`, i))); err != nil {
+					return err
+				}
+			}
+			return emit("repositoryDumpEnd", json.RawMessage(`{}`))
+		}, revision)
+		if count > branchSnapshotEntries {
+			if !errors.Is(err, errBranchSnapshotSize) {
+				t.Fatalf("oversized manifest = %v", err)
+			}
+		} else if err != nil || len(files) != count {
+			t.Fatalf("accepted manifest = %d, %v", len(files), err)
+		}
+	}
+}
+
+type cancelSnapshotWrite struct {
+	cancel context.CancelFunc
+	bytes.Buffer
+}
+
+func (w *cancelSnapshotWrite) Write(p []byte) (int, error) {
+	w.cancel()
+	return w.Buffer.Write(p)
+}
+
+func TestCancellationDoesNotFinalizeSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	payload := make([]byte, 256<<10)
+	if _, err := rand.Read(payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "asset"), payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w := &cancelSnapshotWrite{cancel: cancel}
+	err := zipBranchSnapshot(ctx, w, dir, []snapshotEntry{{"asset", int64(len(payload))}})
+	if !errors.Is(err, context.Canceled) || w.Len() == 0 {
+		t.Fatalf("write did not cancel archive preparation: %d bytes, %v", w.Len(), err)
+	}
+	if _, err := zip.NewReader(bytes.NewReader(w.Bytes()), int64(w.Len())); err == nil {
+		t.Fatal("canceled archive unexpectedly has a valid ZIP index")
 	}
 }

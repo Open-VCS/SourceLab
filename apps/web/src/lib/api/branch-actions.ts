@@ -36,17 +36,7 @@ export async function archiveRepositoryBranch(repositoryId: string, branch: Repo
   });
 }
 
-export async function downloadBranchZip(repositoryId: string, branch: RepositoryBranch): Promise<Blob> {
-  const params = new URLSearchParams({ revision: branch.revision });
-  const response = z.instanceof(Response).parse(await requestJson(
-    `${route(repositoryId, branch.id)}/snapshot?${params}`, { cache: 'no-store', rawResponse: true },
-  ));
-  if (!response.ok) {
-    const body = z.object({ error: z.string() }).safeParse(await response.json().catch(() => null));
-    throw new Error(body.success ? body.data.error : `Snapshot download failed (${response.status}).`);
-  }
-  if (response.headers.get('Content-Type') !== 'application/zip') {
-    throw new Error('SourceLab did not return a ZIP snapshot.');
-  }
-  return response.blob();
+// Hand the attachment to the browser download manager, not a JS Blob.
+export function branchZipHref(repositoryId: string, branch: Pick<RepositoryBranch, 'id' | 'revision'>): string {
+  return `${route(repositoryId, branch.id)}/snapshot?${new URLSearchParams({ revision: branch.revision })}`;
 }
