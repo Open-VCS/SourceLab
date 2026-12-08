@@ -400,12 +400,20 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
       { id: sourceBranch, name: 'review-documentation', category: '', latest: source, archived: false },
       { id: targetBranch, name: 'main', category: '', latest: target, archived: false },
     ] }));
+    let committedRequest = '';
     await page.route(`**/api/v1/repos/${repositoryId}/pulls`, (route) => {
       expect(route.request().method()).toBe('POST');
       expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
-      expect(route.request().postDataJSON()).toEqual({ title: 'Draft docs', description: '', source: sourceBranch, target: targetBranch, draft: true });
-      fixture.createDraft();
-      return route.fulfill({ status: 201, json: { id: pullId } });
+      const { request_id: requestId, ...body } = route.request().postDataJSON();
+      expect(requestId).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+      expect(body).toEqual({ title: 'Draft docs', description: '', source: sourceBranch, target: targetBranch, draft: true });
+      if (!committedRequest) {
+        committedRequest = requestId;
+        fixture.createDraft();
+        return route.fulfill({ status: 503, json: { error: 'Response was lost; retry the submission.' } });
+      }
+      expect(requestId).toBe(committedRequest);
+      return route.fulfill({ status: 200, json: { id: pullId } });
     });
     await page.route(mergeURL, (route) => {
       expect(route.request().method()).toBe('GET');
@@ -418,6 +426,8 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByLabel('Target branch').selectOption(targetBranch);
     await page.getByLabel('Title').fill('Draft docs');
     await page.getByRole('checkbox', { name: 'Create as a draft' }).check();
+    await page.getByRole('button', { name: 'Create draft pull request' }).click();
+    await expect(page.getByRole('alert')).toContainText('Response was lost; retry the submission.');
     await page.getByRole('button', { name: 'Create draft pull request' }).click();
     await expect(page).toHaveURL(new RegExp(pullId));
     await expect(page.getByText('Work in progress.', { exact: false })).toBeVisible();

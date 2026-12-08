@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,24 +19,29 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 )
 
 const (
-	ReleasePublished = "release.published"
-	Ping             = "ping"
-	maxEndpoints     = 5
-	maxQueue         = 50
+	ReleasePublished  = "release.published"
+	PullOpened        = "pull_request.opened"
+	PullSourceUpdated = "pull_request.source_updated"
+	Ping              = "ping"
+	maxEndpoints      = 5
+	maxQueue          = 50
 )
 
 var ErrCapacity = errors.New("webhook capacity reached")
 var ErrEndpoint = errors.New("use a public HTTPS URL without credentials, query, or fragment")
 
 type Endpoint struct {
-	ID           string `gorm:"primaryKey;size:36" json:"id"`
-	RepositoryID string `gorm:"not null;size:36;index" json:"-"`
-	URL          string `gorm:"not null;size:2048" json:"url"`
-	Secret       string `gorm:"not null;type:text" json:"-"`
-	Dropped      uint64 `gorm:"not null" json:"dropped"`
+	ID            string   `gorm:"primaryKey;size:36" json:"id"`
+	RepositoryID  string   `gorm:"not null;size:36;index" json:"-"`
+	URL           string   `gorm:"not null;size:2048" json:"url"`
+	Secret        string   `gorm:"not null;type:text" json:"-"`
+	Subscriptions string   `gorm:"not null;size:100;default:release.published" json:"-"`
+	Events        []string `gorm:"-" json:"events"`
+	Dropped       uint64   `gorm:"not null" json:"dropped"`
 }
 
 func (Endpoint) TableName() string { return "repository_webhooks" }
@@ -64,7 +70,18 @@ type Release struct {
 	Revision string `json:"revision"`
 }
 
+type Pull struct {
+	ID                     string `json:"id"`
+	Draft                  bool   `json:"draft"`
+	SourceBranchID         string `json:"source_branch_id"`
+	SourceRevision         string `json:"source_revision"`
+	TargetBranchID         string `json:"target_branch_id"`
+	TargetRevision         string `json:"target_revision"`
+	PreviousSourceRevision string `json:"previous_source_revision,omitempty"`
+}
+
 type Payload struct {
+	Pull           *Pull    `json:"pull_request,omitempty"`
 	Event          string   `json:"event"`
 	DeliveryID     string   `json:"delivery_id"`
 	RepositoryID   string   `json:"repository_id"`
@@ -115,7 +132,49 @@ func ValidSecret(secret string) bool {
 	return len(secret) >= 32 && len(secret) <= 256 && !strings.ContainsAny(secret, "\x00\r\n")
 }
 
-func (s *Service) Create(tx *gorm.DB, repo, rawURL, secret string) (Endpoint, error) {
+func SupportedEvents() []string { return []string{ReleasePublished, PullOpened, PullSourceUpdated} }
+
+func NormalizeEvents(events []string) ([]string, error) {
+	if events == nil {
+		return []string{ReleasePublished}, nil
+	}
+	allowed := SupportedEvents()
+	if len(events) == 0 || len(events) > len(allowed) {
+		return nil, errors.New("choose at least one supported webhook event without duplicates")
+	}
+	out := make([]string, 0, len(events))
+	for _, name := range allowed {
+		if slices.Contains(events, name) {
+			out = append(out, name)
+		}
+	}
+	if len(out) != len(events) {
+		return nil, errors.New("choose supported webhook events without duplicates")
+	}
+	return out, nil
+}
+
+func eventNames(stored string) []string {
+	if stored == "" {
+		return []string{ReleasePublished}
+	}
+	return strings.Split(stored, ",")
+}
+
+func (s *Service) SetEvents(tx *gorm.DB, e Endpoint, events []string) (Endpoint, error) {
+	names, err := NormalizeEvents(events)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	e.Events, e.Subscriptions = names, strings.Join(names, ",")
+	return e, tx.Model(&e).UpdateColumn("subscriptions", e.Subscriptions).Error
+}
+
+func (s *Service) Create(tx *gorm.DB, repo, rawURL, secret string, events ...string) (Endpoint, error) {
+	names, err := NormalizeEvents(events)
+	if err != nil {
+		return Endpoint{}, err
+	}
 	u, err := ValidateURL(rawURL)
 	if err != nil {
 		return Endpoint{}, err
@@ -130,7 +189,7 @@ func (s *Service) Create(tx *gorm.DB, repo, rawURL, secret string) (Endpoint, er
 	if count >= maxEndpoints {
 		return Endpoint{}, ErrCapacity
 	}
-	e := Endpoint{ID: uuid.NewString(), RepositoryID: repo, URL: u}
+	e := Endpoint{ID: uuid.NewString(), RepositoryID: repo, URL: u, Events: names, Subscriptions: strings.Join(names, ",")}
 	nonce := make([]byte, s.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return Endpoint{}, err
@@ -151,6 +210,9 @@ func (s *Service) secret(e Endpoint) ([]byte, error) {
 func (s *Service) Endpoints(ctx context.Context, repo string) ([]Endpoint, error) {
 	out := []Endpoint{}
 	err := s.db.WithContext(ctx).Where("repository_id = ?", repo).Order("id").Find(&out).Error
+	for i := range out {
+		out[i].Events = eventNames(out[i].Subscriptions)
+	}
 	return out, err
 }
 
@@ -183,6 +245,9 @@ func (s *Service) Enqueue(tx *gorm.DB, payload Payload, only string) error {
 	}
 	now := s.now().UTC()
 	for _, e := range endpoints {
+		if payload.Event != Ping && !slices.Contains(eventNames(e.Subscriptions), payload.Event) {
+			continue
+		}
 		var count int64
 		if err := tx.Model(&Delivery{}).Where("endpoint_id = ?", e.ID).Count(&count).Error; err != nil {
 			return err
@@ -215,7 +280,7 @@ func (s *Service) Enqueue(tx *gorm.DB, payload Payload, only string) error {
 		}
 		job := Delivery{ID: id, EndpointID: e.ID, Event: payload.Event, Payload: string(body), State: "queued",
 			DueAt: now.Unix(), CreatedAt: now.Unix()}
-		if err := tx.Create(&job).Error; err != nil {
+		if err := tx.Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Create(&job).Error; err != nil {
 			return err
 		}
 	}

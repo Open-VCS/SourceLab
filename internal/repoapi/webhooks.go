@@ -17,6 +17,7 @@ func (s *Server) registerWebhooks(mux *http.ServeMux) {
 	const route = "/api/v1/repos/{repo_id}/webhooks"
 	mux.HandleFunc("GET "+route, s.listWebhooks)
 	mux.HandleFunc("POST "+route, s.createWebhook)
+	mux.HandleFunc("PATCH "+route+"/{hook}", s.updateWebhookEvents)
 	mux.HandleFunc("DELETE "+route+"/{hook}", s.deleteWebhook)
 	mux.HandleFunc("GET "+route+"/{hook}/deliveries", s.listWebhookDeliveries)
 	mux.HandleFunc("POST "+route+"/{hook}/ping", s.pingWebhook)
@@ -103,7 +104,7 @@ func (s *Server) listWebhooks(w http.ResponseWriter, r *http.Request) {
 		webhookFailure(w, r, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "events": []string{repositoryhook.ReleasePublished}})
+	writeJSON(w, 200, map[string]any{"items": items, "events": repositoryhook.SupportedEvents()})
 }
 
 func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
@@ -112,8 +113,9 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		URL    string `json:"url"`
-		Secret string `json:"secret"`
+		URL    string   `json:"url"`
+		Secret string   `json:"secret"`
+		Events []string `json:"events"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
 	dec.DisallowUnknownFields()
@@ -129,10 +131,15 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 422, "supply a webhook signing secret of 32–256 bytes")
 		return
 	}
+	events, validation := repositoryhook.NormalizeEvents(input.Events)
+	if validation != nil {
+		fail(w, r, 422, validation.Error())
+		return
+	}
 	var hook repositoryhook.Endpoint
 	err := s.webhookWrite(r.Context(), actor, repo.ID, func(tx *gorm.DB) error {
 		var err error
-		hook, err = s.hooks.Create(tx, repo.ID, input.URL, input.Secret)
+		hook, err = s.hooks.Create(tx, repo.ID, input.URL, input.Secret, events...)
 		return err
 	})
 	if err != nil {
@@ -140,6 +147,41 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 201, hook)
+}
+
+func (s *Server) updateWebhookEvents(w http.ResponseWriter, r *http.Request) {
+	actor, repo, ok := s.webhookAdmin(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Events []string `json:"events"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&input) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) || input.Events == nil {
+		fail(w, r, 400, "supply webhook events")
+		return
+	}
+	events, validation := repositoryhook.NormalizeEvents(input.Events)
+	if validation != nil {
+		fail(w, r, 422, validation.Error())
+		return
+	}
+	var updated repositoryhook.Endpoint
+	err := s.webhookWrite(r.Context(), actor, repo.ID, func(tx *gorm.DB) error {
+		hook, err := s.webhookEndpoint(r.Context(), repo.ID, r.PathValue("hook"), tx)
+		if err != nil {
+			return err
+		}
+		updated, err = s.hooks.SetEvents(tx, hook, events)
+		return err
+	})
+	if err != nil {
+		webhookFailure(w, r, err)
+		return
+	}
+	writeJSON(w, 200, updated)
 }
 
 func (s *Server) deleteWebhook(w http.ResponseWriter, r *http.Request) {
