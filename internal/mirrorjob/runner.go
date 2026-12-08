@@ -158,8 +158,17 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		state.status = "local_tip_unavailable"
 	case errors.Is(runErr, ErrLocalCheckoutFailed):
 		state.status = "local_checkout_failed"
+	case errors.Is(runErr, mirrorbridge.ErrLoreDirectoryConflict):
+		state.status = "local_empty_directory_conflict"
 	case errors.Is(runErr, ErrLocalManifestFailed):
-		state.status = "local_manifest_failed"
+		switch {
+		case errors.Is(runErr, mirrorbridge.ErrLoreManifestNode):
+			state.status = "local_manifest_unsupported_node"
+		case errors.Is(runErr, mirrorbridge.ErrLoreManifestPaths):
+			state.status = "local_manifest_path_conflict"
+		default:
+			state.status = "local_manifest_failed"
+		}
 	case errors.Is(runErr, ErrLocalSnapshotFailed):
 		state.status = "local_snapshot_failed"
 	}

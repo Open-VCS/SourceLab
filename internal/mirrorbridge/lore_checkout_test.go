@@ -42,10 +42,10 @@ func TestLoreCheckoutMatchesManifestAndRejectsSubstitutions(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			plan := LoreCheckoutPlan{pin: strings.Repeat("a", 64), nodes: []loreNode{
+			plan := LoreCheckoutPlan{pin: strings.Repeat("a", 64), tree: loreTree{dirs: []string{"docs"}, nodes: []loreNode{
 				{Name: "docs/README", Size: 4, TypeData: "addr docs"},
 				{Name: "file.sh", Size: 3, Mode: 1, TypeData: "addr script"},
-			}}
+			}}}
 			snapshot, err := plan.readFiles(t.Context(), dir)
 			if tc != "exact" {
 				if err == nil {

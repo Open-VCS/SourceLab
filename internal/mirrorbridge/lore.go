@@ -16,6 +16,12 @@ import (
 	"strings"
 )
 
+var (
+	ErrLoreManifestMetadata = errors.New("native Lore did not provide a verified tree manifest")
+	ErrLoreManifestNode     = errors.New("native Lore tree contains an unsupported node type")
+	ErrLoreManifestPaths    = errors.New("native Lore tree contains incompatible paths")
+)
+
 const zeroLore = "0000000000000000000000000000000000000000000000000000000000000000"
 
 type event struct {
@@ -110,9 +116,19 @@ type loreBlob struct {
 
 // loreManifest inspects regular tracked files at an exact immutable revision.
 // Validate the entire manifest before writing any working-tree files.
+type loreTree struct {
+	nodes []loreNode
+	dirs  []string
+}
+
 func loreManifest(ctx context.Context, binary, dir, revision string, env []string, offline bool) ([]loreNode, error) {
+	tree, err := readLoreTree(ctx, binary, dir, revision, env, offline)
+	return tree.nodes, err
+}
+
+func readLoreTree(ctx context.Context, binary, dir, revision string, env []string, offline bool) (loreTree, error) {
 	if !validRevision(revision, 64) {
-		return nil, errors.New("Lore snapshot requires a full revision hash")
+		return loreTree{}, errors.New("Lore snapshot requires a full revision hash")
 	}
 	var nodes []loreNode
 	var files, dirs []string
@@ -127,15 +143,20 @@ func loreManifest(ctx context.Context, binary, dir, revision string, env []strin
 			began = true
 		case "repositoryStateDumpNode":
 			var n loreNode
-			if !began || ended || json.Unmarshal(e.Data, &n) != nil || n.Flags != 0 && n.Flags != 1 {
-				return errors.New("unsupported Lore tree")
+			if !began || ended || json.Unmarshal(e.Data, &n) != nil {
+				return ErrLoreManifestMetadata
 			}
-			if strings.HasPrefix(n.TypeData, "child ") && strings.HasSuffix(n.Name, "/") && (n.Mode == 0 || n.Mode == 1) {
+			// Older revisions may retain Lore's ExternalNameDeprecated flag.
+			// Directory/file shape is still checked and node links are rejected.
+			if n.Flags&^uint32(0x5) != 0 || n.Mode > 0x1fff {
+				return ErrLoreManifestNode
+			}
+			if strings.HasPrefix(n.TypeData, "child ") && strings.HasSuffix(n.Name, "/") && n.Flags&1 == 0 {
 				dirs = append(dirs, strings.TrimSuffix(n.Name, "/"))
 				return nil
 			}
-			if !strings.HasPrefix(n.TypeData, "addr ") || n.Mode > 1 || n.Size > math.MaxInt64 {
-				return errors.New("Lore tree has an unsupported node, mode or size")
+			if !strings.HasPrefix(n.TypeData, "addr ") || n.Size > math.MaxInt64 {
+				return ErrLoreManifestNode
 			}
 			nodes = append(nodes, n)
 			files = append(files, n.Name)
@@ -150,21 +171,15 @@ func loreManifest(ctx context.Context, binary, dir, revision string, env []strin
 		return nil
 	}, "repository", "dump", "--revision", revision)
 	if err != nil {
-		return nil, err
+		return loreTree{}, errors.Join(ErrLoreManifestMetadata, err)
 	}
-	if !success {
-		return nil, errors.New("Lore dump did not complete")
+	if !success || !began || !ended {
+		return loreTree{}, ErrLoreManifestMetadata
 	}
-	if !began || !ended {
-		return nil, errors.New("incomplete Lore dump")
+	if err := validateLoreDirectories(files, dirs); err != nil {
+		return loreTree{}, errors.Join(ErrLoreManifestPaths, err)
 	}
-	if err := validatePaths(files); err != nil {
-		return nil, err
-	}
-	if err := checkDirectories(files, dirs); err != nil {
-		return nil, err
-	}
-	return nodes, nil
+	return loreTree{nodes: nodes, dirs: dirs}, nil
 }
 
 // LoreSnapshotTo leaves all blob bytes under caller-owned scratch until the
@@ -191,7 +206,7 @@ func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env
 	if !filepath.IsAbs(parent) {
 		return Snapshot{}, errors.New("Lore snapshot scratch path must be absolute")
 	}
-	nodes, err := loreManifest(ctx, binary, dir, revision, env, offline)
+	tree, err := readLoreTree(ctx, binary, dir, revision, env, offline)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -205,7 +220,7 @@ func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env
 			_ = os.RemoveAll(scratch)
 		}
 	}()
-	s := Snapshot{VCS: "lore", Revision: revision, loreBlobs: map[string]loreBlob{}}
+	s := Snapshot{VCS: "lore", Revision: revision, loreBlobs: map[string]loreBlob{}, loreDirs: tree.dirs}
 	type verifiedFile struct {
 		file File
 		hash [32]byte
@@ -227,10 +242,10 @@ func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env
 			retained[blob.Address] = verifiedFile{file, hash}
 		}
 	}
-	for _, n := range nodes {
+	for _, n := range tree.nodes {
 		if prior, found := retained[n.TypeData]; found && prior.file.ByteSize() == int64(n.Size) {
 			file := prior.file
-			file.Path, file.Executable = n.Name, n.Mode == 1
+			file.Path, file.Executable = n.Name, n.Mode&1 != 0
 			s.Files = append(s.Files, file)
 			s.loreBlobs[n.Name] = loreBlob{n.TypeData, prior.hash}
 			continue
@@ -249,7 +264,7 @@ func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env
 		if !confirmed(events) {
 			return Snapshot{}, errors.New("Lore file materialization did not complete")
 		}
-		file := File{Path: n.Name, Executable: n.Mode == 1, DiskPath: out, Size: int64(n.Size)}
+		file := File{Path: n.Name, Executable: n.Mode&1 != 0, DiskPath: out, Size: int64(n.Size)}
 		hash, err := hashLoreBlob(ctx, file.Open, file.ByteSize())
 		if err != nil {
 			return Snapshot{}, errors.New("Lore materialized unexpected bytes")
@@ -450,6 +465,10 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	}
 	var dirs []string
 	dirSet := make(map[string]bool)
+	for _, d := range base.loreDirs {
+		dirSet[d] = true
+		dirs = append(dirs, d)
+	}
 	for _, f := range base.Files {
 		if err := root.Remove(f.Path); err != nil {
 			return result, err
@@ -464,6 +483,17 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	slices.SortFunc(dirs, func(a, b string) int { return len(b) - len(a) })
 	for _, d := range dirs {
 		if err := root.Remove(d); err != nil {
+			return result, err
+		}
+	}
+	// Git mirrors regular files, not empty folders. Preserve those already
+	// in Lore, even when one-way file overwrite is enabled.
+	preserved := loreEmptyLeaves(base.Files, base.loreDirs)
+	if err := validatePreservedDirectories(files, preserved); err != nil {
+		return result, err
+	}
+	for _, empty := range preserved {
+		if err := root.MkdirAll(empty, 0o755); err != nil {
 			return result, err
 		}
 	}
@@ -518,12 +548,24 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	if err != nil || got != digest {
 		return result, errors.New("Lore candidate does not match source snapshot")
 	}
+	publishedDirs := make(map[string]bool, len(candidate.loreDirs))
+	for _, dir := range candidate.loreDirs {
+		publishedDirs[dir] = true
+	}
+	for _, dir := range preserved {
+		if !publishedDirs[dir] {
+			return result, errors.New("Lore candidate did not preserve a destination directory")
+		}
+	}
 	return Result{revision, digest, true}, nil
 }
 
 func checkCleanCheckout(ctx context.Context, root *os.Root, base Snapshot) error {
 	expected := make(map[string]File)
 	dirs := make(map[string]bool)
+	for _, d := range base.loreDirs {
+		dirs[d] = true
+	}
 	for _, f := range base.Files {
 		expected[f.Path] = f
 		for d := path.Dir(f.Path); d != "."; d = path.Dir(d) {
@@ -544,6 +586,7 @@ func checkCleanCheckout(ctx context.Context, root *os.Root, base Snapshot) error
 			return fs.SkipDir
 		}
 		if d.IsDir() && dirs[name] {
+			delete(dirs, name)
 			return nil
 		}
 		f, ok := expected[name]
@@ -571,8 +614,8 @@ func checkCleanCheckout(ctx context.Context, root *os.Root, base Snapshot) error
 	if err != nil {
 		return err
 	}
-	if len(expected) != 0 {
-		return errors.New("Lore destination is missing tracked files")
+	if len(expected) != 0 || len(dirs) != 0 {
+		return errors.New("Lore destination is missing tracked files or directories")
 	}
 	return nil
 }

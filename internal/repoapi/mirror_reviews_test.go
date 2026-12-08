@@ -71,7 +71,15 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 		repoID, seed.ProjectID, storageID, seed.OwnerID, hex.EncodeToString(identity), nowTimestamp()); err != nil {
 		t.Fatal(err)
 	}
-	f.commit(workspace, "common.txt", "common")
+	if err := os.MkdirAll(filepath.Join(workspace, "empty", "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, "common.txt"), []byte("common"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.run(workspace, "stage", "--scan", ".")
+	f.run(workspace, "commit", "seed tracked empty directories")
+	f.run(workspace, "push")
 	shared := f.get(workspace, "main", true)
 	endpoint := localMirrorEndpoint{server: server, repositoryID: repoID, branch: shared.ID, actor: seed.OwnerID, binary: f.bin, workspace: t.TempDir()}
 	f.commit(workspace, "local.txt", "local only")
@@ -160,6 +168,10 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	digest, err := verified.Digest()
 	if err != nil || digest != peerDigest || verified.Revision != published {
 		t.Fatal(digest, verified, err)
+	}
+	dump := f.run(workspace, "--remote", "repository", "dump", "--revision", published)
+	if !strings.Contains(dump, `"name":"empty/nested/"`) {
+		t.Fatal("publishing the Git snapshot removed a native empty directory")
 	}
 	checkScheduledGitLoreMirror(t, f, endpoint, db, seed.OutsiderID)
 
