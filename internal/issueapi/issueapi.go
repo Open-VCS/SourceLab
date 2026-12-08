@@ -26,7 +26,9 @@ import (
 // userID resolves the authenticated caller from the request. Returning an error
 // or an empty id is treated as unauthenticated.
 func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error)) {
-	register(mux, newSQLStore(db), userID)
+	st := newSQLStore(db)
+	register(mux, st, userID)
+	registerIssueBoard(mux, st, userID)
 }
 
 func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, error)) {
