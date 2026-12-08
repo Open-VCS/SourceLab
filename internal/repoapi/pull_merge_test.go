@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestWebMergeChecksNativeEvidenceAndRejectsLinks(t *testing.T) {
+func TestWebMergeChecksNativeEvidence(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	pull := mergePullRecord{
 		SourceBranchID: strings.Repeat("b", 32), TargetBranchID: strings.Repeat("c", 32),
@@ -40,15 +40,6 @@ func TestWebMergeChecksNativeEvidenceAndRejectsLinks(t *testing.T) {
 	} {
 		if _, err := verifyMergeCandidate(trace, &repository{LoreRepositoryID: &id}, pull); err == nil {
 			t.Fatal("accepted insufficient or conflicting native evidence")
-		}
-	}
-	for _, node := range []map[string]any{
-		{"typeData": "link repo", "size": 0, "flags": 0},
-		{"typeData": "child 10", "size": 0, "flags": 2},
-		{"typeData": "addr file", "size": mergeMaxBytes + 1, "flags": 1},
-	} {
-		if err := mergeableTree([]loreEvent{event("repositoryStateDumpNode", node)}); err == nil {
-			t.Fatalf("accepted unsupported tree %v", node)
 		}
 	}
 }

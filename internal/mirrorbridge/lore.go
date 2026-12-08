@@ -126,7 +126,7 @@ func loreManifest(ctx context.Context, binary, dir, revision string, env []strin
 	return tree.nodes, err
 }
 
-func readLoreTree(ctx context.Context, binary, dir, revision string, env []string, offline bool) (loreTree, error) {
+func readLoreTree(ctx context.Context, binary, dir, revision string, env []string, offline bool, visitNode ...func(loreNode, bool) error) (loreTree, error) {
 	if !validRevision(revision, 64) {
 		return loreTree{}, errors.New("Lore snapshot requires a full revision hash")
 	}
@@ -151,7 +151,13 @@ func readLoreTree(ctx context.Context, binary, dir, revision string, env []strin
 			if n.Flags&^uint32(0x5) != 0 || n.Mode > 0x1fff {
 				return ErrLoreManifestNode
 			}
-			if strings.HasPrefix(n.TypeData, "child ") && strings.HasSuffix(n.Name, "/") && n.Flags&1 == 0 {
+			directory := strings.HasPrefix(n.TypeData, "child ") && strings.HasSuffix(n.Name, "/") && n.Flags&1 == 0
+			for _, visit := range visitNode {
+				if err := visit(n, directory); err != nil {
+					return err
+				}
+			}
+			if directory {
 				dirs = append(dirs, strings.TrimSuffix(n.Name, "/"))
 				return nil
 			}
