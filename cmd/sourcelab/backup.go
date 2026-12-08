@@ -15,7 +15,7 @@ const defaultLoreDataRoot = ".data/lore"
 
 const backupUsage = `Usage:
   sourcelab backup <archive.tar.gz> [--overwrite] [--dry-run]
-  sourcelab restore <archive.tar.gz> --confirm [--overwrite] [--dry-run]
+  sourcelab restore <archive.tar.gz> --confirm [--overwrite] [--dry-run] [--database-only]
   sourcelab verify <archive.tar.gz>
 
 Backups include the SourceLab database snapshot and the configured repository
@@ -130,11 +130,12 @@ func cmdVerify(ctx context.Context, args []string, stdout io.Writer) error {
 }
 
 func cmdRestore(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
-	var confirm, overwrite, dryRun bool
+	var confirm, overwrite, dryRun, databaseOnly bool
 	positional, help, err := parseCommandFlags(args, map[string]*bool{
-		"confirm":   &confirm,
-		"overwrite": &overwrite,
-		"dry-run":   &dryRun,
+		"confirm":       &confirm,
+		"database-only": &databaseOnly,
+		"overwrite":     &overwrite,
+		"dry-run":       &dryRun,
 	})
 	if err != nil {
 		return err
@@ -150,12 +151,13 @@ func cmdRestore(ctx context.Context, cfg config, args []string, stdout, stderr i
 		return fmt.Errorf("%w: restore is destructive; pass --confirm to proceed", errUsage)
 	}
 	manifest, err := backup.Restore(ctx, backup.RestoreOptions{
-		ArchivePath: positional[0],
-		DatabaseURL: cfg.databaseURL,
-		Roots:       backupRoots(cfg),
-		Confirm:     confirm,
-		Overwrite:   overwrite,
-		DryRun:      dryRun,
+		ArchivePath:  positional[0],
+		DatabaseOnly: databaseOnly,
+		DatabaseURL:  cfg.databaseURL,
+		Roots:        backupRoots(cfg),
+		Confirm:      confirm,
+		Overwrite:    overwrite,
+		DryRun:       dryRun,
 	})
 	if err != nil {
 		return store.RedactDatabaseError(cfg.databaseURL, err)
@@ -175,6 +177,9 @@ func cmdRestore(ctx context.Context, cfg config, args []string, stdout, stderr i
 }
 
 func printBackupPlan(w io.Writer, manifest *backup.Manifest) {
+	if manifest.Scope != "" {
+		fmt.Fprintf(w, "scope: %s\n", manifest.Scope)
+	}
 	fmt.Fprintf(w, "format_version: %d\n", manifest.FormatVersion)
 	fmt.Fprintf(w, "created_at: %s\n", manifest.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"))
 	fmt.Fprintf(w, "sourcelab_version: %s\n", manifest.SourceLabVersion)

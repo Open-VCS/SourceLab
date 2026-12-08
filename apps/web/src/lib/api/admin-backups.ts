@@ -1,0 +1,26 @@
+import { z } from 'zod';
+
+import { requestJson } from './request';
+
+const backupStatusSchema = z.object({
+  enabled: z.boolean(),
+  scope: z.enum(['database', 'full']),
+  mode: z.enum(['full', 'incremental']),
+  runner: z.enum(['online', 'offline_host']),
+  result: z.enum(['never', 'running', 'failed', 'verified']),
+  message: z.string().nullish(),
+  last_attempt_at: z.string().nullish(),
+  last_success_at: z.string().nullish(),
+  archive: z.string().nullish(),
+  next_run_at: z.string().nullish(),
+});
+
+export type BackupStatus = z.infer<typeof backupStatusSchema>;
+
+export async function fetchAdminBackupStatus(signal?: AbortSignal): Promise<BackupStatus> {
+  return backupStatusSchema.parse(await requestJson('/api/v1/admin/backups', {
+    cache: 'no-store',
+    errorLabel: 'Backup status',
+    signal,
+  }));
+}

@@ -973,6 +973,7 @@ const openAPISpecJSON = `{
           "value": { "$ref": "#/components/schemas/ConfigurationValue" },
           "default": { "$ref": "#/components/schemas/ConfigurationValue" },
           "constraints": { "type": "string" },
+          "choices": { "type": "array", "items": { "type": "string" }, "description": "Allowed values for a setting with a fixed set of choices." },
           "source": { "type": "string", "enum": ["default", "toml", "environment"] },
           "environment": { "type": "string", "description": "Name of the environment override, never its secret value." },
           "editable": { "type": "boolean" },
@@ -1002,6 +1003,22 @@ const openAPISpecJSON = `{
             "description": "Dotted setting keys and typed values. Only editable settings may be submitted.",
             "additionalProperties": { "$ref": "#/components/schemas/ConfigurationValue" }
           }
+        }
+      },
+      "AdminBackupStatus": {
+        "type": "object",
+        "required": ["enabled", "scope", "mode", "runner", "result", "message", "archive", "last_attempt_at", "last_success_at", "next_run_at"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "scope": { "type": "string", "enum": ["database", "full"] },
+          "mode": { "type": "string", "enum": ["full", "incremental"] },
+          "runner": { "type": "string", "enum": ["online", "offline_host"] },
+          "result": { "type": "string", "enum": ["never", "running", "failed", "verified"] },
+          "message": { "type": "string" },
+          "archive": { "type": "string", "description": "Last verified archive basename or restic snapshot ID." },
+          "last_attempt_at": { "type": "string", "format": "date-time", "nullable": true },
+          "last_success_at": { "type": "string", "format": "date-time", "nullable": true },
+          "next_run_at": { "type": "string", "format": "date-time", "nullable": true }
         }
       },
       "AdminSettings": {
@@ -2539,6 +2556,20 @@ const openAPISpecJSON = `{
           "409": { "description": "Stale revision or concurrent edit. Reload the current configuration and retry.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Unknown or invalid setting, or a setting that is not editable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Unable to save the configuration.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/admin/backups": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Read scheduled backup status",
+        "operationId": "getAdminBackupStatus",
+        "description": "Read the scheduled backup policy status and last verified recovery point without revealing credentials or absolute paths.",
+        "responses": {
+          "200": { "description": "Backup status.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminBackupStatus" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Backup status unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },

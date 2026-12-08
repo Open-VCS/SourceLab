@@ -35,6 +35,7 @@ var (
 type Setting struct {
 	Key, Label, Description, Constraints string
 	Default                              any
+	Choices                              []string
 	ContainerDefault                     any
 	Env                                  []string
 	NativeEnv                            []string
@@ -71,21 +72,22 @@ type Options struct {
 }
 
 type State struct {
-	Key             string `json:"key"`
-	Section         string `json:"section"`
-	Label           string `json:"label"`
-	Description     string `json:"description"`
-	Type            string `json:"type"`
-	Value           any    `json:"value,omitempty"`
-	Default         any    `json:"default,omitempty"`
-	Constraints     string `json:"constraints,omitempty"`
-	Source          string `json:"source"`
-	Environment     string `json:"environment,omitempty"`
-	Editable        bool   `json:"editable"`
-	ReadOnlyReason  string `json:"read_only_reason,omitempty"`
-	Sensitive       bool   `json:"sensitive"`
-	RestartRequired bool   `json:"restart_required"`
-	RestartPending  bool   `json:"restart_pending"`
+	Key             string   `json:"key"`
+	Section         string   `json:"section"`
+	Label           string   `json:"label"`
+	Description     string   `json:"description"`
+	Type            string   `json:"type"`
+	Value           any      `json:"value,omitempty"`
+	Default         any      `json:"default,omitempty"`
+	Constraints     string   `json:"constraints,omitempty"`
+	Choices         []string `json:"choices,omitempty"`
+	Source          string   `json:"source"`
+	Environment     string   `json:"environment,omitempty"`
+	Editable        bool     `json:"editable"`
+	ReadOnlyReason  string   `json:"read_only_reason,omitempty"`
+	Sensitive       bool     `json:"sensitive"`
+	RestartRequired bool     `json:"restart_required"`
+	RestartPending  bool     `json:"restart_pending"`
 }
 
 type Snapshot struct {
@@ -236,6 +238,9 @@ func ExampleWithOptions(opts Options) ([]byte, error) {
 	return m.fullDocument(nil, m.targetVersion())
 }
 
+// Path returns the canonical configuration path for adjacent persistent state.
+func (m *Manager) Path() string { return m.path }
+
 func (m *Manager) Values() map[string]any {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -305,7 +310,7 @@ func (m *Manager) snapshotLocked() Snapshot {
 		section, _, _ := strings.Cut(s.Key, ".")
 		out.Settings = append(out.Settings, State{
 			Key: s.Key, Section: section, Label: s.Label, Description: s.Description, Type: settingType(s), Value: value, Default: defaultValue,
-			Constraints: s.Constraints, Source: source, Environment: m.vals.environment[s.Key],
+			Constraints: s.Constraints, Choices: append([]string(nil), s.Choices...), Source: source, Environment: m.vals.environment[s.Key],
 			Editable: s.Editable && !m.opts.ReadOnly && source != "environment", Sensitive: s.Sensitive,
 			ReadOnlyReason:  settingReadOnlyReason(s, m.vals.environment[s.Key], source, m.opts.ReadOnly),
 			RestartRequired: s.Restart, RestartPending: s.Restart && !reflect.DeepEqual(m.running[s.Key], m.vals.effective[s.Key]),

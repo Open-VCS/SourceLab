@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/authapi"
+	"github.com/Open-VCS/SourceLab/internal/backup"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/store"
@@ -53,6 +54,7 @@ type Options struct {
 	Configuration *instanceconfig.Manager
 	Version       string
 	LoreStatus    func(context.Context) LoreStatus
+	BackupStatus  func(context.Context) (backup.ScheduleStatus, error)
 }
 
 type server struct {
@@ -93,6 +95,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/configuration", s.getConfiguration)
 	mux.HandleFunc("PATCH /api/v1/admin/configuration", s.updateConfiguration)
 	mux.HandleFunc("GET /api/v1/admin/settings", s.getSettings)
+	mux.HandleFunc("GET /api/v1/admin/backups", s.getBackupStatus)
 	mux.HandleFunc("PATCH /api/v1/admin/settings", s.updateSettings)
 	mux.HandleFunc("GET /api/v1/admin/users", s.listUsers)
 	mux.HandleFunc("POST /api/v1/admin/users", s.createUser)
@@ -578,4 +581,21 @@ func writeInternal(w http.ResponseWriter, err error) {
 	// Keep database details out of responses; operators get the server log.
 	log.Printf("sourcelab: adminapi internal error: %v", err)
 	writeError(w, http.StatusInternalServerError, "internal error")
+}
+
+func (s *server) getBackupStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	if s.opts.BackupStatus == nil {
+		writeError(w, http.StatusServiceUnavailable, "backup status unavailable")
+		return
+	}
+	status, err := s.opts.BackupStatus(r.Context())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "backup status unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
 }

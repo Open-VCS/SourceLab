@@ -22,6 +22,7 @@ const configurationSettingSchema = z
     value: configurationValueSchema.optional(),
     default: configurationValueSchema.optional(),
     constraints: z.string().optional(),
+    choices: z.array(z.string().min(1)).optional(),
     source: z.enum(['default', 'toml', 'environment']),
     environment: z.string().optional(),
     editable: z.boolean(),

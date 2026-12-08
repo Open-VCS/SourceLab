@@ -10,6 +10,7 @@
   } from '$lib/api/instance-configuration';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { refreshInstanceInfo } from '$lib/instance-info.svelte';
+  import BackupStatusPanel from './BackupStatusPanel.svelte';
 
   initialiseAuth();
 
@@ -26,6 +27,12 @@
     return text.split(/[_-]/g)
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
       .join(' ');
+  }
+
+  function choiceLabel(key: string, choice: string): string {
+    if (key === 'backups.scope') return choice === 'database' ? 'Database only' : 'Database and Lore repositories';
+    if (key === 'backups.mode') return choice === 'incremental' ? 'Incremental (restic)' : 'Full archive';
+    return title(choice);
   }
 
   const sections = $derived([
@@ -204,6 +211,9 @@
           </ul>
         </aside>
         <form class="configuration-form" onsubmit={saveConfiguration} aria-busy={busy}>
+          {#if activeSection === 'backups' && !filter.trim()}
+            <BackupStatusPanel revision={configuration.revision} />
+          {/if}
           {#each visibleSections as section (section)}
             {@const settings = configuration.settings.filter((setting) => setting.section === section && matches(setting))}
             {#if settings.length}
@@ -246,6 +256,17 @@
                         {/if}
                       </p>
                       <p class="value" data-config-value={setting.key}>{setting.sensitive ? 'Hidden' : display(setting.value)}</p>
+                    {:else if setting.choices && setting.choices.length}
+                      <select id={inputId} aria-describedby={helpIds} value={String(drafts[setting.key] ?? '')}
+                        onchange={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy}>
+                        {#each setting.choices as choice (choice)}
+                          <option value={choice}>{choiceLabel(setting.key, choice)}</option>
+                        {/each}
+                      </select>
+                    {:else if setting.key === 'backups.daily_utc'}
+                      <input id={inputId} type="time" aria-describedby={helpIds} required
+                        value={String(drafts[setting.key] ?? '')}
+                        oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy} />
                     {:else if setting.type === 'boolean'}
                       <div class="boolean-value">
                         <input id={inputId} type="checkbox" aria-describedby={helpIds} checked={drafts[setting.key] === true}

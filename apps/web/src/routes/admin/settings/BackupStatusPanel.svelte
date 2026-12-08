@@ -1,0 +1,84 @@
+<script lang="ts">
+  import { fetchAdminBackupStatus, type BackupStatus } from '$lib/api/admin-backups';
+
+  let { revision }: { revision: string } = $props();
+  let status = $state<BackupStatus>();
+  let loading = $state(true);
+  let error = $state(false);
+  let refresh = $state(0);
+
+  const outcomes: Record<BackupStatus['result'], string> = {
+    never: 'No backup attempted',
+    running: 'Backup in progress',
+    failed: 'Last attempt failed',
+    verified: 'Last backup verified',
+  };
+
+  const formatter = new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
+  });
+
+  function datetime(value: string | null | undefined, fallback: string): string {
+    if (!value) return fallback;
+    const timestamp = Date.parse(value);
+    if (Number.isNaN(timestamp)) return fallback;
+    return `${formatter.format(timestamp)} UTC`;
+  }
+
+  $effect(() => {
+    void revision;
+    void refresh;
+    const controller = new AbortController();
+    loading = true;
+    error = false;
+    void fetchAdminBackupStatus(controller.signal)
+      .then((result) => { if (!controller.signal.aborted) status = result; })
+      .catch(() => { if (!controller.signal.aborted) error = true; })
+      .finally(() => { if (!controller.signal.aborted) loading = false; });
+    return () => controller.abort();
+  });
+</script>
+
+<section class="backup-status" aria-labelledby="backup-status-title" aria-busy={loading}>
+  <div class="heading">
+    <h2 id="backup-status-title">Backup status</h2>
+    <button type="button" disabled={loading} onclick={() => { refresh += 1; }}>Refresh status</button>
+  </div>
+  {#if error}
+    <p role="status">SourceLab couldn’t check backup status. Refresh to try again.</p>
+  {:else if !status}
+    <p role="status">Checking backup status…</p>
+  {:else}
+    <dl>
+      <div><dt>Schedule</dt><dd>{status.enabled ? 'Enabled' : 'Disabled'}</dd></div>
+      <div><dt>Backup method</dt><dd>{status.mode === 'incremental' ? 'Incremental (restic)' : 'Full archive'}</dd></div>
+      <div><dt>Runner</dt><dd>{status.runner === 'offline_host' ? 'Host scheduler (SourceLab stopped)' : 'SourceLab (online)'}</dd></div>
+      <div><dt>Outcome</dt><dd>{outcomes[status.result]}</dd></div>
+      <div><dt>Next scheduled time</dt><dd>{datetime(status.next_run_at, 'Not scheduled')}</dd></div>
+      <div><dt>Last attempted</dt><dd>{datetime(status.last_attempt_at, 'Never')}</dd></div>
+      <div><dt>Last verified</dt><dd>{datetime(status.last_success_at, 'Never')}</dd></div>
+      {#if status.archive}<div><dt>Latest verified backup</dt><dd><code>{status.archive}</code></dd></div>{/if}
+    </dl>
+    {#if status.runner === 'offline_host'}
+      <p>A host scheduler must be configured. It stops SourceLab before copying Lore storage and restarts it afterwards.</p>
+    {/if}
+    {#if status.mode === 'incremental'}
+      <p>Incremental backups require restic, an initialized backup repository, and a password file configured on the server.</p>
+    {/if}
+    {#if status.message}<p role="status">{status.message}</p>{/if}
+  {/if}
+</section>
+
+<style>
+  .backup-status { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
+  h2, dl, dd, p { margin: 0; }
+  h2 { color: var(--color-ink-1); font: 650 var(--type-subheading) var(--font-ui); }
+  dl { display: grid; gap: var(--space-2) var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+  dl > div { min-width: 0; }
+  dt, p { color: var(--color-ink-2); }
+  dt { font: var(--type-caption) var(--font-ui); }
+  dd, p { font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
+  button { min-height: 40px; padding-inline: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 3px; }
+</style>
