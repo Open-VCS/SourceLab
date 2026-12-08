@@ -90,6 +90,10 @@ The database layer configures connection pooling, backend detection, and dialect
 
 GORM's additive `AutoMigrate` builds a fresh schema from the current models. `migrate` is safe to repeat and does not start Lore.
 
+## Web sign-in throttling
+
+See [Web sign-in throttling](LOGIN_THROTTLING.md) for the built-in limits and safe reverse proxy configuration.
+
 ## Operator password reset
 
 `sourcelabctl` is a small operator CLI shipped in the application image beside

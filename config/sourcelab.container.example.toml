@@ -217,6 +217,12 @@ allow_public_registration = true
 # Environment: SOURCELAB_REQUIRE_AUTHENTICATION.
 require_authentication = false
 
+# Use forwarded client addresses for login throttling only when the direct connection comes from one of these trusted reverse proxies. Empty trusts only the connection address.
+# Default: []. Restart required: yes.
+# Supported: Up to 16 literal proxy IP addresses; no hostnames, ports, or CIDR ranges.
+# Environment: SOURCELAB_LOGIN_TRUSTED_PROXIES.
+login_trusted_proxies = []
+
 # Reachable URL for native OIDC discovery. Empty uses the public web URL.
 # Default: ''. Restart required: yes.
 # Supported: An HTTP(S) URL or empty.
