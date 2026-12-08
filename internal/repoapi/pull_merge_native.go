@@ -5,14 +5,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 )
 
+// Branch creation still has its own separate scratch threshold.
 const mergeMaxBytes = 512 << 20
 
 var errNativeMergeConflict = errors.New("Lore found merge conflicts; resolve them in the native client before opening a new pull request")
@@ -81,7 +82,15 @@ func (s *Server) hasRemoteMergeHistory(ctx context.Context, dir, token string, p
 	return false
 }
 
-func (s *Server) preparePullMerge(ctx context.Context, workspace, token string, repo *repository, pull mergePullRecord, isMirror bool) (string, string, error) {
+func (s *Server) preparePullMerge(ctx context.Context, workspace, user string, repo *repository, pull mergePullRecord, isMirror bool) (string, string, error) {
+	cli, ok := s.lore.(interface {
+		BinaryPath() string
+		MirrorReadEnvironment(string, string) []string
+		RunMirrorMerge(context.Context, string, string, ...string) (string, error)
+	})
+	if !ok {
+		return "", "", errors.New("streaming native Lore merges are unavailable")
+	}
 	parent := s.mergeRoot(isMirror)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return "", "", errors.New("unable to create an isolated merge directory")
@@ -92,40 +101,61 @@ func (s *Server) preparePullMerge(ctx context.Context, workspace, token string, 
 	}
 	defer os.RemoveAll(staging)
 	dir := filepath.Join(staging, "clone")
+	var usage []mirrorbridge.LoreMergeTreeUsage
+	var scratchEstimate uint64
 	for _, pin := range []string{pull.BaseRevision, pull.HeadRevision} {
+		token, err := s.accessToken(ctx, user)
+		if err != nil {
+			return "", "", errors.New("native Lore credential unavailable")
+		}
+		env := cli.MirrorReadEnvironment(staging, token)
 		if isMirror {
-			cli, ok := s.lore.(interface {
-				BinaryPath() string
-				MirrorReadEnvironment(string, string) []string
-			})
-			if !ok {
-				return "", "", errors.New("streaming native mirror approval unavailable")
-			}
-			if err := mirrorbridge.VerifyRemoteLoreTree(ctx, cli.BinaryPath(), workspace, pin, cli.MirrorReadEnvironment(staging, token)); err != nil {
+			if err := mirrorbridge.VerifyRemoteLoreTree(ctx, cli.BinaryPath(), workspace, pin, env); err != nil {
 				return "", "", errors.New("pinned mirror resolution contains an unavailable or unsupported tree")
 			}
 		} else {
-			events, err := s.mergeLore(ctx, workspace, token, false, "--remote", "repository", "dump", "--revision", pin)
+			tree, err := mirrorbridge.InspectRemoteLoreMergeTree(ctx, cli.BinaryPath(), workspace, pin, env)
 			if err != nil {
-				return "", "", errors.New("could not validate the pinned trees within the web merge limit")
+				return "", "", errors.New("pinned merge revision contains an unavailable or unsupported tree")
 			}
-			if err := mergeableTree(events); err != nil {
-				return "", "", err
+			if tree.Entries == 0 {
+				return "", "", errors.New("native Lore did not return a verifiable pinned tree")
 			}
+			usage = append(usage, tree)
 		}
 	}
-	// Pin selection is checked again before preparing a commit. The remote
-	// branch may have advanced since the readiness read.
-	args := []string{"--cache", "clone", "--revision", pull.TargetBranchID + "@" + pull.BaseRevision}
-	if isMirror {
-		err = s.runMirrorTransfer(ctx, staging, token, append(args, s.remoteURL(repo), dir)...)
-	} else {
-		_, err = s.mergeLore(ctx, staging, token, false, append(args, "--max-size", fmt.Sprint(2*mergeMaxBytes), s.remoteURL(repo), dir)...)
+	if !isMirror {
+		required, err := mergeDiskBudget(usage)
+		if err != nil {
+			return "", "", err
+		}
+		scratchEstimate = required
+		guarded, stop, err := guardMergeDisk(ctx, staging, required)
+		if err != nil {
+			return "", "", err
+		}
+		defer stop()
+		ctx = guarded
 	}
+	// Pin selection is verified against the actual checkout before any
+	// merge. Use a fresh scoped credential for each long native phase.
+	token, err := s.accessToken(ctx, user)
 	if err != nil {
+		return "", "", errors.New("native Lore credential unavailable")
+	}
+	cloneArgs := []string{"--cache", "clone", "--revision", pull.TargetBranchID + "@" + pull.BaseRevision}
+	if !isMirror {
+		// Lore's compaction threshold is not a filesystem quota; set
+		// it from this operation's estimate instead of the default.
+		cloneArgs = append(cloneArgs, "--max-size", strconv.FormatUint(scratchEstimate, 10))
+	}
+	err = s.runMirrorTransfer(ctx, staging, token, append(cloneArgs, s.remoteURL(repo), dir)...)
+	if err != nil {
+		if errors.Is(context.Cause(ctx), errMergeDisk) {
+			return "", "", errMergeDisk
+		}
 		return "", "", errors.New("native Lore could not clone the target branch")
 	}
-
 	if !mergeCloneMatches(dir, repo) {
 		return "", "", errors.New("the isolated clone did not match the repository identity")
 	}
@@ -144,64 +174,43 @@ func (s *Server) preparePullMerge(ctx context.Context, workspace, token string, 
 	if strings.TrimSpace(message) == "" {
 		return "", "", errors.New("the merge message rendered blank; check the repository template")
 	}
-	args = []string{"--cache", "branch", "merge", "start", "--ignore-links", pull.SourceBranchID, "--message=" + message}
-	var events []loreEvent
-	if isMirror {
-		cli, ok := s.lore.(interface {
-			RunMirrorMerge(context.Context, string, string, ...string) (string, error)
-		})
-		if !ok {
-			return "", "", errors.New("streaming native mirror merge unavailable")
-		}
-		var raw string
-		raw, err = cli.RunMirrorMerge(ctx, dir, token, args...)
-		events = parseLoreEvents(raw)
-	} else {
-		events, err = s.mergeLore(ctx, dir, token, false, args...)
-	}
-
+	token, err = s.accessToken(ctx, user)
 	if err != nil {
+		return "", "", errors.New("native Lore credential unavailable")
+	}
+	args := []string{"--cache", "branch", "merge", "start", "--ignore-links", pull.SourceBranchID, "--message=" + message}
+	raw, err := cli.RunMirrorMerge(ctx, dir, token, args...)
+	if err != nil {
+		if errors.Is(context.Cause(ctx), errMergeDisk) {
+			return "", "", errMergeDisk
+		}
 		return "", "", errors.New("native Lore could not prepare a clean merge")
 	}
-	candidate, err := verifyMergeCandidate(events, repo, pull)
+	candidate, err := verifyMergeCandidate(parseLoreEvents(raw), repo, pull)
 	if err != nil {
 		return "", "", err
+	}
+	if err := context.Cause(ctx); err != nil {
+		return "", "", err
+	}
+	if !isMirror {
+		// The result can combine names that were safe on each input but
+		// alias one another in the merged tree. Validate locally before claim.
+		if err := mirrorbridge.VerifyLocalLoreMergeTree(ctx, cli.BinaryPath(), dir, candidate, cli.MirrorReadEnvironment(staging, "")); err != nil {
+			if errors.Is(context.Cause(ctx), errMergeDisk) {
+				return "", "", errMergeDisk
+			}
+			return "", "", errors.New("the isolated native merge produced an unverifiable or unsupported tree")
+		}
+		if available, err := mergeAvailableDisk(staging); err != nil || available < mergeDiskReserve {
+			return "", "", errMergeDisk
+		}
 	}
 	ready := s.preparedMergePath(pull.ID, candidate, isMirror)
 	if err := os.Rename(dir, ready); err != nil {
 		return "", "", errors.New("unable to retain the verified merge for safe retry")
 	}
 	return candidate, ready, nil
-}
-
-func mergeableTree(events []loreEvent) error {
-	var size uint64
-	nodes := 0
-	for _, event := range events {
-		if event.TagName != "repositoryStateDumpNode" {
-			continue
-		}
-		var node struct {
-			Size     uint64
-			TypeData string
-			Flags    uint32
-		}
-		if json.Unmarshal(event.Data, &node) != nil || node.TypeData == "" {
-			return errors.New("native Lore returned an unreadable pinned tree")
-		}
-		if node.Flags&2 != 0 || strings.HasPrefix(node.TypeData, "link ") {
-			return errors.New("web merge does not support branches containing linked repositories")
-		}
-		if node.Size > mergeMaxBytes-size {
-			return errors.New("a pinned tree exceeds the 512 MiB web merge limit")
-		}
-		size += node.Size
-		nodes++
-	}
-	if nodes == 0 {
-		return errors.New("native Lore did not return a verifiable pinned tree")
-	}
-	return nil
 }
 
 func verifyMergeCandidate(events []loreEvent, repo *repository, pull mergePullRecord) (string, error) {

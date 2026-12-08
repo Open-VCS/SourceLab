@@ -32,3 +32,30 @@ is off, until that reviewer changes their verdict or no longer participates.
 Mirror conflict resolution pull requests use their separate **Refresh
 resolution branch** action and always require approvals for their current
 revision.
+
+## Large native web merges
+
+The ordinary web merge uses the stock Lore client's streaming operations for
+the exact reviewed source and target. It has no fixed 512 MiB file or tree
+ceiling. It validates the inputs and the locally merged tree, and confirms
+that native Lore created a commit with the pinned parents before storing an
+immutable candidate for a non-forced push. It rechecks both branch tips,
+reviews, and permissions just before push; Lore refuses a racing target
+update. A native commit already
+accepted by Lore is reconciled by its exact revision, even after a restart.
+
+One web merge can run per SourceLab process. Ordinary web requests have a
+15-minute deadline and cancel on disconnect. Reverse proxies can impose
+shorter limits, and very slow native operations can still outlive a single
+short-lived credential; SourceLab obtains a fresh credential between native
+phases without extending credential lifetime. This is not a background job.
+
+Place repository storage on a volume with working space for both immutable
+trees and Lore's local fragment cache. The preflight estimates twice the
+tracked bytes across both trees, per-entry overhead, plus a 1 GiB free-space
+reserve. SourceLab stops ordinary preparation if free space drops below that
+reserve. This is not a filesystem reservation and cannot guarantee capacity
+against other concurrent writers or quotas; filesystem failures stop
+preparation without publishing. The native tree metadata budget is 128 MiB per tree, and
+unsupported links and unsafe or aliased paths are refused. Use stock Lore
+for trees or deployments that cannot finish within these web constraints.
