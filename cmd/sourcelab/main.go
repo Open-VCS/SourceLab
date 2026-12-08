@@ -49,6 +49,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/metrics"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/projectapi"
 	"github.com/Open-VCS/SourceLab/internal/repoapi"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
@@ -143,6 +144,16 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 			http.NotFound(w, r)
 			return
 		}
+		if name == "isolated-glb.html" {
+			w.Header().Set("Cache-Control", "private, no-store")
+			if len(managers) == 0 || !instanceconfig.PreviewPluginEnabled(managers[0], previewplugins.ForSurface(previewplugins.GLBGeometry)) {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; frame-ancestors 'self'")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+		}
 		if webDir == "" {
 			// API-only mode: send browsers to the configured UI instead of a
 			// bare 404. A same-origin public URL would loop, so only redirect
@@ -154,13 +165,9 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 			http.Error(w, "frontend assets not configured", http.StatusNotFound)
 			return
 		}
+
 		if f, err := web.Open(name); err == nil {
 			_ = f.Close()
-			if name == "isolated-glb.html" {
-				w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; frame-ancestors 'self'")
-				w.Header().Set("Referrer-Policy", "no-referrer")
-				w.Header().Set("X-Content-Type-Options", "nosniff")
-			}
 			files.ServeHTTP(w, r)
 			return
 		}
@@ -1028,6 +1035,7 @@ func authenticationExemptPath(path string) bool {
 		repoapi.RevisionStatusIngestPath,
 		"/api/v1/instance",
 		"/api/v1/instance/icon",
+		repoapi.PreviewPluginsPath,
 		"/api/v1/auth/login",
 		"/api/v1/auth/register",
 		"/sign-in",

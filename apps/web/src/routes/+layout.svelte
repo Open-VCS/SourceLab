@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { afterNavigate } from '$app/navigation';
+  import { page } from '$app/state';
+  import { refreshPreviewPlugins } from '$lib/preview-plugins.svelte';
   import { onMount, type Snippet } from 'svelte';
   import '../app.css';
   import AppFooter from '$lib/components/AppFooter.svelte';
@@ -11,11 +14,34 @@
   let defaultFavicon = '';
   let defaultTouch = '';
 
+  function isViewerRoute(): boolean {
+    const route = page.route.id;
+    if (route) {
+      return route === '/[username]/[reponame]' || route === '/[username]/[reponame]/compare' ||
+        route === '/dashboard/pulls/[id]';
+    }
+    const path = window.location.pathname;
+    return /^\/dashboard\/pulls\/(?!new(?:\/|$))[^/]+\/?$/.test(path) ||
+      /^\/(?!(?:admin|dashboard|repositories|@me)(?:\/|$))[^/]+\/[^/]+(?:\/compare)?\/?$/.test(path);
+  }
+
+  function refreshViewerRoute() {
+    if (isViewerRoute()) refreshPreviewPlugins();
+  }
+
+  afterNavigate(refreshViewerRoute);
+
   onMount(() => {
     favicon = document.querySelector('link[rel="icon"]');
     touchIcon = document.querySelector('link[rel="apple-touch-icon"]');
     defaultFavicon = favicon?.href ?? '';
     defaultTouch = touchIcon?.href ?? '';
+    refreshViewerRoute();
+    function refreshOnReturn() {
+      if (document.visibilityState === 'visible') refreshViewerRoute();
+    }
+    document.addEventListener('visibilitychange', refreshOnReturn);
+    return () => document.removeEventListener('visibilitychange', refreshOnReturn);
   });
 
   $effect(() => {

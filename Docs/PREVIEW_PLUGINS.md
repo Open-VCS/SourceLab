@@ -1,0 +1,45 @@
+# Built-in preview plugins
+
+Instance administrators can select **Server settings → Plugins** to
+enable or disable raster images, WAV/WebM playback, and GLB geometry independently.
+All three are off by default, including when upgrading an existing installation.
+Changes made through the settings page apply immediately; no restart is needed.
+The corresponding persistent settings are:
+
+```toml
+[preview_plugins]
+raster = false
+media = false
+glb = false
+```
+
+The usual environment override rules apply to `SOURCELAB_PREVIEW_RASTER`,
+`SOURCELAB_PREVIEW_MEDIA` and `SOURCELAB_PREVIEW_GLB`. Turn on only the previews
+your users need. These are compiled-in features, not third-party code loading;
+turning off a preview does not shrink the container image.
+
+The repository page and compare views show only enabled controls. GLB and media
+still require an explicit click; normal repository permissions and exact
+revision checks apply to every preview request. Authorized public repository
+visitors can use enabled previews without an account. Disabling a plugin
+blocks new requests to its preview endpoints before scheduling preview hydration
+or decoding, and blocks the GLB viewer document itself. Requests already in
+flight may finish; a browser that has already downloaded an asset cannot be
+made to forget it. The browser refreshes availability when navigating to a viewer or returning to a visible tab.
+
+Ordinary downloads, raw file URLs and repository browsing still work. Those
+routes retain their existing behavior and can use Lore, especially if a user
+chooses to download an original. Raster preview is restricted to pinned
+ordinary file paths and an 8 MiB asset limit. PNG/JPEG comparisons retain their
+dimension and pixel limits. Media and GLB keep their separate preview budgets.
+No preview plugin starts any background container process when disabled.
+
+
+## Extension boundary
+
+The registry uses stable plugin IDs and concrete preview entry points (raster
+file view, raster comparison, media playback and isolated GLB view). There is
+no downloadable plugin format or installation surface yet. A separate extension
+system must define compatibility versions, review/permissions for capabilities
+such as repository access and outbound network, and an isolation and resource
+model before allowing third-party formats, integrations or AI extensions.

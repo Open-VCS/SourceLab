@@ -4,9 +4,10 @@ import { onMount, type Snippet, tick } from 'svelte';
 import type { FileResponse, TreeEntry } from '$lib/api/lore';
 import { fetchLastChanges, type LastChange } from '$lib/api/last-changes';
 import { formatRelativeTime } from '$lib/dashboard/format';
+import { previewPlugins } from '$lib/preview-plugins.svelte';
 import GLBPreview from '$lib/components/GLBPreview.svelte';
 import MediaAssetPreview from '$lib/components/MediaAssetPreview.svelte';
-import { fetchFile, fetchTree, findRepositoryFiles, rawFileUrl } from '$lib/api/lore';
+import { fetchFile, fetchTree, findRepositoryFiles, imagePreviewUrl, rawFileUrl } from '$lib/api/lore';
 import CodeLines from '$lib/components/CodeLines.svelte';
 import Icon from '$lib/components/Icon.svelte';
 import NativeFileLock from '$lib/components/NativeFileLock.svelte';
@@ -429,18 +430,22 @@ onMount(() => {
           <NativeFileLock {repoId} branch={branch ?? undefined} revision={selectedFile.revision} path={selectedFile.path} />
         {/key}
       {/if}
-      {#if selectedFile.is_binary && imageMime}
-        <div class="image-preview"><img src={rawFileUrl(repoId, selectedFile.path, selectedFile.revision)} alt={`Preview of ${fileName(selectedFile.path)}`} /></div>
-      {:else if selectedFile.is_binary && /\.glb$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+      {#if selectedFile.is_binary && previewPlugins.visible('raster') && imageMime}
+        <div class="image-preview"><img src={imagePreviewUrl(repoId, selectedFile.path, selectedFile.revision)} alt={`Preview of ${fileName(selectedFile.path)}`} /></div>
+        <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
+      {:else if selectedFile.is_binary && previewPlugins.visible('glb') && /\.glb$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
           <GLBPreview {repoId} file={selectedFile} />
         {/key}
-      {:else if selectedFile.is_binary && /\.(wav|webm)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+      {:else if selectedFile.is_binary && previewPlugins.visible('media') && /\.(wav|webm)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
           <MediaAssetPreview {repoId} file={selectedFile} />
         {/key}
       {:else if selectedFile.is_binary}
-        <p class="file-status">Binary file cannot be displayed in the browser.</p>
+        <p class="file-status">
+          Binary file cannot be displayed in the browser.
+          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
+        </p>
       {:else}
         <div class="file-content__toolbar">
           <span class="file-meta">{selectedFile.path} · {selectedFile.size ?? new TextEncoder().encode(selectedFile.content).length} bytes · {selectedFile.revision.slice(0, 12)}</span>

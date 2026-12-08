@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 )
@@ -140,8 +141,9 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
+	manager := testPreviewManager(t, previewplugins.Media)
 	RegisterWithOptions(mux, db, testUserID, cli, Options{
-		Root: f.root, MirrorWorkspace: t.TempDir(), RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
+		Configuration: manager, Root: f.root, MirrorWorkspace: t.TempDir(), RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
 	})
 	endpoint := "/api/v1/repos/" + repoID + "/media-preview?"
 	mediaURL := func(name, revision string) string {
@@ -191,6 +193,16 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 			t.Fatalf("pinned WebM range failed: %d", got.Code)
 		}
 	}
+	setTestPlugin(t, manager, previewplugins.Media, false)
+	if got := request(t, mux, http.MethodGet, mediaURL("asset.wav", pin.Latest), seed.OwnerID, nil); got.Code != 404 {
+		t.Fatalf("disabled media endpoint: %d", got.Code)
+	}
+	original := "/api/v1/repos/" + repoID + "/raw?" + url.Values{"path": {"asset.wav"}, "revision": {pin.Latest}, "download": {"1"}}.Encode()
+	if got := request(t, mux, http.MethodGet, original, seed.OwnerID, nil); got.Code != 200 ||
+		!bytes.Equal(got.Body.Bytes(), wave) || !strings.HasPrefix(got.Header().Get("Content-Disposition"), "attachment") {
+		t.Fatalf("disabled plugin changed the original download: %d %v", got.Code, got.Header())
+	}
+	setTestPlugin(t, manager, previewplugins.Media, true)
 	if browserScript := os.Getenv("SOURCELAB_TEST_MEDIA_BROWSER"); browserScript != "" {
 		webRoot := os.Getenv("SOURCELAB_TEST_MEDIA_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
@@ -217,6 +229,9 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 		if err := cmd.Run(); err != nil {
 			t.Fatal(err)
 		}
+		// Chromium may cancel an in-flight range when its page closes. Wait
+		// for the handlers to finish before checking their staging cleanup.
+		server.Close()
 	}
 	if files, err := filepath.Glob(filepath.Join(workspace, ".sourcelab-file-*")); err != nil || len(files) != 0 {
 		t.Fatalf("media preview left scratch files: %q %v", files, err)
