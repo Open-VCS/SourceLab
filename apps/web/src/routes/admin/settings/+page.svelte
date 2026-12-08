@@ -9,7 +9,7 @@
     type InstanceConfiguration,
   } from '$lib/api/instance-configuration';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
-  import { refreshInstanceInfo } from '$lib/instance-info.svelte';
+  import { instanceInfo, refreshInstanceInfo } from '$lib/instance-info.svelte';
 
   initialiseAuth();
 
@@ -21,6 +21,50 @@
   let notice = $state('');
   let selectedSection = $state('');
   let filter = $state('');
+
+  const iconKey = 'instance.icon';
+  let iconSelection = $state('');
+  let iconError = $state('');
+  let iconPending = $state(false);
+  let iconSequence = 0;
+
+  function clearIconUpload(): void {
+    iconSequence++;
+    iconPending = false;
+    iconSelection = '';
+    iconError = '';
+  }
+
+  async function chooseIcon(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const sequence = ++iconSequence;
+    iconError = '';
+    if (file.size < 1 || file.size > 64 * 1024) {
+      iconPending = false;
+      iconError = 'Choose a PNG or JPEG no larger than 64 KiB.';
+      return;
+    }
+    iconPending = true;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (sequence !== iconSequence) return;
+      const png = [137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => byte === bytes[index]);
+      const jpeg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+      if (!png && !jpeg) {
+        iconError = 'Choose a PNG or JPEG image. SVG and other formats are not supported.';
+        return;
+      }
+      const encoded = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
+      drafts[iconKey] = `data:image/${png ? 'png' : 'jpeg'};base64,${encoded}`;
+      iconSelection = file.name;
+    } catch {
+      if (sequence === iconSequence) iconError = 'Could not read this icon. Try choosing the file again.';
+    } finally {
+      if (sequence === iconSequence) iconPending = false;
+    }
+  }
 
   function title(text: string): string {
     return text.split(/[_-]/g)
@@ -55,6 +99,7 @@
   }
 
   function applyResponse(response: InstanceConfiguration): void {
+    clearIconUpload();
     configuration = response;
     if (!response.settings.some((setting) => setting.section === selectedSection)) selectedSection = '';
     drafts = Object.fromEntries(
@@ -88,7 +133,7 @@
 
   async function saveConfiguration(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    if (busy || !configuration || changed.length === 0) return;
+    if (busy || iconPending || !configuration || changed.length === 0) return;
     error = '';
     notice = '';
     const changes: Record<string, ConfigurationValue> = {};
@@ -245,6 +290,25 @@
                           This setting is controlled by the deployment. Edit it in the server’s TOML file.
                         {/if}
                       </p>
+                    {/if}
+                    {#if setting.key === iconKey}
+                      <div class="icon-setting">
+                        {#if instanceInfo.iconURL}
+                          <img src={instanceInfo.iconURL} alt="Current instance icon" width="40" height="40" />
+                        {/if}
+                        <span>{setting.value ? 'Custom icon saved' : 'Using the default SourceLab icon'}</span>
+                      </div>
+                      {#if !readOnly}
+                        <input id={inputId} type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" aria-describedby={helpIds}
+                          disabled={busy} onchange={(event) => void chooseIcon(event.currentTarget)} />
+                        {#if iconSelection}<p class="description" role="status">Selected {iconSelection}. Save changes to apply it.</p>
+                        {:else if setting.value && drafts[iconKey] === ''}<p class="description" role="status">Save changes to restore the default icon.</p>{/if}
+                        {#if iconError}<p class="status-message status-message--error" role="alert">{iconError}</p>{/if}
+                        {#if drafts[iconKey]}
+                          <button class="secondary" type="button" disabled={busy} onclick={() => { clearIconUpload(); drafts[iconKey] = ''; }}>Use default icon</button>
+                        {/if}
+                      {/if}
+                    {:else if readOnly}
                       <p class="value" data-config-value={setting.key}>{setting.sensitive ? 'Hidden' : display(setting.value)}</p>
                     {:else if setting.type === 'boolean'}
                       <div class="boolean-value">
@@ -263,7 +327,7 @@
                     {#if setting.constraints || (!setting.sensitive && setting.default !== undefined)}
                       <div class="limits" id={`${inputId}-limits`}>
                         {#if setting.constraints}<span>{setting.constraints}</span>{/if}
-                        {#if !setting.sensitive && setting.default !== undefined}<span>Default: {display(setting.default)}</span>{/if}
+                        {#if !setting.sensitive && setting.default !== undefined}<span>Default: {setting.key === iconKey ? 'SourceLab icon' : display(setting.default)}</span>{/if}
                       </div>
                     {/if}
                   </div>
@@ -282,7 +346,7 @@
               <button type="button" class="secondary" disabled={busy} onclick={loadConfiguration}>
                 {changed.length ? 'Discard and reload' : 'Reload'}
               </button>
-              <button type="submit" class="primary" disabled={busy || changed.length === 0}>{busy ? 'Working…' : 'Save changes'}</button>
+              <button type="submit" class="primary" disabled={busy || iconPending || changed.length === 0}>{busy ? 'Working…' : 'Save changes'}</button>
             </div>
           </div>
         </form>
@@ -297,6 +361,9 @@
 </section>
 
 <style>
+  .icon-setting { display: flex; align-items: center; gap: var(--space-2); color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
+  .icon-setting img { width: 40px; height: 40px; object-fit: contain; }
+
   button { min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }
   .instance-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-10) auto var(--space-16); }
   .page-heading { margin: 0 0 var(--space-6); }

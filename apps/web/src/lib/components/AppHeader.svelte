@@ -58,7 +58,7 @@
 
 <header class="app-header" class:workspace={authState.isAuthenticated}>
   <div class="app-header__inner">
-    <BrandMark label={instanceInfo.name} />
+    <BrandMark label={instanceInfo.name} iconURL={instanceInfo.iconURL} href={authState.isAuthenticated ? resolve('/dashboard') : resolve('/')} />
     <nav id="primary-navigation" class:app-header__nav--open={menuOpen} class:overlay-glass={menuOpen} class="app-header__nav" aria-label="Primary navigation">
       {#each links as link}
         <a

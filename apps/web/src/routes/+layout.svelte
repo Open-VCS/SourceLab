@@ -1,8 +1,32 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import '../app.css';
   import AppFooter from '$lib/components/AppFooter.svelte';
   import AppHeader from '$lib/components/AppHeader.svelte';
+
+  import { instanceInfo } from '$lib/instance-info.svelte';
+
+  let favicon = $state<HTMLLinkElement | null>(null);
+  let touchIcon = $state<HTMLLinkElement | null>(null);
+  let defaultFavicon = '';
+  let defaultTouch = '';
+
+  onMount(() => {
+    favicon = document.querySelector('link[rel="icon"]');
+    touchIcon = document.querySelector('link[rel="apple-touch-icon"]');
+    defaultFavicon = favicon?.href ?? '';
+    defaultTouch = touchIcon?.href ?? '';
+  });
+
+  $effect(() => {
+    const icon = instanceInfo.iconURL;
+    if (favicon) {
+      if (icon) favicon.removeAttribute('type');
+      else favicon.type = 'image/svg+xml';
+      favicon.href = icon ?? defaultFavicon;
+    }
+    if (touchIcon) touchIcon.href = icon ? `${icon}&size=192` : defaultTouch;
+  });
 
   let { children }: { children: Snippet } = $props();
 </script>

@@ -12,6 +12,20 @@ without access to `/data`. The path itself is resolved before loading TOML.
 To print an example without opening a database or writing any configuration,
 run `sourcelab config-example` (add `--container` for the official image profile).
 
+## Custom instance icon
+
+In **Server settings → Instance → Instance icon**, choose a PNG or JPEG and
+save your changes. The icon is public and applies immediately to the site
+header, browser favicon, and the web app manifest. Existing installed
+shortcuts may refresh their icon on the browser's own schedule.
+
+To manage it in TOML instead, set `icon` in the `[instance]` section to a
+single-line `data:image/png;base64,...` or `data:image/jpeg;base64,...` string.
+Use `icon = ""` or the web **Use default icon** button to restore the bundled
+SourceLab icon. SourceLab accepts images up to 64 KiB decoded and 512 pixels
+on each side; URLs, SVGs, and other formats are not accepted. A nonempty
+`SOURCELAB_INSTANCE_ICON` overrides the TOML value.
+
 ## Precedence and defaults
 
 An explicit process environment setting wins over TOML, and TOML wins over
