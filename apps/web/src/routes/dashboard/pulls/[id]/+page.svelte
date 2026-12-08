@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import { tick } from 'svelte';
   import { type CompareResponse, fetchCompare } from '$lib/api/lore';
   import { fetchWorkPull, recordWorkVisit, setPullState, type WorkPullDetail } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
@@ -87,6 +88,20 @@
       const pull = await fetchWorkPull(id);
       if (request !== generation) return;
       detail = pull;
+      const hash = page.url.hash;
+      if (hash.startsWith('#review-file-') && pull.base_revision && pull.head_revision) {
+        showChanges = true;
+        // The fragment arrives before the asynchronous diff DOM is available.
+        void loadChanges(pull).then(async () => {
+          await tick();
+          if (request !== generation) return;
+          try {
+            document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ block: 'start' });
+          } catch {
+            // A malformed fragment is not a reason to hide the diff.
+          }
+        });
+      }
       void recordWorkVisit('pull', pull.id).catch(() => undefined);
     } catch (cause: unknown) {
       if (request === generation) error = cause instanceof Error ? cause.message : 'Unable to load the pull request.';

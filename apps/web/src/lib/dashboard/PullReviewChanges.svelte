@@ -3,10 +3,13 @@
   import type { CompareResponse } from '$lib/api/lore';
   import { createReviewThread, fetchReviewThreads, type ReviewAnchor, type ReviewThread } from '$lib/api/review-threads';
   import DiffView from '$lib/components/DiffView.svelte';
-  import { reviewPatchLines, type PatchLine, type ReviewSide } from '$lib/repositories/review-patch';
+  import { reviewFileHref, reviewFileId, reviewPatchLines, type PatchLine, type ReviewSide } from '$lib/repositories/review-patch';
   import PullReviewThread from './PullReviewThread.svelte';
+  import PullChangedFiles from './PullChangedFiles.svelte';
 
   let { pullId, comparison }: { pullId: string; comparison: CompareResponse } = $props();
+  let layout = $state<'unified' | 'split'>('unified');
+  let replyDrafts = $state<Record<string, string>>({});
   let threads = $state<ReviewThread[]>([]);
   let canComment = $state(false);
   let next = $state<number | null>(null);
@@ -68,6 +71,7 @@
     const id = pullId;
     const epoch = ++version;
     threads = [];
+    replyDrafts = {};
     canComment = false;
     next = null;
     anchor = undefined;
@@ -113,6 +117,13 @@
   const matches = (path: string, line: PatchLine) => anchor?.path === path && line[anchor.side] === anchor.start_line;
 </script>
 
+{#if comparison.files.length}
+  <fieldset class="layout-switch" aria-label="Diff layout">
+    <legend>Diff layout</legend>
+    <button type="button" aria-pressed={layout === 'unified'} onclick={() => { layout = 'unified'; }}>Unified</button>
+    <button type="button" aria-pressed={layout === 'split'} onclick={() => { layout = 'split'; }}>Side by side</button>
+  </fieldset>
+{/if}
 {#if canComment}<p class="review-help">Select an old or new line number to start an inline thread. You can extend the selection within the same diff hunk.</p>{/if}
 {#if notice}<p role="status">{notice}</p>{/if}
 {#if error}<p role="alert">{error}</p><button type="button" onclick={() => load(pullId, version, next ?? 0)}>Retry threads</button>{/if}
@@ -123,7 +134,8 @@
   {#if items.length || matches(path, line)}
     <div class="inline-content">
       {#each items as item (item.id)}
-        <PullReviewThread {pullId} thread={item} canReply={canComment} changed={updated} />
+        <PullReviewThread {pullId} thread={item} canReply={canComment} changed={updated} draft={replyDrafts[item.id] ?? ''}
+          draftChanged={(value) => { replyDrafts[item.id] = value; }} />
       {/each}
       {#if anchor && matches(path, line)}
         <form class="review-composer" onsubmit={submit}>
@@ -143,19 +155,41 @@
   {/if}
 {/snippet}
 
-<DiffView files={comparison.files} chooseLine={canComment ? choose : undefined} {afterLine} />
+<div class="review-workspace" class:has-files={comparison.files.length > 0}>
+  {#if comparison.files.length}
+    <div class="review-file-nav">
+      <PullChangedFiles files={comparison.files} fileHref={reviewFileHref} />
+    </div>
+  {/if}
+  <div class="review-diff">
+    <DiffView files={comparison.files} chooseLine={canComment ? choose : undefined} {afterLine} {layout} fileId={reviewFileId} />
+  </div>
+</div>
 {#if detached.length}
   <section class="detached" aria-label="Threads outside the displayed diff">
     <h3>Threads outside the displayed diff</h3>
     {#each detached as item (item.id)}
       <p>{item.anchor.path} · {current(item, comparison) ? 'Line not in the displayed diff' : `Previous revision ${item.head_revision.slice(0, 12)}`}</p>
-      <PullReviewThread {pullId} thread={item} canReply={canComment} changed={updated} />
+      <PullReviewThread {pullId} thread={item} canReply={canComment} changed={updated} draft={replyDrafts[item.id] ?? ''}
+          draftChanged={(value) => { replyDrafts[item.id] = value; }} />
     {/each}
   </section>
 {/if}
 {#if next !== null}<button type="button" disabled={loading} onclick={() => load(pullId, version, next ?? 0)}>Load more inline threads</button>{/if}
 
 <style>
+  .layout-switch { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); border: 0; margin: 0 0 var(--space-3); padding: 0; }
+  .layout-switch legend { margin-bottom: var(--space-1); font-weight: 600; }
+  .layout-switch button[aria-pressed='true'] { color: var(--color-signal-1); background: var(--color-surface-selected); }
+  .review-workspace { display: grid; align-items: start; gap: var(--space-4); }
+  .review-workspace.has-files { grid-template-columns: minmax(10rem, 16rem) minmax(0, 1fr); }
+  .review-diff { min-width: 0; }
+  .review-diff :global(.diff-files) { margin-top: 0; }
+  .review-file-nav { min-width: 0; position: sticky; top: 5rem; max-height: 65vh; overflow: auto; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
+  @media (max-width: 860px) {
+    .review-workspace.has-files { grid-template-columns: minmax(0, 1fr); }
+    .review-file-nav { position: static; max-height: 34vh; }
+  }
   .review-help { color: var(--color-ink-2); }
   .inline-content, .detached { display: grid; gap: var(--space-2); min-width: 0; padding: var(--space-2); }
   .detached { margin-block: var(--space-3); }
