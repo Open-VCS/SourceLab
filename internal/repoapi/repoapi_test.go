@@ -332,6 +332,13 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 		joined := strings.Join(args, " ")
 		switch {
 		case strings.Contains(joined, "repository dump"):
+			wantDepth := "1"
+			if argValue(args, "--path") != "" {
+				wantDepth = "2"
+			}
+			if depth := argValue(args, "--max-depth"); depth != wantDepth {
+				t.Fatalf("tree requests Lore dump depth %q; want %q", depth, wantDepth)
+			}
 			return strings.Join([]string{
 				`{"tagName":"repositoryStateDumpNode","data":{"name":"README.md","mode":0,"flags":89,"typeData":"addr abc"}}`,
 				`{"tagName":"repositoryStateDumpNode","data":{"name":"sub/","mode":0,"flags":88,"typeData":"child 2"}}`,
