@@ -382,13 +382,24 @@ func (s *Server) finishPullMerge(w http.ResponseWriter, r *http.Request, user, r
 	writeJSON(w, 200, mergedPull(pull.MergeRevision))
 }
 
-func (s *Server) mergeRoot(isMirror bool) string {
-	if isMirror && s.mirrors != nil {
-		return filepath.Join(s.mirrors.WorkspaceRoot, "prepared-resolutions")
-	}
+func (s *Server) mergeRoot(_ bool) string {
+	// Prepared merges must survive a service restart and changes to the
+	// optional peer manifest. Per-process mirror scratch is only for sync jobs.
 	return filepath.Join(s.root, ".sourcelab-merges")
 }
 
 func (s *Server) preparedMergePath(pullID, revision string, isMirror bool) string {
-	return filepath.Join(s.mergeRoot(isMirror), pullID+"-"+revision)
+	name := pullID + "-" + revision
+	stable := filepath.Join(s.mergeRoot(isMirror), name)
+	if _, err := os.Lstat(stable); os.IsNotExist(err) && isMirror {
+		// A previously prepared merge from #55 may still be under the
+		// operator workspace. Preserve its safe-retry ability on upgrades.
+		if manifest := s.currentMirrorManifest(); manifest != nil {
+			older := filepath.Join(manifest.WorkspaceRoot, "prepared-resolutions", name)
+			if _, err := os.Lstat(older); err == nil {
+				return older
+			}
+		}
+	}
+	return stable
 }
