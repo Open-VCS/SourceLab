@@ -24,13 +24,17 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
+	"net/netip"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/clientip"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 type server struct {
@@ -38,6 +42,8 @@ type server struct {
 	orm             *gorm.DB
 	cfg             config
 	instanceManager *instanceconfig.Manager
+	loginGuard      *loginLimits
+	loginProxies    map[netip.Addr]struct{}
 }
 
 type registerRequest struct {
@@ -80,6 +86,9 @@ func Register(mux *http.ServeMux, db *sql.DB, managers ...*instanceconfig.Manage
 	if len(managers) > 0 {
 		s.instanceManager = managers[0]
 	}
+	if s.instanceManager != nil {
+		s.loginProxies, _ = clientip.TrustedProxies(s.instanceManager.Value("authentication.login_trusted_proxies").([]string))
+	}
 	s.routes(mux)
 }
 
@@ -99,6 +108,7 @@ func newServer(db *sql.DB, cfg config) *server {
 }
 
 func (s *server) routes(mux *http.ServeMux) {
+	s.loginGuard = newLoginLimits()
 	mux.HandleFunc("POST /api/v1/auth/register", s.register)
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
 	mux.HandleFunc("GET /api/v1/auth/me", s.me)
@@ -268,39 +278,95 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err)
 		return
 	}
-
+	if wait := s.loginGuard.takeClient(clientip.LoginKey(r, s.loginProxies)); wait > 0 {
+		s.loginGuard.deny(w, wait)
+		return
+	}
+	if r.ContentLength > loginMaxBody {
+		WriteError(w, newError(http.StatusRequestEntityTooLarge, "sign-in request is too large"))
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, loginMaxBody)
+	decoder := json.NewDecoder(r.Body)
 	var req loginRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	err := decoder.Decode(&req)
+	if err == nil {
+		// Require exactly one JSON value, including for chunked bodies.
+		_, err = decoder.Token()
+		if errors.Is(err, io.EOF) {
+			err = nil
+		} else if err == nil {
+			err = errors.New("extra JSON input")
+		}
+	}
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			WriteError(w, newError(http.StatusRequestEntityTooLarge, "sign-in request is too large"))
+			return
+		}
 		WriteError(w, newError(http.StatusBadRequest, "invalid request body"))
 		return
 	}
-
 	ctx := r.Context()
-	user, err := s.findUserByLogin(ctx, req.Email)
+	// Do not interpolate submitted identifiers, session data, or DB errors
+	// into login diagnostics. Rate-limit reports contain aggregate counts only.
+	private := *s
+	private.orm = s.orm.Session(&gorm.Session{Logger: logger.Discard})
+	user, err := private.findUserByLogin(ctx, req.Email)
 	if err != nil {
-		WriteError(w, err)
+		var authErr *Error
+		if !errors.As(err, &authErr) || authErr.Status != http.StatusUnauthorized {
+			WriteError(w, newError(http.StatusInternalServerError, "could not sign in"))
+			return
+		}
+		key := s.loginGuard.hash("input:" + normalizedIdentity(req.Email))
+		if wait := s.loginGuard.takeAccount(key); wait > 0 {
+			s.loginGuard.deny(w, wait)
+			return
+		}
+		WriteError(w, errInvalidCredentials())
 		return
 	}
-	ok, err := verifyPassword(req.Password, user.passwordHash)
+
+	// Bound concurrent 19 MiB Argon2 computations independently of the
+	// per-client and per-account budgets. Do not queue or penalize the account
+	// when the password verifier is busy.
+	select {
+	case s.loginGuard.slots <- struct{}{}:
+	default:
+		s.loginGuard.deny(w, time.Second)
+		return
+	}
+	key := s.loginGuard.hash("account:" + user.id)
+	if wait := s.loginGuard.takeAccount(key); wait > 0 {
+		<-s.loginGuard.slots
+		s.loginGuard.deny(w, wait)
+		return
+	}
+	ok, err := func() (bool, error) {
+		defer func() { <-s.loginGuard.slots }()
+		return verifyPassword(req.Password, user.passwordHash)
+	}()
 	if err != nil {
-		WriteError(w, errInternal(err))
+		s.loginGuard.refundAccount(key)
+		WriteError(w, newError(http.StatusInternalServerError, "could not sign in"))
 		return
 	}
 	if !ok {
 		WriteError(w, errInvalidCredentials())
 		return
 	}
+	s.loginGuard.refundAccount(key)
 	if user.suspended {
-		// Refuse the account and drop any sessions left from before the
-		// suspension.
-		_ = s.deleteSessionsForUser(ctx, user.id)
+		_ = private.deleteSessionsForUser(ctx, user.id)
 		WriteError(w, errAccountSuspended())
 		return
 	}
 
-	session, csrf, err := s.startSession(ctx, user.id)
+	session, csrf, err := private.startSession(ctx, user.id)
 	if err != nil {
-		WriteError(w, err)
+		WriteError(w, newError(http.StatusInternalServerError, "could not sign in"))
 		return
 	}
 	setAuthCookies(w, s.cfg, session.token, csrf, session.expiresAt)
