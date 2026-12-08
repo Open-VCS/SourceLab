@@ -11,6 +11,7 @@ import (
 
 	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -569,14 +570,36 @@ func (s *sqlStore) deleteIssue(ctx context.Context, issueID, userID string) erro
 	if err := s.authorizeIssuePermission(ctx, issueID, userID, permAdministerRepository); err != nil {
 		return err
 	}
-	res := s.orm.WithContext(ctx).Where("id = ?", issueID).Delete(&issueRow{})
-	if res.Error != nil {
-		return res.Error
+	repo, err := s.issueRepository(ctx, issueID)
+	if err != nil {
+		return err
 	}
-	if res.RowsAffected == 0 {
-		return fmt.Errorf("%w: issue %s", errNotFound, issueID)
-	}
-	return nil
+	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Serialize deletion with card placement. A changed board revision
+		// stops a second client reordering against a vanished neighbor.
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&slstore.IssueBoard{RepositoryID: repo}).Error; err != nil {
+			return err
+		}
+		var board slstore.IssueBoard
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("repository_id=?", repo).Take(&board).Error; err != nil {
+			return err
+		}
+		res := tx.Where("id = ?", issueID).Delete(&issueRow{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return fmt.Errorf("%w: issue %s", errNotFound, issueID)
+		}
+		cards := tx.Where("repository_id=? AND issue_id = ?", repo, issueID).Delete(&slstore.IssueBoardCard{})
+		if cards.Error != nil {
+			return cards.Error
+		}
+		if cards.RowsAffected == 0 {
+			return nil
+		}
+		return tx.Model(&board).UpdateColumn("revision", gorm.Expr("revision+1")).Error
+	})
 }
 
 func (s *sqlStore) createComment(ctx context.Context, issueID, authorID, body string) (commentDTO, error) {
