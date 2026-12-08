@@ -1,17 +1,20 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { CompareFile } from '$lib/api/lore';
+  import type { CompareFile, CompareResponse } from '$lib/api/lore';
+  import { rasterSides } from '$lib/repositories/asset-comparison';
+  import RasterAssetCompare from './RasterAssetCompare.svelte';
   import { type PatchLine, type ReviewSide, reviewPatchLines, splitReviewRows } from '$lib/repositories/review-patch';
 
   type Props = {
     files: readonly CompareFile[];
+    assetComparison?: CompareResponse;
     chooseLine?: (path: string, side: ReviewSide, line: number, end: number) => void;
     afterLine?: Snippet<[string, PatchLine]>;
     layout?: 'unified' | 'split';
     fileId?: (path: string) => string;
     fileAction?: Snippet<[string]>;
   };
-  let { files, chooseLine, afterLine, layout = 'unified', fileId, fileAction }: Props = $props();
+  let { files, assetComparison, chooseLine, afterLine, layout = 'unified', fileId, fileAction }: Props = $props();
 
   function rangeEnd(lines: PatchLine[], current: PatchLine, side: ReviewSide): number {
     const line = current[side] ?? 0;
@@ -60,6 +63,7 @@
 {:else}
   <div class="diff-files">
     {#each files as file (file.path)}
+      {@const images = rasterSides(file, assetComparison)}
       <section class="diff-file" aria-label={file.path} id={fileId?.(file.path)} tabindex="-1">
         <header class="diff-file-header">
           <span class="diff-path">{file.path}</span>
@@ -74,7 +78,11 @@
           </span>
           {#if fileAction}{@render fileAction(file.path)}{/if}
         </header>
-        {#if file.binary}
+        {#if images}
+          {#key JSON.stringify(images)}
+            <RasterAssetCompare {images} />
+          {/key}
+        {:else if file.binary}
           <p class="diff-binary">Binary file changed; no textual diff.</p>
         {:else}
           {@const patch = reviewPatchLines(file)}

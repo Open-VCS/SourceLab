@@ -344,7 +344,7 @@
   {/if}
   <div class="review-diff">
     {#snippet headerMark(path: string)}{@render reviewControl(path, false)}{/snippet}
-    <DiffView files={comparison.files} chooseLine={canComment ? choose : undefined} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
+    <DiffView files={comparison.files} assetComparison={comparison} chooseLine={canComment ? choose : undefined} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
   </div>
 </div>
 {#if detached.length}
