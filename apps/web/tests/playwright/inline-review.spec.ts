@@ -24,6 +24,8 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: { id: actor, username: 'fern', email: 'fern@example.test' } } }));
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true } }));
+    await page.route('**/api/v1/user/work/items?*', (route) => route.fulfill({ json: { items: [], counts: {}, next_offset: null } }));
+    await page.route('**/api/v1/user/work/todos?*', (route) => route.fulfill({ json: { items: [], total: 0, next_offset: null } }));
     await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
     await page.route('**/api/v1/user/work/todos/status?*', (route) => route.fulfill({ json: { saved: false } }));
     await page.route(path, (route) => route.fulfill({ json: {
@@ -35,12 +37,16 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.route(`${path}/discussion?*`, (route) => route.fulfill({ json: {
       can_comment: true, can_review: false, items: [], next_offset: null, summary: { approved: 0, changes_requested: 0 },
     } }));
+    let comparisons = 0;
     await page.route(`**/api/v1/repos/${repo}/compare?*`, (route) => {
+      comparisons++;
       expect(new URL(route.request().url()).searchParams.get('review_hunks')).toBe('true');
-      return route.fulfill({ json: { base, head, files_changed: 1, additions: 2, deletions: 1, files: [{
+      return route.fulfill({ json: { base, head, files_changed: 2, additions: 2, deletions: 1, files: [{
         path: 'src/game.cpp', action: 'keep', binary: false, additions: 2, deletions: 1,
         patch: '--- src/game.cpp@1\n+++ src/game.cpp@2\n@@ -5,3 +6,4 @@\n context\n-old\n+new\n+another\n context\n',
         review_hunks: [{ base_start: 5, head_start: 6, base_count: 3, head_count: 4 }],
+      }, {
+        path: 'assets/textures/light #1.png', action: 'add', binary: true, additions: 0, deletions: 0, patch: 'Binary files differ',
       }] } });
     });
     let thread: ReviewThread | undefined;
@@ -77,23 +83,57 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
 
     await page.goto(`/dashboard/pulls/${pull}`);
     await page.getByRole('button', { name: 'Changes', exact: true }).click();
+    const changed = page.getByRole('navigation', { name: 'Changed files' });
+    const binary = changed.getByRole('link', { name: /light #1\.png/ });
+    await expect(binary).toBeVisible();
+    const assets = changed.locator('summary', { hasText: 'assets/textures' });
+    await assets.click();
+    await expect(binary).not.toBeVisible();
+    await assets.click();
+    await binary.click();
+    const fragment = await binary.getAttribute('href');
+    expect(new URL(page.url()).hash).toBe(fragment);
+    await expect(page.getByRole('region', { name: 'assets/textures/light #1.png' })).toBeInViewport();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Changes', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('region', { name: 'assets/textures/light #1.png' })).toBeInViewport();
+    const alreadyCompared = comparisons;
+    await changed.getByRole('link', { name: /game\.cpp/ }).click();
+    const split = page.getByRole('button', { name: 'Side by side' });
+    const unified = page.getByRole('button', { name: 'Unified' });
+    await expect(unified).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Comment on src/game.cpp, old line 6' })).toBeVisible();
     await page.getByRole('button', { name: 'Comment on src/game.cpp, new line 7' }).click();
     await expect(page.getByLabel('Inline comment')).toBeFocused();
     await page.getByLabel('Through line').fill('8');
     await page.getByLabel('Inline comment').fill('**Check the new branch**');
+    await split.click();
+    await expect(split).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('Inline comment')).toHaveValue('**Check the new branch**');
+    await expect(page.getByLabel('Through line')).toHaveValue('8');
+    const replacement = page.locator('.diff-pair').filter({
+      has: page.getByRole('button', { name: 'Comment on src/game.cpp, old line 6' }),
+    });
+    await expect(replacement.getByRole('button', { name: 'Comment on src/game.cpp, new line 7' })).toBeVisible();
     await page.getByRole('button', { name: 'Post inline comment' }).click();
     const item = page.getByRole('article', { name: 'Review thread on src/game.cpp, lines 7–8' });
     await expect(item.locator('strong', { hasText: 'Check the new branch' })).toBeVisible();
     await item.getByRole('button', { name: 'Show replies' }).click();
     await item.getByLabel('Reply').fill('Adjusted on the branch.');
+    await unified.click();
+    await expect(item).toHaveCount(1);
+    await item.getByRole('button', { name: 'Show replies' }).click();
+    await expect(item.getByLabel('Reply')).toHaveValue('Adjusted on the branch.');
     await item.getByRole('button', { name: 'Post reply' }).click();
     await expect(item.getByText('Adjusted on the branch.')).toBeVisible();
     await item.getByRole('button', { name: 'Resolve thread' }).click();
     await expect(item.getByText('Resolved', { exact: true })).toBeVisible();
+    await split.click();
+    await expect(item.getByText('Resolved', { exact: true })).toBeVisible();
     await item.getByRole('button', { name: 'Reopen thread' }).click();
     await expect(item.getByText('Resolved', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Threads outside the displayed diff' }).getByText('Prior pin, never attach to the new line.')).toBeVisible();
+    expect(comparisons).toBe(alreadyCompared);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
