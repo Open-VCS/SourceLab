@@ -30,6 +30,8 @@ var applicationTables = []string{
 	"repository_icons",
 	"repository_creations",
 	"issues",
+	"issue_boards",
+	"issue_board_cards",
 	"issue_comments",
 	"labels",
 	"milestones",
