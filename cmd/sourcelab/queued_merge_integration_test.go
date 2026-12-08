@@ -1,0 +1,200 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/store"
+)
+
+func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
+	bin, daemon := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
+	if bin == "" || daemon == "" {
+		t.Skip("official stock Lore binaries not supplied")
+	}
+	d := startMirrorInstance(t, bin, daemon)
+	repo := d.create(t, "queued-protected")
+	base := d.seed(t, repo, "base.txt", []byte("protected target"))
+	repoURL := "/api/v1/repos/" + repo.ID
+	native := d.loreURL + "/" + repo.Native
+	home := filepath.Join(t.TempDir(), "owner")
+	mirrorLogin(t, bin, t.TempDir(), home, d.ca, d.webURL, native, d.owner.createManagedToken(t, "queued-merge-owner"))
+	dir := filepath.Join(t.TempDir(), "native")
+	mirrorCLI(t, bin, t.TempDir(), home, d.ca, "clone", native, dir)
+	branch := mirrorField(t, mirrorCLI(t, bin, dir, home, d.ca, "repository", "info", native), "repositoryData", "defaultBranch")
+	mirrorCLI(t, bin, dir, home, d.ca, "branch", "create", "feature", "--scope", "default")
+	mirrorCLI(t, bin, dir, home, d.ca, "branch", "switch", "feature")
+	mirrorWrite(t, filepath.Join(dir, "feature.txt"), []byte("reviewed addition"))
+	mirrorCLI(t, bin, dir, home, d.ca, "stage", "feature.txt")
+	mirrorCLI(t, bin, dir, home, d.ca, "commit", "Add reviewed feature")
+	mirrorCLI(t, bin, dir, home, d.ca, "push")
+	raw := mirrorCLI(t, bin, dir, home, d.ca, "--remote", "branch", "info", "feature")
+	source := mirrorField(t, raw, "branchInfo", "id")
+	head := mirrorField(t, raw, "branchInfo", "latestRemote")
+	mirrorCLI(t, bin, dir, home, d.ca, "--remote", "branch", "protect", branch)
+
+	writer := newSessionClient(t, d.webURL)
+	writerID := writer.register(t, "queuewriter", "queuewriter@example.test", "disposable-strong-password")
+	code, _ := d.owner.request(t, http.MethodPost, repoURL+"/collaborators", map[string]any{"user_id": writerID, "role": "write"})
+	if code != 201 {
+		t.Fatalf("write collaborator: %d", code)
+	}
+	writerHome := filepath.Join(t.TempDir(), "writer")
+	mirrorLogin(t, bin, t.TempDir(), writerHome, d.ca, d.webURL, native, writer.createManagedToken(t, "queued-merge-writer"))
+	direct := filepath.Join(t.TempDir(), "direct")
+	mirrorCLI(t, bin, t.TempDir(), writerHome, d.ca, "clone", "--branch", branch, native, direct)
+	mirrorWrite(t, filepath.Join(direct, "direct.txt"), []byte("must not push"))
+	mirrorCLI(t, bin, direct, writerHome, d.ca, "stage", "direct.txt")
+	mirrorCLI(t, bin, direct, writerHome, d.ca, "commit", "Try ordinary protected push")
+	if _, err := e2eLoreRunErr(bin, direct, writerHome, d.ca, "push", branch); err == nil {
+		t.Fatal("ordinary writer bypassed protected branch")
+	}
+	pullBody := map[string]any{"title": "Queued exact pins", "source": source, "target": branch}
+	code, body := d.owner.request(t, http.MethodPost, repoURL+"/pulls", pullBody)
+	var pull struct{ ID string }
+	if code != 201 || json.Unmarshal(body, &pull) != nil || pull.ID == "" {
+		t.Fatalf("open pull: %d %s", code, body)
+	}
+	path := repoURL + "/pulls/" + pull.ID + "/merge-job"
+	pins := map[string]string{"head_revision": head, "base_revision": base}
+	type jobResponse struct {
+		Enabled bool
+		Job     *struct{ ID, State, Revision, Reason string }
+	}
+	read := func(client *sessionClient, method, url string, input any, want int) jobResponse {
+		t.Helper()
+		got, body := client.request(t, method, url, input)
+		var out jobResponse
+		if got != want || (want < 300 && json.Unmarshal(body, &out) != nil) {
+			t.Fatalf("%s %s: %d want %d %s", method, url, got, want, body)
+		}
+		return out
+	}
+	if out := read(d.owner, "GET", path, nil, 200); out.Enabled || out.Job != nil {
+		t.Fatal("feature started enabled")
+	}
+	read(d.owner, "POST", path, pins, 409)
+	d.stop()
+	config := filepath.Join(d.root, "sourcelab.toml")
+	data, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := strings.Replace(string(data), "background_pull_merges = false", "background_pull_merges = true", 1)
+	if next == string(data) {
+		t.Fatal("missing feature flag")
+	}
+	mirrorWrite(t, config, []byte(next))
+	d.stop = startMirrorProcess(t, d.root, d.webURL, config)
+	db, err := store.Open(t.Context(), "sqlite:"+d.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	// Prevent claims while the first browser request disconnects and SourceLab
+	// restarts, making the durable queue prerequisite deterministic.
+	if _, err = db.Exec(`CREATE TRIGGER hold_disposable_merge_claim BEFORE UPDATE ON web_merge_jobs
+		WHEN NEW.state='preparing' BEGIN SELECT RAISE(ABORT,'fixture worker hold'); END`); err != nil {
+		t.Fatal(err)
+	}
+	read(d.owner, "POST", path, map[string]string{"head_revision": strings.Repeat("a", 64), "base_revision": base}, 409)
+	first := read(d.owner, "POST", path, pins, 202)
+	if first.Job == nil || first.Job.State != "queued" {
+		t.Fatalf("not queued: %+v", first)
+	}
+	duplicate := read(d.owner, "POST", path, pins, 202)
+	if duplicate.Job == nil || duplicate.Job.ID != first.Job.ID {
+		t.Fatal("duplicate request created a second job")
+	}
+	read(writer, "DELETE", path+"?job_id="+first.Job.ID, nil, 409)
+	cancelled := read(d.owner, "DELETE", path+"?job_id="+first.Job.ID, nil, 200)
+	if cancelled.Job == nil || cancelled.Job.State != "cancelled" {
+		t.Fatal("queued cancellation was not persisted")
+	}
+	second := read(d.owner, "POST", path, pins, 202)
+	if second.Job == nil || second.Job.ID == first.Job.ID {
+		t.Fatal("explicit new request did not create new receipt")
+	}
+	read(d.owner, "DELETE", path+"?job_id="+first.Job.ID, nil, 409)
+	read(d.owner, "POST", strings.TrimSuffix(path, "-job"), map[string]any{}, 409)
+	d.stop()
+	d.stop = startMirrorProcess(t, d.root, d.webURL, config)
+	out := read(d.owner, "GET", path, nil, 200)
+	if out.Job == nil || out.Job.ID != second.Job.ID || out.Job.State != "queued" {
+		t.Fatal("queue did not survive restart")
+	}
+	// Hold the web receipt after Lore has accepted the push. This makes the
+	// restart fixture exercise read-back, not a second execution.
+	if _, err = db.Exec(`CREATE TRIGGER hold_disposable_merge_receipt BEFORE UPDATE ON pull_requests
+		WHEN NEW.state='merged' BEGIN SELECT RAISE(ABORT,'fixture receipt hold'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("DROP TRIGGER hold_disposable_merge_claim"); err != nil {
+		t.Fatal(err)
+	}
+	// This independent owner request uses the pre-existing synchronous
+	// readiness reader (transparent stock branch-info), not job state.
+	nativeConfirmed := func(expected string) bool {
+		code, raw := d.owner.request(t, "GET", strings.TrimSuffix(path, "-job"), nil)
+		var response struct{ State, Reason, Revision string }
+		return code == 200 && json.Unmarshal(raw, &response) == nil && response.State == "pending" &&
+			response.Revision == expected && strings.Contains(response.Reason, "Lore has the merge revision")
+	}
+
+	deadline := time.Now().Add(30 * time.Second)
+	var accepted string
+	for time.Now().Before(deadline) {
+		out = read(d.owner, "GET", path, nil, 200)
+		if out.Job != nil && out.Job.State == "publishing" && out.Job.Revision != "" && nativeConfirmed(out.Job.Revision) {
+			accepted = out.Job.Revision
+			break
+		}
+		if out.Job != nil && (out.Job.State == "indeterminate" || out.Job.State == "failed") {
+			t.Fatalf("job did not publish: %s: %s", out.Job.State, out.Job.Reason)
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	if accepted == "" {
+		t.Fatal("native push was not verified before simulated restart")
+	}
+	read(d.owner, "DELETE", path+"?job_id="+second.Job.ID, nil, 409)
+	d.stop()
+	if _, err = db.Exec("DROP TRIGGER hold_disposable_merge_receipt"); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate wall-clock expiry of the crashed publish lease, without
+	// modifying the saved identity, exact pins, or candidate.
+	if _, err = db.Exec("UPDATE web_merge_jobs SET next_at=0 WHERE id=?", second.Job.ID); err != nil {
+		t.Fatal(err)
+	}
+	d.stop = startMirrorProcess(t, d.root, d.webURL, config)
+	deadline = time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		out = read(d.owner, "GET", path, nil, 200)
+		if out.Job == nil || out.Job.ID != second.Job.ID {
+			t.Fatal("durable identity changed")
+		}
+		switch out.Job.State {
+		case "merged":
+			if out.Job.Revision != accepted || out.Job.Revision == base || out.Job.Revision == head {
+				t.Fatal("verified merge has invalid revision")
+			}
+			var recorded string
+			if err := db.QueryRow("SELECT merged_revision FROM pull_requests WHERE id=?", pull.ID).Scan(&recorded); err != nil || recorded != accepted {
+				t.Fatalf("receipt did not record verified native revision: %v", err)
+			}
+			read(d.owner, "DELETE", path+"?job_id="+second.Job.ID, nil, 409)
+			return
+		case "failed", "indeterminate":
+			t.Fatalf("unexpected terminal state %s: %s", out.Job.State, out.Job.Reason)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for durable merge: %+v", out.Job)
+}

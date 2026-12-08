@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Open-VCS/SourceLab/internal/processlease"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -120,6 +121,7 @@ func (c CLI) RunMirrorMerge(ctx context.Context, dir, token string, args ...stri
 	}
 	flags := []string{"--json", "--non-interactive", "--no-pager", "--no-block", "--no-gc", "--repository", dir}
 	cmd := exec.CommandContext(ctx, c.binary, append(flags, args...)...)
+	processlease.Attach(ctx, cmd)
 	cmd.Dir, cmd.Env = dir, c.MirrorReadEnvironment(dir, token)
 	out := &mirrorMergeSummary{}
 	cmd.Stdout = out
@@ -199,6 +201,7 @@ func (c CLI) runLimited(ctx context.Context, dir string, offline bool, limit int
 		args = append(flags, args...)
 	}
 	cmd := exec.CommandContext(ctx, c.binary, args...)
+	processlease.Attach(ctx, cmd)
 	cmd.Dir = dir
 	if ca, ok := trustedCA.Load().(string); ok && ca != "" {
 		// rustls-native-certs and Go both honour SSL_CERT_FILE. Scoping it to

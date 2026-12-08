@@ -66,6 +66,7 @@ type Options struct {
 	MirrorSecretKey  []byte
 	SetMirrorRunner  func(mirrorjob.Runner)
 	SetWebhookWorker func(*repositoryhook.Service)
+	SetMergeWorker   func(func(context.Context, func()))
 	Configuration    *instanceconfig.Manager
 	// Root is the directory holding per-repository workspaces. Each workspace is
 	// named by the repository's generated storage UUID.
@@ -101,6 +102,7 @@ type Options struct {
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
 	codeSearch           *codesearch.Manager
+	mergeQueueWorker     bool
 	hooks                *repositoryhook.Service
 	packageBlobs         *packageblob.Store
 	packageMaxFile       int64
@@ -209,6 +211,10 @@ func RegisterWithOptions(
 	server.registerMirrors(mux)
 	server.registerReviewSuggestions(mux)
 	server.registerFileLocks(mux)
+	if server.configureMergeQueue(mux) && opts.SetMergeWorker != nil {
+		server.mergeQueueWorker = true
+		opts.SetMergeWorker(server.runMergeQueue)
+	}
 
 	mux.HandleFunc("GET /api/v1/projects/{project_id}/repos", server.listProjectRepositories)
 	mux.HandleFunc("POST /api/v1/projects/{project_id}/repos", server.createRepository)

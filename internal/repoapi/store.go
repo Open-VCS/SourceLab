@@ -455,6 +455,7 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 			`DELETE FROM pull_review_threads WHERE pull_id IN (SELECT id FROM pull_requests WHERE repository_id = ?)`,
 			`DELETE FROM pull_request_discussion WHERE pull_request_id IN (SELECT id FROM pull_requests WHERE repository_id = ?)`,
 			`DELETE FROM pull_request_people WHERE pull_request_id IN (SELECT id FROM pull_requests WHERE repository_id = ?)`,
+			`DELETE FROM web_merge_jobs WHERE repository_id = ?`,
 			`DELETE FROM mirror_resolution_reviews WHERE pull_id IN (SELECT id FROM pull_requests WHERE repository_id = ?)`,
 			`DELETE FROM repository_mirror_jobs WHERE repository_id = ?`,
 			`DELETE FROM managed_mirror_peers WHERE repository_id = ?`,

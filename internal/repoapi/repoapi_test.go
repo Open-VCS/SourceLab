@@ -73,6 +73,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			title TEXT NOT NULL, notes TEXT NOT NULL, branch_id TEXT NOT NULL, branch_name TEXT NOT NULL,
 			revision TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
 			UNIQUE(repository_id, version_key))`,
+		`CREATE TABLE web_merge_jobs (pull_id TEXT PRIMARY KEY,repository_id TEXT NOT NULL)`,
 		`CREATE TABLE repository_webhooks (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL, dropped INTEGER NOT NULL, subscriptions TEXT NOT NULL DEFAULT 'release.published')`,
 		`CREATE TABLE repository_webhook_branch_subscriptions (endpoint_id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, native_id TEXT NOT NULL, actor_id TEXT NOT NULL, epoch TEXT NOT NULL, lease TEXT NOT NULL, next_scan INTEGER NOT NULL, baseline TEXT NOT NULL)`,

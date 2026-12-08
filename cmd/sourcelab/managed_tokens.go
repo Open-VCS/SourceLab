@@ -161,6 +161,14 @@ func (e *managedTokenError) Error() string { return e.message }
 // LoreBranchReadToken is process-local, read-only, and pinned to exactly one
 // SourceLab and one native repository. The normal Lore ACL still applies.
 func (s *managedTokenStore) LoreBranchReadToken(ctx context.Context, actor, repo, native string) (string, func(), error) {
+	return s.ephemeralRepositoryToken(ctx, actor, repo, native, false, 20*time.Second)
+}
+
+func (s *managedTokenStore) LoreMergeStageToken(ctx context.Context, actor, repo, native string, write bool) (string, func(), error) {
+	return s.ephemeralRepositoryToken(ctx, actor, repo, native, write, 2*time.Minute)
+}
+
+func (s *managedTokenStore) ephemeralRepositoryToken(ctx context.Context, actor, repo, native string, write bool, ttl time.Duration) (string, func(), error) {
 	if err := ctx.Err(); err != nil {
 		return "", nil, err
 	}
@@ -182,10 +190,15 @@ func (s *managedTokenStore) LoreBranchReadToken(ctx context.Context, actor, repo
 		return "", nil, err
 	}
 	jti := loreauth.RepositoryTokenJTI(id)
-	expires := now.Add(20 * time.Second)
+	scope := loreauth.ScopeRead
+	if write {
+		jti = loreauth.RepositoryMergeTokenJTI(id)
+		scope = loreauth.ScopeReadWrite
+	}
+	expires := now.Add(ttl)
 	claims := loreauth.Claims{Subject: actor, Audience: append([]string(nil), s.audience...),
 		Issuer: s.issuer, IssuedAt: now.Unix(), ExpiresAt: expires.Unix(), JTI: jti,
-		Scope: loreauth.ScopeRead, RootDomains: append([]string(nil), s.rootDomains...)}
+		Scope: scope, RootDomains: append([]string(nil), s.rootDomains...)}
 	raw, err := json.Marshal(claims)
 	if err != nil {
 		return "", nil, err
@@ -194,7 +207,7 @@ func (s *managedTokenStore) LoreBranchReadToken(ctx context.Context, actor, repo
 	if err != nil {
 		return "", nil, err
 	}
-	s.entries[jti] = managedToken{record: loreauth.PersistedToken{UserID: actor, JTI: jti, Scopes: loreauth.ScopeRead,
+	s.entries[jti] = managedToken{record: loreauth.PersistedToken{UserID: actor, JTI: jti, Scopes: scope,
 		ExpiresAt: expires, ResourceID: "urc-" + native, RepositoryID: repo}}
 	return token, func() { s.mu.Lock(); delete(s.entries, jti); s.mu.Unlock() }, nil
 }

@@ -127,3 +127,7 @@ func (l operationalLog) branchObservationUnavailable() {
 	l.emit(slog.LevelWarn, "webhook.branch_observation_unavailable",
 		"repository webhook could not confirm a complete native branch snapshot or persist observation state")
 }
+
+func (l operationalLog) mergeQueueUnavailable() {
+	l.emit(slog.LevelWarn, "merge_queue.state_unavailable", "background pull request worker could not load or persist a merge receipt")
+}

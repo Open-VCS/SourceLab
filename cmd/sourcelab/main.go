@@ -615,6 +615,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		remoteScheme = "lores"
 	}
 	var hookWorker *repositoryhook.Service
+	var runMerges func(context.Context, func())
 	searchContext, stopSearch := context.WithCancel(ctx)
 	defer stopSearch()
 	searchWorker, searchErr := codesearch.New(searchContext)
@@ -634,6 +635,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		MirrorSecretKey:      signingKeyPEM,
 		MirrorBinary:         cli.BinaryPath(),
 		SetWebhookWorker:     func(w *repositoryhook.Service) { hookWorker = w },
+		SetMergeWorker:       func(run func(context.Context, func())) { runMerges = run },
 		SetMirrorRunner:      func(r mirrorjob.Runner) { mirrorRunner = r },
 		RemoteBaseURL:        remoteScheme + "://" + supervisor.GRPCAddress(),
 		PublicRemoteBaseURL:  cfg.lorePublicURL,
@@ -718,6 +720,11 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		hookWorker.RunBranchObserver(webhookCtx, events.branchObservationUnavailable)
 	}()
 	defer func() { cancelWebhook(); <-branchHookDone }()
+	if runMerges != nil {
+		mergeDone := make(chan struct{})
+		go func() { defer close(mergeDone); runMerges(webhookCtx, events.mergeQueueUnavailable) }()
+		defer func() { cancelWebhook(); <-mergeDone }()
+	}
 
 	var runErr error
 	var internalErr <-chan error
