@@ -180,6 +180,7 @@ func RegisterWithOptions(
 		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake})
 	}
 	server.registerMirrors(mux)
+	server.registerReviewSuggestions(mux)
 
 	mux.HandleFunc("GET /api/v1/projects/{project_id}/repos", server.listProjectRepositories)
 	mux.HandleFunc("POST /api/v1/projects/{project_id}/repos", server.createRepository)

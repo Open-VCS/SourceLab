@@ -4,6 +4,7 @@
     type ReviewReply, type ReviewThread,
   } from '$lib/api/review-threads';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
+  import PullReviewSuggestion from './PullReviewSuggestion.svelte';
 
   let { pullId, thread, canReply, changed, draft, draftChanged }: {
     pullId: string; thread: ReviewThread; canReply: boolean; changed: (thread: ReviewThread) => void;
@@ -80,6 +81,7 @@
       <button type="button" disabled={busy} onclick={resolve}>{thread.resolved_at ? 'Reopen thread' : 'Resolve thread'}</button>
     {/if}
   </div>
+  {#if thread.anchor.side === 'head'}<PullReviewSuggestion {pullId} threadId={thread.id} />{/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if expanded}
     {#if !loaded}

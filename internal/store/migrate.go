@@ -38,6 +38,7 @@ var applicationTables = []string{
 	"pull_request_discussion",
 	"pull_review_threads",
 	"pull_review_replies",
+	"pull_review_suggestions",
 	"pull_reviewed_files",
 	"user_work_visits",
 	"user_work_stars",
