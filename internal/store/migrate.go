@@ -18,6 +18,7 @@ var applicationTables = []string{
 	"app_schema_version",
 	"users",
 	"sessions",
+	"web_totp",
 	"organisations",
 	"memberships",
 	"projects",

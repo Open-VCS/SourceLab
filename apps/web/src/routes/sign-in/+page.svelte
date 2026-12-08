@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -8,6 +9,8 @@
   let email = $state('');
   let password = $state('');
   let pending = $state(false);
+  let code = $state('');
+  let factor = $state<HTMLInputElement>();
 
   // Only same-origin absolute paths are accepted so the query cannot bounce
   // the browser to another site after sign-in.
@@ -32,11 +35,13 @@
     email = submittedEmail;
     password = submittedPassword;
     pending = true;
-    const ok = await authenticate(submittedEmail, submittedPassword);
+    const proof = String(data?.get('second-factor') ?? code).trim();
+    const ok = await (proof ? authenticate(submittedEmail, submittedPassword, proof) : authenticate(submittedEmail, submittedPassword));
     if (ok) {
       void goto(returnTo === '/' ? resolve('/') : returnTo, { replaceState: true });
     } else {
       pending = false;
+      if (authState.needsSecondFactor) { code = ''; await tick(); factor?.focus(); }
     }
   };
 </script>
@@ -89,6 +94,15 @@
         />
       </div>
 
+      {#if authState.needsSecondFactor}
+        <div class="auth-field">
+          <label for="sign-in-factor">Authenticator or recovery code</label>
+          <input id="sign-in-factor" name="second-factor" autocomplete="one-time-code" autocapitalize="none"
+            spellcheck="false" maxlength="35" bind:value={code} bind:this={factor} disabled={pending}
+            aria-describedby="factor-help" />
+          <small id="factor-help">Enter a fresh six-digit code or an unused recovery code.</small>
+        </div>
+      {/if}
       <button type="submit" class="auth-submit" disabled={pending}>
         {pending ? 'Signing in…' : 'Sign in'}
       </button>

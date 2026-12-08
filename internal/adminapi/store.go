@@ -201,8 +201,13 @@ func (s *server) removeUser(ctx context.Context, id string) error {
 			return &ownedRepositoriesError{Count: owned}
 		}
 
+		// Serialize dependent credential cleanup with enrollment and login.
+		if err := tx.Exec("UPDATE users SET id = id WHERE id = ?", id).Error; err != nil {
+			return err
+		}
 		statements := []string{
 			"DELETE FROM sessions WHERE user_id = ?",
+			"DELETE FROM web_totp WHERE user_id = ?",
 			"DELETE FROM lore_tokens WHERE user_id = ?",
 			"DELETE FROM repository_lore_tokens WHERE user_id = ?",
 			"DELETE FROM repository_collaborators WHERE user_id = ?",
