@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { onDestroy, tick } from 'svelte';
   import { checkPullMerge, mergeWorkPull, type WorkPullDetail, type WorkPullMergeStatus } from '$lib/api/work';
   import WorkIcon from './WorkIcon.svelte';
@@ -149,7 +150,7 @@
 </section>
 {/if}
 
-<dialog bind:this={confirmation} aria-labelledby="merge-confirmation-title" aria-describedby="merge-confirmation-copy">
+<dialog use:dismissOnBackdrop bind:this={confirmation} aria-labelledby="merge-confirmation-title" aria-describedby="merge-confirmation-copy">
   <div class="confirm-content">
     <h2 id="merge-confirmation-title">{recording ? 'Finish recording merge?' : result?.state === 'pending' ? 'Resume merge?' : 'Merge this pull request?'}</h2>
     <p id="merge-confirmation-copy">{recording ? 'SourceLab will verify the remote result before recording it.'

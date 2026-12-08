@@ -1,4 +1,5 @@
 <script lang="ts">
+import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 import { tick } from 'svelte';
 import { page } from '$app/state';
 
@@ -292,7 +293,7 @@ const clearAssignee = (): void => {
     </header>
 
     {#if canCreateIssue && repository.issues_enabled}
-      <dialog bind:this={composerDialog} aria-labelledby="new-issue-title"
+      <dialog use:dismissOnBackdrop bind:this={composerDialog} aria-labelledby="new-issue-title"
         oncancel={(event) => { if (composerSubmitting) event.preventDefault(); }}>
         <div class="composer-header">
           <h2 id="new-issue-title">New issue</h2>

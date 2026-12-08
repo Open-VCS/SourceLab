@@ -110,3 +110,73 @@ test('production surface preserves the direct issue form without restricted meta
   await expect(page.getByRole('combobox', { name: 'Milestone' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Assign yourself' })).toHaveCount(0);
 });
+
+test('production surface dismisses the issue modal only on a complete backdrop click', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockIssueApi(page, true);
+  let finishSubmission = () => {};
+  const submitting = new Promise<void>((resolve) => { finishSubmission = resolve; });
+  await page.route(`${api}/issues`, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await submitting;
+    return route.fulfill({ status: 503, json: { error: 'Try again shortly' } });
+  });
+
+  await page.goto(`${repositoryPath}/issues`);
+  const trigger = page.getByRole('link', { name: 'New issue' });
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'New issue' });
+  const title = dialog.getByRole('textbox', { name: 'Title' });
+  await title.fill('Keep this draft');
+
+  // The dialog itself receives both backdrop events and its own padding clicks.
+  const bounds = await dialog.boundingBox();
+  if (!bounds) throw new Error('Issue dialog was not laid out');
+  const inside = { x: bounds.x + 10, y: bounds.y + 10 };
+  await page.mouse.click(inside.x, inside.y);
+  await expect(dialog).toBeVisible();
+
+  await page.mouse.move(inside.x, inside.y);
+  await page.mouse.down();
+  await page.mouse.move(1, 1);
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+
+  await page.mouse.click(1, 1);
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(title).toHaveValue('Keep this draft');
+
+  try {
+    await dialog.getByRole('button', { name: 'Create issue' }).click();
+    await expect(dialog.getByRole('button', { name: 'Close new issue' })).toBeDisabled();
+    await page.mouse.click(1, 1);
+    await expect(dialog).toBeVisible();
+  } finally {
+    finishSubmission();
+  }
+  await expect(dialog.getByRole('alert')).toHaveText('Try again shortly');
+  await page.mouse.click(1, 1);
+  await expect(dialog).toBeHidden();
+});
+
+test.describe('touch dismissal', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('production surface dismisses the issue modal on a mobile backdrop tap without requestClose', async ({ page }) => {
+    await page.addInitScript(() => {
+      // Exercise older browsers' cancel/close fallback.
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'requestClose');
+    });
+    await mockIssueApi(page, true);
+    await page.goto(`${repositoryPath}/issues`);
+    await page.getByRole('link', { name: 'New issue' }).tap();
+    const dialog = page.getByRole('dialog', { name: 'New issue' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('textbox', { name: 'Title' }).tap();
+    await expect(dialog).toBeVisible();
+    await page.touchscreen.tap(1, 1);
+    await expect(dialog).toBeHidden();
+  });
+});
