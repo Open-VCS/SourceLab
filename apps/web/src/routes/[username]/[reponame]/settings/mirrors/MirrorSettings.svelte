@@ -49,6 +49,7 @@
     local_read_failed: 'Could not read the SourceLab branch',
     local_tip_unavailable: 'SourceLab could not resolve the latest commit on the local branch',
     local_checkout_failed: 'SourceLab could not clone the local branch at the selected commit',
+    local_manifest_failed: 'SourceLab could not verify the pinned Lore file tree',
     local_snapshot_failed: 'SourceLab cloned the local branch but could not read the files at that commit',
     remote_read_failed: 'Could not read the remote branch',
     local_publish_failed: 'Could not write the snapshot to the SourceLab branch',
