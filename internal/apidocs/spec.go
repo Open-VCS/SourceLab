@@ -3320,7 +3320,7 @@ const openAPISpecJSON = `{
     "/api/v1/repos/{repo_id}/branches/{branch_id}/snapshot": {
       "get": {"tags": ["browse"], "summary": "Download a bounded ZIP snapshot at a pinned Lore branch revision", "operationId": "downloadRepositoryBranchSnapshot",
         "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"name": "branch_id", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "revision", "in": "query", "required": true, "schema": {"type": "string"}}],
-        "responses": {"200": {"description": "ZIP snapshot", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}, "404": {"description": "Repository not available."}, "409": {"description": "Snapshot has an unsupported tree or is not available."}, "413": {"description": "Snapshot exceeds configured bounds."}, "503": {"description": "Snapshot could not be read or staged."}}
+        "responses": {"200": {"description": "ZIP snapshot", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}, "404": {"description": "Repository not available."}, "409": {"description": "Snapshot has an unsupported tree or is not available."}, "413": {"description": "Snapshot exceeds ZIP preparation bounds."}, "503": {"description": "Snapshot could not be read or staged."}}
       }
     },
     "/api/v1/repos/{repo_id}/find-files": {

@@ -11,7 +11,10 @@ test('production surface filters Lore branch activity and publishes a pinned bra
   if (!baseURL) throw new Error('Preview URL is required');
   await page.clock.setFixedTime(new Date('2026-12-07T18:00:00Z'));
   await page.setViewportSize({ width: 390, height: 844 });
-  await context.addCookies([{ name: 'sourcelab_csrf', value: 'test-csrf', url: baseURL }]);
+  await context.addCookies([
+    { name: 'sourcelab_csrf', value: 'test-csrf', url: baseURL },
+    { name: 'sourcelab_session', value: 'test-session', httpOnly: true, url: baseURL },
+  ]);
   await page.route('**/api/v1/auth/me', (request) => request.fulfill({ json: { user: {
     id: '00000000-0000-4000-8000-000000000045',
     username: 'river',
@@ -62,9 +65,13 @@ test('production surface filters Lore branch activity and publishes a pinned bra
     archiveRequests++;
     return request.fulfill({ status: 204 });
   });
-  await page.route(`**/branches/${feature.id}/snapshot?*`, (request) => {
+  await context.route(`**/branches/${feature.id}/snapshot?*`, async (request) => {
     expect(new URL(request.request().url()).searchParams.get('revision')).toBe(feature.revision);
-    return request.fulfill({ contentType: 'application/zip', body: 'PK zip fixture' });
+    expect((await request.request().allHeaders()).cookie).toContain('sourcelab_session=test-session');
+    return request.fulfill({
+      contentType: 'application/zip', body: 'PK zip fixture',
+      headers: { 'content-disposition': `attachment; filename="renderer-${feature.revision.slice(0, 12)}.zip"` },
+    });
   });
   await page.goto(route);
   const active = page.getByRole('region', { name: 'Active branches' });
@@ -76,7 +83,7 @@ test('production surface filters Lore branch activity and publishes a pinned bra
   await expect(featureRow.getByText('Behind', { exact: true })).toHaveCount(1);
   await expect(featureRow.getByText('Ahead', { exact: true })).toHaveCount(1);
   const download = page.waitForEvent('download');
-  await featureRow.getByRole('button', { name: 'Download ZIP for Feature/Camera' }).click();
+  await featureRow.getByRole('link', { name: 'Download ZIP for Feature/Camera' }).click();
   expect((await download).suggestedFilename()).toBe(`renderer-${feature.revision.slice(0, 12)}.zip`);
   const protectedRow = stale.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Release', exact: true }) });
   await expect(protectedRow.getByText('Protected', { exact: true })).toBeVisible();
@@ -108,4 +115,37 @@ test('production surface filters Lore branch activity and publishes a pinned bra
   await expect(visibleFeature).toHaveCount(0);
   expect(archiveRequests).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  // Releases share the browser-managed attachment, using their original pin.
+  await page.route(`**/api/v1/repos/${repoId}/releases?*`, (request) => request.fulfill({ json: {
+    releases: [{
+      id: '00000000-0000-4000-8000-000000000046', version: 'v1.0.0', title: 'First release', notes: '',
+      branch_id: release.id, branch_name: release.name, revision: release.revision,
+      created_at: '2025-07-02T00:00:00Z', updated_at: '2025-07-02T00:00:00Z',
+      download_url: `/api/v1/repos/${repoId}/branches/${release.id}/snapshot?revision=${release.revision}`,
+    }], total: 1, can_publish: false, can_edit: false,
+  } }));
+  let releaseUnavailable = true;
+  await context.route(`**/branches/${release.id}/snapshot?*`, async (request) => {
+    expect(new URL(request.request().url()).searchParams.get('revision')).toBe(release.revision);
+    expect((await request.request().allHeaders()).cookie).toContain('sourcelab_session=test-session');
+    if (releaseUnavailable) return request.fulfill({ status: 503, json: { error: 'Unable to read the pinned Lore tree' } });
+    return request.fulfill({
+      contentType: 'application/zip', body: 'PK release fixture',
+      headers: { 'content-disposition': `attachment; filename="renderer-${release.revision.slice(0, 12)}.zip"` },
+    });
+  });
+  await page.goto('/river/renderer/releases');
+  const releaseControl = page.getByRole('link', { name: 'Download source ZIP' });
+  const resultPage = page.waitForEvent('popup');
+  await releaseControl.click();
+  const failurePage = await resultPage;
+  await failurePage.waitForURL(`**/branches/${release.id}/snapshot?*`);
+  await expect(failurePage.getByText('Unable to read the pinned Lore tree', { exact: false })).toBeVisible();
+  await failurePage.close();
+  await expect(page.getByRole('heading', { name: 'Releases', exact: true })).toBeVisible();
+  releaseUnavailable = false;
+  const releaseDownload = page.waitForEvent('download');
+  await releaseControl.click();
+  expect((await releaseDownload).suggestedFilename()).toBe(`renderer-${release.revision.slice(0, 12)}.zip`);
 });

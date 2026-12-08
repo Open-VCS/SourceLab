@@ -6,6 +6,6 @@ Repository owners, administrator collaborators and organisation maintainers can 
 
 The releases list follows normal repository visibility. Public release notes are readable without an account; private releases are only visible to repository readers. Archived repositories retain their release pages but cannot publish or edit releases.
 
-**Download source ZIP** uses the same verified native snapshot service as Branches. It materializes the original pinned revision, not the current branch head, and inherits the service's ZIP safety and size limits (64 MiB and 4,096 entries). In authenticated native deployments, sign in to download. There is no attachment upload; if the original tree can no longer be materialized by Lore, the download reports that failure rather than substituting current source.
+**Download source ZIP** uses the same verified native snapshot service as Branches. It materializes the original pinned revision, not the current branch head, and inherits the [Branch ZIP limits](REPOSITORY_BRANCHES.md#branch-actions), including 4 GiB of tracked files and 32,768 paths. In authenticated native deployments, sign in to download. There is no attachment upload; if the original tree can no longer be materialized by Lore, the download reports that failure rather than substituting current source.
 
 Release records are added by the existing database migration and included in normal SourceLab database backups.
