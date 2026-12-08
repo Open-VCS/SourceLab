@@ -223,6 +223,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/releases", server.publishRelease)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/releases/{release_id}", server.editRelease)
 	server.hooks = repositoryhook.New(server.orm, opts.MirrorSecretKey)
+	server.configureBranchHooks()
 	if opts.SetWebhookWorker != nil {
 		opts.SetWebhookWorker(server.hooks)
 	}

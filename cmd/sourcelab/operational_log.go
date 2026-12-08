@@ -122,3 +122,8 @@ func (l operationalLog) workerUnavailable(mirror bool) {
 	}
 	l.emit(slog.LevelWarn, "worker.state_unavailable", message, slog.String("component", component))
 }
+
+func (l operationalLog) branchObservationUnavailable() {
+	l.emit(slog.LevelWarn, "webhook.branch_observation_unavailable",
+		"repository webhook could not confirm a complete native branch snapshot or persist observation state")
+}
