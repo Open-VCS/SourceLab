@@ -878,6 +878,7 @@ func applicationWithRepoOptions(
 	issueapi.Register(issues, db, userID)
 	repositories := repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
 	workqueue.RegisterReviewThreads(mux, db, userID, repositories.VerifyReviewAnchor, authapi.WriteError)
+	workqueue.RegisterReviewedFiles(mux, db, userID, repositories.VerifyReviewFile, authapi.WriteError)
 	apidocs.Register(mux)
 	// The literal by-path route takes precedence over repository ID routes.
 	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,13 +1,23 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import type { CompareResponse } from '$lib/api/lore';
+  import { fetchReviewedFiles, setFileReviewed } from '$lib/api/reviewed-files';
   import { createReviewThread, fetchReviewThreads, type ReviewAnchor, type ReviewThread } from '$lib/api/review-threads';
   import DiffView from '$lib/components/DiffView.svelte';
+  import Icon from '$lib/components/Icon.svelte';
   import { reviewFileHref, reviewFileId, reviewPatchLines, type PatchLine, type ReviewSide } from '$lib/repositories/review-patch';
   import PullReviewThread from './PullReviewThread.svelte';
   import PullChangedFiles from './PullChangedFiles.svelte';
 
   let { pullId, comparison }: { pullId: string; comparison: CompareResponse } = $props();
+  let reviewed = $state.raw(new Set<string>());
+  let pendingFiles = $state.raw(new Set<string>());
+  let progressReady = $state(false);
+  let progressBusy = $state(false);
+  let progressError = $state('');
+  let fileError = $state('');
+  let canMark = $state(false);
+  let progressEpoch = 0;
   let layout = $state<'unified' | 'split'>('unified');
   let replyDrafts = $state<Record<string, string>>({});
   let threads = $state<ReviewThread[]>([]);
@@ -50,6 +60,60 @@
   });
   const detached = $derived(threads.filter((thread) => !current(thread, comparison) ||
     !visibleKeys.has(key(thread.anchor.path, thread.anchor.side, thread.anchor.end_line))));
+
+  const totalFiles = $derived(comparison.files.length);
+  const reviewedCount = $derived(comparison.files.filter(({ path }) => reviewed.has(path)).length);
+
+  async function loadProgress(id: string, base: string, head: string, epoch: number) {
+    progressBusy = true;
+    progressError = '';
+    try {
+      const result = await fetchReviewedFiles(id, base, head);
+      if (epoch !== progressEpoch) return;
+      reviewed = new Set(result.reviewed);
+      canMark = result.can_mark;
+      progressReady = true;
+    } catch (cause) {
+      if (epoch === progressEpoch) progressError = cause instanceof Error ? cause.message : 'Could not load your review progress.';
+    } finally {
+      if (epoch === progressEpoch) progressBusy = false;
+    }
+  }
+
+  $effect(() => {
+    const { base, head, files } = comparison;
+    const id = pullId;
+    const epoch = ++progressEpoch;
+    reviewed = new Set();
+    pendingFiles = new Set();
+    progressReady = false;
+    progressBusy = false;
+    canMark = false;
+    progressError = '';
+    fileError = '';
+    if (files.length) untrack(() => { void loadProgress(id, base, head, epoch); });
+    return () => { progressEpoch++; };
+  });
+
+  async function toggleReviewed(path: string) {
+    if (!canMark || pendingFiles.has(path)) return;
+    const epoch = progressEpoch;
+    const next = !reviewed.has(path);
+    pendingFiles = new Set([...pendingFiles, path]);
+    fileError = '';
+    try {
+      const result = await setFileReviewed(pullId, comparison.base, comparison.head, path, next);
+      if (epoch !== progressEpoch) return;
+      const updated = new Set(reviewed);
+      if (result.reviewed) updated.add(path);
+      else updated.delete(path);
+      reviewed = updated;
+    } catch (cause) {
+      if (epoch === progressEpoch) fileError = cause instanceof Error ? cause.message : 'Could not save your review progress.';
+    } finally {
+      if (epoch === progressEpoch) pendingFiles = new Set([...pendingFiles].filter((file) => file !== path));
+    }
+  }
 
   async function load(id: string, epoch: number, offset = 0) {
     loading = true;
@@ -155,14 +219,42 @@
   {/if}
 {/snippet}
 
+{#snippet reviewControl(path: string, compact: boolean)}
+  {#if canMark}
+    <button type="button" class="review-mark" class:compact-mark={compact} aria-pressed={reviewed.has(path)}
+      aria-label={`Reviewed: ${path}`} title={reviewed.has(path) ? 'Clear reviewed mark' : 'Mark as reviewed'}
+      disabled={pendingFiles.has(path)} onclick={() => toggleReviewed(path)}>
+      {#if reviewed.has(path)}<Icon name="check" />{:else}<span class="mark-empty" aria-hidden="true"></span>{/if}
+      {#if !compact}<span>{reviewed.has(path) ? 'Reviewed' : 'Mark reviewed'}</span>{/if}
+    </button>
+  {/if}
+{/snippet}
+
 <div class="review-workspace" class:has-files={comparison.files.length > 0}>
   {#if comparison.files.length}
     <div class="review-file-nav">
-      <PullChangedFiles files={comparison.files} fileHref={reviewFileHref} />
+      {#if progressReady}
+        <div class="review-progress">
+          <span role="status">Your review: {reviewedCount} of {totalFiles} files reviewed</span>
+          <progress aria-label="Files you’ve reviewed for these revisions" value={reviewedCount} max={totalFiles}></progress>
+          <small>Private to you, for these revisions.</small>
+        </div>
+      {:else if progressBusy}
+        <p class="review-progress" role="status">Loading your review progress…</p>
+      {:else if progressError}
+        <div class="review-progress">
+          <p role="alert">{progressError}</p>
+          <button type="button" onclick={() => loadProgress(pullId, comparison.base, comparison.head, progressEpoch)}>Retry progress</button>
+        </div>
+      {/if}
+      {#if fileError}<p class="review-progress" role="alert">{fileError}</p>{/if}
+      {#snippet treeMark(path: string)}{@render reviewControl(path, true)}{/snippet}
+      <PullChangedFiles files={comparison.files} fileHref={reviewFileHref} reviewControl={treeMark} />
     </div>
   {/if}
   <div class="review-diff">
-    <DiffView files={comparison.files} chooseLine={canComment ? choose : undefined} {afterLine} {layout} fileId={reviewFileId} />
+    {#snippet headerMark(path: string)}{@render reviewControl(path, false)}{/snippet}
+    <DiffView files={comparison.files} chooseLine={canComment ? choose : undefined} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
   </div>
 </div>
 {#if detached.length}
@@ -178,6 +270,7 @@
 {#if next !== null}<button type="button" disabled={loading} onclick={() => load(pullId, version, next ?? 0)}>Load more inline threads</button>{/if}
 
 <style>
+  button { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
   .layout-switch { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); border: 0; margin: 0 0 var(--space-3); padding: 0; }
   .layout-switch legend { margin-bottom: var(--space-1); font-weight: 600; }
   .layout-switch button[aria-pressed='true'] { color: var(--color-signal-1); background: var(--color-surface-selected); }
@@ -190,6 +283,15 @@
     .review-workspace.has-files { grid-template-columns: minmax(0, 1fr); }
     .review-file-nav { position: static; max-height: 34vh; }
   }
+  .review-progress { display: grid; margin: 0; padding: var(--space-3); gap: var(--space-2); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  .review-progress p { margin: 0; }
+  progress { width: 100%; height: 0.5rem; accent-color: var(--color-signal-1); }
+  .review-mark { display: inline-flex; flex: none; gap: var(--space-1); align-items: center; justify-content: center; font: var(--type-caption) var(--font-ui); min-height: 2rem; }
+  .review-mark[aria-pressed='true'] { color: var(--color-signal-1); background: var(--color-surface-selected); }
+  .review-mark :global(.icon), .mark-empty { width: 0.9rem; height: 0.9rem; box-sizing: border-box; }
+  .mark-empty { border: 1px solid var(--color-line-2); border-radius: 3px; }
+  .compact-mark { min-width: 2rem; }
+  @media (max-width: 640px) { .compact-mark { min-width: 2.75rem; min-height: 2.75rem; } }
   .review-help { color: var(--color-ink-2); }
   .inline-content, .detached { display: grid; gap: var(--space-2); min-width: 0; padding: var(--space-2); }
   .detached { margin-block: var(--space-3); }
@@ -199,5 +301,4 @@
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   textarea, input { box-sizing: border-box; max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
   input { width: 9em; }
-  button { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
 </style>

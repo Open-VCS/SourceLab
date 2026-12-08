@@ -9,8 +9,9 @@
     afterLine?: Snippet<[string, PatchLine]>;
     layout?: 'unified' | 'split';
     fileId?: (path: string) => string;
+    fileAction?: Snippet<[string]>;
   };
-  let { files, chooseLine, afterLine, layout = 'unified', fileId }: Props = $props();
+  let { files, chooseLine, afterLine, layout = 'unified', fileId, fileAction }: Props = $props();
 
   function rangeEnd(lines: PatchLine[], current: PatchLine, side: ReviewSide): number {
     const line = current[side] ?? 0;
@@ -71,6 +72,7 @@
               <span>binary</span>
             {/if}
           </span>
+          {#if fileAction}{@render fileAction(file.path)}{/if}
         </header>
         {#if file.binary}
           <p class="diff-binary">Binary file changed; no textual diff.</p>
@@ -119,7 +121,7 @@
   .diff-files { display: grid; gap: var(--space-5); margin-top: var(--space-5); }
   .diff-file:target { border-color: var(--color-signal-1); }
   .diff-file { min-width: 0; scroll-margin-top: var(--space-4); overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
-  .diff-file-header { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); background: var(--color-surface-1); }
+  .diff-file-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); background: var(--color-surface-1); }
   .diff-path { min-width: 0; overflow-wrap: anywhere; color: var(--color-ink-1); font: var(--type-code) var(--font-mono); }
   .diff-action { border-radius: 999px; padding: 0 var(--space-2); color: var(--color-ink-2); background: var(--color-surface-3); font: var(--type-caption) var(--font-ui); text-transform: uppercase; letter-spacing: 0.04em; }
   .diff-action--add { color: var(--color-status-info); }

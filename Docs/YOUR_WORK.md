@@ -117,3 +117,11 @@ Inline threads belong to the original base revision, head revision, file path,
 and side. When a pull request is refreshed, older threads appear under
 **Threads outside the displayed diff**, rather than being attached to
 potentially unrelated lines. Threads do not change merge approval policy.
+
+### Private per-file review progress
+
+In **Changes**, mark a file as reviewed from its diff header or the check
+button in the **Changed files** tree. The progress bar counts every changed
+file, including binary files. Marks persist when you reload or switch layouts,
+but are private to your account; they are not approvals or merge requirements.
+If either pinned revision changes, the new comparison starts with no marks.
