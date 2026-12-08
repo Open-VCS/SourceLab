@@ -78,3 +78,11 @@ func Matches(secret, digest string) bool {
 	got, err := hex.DecodeString(digest)
 	return err == nil && subtle.ConstantTimeCompare(got, want[:]) == 1
 }
+
+// RequiredCheck is a repository policy, independent of credential lifecycle.
+type RequiredCheck struct {
+	RepositoryID string `gorm:"type:varchar(36);primaryKey"`
+	Context      string `gorm:"column:status_context;type:varchar(80);primaryKey"`
+}
+
+func (RequiredCheck) TableName() string { return "required_revision_checks" }

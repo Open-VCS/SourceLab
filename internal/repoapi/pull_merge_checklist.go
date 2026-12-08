@@ -126,7 +126,14 @@ func (s *Server) inspectMergeChecklist(ctx context.Context, user string, repo *r
 		sourceCheck = nativeMergeChecklistItem("source_revision", pull.SourceBranchID, pull.HeadRevision, summary.source, managed, distinct)
 		targetCheck = nativeMergeChecklistItem("target_revision", pull.TargetBranchID, pull.BaseRevision, summary.target, managed, distinct)
 	}
-	status.Checks = []mergeChecklistItem{pullCheck, sourceCheck, targetCheck, approvals, changeRequests, previous, conflicts}
+	external := mergeCheck("required_revision_checks", checkNotChecked, "External checks do not affect an already accepted merge.")
+	if pull.State == "open" && !summary.confirmed {
+		external = s.revisionChecklistItem(ctx, repo.ID, pull.HeadRevision)
+		if external.Status != checkPassed && (status.State == "ready" || status.State == "pending" && strings.EqualFold(summary.target, pull.BaseRevision)) {
+			status = blockedMerge(external.Detail)
+		}
+	}
+	status.Checks = []mergeChecklistItem{pullCheck, sourceCheck, targetCheck, approvals, changeRequests, external, previous, conflicts}
 	return status
 }
 

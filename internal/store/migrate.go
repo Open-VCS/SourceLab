@@ -26,6 +26,7 @@ var applicationTables = []string{
 	"repository_audit_events",
 	"revision_status_credentials",
 	"revision_status_reports",
+	"required_revision_checks",
 	"repository_icons",
 	"repository_creations",
 	"issues",

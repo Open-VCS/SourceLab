@@ -20,16 +20,19 @@
   let pullsEnabled = $state(true);
   let minimumApprovals = $state<number | undefined>(0);
   let invalidateApprovals = $state(true);
+  let requiredChecks = $state('');
+  const checkNames = $derived(requiredChecks.split(/\r?\n/).map((value) => value.trim()).filter(Boolean).sort());
+  const checksValid = $derived(checkNames.length <= 20 && new Set(checkNames).size === checkNames.length && checkNames.every((name) => /^[a-z0-9][a-z0-9._/-]{0,79}$/.test(name) && !name.includes('//') && !name.endsWith('/')));
   let template = $state('');
   let loadError = $state('');
   let saveError = $state('');
   let saved = $state(false);
   let saving = $state(false);
-  const valid = $derived(minimumApprovals !== undefined && Number.isInteger(minimumApprovals) && minimumApprovals >= 0 && minimumApprovals <= 20);
+  const valid = $derived(minimumApprovals !== undefined && Number.isInteger(minimumApprovals) && minimumApprovals >= 0 && minimumApprovals <= 20 && checksValid);
 
   const changed = $derived(original !== undefined && (
     pullsEnabled !== original.pulls_enabled || minimumApprovals !== original.minimum_approvals ||
-    invalidateApprovals !== original.invalidate_approvals_on_source_refresh || template !== original.merge_message_template
+    invalidateApprovals !== original.invalidate_approvals_on_source_refresh || template !== original.merge_message_template || checkNames.join('\n') !== original.required_check_contexts.join('\n')
   ));
 
   $effect(() => {
@@ -52,6 +55,7 @@
       minimumApprovals = settings.minimum_approvals;
       invalidateApprovals = settings.invalidate_approvals_on_source_refresh;
       template = settings.merge_message_template;
+      requiredChecks = settings.required_check_contexts.join('\n');
       original = settings;
       repository = repo;
       if (settings.pulls_enabled !== repo.pulls_enabled) workspace.reportSettings({ ...repo, pulls_enabled: settings.pulls_enabled });
@@ -74,6 +78,7 @@
       if (pullsEnabled !== previous.pulls_enabled) changes.pulls_enabled = pullsEnabled;
       if (minimumApprovals !== previous.minimum_approvals) changes.minimum_approvals = minimumApprovals;
       if (invalidateApprovals !== previous.invalidate_approvals_on_source_refresh) changes.invalidate_approvals_on_source_refresh = invalidateApprovals;
+      if (checkNames.join('\n') !== previous.required_check_contexts.join('\n')) changes.required_check_contexts = checkNames;
       if (template !== previous.merge_message_template) changes.merge_message_template = template;
       const settings = await savePullSettings(id, changes);
       if (!repository || id !== repositoryId) return;
@@ -86,6 +91,7 @@
       minimumApprovals = settings.minimum_approvals;
       invalidateApprovals = settings.invalidate_approvals_on_source_refresh;
       template = settings.merge_message_template;
+      requiredChecks = settings.required_check_contexts.join('\n');
       saved = true;
     } catch (cause: unknown) {
       if (id === repositoryId) saveError = cause instanceof Error ? cause.message : 'Unable to save pull request settings.';
@@ -132,6 +138,14 @@
             Require fresh approvals when the source revision is refreshed
           </label>
           <p id="approval-refresh-help">For ordinary pull requests, a refresh updates the pinned source revision without changing the target. While this rule is on, only approvals for the refreshed revision count. Mirror resolution pull requests always require approvals for their current revision.</p>
+          <label for="required-checks">Required external check contexts</label>
+          <textarea id="required-checks" rows="4" maxlength="1800" aria-describedby="required-checks-help" aria-invalid={!checksValid} placeholder="ci/build" bind:value={requiredChecks} oninput={() => { saved = false; }}></textarea>
+          <div id="required-checks-help">
+            <p>Enter up to 20 unique lowercase context names, one per line. Every required context must report success for the pinned source revision. Leave blank to require none.</p>
+            <p>Create reporting credentials in <a href={`${settingsHref}/revision-status`}>Revision status settings</a>. Checks that have not reported yet block web merges.</p>
+          </div>
+          {#if !checksValid}<p class="error" role="alert">Use unique lowercase names of up to 80 characters: letters, numbers, periods, underscores, hyphens, and single slashes.</p>{/if}
+
         </div>
         <div class="panel">
           <h2>Merge commit message</h2>
