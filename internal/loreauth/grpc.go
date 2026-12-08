@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -147,7 +148,7 @@ func (s *Service) handleRebac(ctx context.Context, r *http.Request, method strin
 	}
 	switch method {
 	case "CreateResource", "DeleteResource":
-		if identity.Scopes != ScopeReadWrite {
+		if identity.ResourceID != "" || identity.Scopes != ScopeReadWrite {
 			return nil, rpcErrorf(grpcPermissionDenied, "repository mutation requires lore:write")
 		}
 		return nil, nil
@@ -236,7 +237,7 @@ func (s *Service) handleCheckUserPermission(ctx context.Context, r *http.Request
 		if _, err := resourcePrefixID(resourceID); err != nil {
 			continue
 		}
-		permissions, err := s.permissions(ctx, identity.UserID, resourceID)
+		permissions, err := s.identityPermissions(ctx, identity, resourceID)
 		if err != nil {
 			return nil, rpcErrorf(grpcInternal, "repository authorization failed")
 		}
@@ -264,7 +265,7 @@ func (s *Service) handleLookupUserPermissions(ctx context.Context, r *http.Reque
 	if value, ok := protoInt32(fields, 3); ok {
 		pageSize = value
 	}
-	grants, next, err := s.listReadable(ctx, identity.UserID, filter, pageToken, pageSize)
+	grants, next, err := s.identityReadable(ctx, identity, filter, pageToken, pageSize)
 	if err != nil {
 		return nil, rpcErrorf(grpcInternal, "repository listing failed")
 	}
@@ -298,7 +299,18 @@ func (s *Service) handleGetUserInfo(ctx context.Context, r *http.Request, messag
 			return nil, err
 		}
 	}
+	if resourceID == "" && identity.ResourceID != "" {
+		return nil, rpcErrorf(grpcPermissionDenied, "repository resource required")
+	}
 	userIDs := protoStrings(fields, 2)
+	if identity.ResourceID != "" {
+		// The SourceLab user directory is instance-wide, not repo-scoped.
+		// Scoped tokens may resolve their own identity only.
+		if !slices.Contains(userIDs, identity.UserID) {
+			return nil, nil
+		}
+		userIDs = []string{identity.UserID}
+	}
 	if s.users == nil || len(userIDs) == 0 {
 		return nil, nil
 	}
@@ -308,7 +320,7 @@ func (s *Service) handleGetUserInfo(ctx context.Context, r *http.Request, messag
 	}
 	var response []byte
 	for _, info := range infos {
-		if info.UserID == "" {
+		if info.UserID == "" || (identity.ResourceID != "" && info.UserID != identity.UserID) {
 			continue
 		}
 		response = appendProtoBytes(response, 1, encodeUserInfo(info))
@@ -334,15 +346,21 @@ func (s *Service) handleGetUserId(ctx context.Context, r *http.Request, message 
 			return nil, err
 		}
 	}
+	if resourceID == "" && identity.ResourceID != "" {
+		return nil, rpcErrorf(grpcPermissionDenied, "repository resource required")
+	}
 	name := protoString(fields, 2)
 	if s.users == nil || name == "" {
+		return nil, nil
+	}
+	if identity.ResourceID != "" && name != s.displayName(ctx, resourceID, identity.UserID) {
 		return nil, nil
 	}
 	info, found, err := s.users.UserIDByDisplayName(ctx, resourceID, name)
 	if err != nil {
 		return nil, rpcErrorf(grpcInternal, "user lookup failed")
 	}
-	if !found {
+	if !found || (identity.ResourceID != "" && info.UserID != identity.UserID) {
 		return nil, nil
 	}
 	return appendProtoBytes(nil, 1, encodeUserInfo(info)), nil
@@ -388,7 +406,7 @@ func effectivePermissions(identity Identity, permissions []string) []string {
 }
 
 func (s *Service) requireRead(ctx context.Context, identity Identity, resourceID string) error {
-	permissions, err := s.permissions(ctx, identity.UserID, resourceID)
+	permissions, err := s.identityPermissions(ctx, identity, resourceID)
 	if err != nil {
 		return rpcErrorf(grpcInternal, "repository authorization failed")
 	}

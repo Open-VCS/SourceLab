@@ -90,7 +90,7 @@ export const fetchRepositoryPermissions = async (
 export const fetchRepositorySettings = async (
   repositoryId: string,
 ): Promise<RepositorySettings> => {
-  const payload = await requestJson(settingsPath(repositoryId));
+  const payload = await requestJson(`${settingsPath(repositoryId)}?include_storage=false`);
   return repositorySettingsSchema.parse(payload);
 };
 

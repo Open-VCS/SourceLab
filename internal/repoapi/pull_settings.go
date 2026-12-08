@@ -1,0 +1,152 @@
+package repoapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	maxRequiredPullApprovals = 20
+	maxMergeMessageTemplate  = 1000
+	maxMergeMessage          = 16000
+)
+
+type pullSettings struct {
+	PullsEnabled         bool   `json:"pulls_enabled"`
+	MinimumApprovals     int    `json:"minimum_approvals" gorm:"column:minimum_pull_approvals"`
+	MergeMessageTemplate string `json:"merge_message_template" gorm:"column:merge_message_template"`
+}
+
+func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSettings, error) {
+	var settings pullSettings
+	res := s.orm.WithContext(ctx).Raw(`SELECT pulls_enabled, minimum_pull_approvals, COALESCE(merge_message_template, '') AS merge_message_template
+		FROM repositories WHERE id = ?`, repoID).Scan(&settings)
+	return settings, res.Error
+}
+
+func (s *Server) getPullSettings(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	repo, _, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	settings, err := s.readPullSettings(r.Context(), repo.ID)
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "unable to read pull request settings")
+		return
+	}
+	writeJSON(w, http.StatusOK, settings)
+}
+
+func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	repo, caller, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		PullsEnabled         *bool   `json:"pulls_enabled"`
+		MinimumApprovals     *int    `json:"minimum_approvals"`
+		MergeMessageTemplate *string `json:"merge_message_template"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil || !errors.Is(decoder.Decode(new(any)), io.EOF) {
+		fail(w, r, http.StatusBadRequest, "invalid pull request settings")
+		return
+	}
+	updates := make(map[string]any)
+	if body.PullsEnabled != nil {
+		updates["pulls_enabled"] = *body.PullsEnabled
+	}
+	if body.MinimumApprovals != nil {
+		if *body.MinimumApprovals < 0 || *body.MinimumApprovals > maxRequiredPullApprovals {
+			fail(w, r, http.StatusUnprocessableEntity, "minimum approvals must be between 0 and 20")
+			return
+		}
+		updates["minimum_pull_approvals"] = *body.MinimumApprovals
+	}
+	if body.MergeMessageTemplate != nil {
+		template := strings.TrimSpace(strings.ReplaceAll(*body.MergeMessageTemplate, "\r\n", "\n"))
+		if _, err := renderMergeMessage(template, mergePullRecord{}); err != nil {
+			fail(w, r, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		updates["merge_message_template"] = template
+	}
+	if len(updates) == 0 {
+		fail(w, r, http.StatusUnprocessableEntity, "no pull request settings supplied")
+		return
+	}
+	if err := s.updateRepositorySettings(r.Context(), repo.ID, updates); err != nil {
+		fail(w, r, http.StatusInternalServerError, "unable to save pull request settings")
+		return
+	}
+	s.audit(r.Context(), caller, repo.ID, "update_pull_settings")
+	settings, err := s.readPullSettings(r.Context(), repo.ID)
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "unable to read saved pull request settings")
+		return
+	}
+	writeJSON(w, http.StatusOK, settings)
+}
+
+// Expansion is strictly single-pass. Content controlled by a pull author is
+// inserted as plain text, never interpreted as another placeholder or shell.
+func renderMergeMessage(template string, pull mergePullRecord) (string, error) {
+	if template == "" {
+		return "Merge SourceLab pull request " + pull.ID, nil
+	}
+	if utf8.RuneCountInString(template) > maxMergeMessageTemplate {
+		return "", errors.New("merge message template must be at most 1,000 characters")
+	}
+	if strings.ContainsFunc(template, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
+		return "", errors.New("merge message template contains an unsupported control character")
+	}
+	var rendered strings.Builder
+	for {
+		before, rest, ok := strings.Cut(template, "%{")
+		rendered.WriteString(before)
+		if !ok {
+			break
+		}
+		name, tail, ok := strings.Cut(rest, "}")
+		if !ok {
+			return "", errors.New("close template variables with }")
+		}
+		var value string
+		switch name {
+		case "title":
+			value = pull.Title
+		case "id":
+			value = pull.ID
+		case "source_branch":
+			value = pull.SourceBranch
+		case "target_branch":
+			value = pull.TargetBranch
+		default:
+			return "", errors.New("merge message uses an unknown template variable")
+		}
+		rendered.WriteString(strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return ' '
+			}
+			return r
+		}, value))
+		if rendered.Len() > maxMergeMessage {
+			return "", errors.New("expanded merge message is too long")
+		}
+		template = tail
+	}
+	message := rendered.String()
+	if len(message) > maxMergeMessage {
+		return "", errors.New("expanded merge message is too long")
+	}
+	return message, nil
+}

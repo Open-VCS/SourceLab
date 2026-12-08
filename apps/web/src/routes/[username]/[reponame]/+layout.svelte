@@ -5,7 +5,7 @@
   import type { RepositoryPermissions } from '$lib/api/settings';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import RepositoryNav from '$lib/components/RepositoryNav.svelte';
-  import { repositorySectionFromPath, repositorySectionLabels } from '$lib/repositories/navigation';
+  import { repositorySectionFromPath, repositorySectionLabels, repositorySettingsPageFromPath } from '$lib/repositories/navigation';
   import { provideRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
   let { children }: { children: Snippet } = $props();
@@ -15,6 +15,7 @@
   const owner = $derived(page.params.username ?? '');
   const slug = $derived(page.params.reponame ?? '');
   const active = $derived(repositorySectionFromPath(page.url.pathname, page.url.searchParams.get('view')));
+  const settingsPage = $derived(repositorySettingsPageFromPath(page.url.pathname));
   let repository = $state<Repository | null>(null);
   let permissions = $state<RepositoryPermissions | null>(null);
   let counts = $state<{ id: string; value: RepositoryOpenCounts }>();
@@ -68,7 +69,7 @@
 <div class="repository-shell" class:repository-shell--ready={repository !== null}>
   {#if repository}
     <aside class="repository-sidebar" aria-label="Project">
-      <RepositoryNav owner={repository.owner} repo={repository.slug} {active} {issuesEnabled} {pullsEnabled}
+      <RepositoryNav owner={repository.owner} repo={repository.slug} {active} settingsPage={settingsPage?.slug} {issuesEnabled} {pullsEnabled}
         canAdmin={permissions?.can_admin === true} openIssuesCount={visibleCounts?.open_issues ?? undefined}
         openPullsCount={visibleCounts?.open_pull_requests ?? undefined} />
     </aside>
@@ -81,7 +82,7 @@
         <a href={repoHref} aria-current={active === 'code' ? 'page' : undefined}>{repository.slug}</a>
         {#if active !== 'code'}
           <span aria-hidden="true">/</span>
-          <span aria-current="page">{repositorySectionLabels[active]}</span>
+          <span aria-current="page">{settingsPage ? `Settings / ${settingsPage.label}` : repositorySectionLabels[active]}</span>
         {/if}
       </nav>
     {/if}

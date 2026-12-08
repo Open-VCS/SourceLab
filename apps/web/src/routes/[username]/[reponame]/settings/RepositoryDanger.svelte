@@ -1,0 +1,210 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { archiveRepository, deleteRepository, searchUsers, transferRepository, unarchiveRepository, type UserSummary } from '$lib/api/settings';
+  import SettingsSection from './SettingsSection.svelte';
+  import type { RepositorySettingsSession } from './settings-session.svelte';
+
+  let { session }: { session: RepositorySettingsSession } = $props();
+  const settings = $derived(session.settings);
+  // Dialogs
+  type Dialog = 'archive' | 'unarchive' | 'transfer' | 'delete' | null;
+  let dialog = $state<Dialog>(null);
+  let actionBusy = $state(false);
+  let actionError = $state<string | null>(null);
+  let transferQuery = $state('');
+  let transferResults = $state<UserSummary[]>([]);
+  let transferSearchAttempted = $state(false);
+  let transferTarget = $state<UserSummary | null>(null);
+  let transferSearching = $state(false);
+  let deleteConfirm = $state('');
+
+  const openDialog = (next: Dialog): void => {
+    actionError = null;
+    deleteConfirm = '';
+    transferQuery = '';
+    transferResults = [];
+    transferSearchAttempted = false;
+    transferTarget = null;
+    dialog = next;
+  };
+
+  const closeDialog = (): void => {
+    if (actionBusy) return;
+    dialog = null;
+    actionError = null;
+  };
+
+  const runTransferSearch = async (): Promise<void> => {
+    const query = transferQuery.trim();
+    if (query.length === 0) {
+      transferResults = [];
+      return;
+    }
+    transferSearching = true;
+    actionError = null;
+    transferSearchAttempted = true;
+    try {
+      transferResults = await searchUsers(query);
+    } catch (cause: unknown) {
+      actionError =
+        cause instanceof Error ? cause.message : 'User search failed';
+    } finally {
+      transferSearching = false;
+    }
+  };
+
+  const confirmArchive = async (archived: boolean): Promise<void> => {
+    if (actionBusy) return;
+    actionBusy = true;
+    actionError = null;
+    try {
+      if (archived) {
+        await archiveRepository(session.repositoryId);
+      } else {
+        await unarchiveRepository(session.repositoryId);
+      }
+      await session.refresh();
+      dialog = null;
+    } catch (cause: unknown) {
+      actionError =
+        cause instanceof Error ? cause.message : 'Failed to update archive state';
+    } finally {
+      actionBusy = false;
+    }
+  };
+
+  const confirmTransfer = async (): Promise<void> => {
+    if (actionBusy || !transferTarget) return;
+    const target = transferTarget;
+    actionBusy = true;
+    actionError = null;
+    try {
+      await transferRepository(session.repositoryId, target.id);
+      dialog = null;
+      // The caller may no longer administer the repository, so navigate to the
+      // new owner's public route instead of re-reading admin-only settings.
+      await goto(`/${encodeURIComponent(target.username)}/${encodeURIComponent(settings.repository.slug)}`);
+    } catch (cause: unknown) {
+      actionError =
+        cause instanceof Error ? cause.message : 'Failed to transfer repository';
+    } finally {
+      actionBusy = false;
+    }
+  };
+
+  const confirmDelete = async (): Promise<void> => {
+    if (actionBusy || deleteConfirm !== settings.repository.slug) return;
+    actionBusy = true;
+    actionError = null;
+    try {
+      await deleteRepository(session.repositoryId, deleteConfirm);
+      await goto('/dashboard');
+    } catch (cause: unknown) {
+      actionError =
+        cause instanceof Error ? cause.message : 'Failed to delete repository';
+    } finally {
+      actionBusy = false;
+    }
+  };
+
+  const handleEscape = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' && dialog) closeDialog();
+  };
+</script>
+
+<svelte:window onkeydown={handleEscape} />
+
+<SettingsSection id="danger" title="Danger zone" danger>
+  <div class="danger-row">
+    <div>
+      <strong>{settings.repository.archived ? 'Unarchive this repository' : 'Archive this repository'}</strong>
+      <p>{settings.repository.archived
+        ? 'Restores write access for authorised users and native clients.'
+        : 'Makes the repository read-only. Authorised users keep read access, but no web or native changes are accepted.'}</p>
+    </div>
+    <button type="button" class="button" onclick={() => openDialog(settings.repository.archived ? 'unarchive' : 'archive')}>
+      {settings.repository.archived ? 'Unarchive' : 'Archive'}
+    </button>
+  </div>
+
+  <div class="danger-row">
+    <div>
+      <strong>Transfer ownership</strong>
+      <p>Moves repository administration to another registered SourceLab user. The native Lore remote name does not change.</p>
+    </div>
+    <button type="button" class="button" onclick={() => openDialog('transfer')}>Transfer</button>
+  </div>
+
+  <div class="danger-row">
+    <div>
+      <strong>Delete this repository</strong>
+      <p>Permanently removes the native repository, its SourceLab metadata, issues, pull requests, collaborators, and access grants. This cannot be undone.</p>
+    </div>
+    <button type="button" class="button button--danger" onclick={() => openDialog('delete')}>Delete repository</button>
+  </div>
+</SettingsSection>
+
+{#if dialog}
+  <div class="repository-settings-overlay modal-backdrop" role="presentation">
+    <div class="modal overlay-glass" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+      {#if dialog === 'delete'}
+        <h2 id="dialog-title">Delete {settings.repository.slug}?</h2>
+        <p>This permanently deletes the repository and all associated data. Enter the full repository name to confirm.</p>
+        <label class="field">
+          <span>Repository name</span>
+          <input type="text" bind:value={deleteConfirm} placeholder={settings.repository.slug} autocomplete="off" />
+        </label>
+        {#if actionError}<p class="message message--error" role="alert">{actionError}</p>{/if}
+        <div class="modal-actions">
+          <button type="button" class="button" onclick={closeDialog} disabled={actionBusy}>Cancel</button>
+          <button type="button" class="button button--danger" disabled={actionBusy || deleteConfirm !== settings.repository.slug} onclick={() => void confirmDelete()}>
+            {actionBusy ? 'Deleting…' : 'Permanently delete'}
+          </button>
+        </div>
+      {:else if dialog === 'transfer'}
+        <h2 id="dialog-title">Transfer ownership</h2>
+        <p>The selected user becomes the repository owner with full administration. Clone URLs are unchanged because native Lore v0.15.0 does not support rename.</p>
+        <form class="search-row" onsubmit={(event) => { event.preventDefault(); void runTransferSearch(); }}>
+          <label class="field field--inline">
+            <span class="visually-hidden">Search users</span>
+            <input type="search" bind:value={transferQuery} placeholder="Search by username" aria-label="Search users to transfer to" />
+          </label>
+          <button type="submit" class="button" disabled={transferSearching}>{transferSearching ? 'Searching…' : 'Search'}</button>
+        </form>
+        {#if transferResults.length > 0}
+          <ul class="search-results" aria-label="Matching users">
+            {#each transferResults as user (user.id)}
+              <li>
+                <span>{user.username}</span>
+                <button type="button" class="button button--small" onclick={() => { transferTarget = user; }}>
+                  {transferTarget?.id === user.id ? 'Selected' : 'Select'}
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {:else if transferSearchAttempted && !transferSearching}
+          <p class="help" role="status">No registered users matched that search.</p>
+        {/if}
+        {#if actionError}<p class="message message--error" role="alert">{actionError}</p>{/if}
+        <div class="modal-actions">
+          <button type="button" class="button" onclick={closeDialog} disabled={actionBusy}>Cancel</button>
+          <button type="button" class="button button--primary" disabled={actionBusy || !transferTarget} onclick={() => void confirmTransfer()}>
+            {actionBusy ? 'Transferring…' : transferTarget ? `Transfer to ${transferTarget.username}` : 'Transfer'}
+          </button>
+        </div>
+      {:else if dialog === 'archive' || dialog === 'unarchive'}
+        <h2 id="dialog-title">{dialog === 'archive' ? 'Archive repository?' : 'Unarchive repository?'}</h2>
+        <p>{dialog === 'archive'
+          ? 'Archived repositories remain readable, but SourceLab and native Lore clients will reject new changes until the repository is unarchived.'
+          : 'Unarchiving restores write access for authorised users and native Lore clients.'}</p>
+        {#if actionError}<p class="message message--error" role="alert">{actionError}</p>{/if}
+        <div class="modal-actions">
+          <button type="button" class="button" onclick={closeDialog} disabled={actionBusy}>Cancel</button>
+          <button type="button" class="button button--primary" disabled={actionBusy} onclick={() => void confirmArchive(dialog === 'archive')}>
+            {actionBusy ? 'Working…' : dialog === 'archive' ? 'Archive' : 'Unarchive'}
+          </button>
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}

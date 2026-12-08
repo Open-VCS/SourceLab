@@ -1,4 +1,5 @@
-import { cleanup, render, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
+import type { Component } from 'svelte';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import RepositoryNav from '../src/lib/components/RepositoryNav.svelte';
 
@@ -184,10 +185,8 @@ afterEach(() => {
 type RouteCase = {
   name: string;
   path: string;
-  activeLabel: 'Code' | 'Issues' | 'Branches' | 'Commits' | 'Compare' | 'Settings' | 'Pull requests';
-  load: () => Promise<
-    typeof import('../src/routes/[username]/[reponame]/+page.svelte')
-  >;
+  activeLabel: 'Code' | 'Issues' | 'Branches' | 'Commits' | 'Compare' | 'General' | 'Pull requests' | 'Usage';
+  load: () => Promise<{ default: Component }>;
 };
 
 const routes: RouteCase[] = [
@@ -248,7 +247,7 @@ const routes: RouteCase[] = [
   {
     name: 'settings page',
     path: '/alice/demo-repository/settings',
-    activeLabel: 'Settings',
+    activeLabel: 'General',
     load: () =>
       import('../src/routes/[username]/[reponame]/settings/+page.svelte'),
   },
@@ -261,7 +260,8 @@ const tabHrefs = {
   Branches: '/alice/demo-repository/branches',
   Commits: '/alice/demo-repository/commits',
   Compare: '/alice/demo-repository/compare',
-  Settings: '/alice/demo-repository/settings',
+  Milestones: '/alice/demo-repository/milestones',
+  Usage: '/alice/demo-repository/usage',
 } as const;
 
 describe('repository navigation across repository routes', () => {
@@ -273,22 +273,11 @@ describe('repository navigation across repository routes', () => {
       const view = render(RepositoryRoute, { props: { Page } });
 
       // Settings is the last tab to resolve on pages that read permissions.
-      await view.findByRole('link', { name: 'Settings' });
+      await view.findByRole('button', { name: 'Settings' });
 
       const nav = view.getByRole('navigation', {
         name: 'Repository navigation',
       });
-      const tabs = within(nav).getAllByRole('link');
-      expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
-        'Code',
-        'Issues',
-        'Pull requests',
-        'Branches',
-        'Commits',
-        'Compare',
-        'Settings',
-      ]);
-
       for (const [label, href] of Object.entries(tabHrefs)) {
         expect(
           within(nav).getByRole('link', { name: label }).getAttribute('href'),
@@ -317,7 +306,33 @@ describe('repository navigation gating', () => {
 
     const nav = view.getByRole('navigation', { name: 'Repository navigation' });
     expect(within(nav).queryByRole('link', { name: /Issues/ })).toBeNull();
-    expect(within(nav).queryByRole('link', { name: 'Settings' })).toBeNull();
+    expect(within(nav).queryByRole('link', { name: 'Milestones' })).toBeNull();
+    expect(within(nav).queryByRole('button', { name: 'Settings' })).toBeNull();
+    expect(within(nav).queryByRole('link', { name: 'Usage' })).toBeNull();
+  });
+
+  it('expands distinct settings pages without putting Usage or Milestones in the group', async () => {
+    const view = render(RepositoryNav, {
+      props: {
+        owner: 'alice', repo: 'demo-repository', active: 'usage', issuesEnabled: true, canAdmin: true,
+      },
+    });
+    const toggle = view.getByRole('button', { name: 'Settings' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const settingsList = view.container.querySelector(`[id="${toggle.getAttribute('aria-controls')}"]`);
+    if (!(settingsList instanceof HTMLElement)) throw new Error('Settings navigation did not render');
+    const group = within(settingsList);
+    for (const [label, suffix] of [
+      ['General', ''], ['Repository', '/repository'], ['Collaborators', '/access'],
+      ['Access tokens', '/access-tokens'], ['Pull request rules', '/pulls'], ['Labels', '/labels'],
+    ]) {
+      expect(group.getByRole('link', { name: label }).getAttribute('href')).toBe(`/alice/demo-repository/settings${suffix}`);
+    }
+    expect(group.queryByRole('link', { name: 'Milestones' })).toBeNull();
+    expect(group.queryByRole('link', { name: 'Usage' })).toBeNull();
+    expect(view.getByRole('link', { name: 'Usage' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('shows the open issue count only when it is positive', () => {
