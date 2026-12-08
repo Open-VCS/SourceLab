@@ -1,0 +1,49 @@
+import { z } from 'zod';
+import { mutationHeaders } from './csrf';
+import { requestJson } from './request';
+
+export const reviewAnchorSchema = z.object({
+  path: z.string(),
+  side: z.enum(['base', 'head']),
+  start_line: z.number().int().positive(),
+  end_line: z.number().int().positive(),
+});
+const reply = z.object({
+  id: z.string(), author_id: z.string(), author: z.string(), body: z.string(), occurred_at: z.string(),
+});
+const resolution = z.object({ resolved_at: z.string().nullable(), resolved_by: z.string().nullable() });
+const thread = reply.extend({
+  anchor: reviewAnchorSchema, base_revision: z.string(), head_revision: z.string(), can_resolve: z.boolean(),
+  ...resolution.shape,
+});
+const paginated = { next_offset: z.number().int().nullable() };
+const threadPage = z.object({ items: z.array(thread), can_comment: z.boolean(), ...paginated });
+const replyPage = z.object({ items: z.array(reply), ...paginated });
+
+export type ReviewAnchor = z.infer<typeof reviewAnchorSchema>;
+export type ReviewThread = z.infer<typeof thread>;
+export type ReviewReply = z.infer<typeof reply>;
+
+const path = (pull: string, id?: string) => `/api/v1/user/work/pulls/${encodeURIComponent(pull)}/review-threads${id ? `/${encodeURIComponent(id)}` : ''}`;
+const write = (method: 'POST' | 'PATCH', input: object) =>
+  ({ method, headers: mutationHeaders(), body: JSON.stringify(input) });
+
+export async function fetchReviewThreads(pull: string, offset = 0) {
+  return threadPage.parse(await requestJson(`${path(pull)}?offset=${offset}`, { cache: 'no-store' }));
+}
+
+export async function createReviewThread(pull: string, input: { anchor: ReviewAnchor; base_revision: string; head_revision: string; body: string }) {
+  return thread.parse(await requestJson(path(pull), write('POST', input)));
+}
+
+export async function fetchReviewReplies(pull: string, id: string, offset = 0) {
+  return replyPage.parse(await requestJson(`${path(pull, id)}/replies?offset=${offset}`, { cache: 'no-store' }));
+}
+
+export async function createReviewReply(pull: string, id: string, body: string) {
+  return reply.parse(await requestJson(`${path(pull, id)}/replies`, write('POST', { body })));
+}
+
+export async function setReviewThreadResolved(pull: string, id: string, resolved: boolean) {
+  return resolution.parse(await requestJson(path(pull, id), write('PATCH', { resolved })));
+}

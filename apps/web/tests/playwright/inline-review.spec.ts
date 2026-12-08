@@ -1,0 +1,99 @@
+import { expect, test } from '@playwright/test';
+import type { ReviewReply, ReviewThread } from '../../src/lib/api/review-threads';
+
+const pull = '00000000-0000-4000-8000-000000000064';
+const actor = '00000000-0000-4000-8000-000000000062';
+const repo = '00000000-0000-4000-8000-000000000060';
+const base = 'a'.repeat(64);
+const head = 'b'.repeat(64);
+const oldHead = 'c'.repeat(64);
+const occurredAt = '2026-12-08T13:00:00Z';
+const path = `**/api/v1/user/work/pulls/${pull}`;
+const description = { author: 'fern', author_id: actor, occurred_at: occurredAt };
+const original: ReviewThread = {
+  ...description, id: 'prior', body: 'Prior pin, never attach to the new line.',
+  anchor: { path: 'src/game.cpp', side: 'head', start_line: 7, end_line: 7 },
+  base_revision: base, head_revision: oldHead, resolved_at: null, resolved_by: null, can_resolve: true,
+};
+
+for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
+  test(`production surface threads comments on pinned line ranges at ${width}px`, async ({ page, context, baseURL }) => {
+    if (!baseURL) throw Error('Preview URL is required');
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme });
+    await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+    await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: { id: actor, username: 'fern', email: 'fern@example.test' } } }));
+    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true } }));
+    await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
+    await page.route('**/api/v1/user/work/todos/status?*', (route) => route.fulfill({ json: { saved: false } }));
+    await page.route(path, (route) => route.fulfill({ json: {
+      id: pull, kind: 'pull', state: 'open', title: 'Review renderer changes', description: '',
+      repository: 'river/renderer', repository_id: repo, repository_href: '/river/renderer',
+      href: `/dashboard/pulls/${pull}`, occurred_at: occurredAt, source_branch: 'fix-renderer', target_branch: 'main',
+      can_manage_people: false, assignees: [], reviewers: [], base_revision: base, head_revision: head,
+    } }));
+    await page.route(`${path}/discussion?*`, (route) => route.fulfill({ json: {
+      can_comment: true, can_review: false, items: [], next_offset: null, summary: { approved: 0, changes_requested: 0 },
+    } }));
+    await page.route(`**/api/v1/repos/${repo}/compare?*`, (route) => {
+      expect(new URL(route.request().url()).searchParams.get('review_hunks')).toBe('true');
+      return route.fulfill({ json: { base, head, files_changed: 1, additions: 2, deletions: 1, files: [{
+        path: 'src/game.cpp', action: 'keep', binary: false, additions: 2, deletions: 1,
+        patch: '--- src/game.cpp@1\n+++ src/game.cpp@2\n@@ -5,3 +6,4 @@\n context\n-old\n+new\n+another\n context\n',
+        review_hunks: [{ base_start: 5, head_start: 6, base_count: 3, head_count: 4 }],
+      }] } });
+    });
+    let thread: ReviewThread | undefined;
+    const replies: ReviewReply[] = [];
+    await page.route(`${path}/review-threads**`, (route) => {
+      const request = route.request();
+      const method = request.method();
+      const url = new URL(request.url());
+      if (method !== 'GET') expect(request.headers()['x-csrf-token']).toBe('fixture-csrf');
+      if (url.pathname.endsWith('/replies')) {
+        if (method === 'POST') {
+          const reply = { ...description, id: 'reply', body: request.postDataJSON().body };
+          replies.push(reply);
+          return route.fulfill({ status: 201, json: reply });
+        }
+        return route.fulfill({ json: { items: replies, next_offset: null } });
+      }
+      if (method === 'PATCH' && thread) {
+        const resolved = request.postDataJSON().resolved;
+        thread = { ...thread, resolved_at: resolved ? occurredAt : null, resolved_by: resolved ? actor : null };
+        return route.fulfill({ json: { resolved_at: thread.resolved_at, resolved_by: thread.resolved_by } });
+      }
+      if (method === 'POST') {
+        const input = request.postDataJSON();
+        expect(input).toEqual({
+          base_revision: base, head_revision: head, body: '**Check the new branch**',
+          anchor: { path: 'src/game.cpp', side: 'head', start_line: 7, end_line: 8 },
+        });
+        thread = { ...description, ...input, id: 'thread', resolved_at: null, resolved_by: null, can_resolve: true };
+        return route.fulfill({ status: 201, json: thread });
+      }
+      return route.fulfill({ json: { can_comment: true, items: thread ? [original, thread] : [original], next_offset: null } });
+    });
+
+    await page.goto(`/dashboard/pulls/${pull}`);
+    await page.getByRole('button', { name: 'Changes', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Comment on src/game.cpp, old line 6' })).toBeVisible();
+    await page.getByRole('button', { name: 'Comment on src/game.cpp, new line 7' }).click();
+    await expect(page.getByLabel('Inline comment')).toBeFocused();
+    await page.getByLabel('Through line').fill('8');
+    await page.getByLabel('Inline comment').fill('**Check the new branch**');
+    await page.getByRole('button', { name: 'Post inline comment' }).click();
+    const item = page.getByRole('article', { name: 'Review thread on src/game.cpp, lines 7–8' });
+    await expect(item.locator('strong', { hasText: 'Check the new branch' })).toBeVisible();
+    await item.getByRole('button', { name: 'Show replies' }).click();
+    await item.getByLabel('Reply').fill('Adjusted on the branch.');
+    await item.getByRole('button', { name: 'Post reply' }).click();
+    await expect(item.getByText('Adjusted on the branch.')).toBeVisible();
+    await item.getByRole('button', { name: 'Resolve thread' }).click();
+    await expect(item.getByText('Resolved', { exact: true })).toBeVisible();
+    await item.getByRole('button', { name: 'Reopen thread' }).click();
+    await expect(item.getByText('Resolved', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Threads outside the displayed diff' }).getByText('Prior pin, never attach to the new line.')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}

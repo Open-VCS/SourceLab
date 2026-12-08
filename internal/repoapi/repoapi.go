@@ -151,7 +151,7 @@ func RegisterWithOptions(
 	userID func(*http.Request) (string, error),
 	cli LoreCLI,
 	opts Options,
-) {
+) *Server {
 	server := &Server{
 		mirrorManifest:  opts.MirrorManifest,
 		mirrorWorkspace: opts.MirrorWorkspace,
@@ -248,6 +248,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/refresh-mirror", server.refreshMirrorResolution)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/readme", server.getReadme)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/commit", server.commitFiles)
+	return server
 }
 
 // caller resolves the authenticated user. Optional callers receive an empty
