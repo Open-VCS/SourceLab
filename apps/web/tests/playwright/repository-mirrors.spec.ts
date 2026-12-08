@@ -89,6 +89,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByLabel('Local Lore branch').selectOption(localBranch);
     await page.getByLabel('Destination', { exact: true }).selectOption('staging');
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).not.toBeChecked();
+    await expect(page.getByText('This mirror never writes back to the remote.', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Create mirror' }).click();
     await expect(page.getByText('Waiting for first sync')).toBeVisible();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -107,8 +108,10 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
-    if (mirrored) mirrored = { ...mirrored, review_id: null, status: 'synced' };
+    if (mirrored) mirrored = { ...mirrored, direction: 'pull', review_id: null, status: 'reviewed' };
     await page.getByRole('button', { name: 'Refresh status' }).click();
+    await expect(page.getByText('Reviewed · local differences kept')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Review sync conflict' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm removal' }).click();
     await expect(page.getByText('No mirrors configured yet.')).toBeVisible();

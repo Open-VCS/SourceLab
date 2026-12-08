@@ -2,12 +2,14 @@ package repoapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
 
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -52,6 +54,84 @@ func (m localMirrorReviews) MergedRevision(ctx context.Context, id string) (stri
 	return row.Revision, nil
 }
 
+func (m localMirrorReviews) CanCreate(ctx context.Context) (bool, error) {
+	repo, _, _, err := m.access(ctx, true)
+	return err == nil && repo.PullsEnabled, err
+}
+
+func (m localMirrorReviews) SettleNative(ctx context.Context, id, localRevision string, match, allowNativeMerge bool) (bool, error) {
+	_, base, token, err := m.access(ctx, true)
+	if err != nil {
+		return false, err
+	}
+	pull, found, err := m.server.readMergePull(ctx, m.repositoryID, id)
+	if err != nil || !found || pull.TargetBranchID != m.branch {
+		return false, err
+	}
+	owned, err := m.server.isMirrorResolution(ctx, id)
+	if err != nil || !owned {
+		return false, err
+	}
+	if match && (pull.State == "closed" || pull.State == "merged") {
+		return true, nil // recover after closing but before saving the job
+	}
+	if pull.State != "open" || pull.MergeRevision != "" {
+		return false, nil
+	}
+	next, merged := "closed", ""
+	var mergedAt any
+	if !match {
+		if !allowNativeMerge || !m.nativeMergeAt(ctx, base, token, pull, localRevision) {
+			return false, nil
+		}
+		next, merged = "merged", localRevision
+		mergedAt = nowTimestamp()
+	}
+	tip, err := m.server.mirrorBranchTip(ctx, base, token, m.branch)
+	if err != nil || tip != localRevision {
+		return false, err
+	}
+	// Don't overwrite a concurrent website merge, refresh, or close.
+	result := m.server.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET state=?, merged_revision=?, merged_at=?, updated_at=?
+		WHERE id=? AND repository_id=? AND target_branch_id=? AND state='open' AND head_revision=?
+		AND COALESCE(merge_revision,'')=''
+		AND EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=pull_requests.id)
+		AND `+mergeRepoPermission, next, merged, mergedAt, nowTimestamp(), id, m.repositoryID, m.branch, pull.HeadRevision, m.actor)
+	return result.RowsAffected == 1, result.Error
+}
+
+// A native merge is evidence only when the current target is that merge,
+// not when an older merge might have been reverted. Accept a contributor's
+// resolution commits only if their merge parent descends from the PR pin.
+func (m localMirrorReviews) nativeMergeAt(ctx context.Context, base, token string, pull mergePullRecord, tip string) bool {
+	if !fullMergeHash(pull.HeadRevision, 64) || !fullMergeHash(tip, 64) {
+		return false
+	}
+	events, err := m.server.runMirrorLore(ctx, base, token, false, "--remote", "history", "--revision", m.branch+"@"+tip, "--only-branch", "1")
+	if err != nil {
+		return false
+	}
+	for _, ev := range events {
+		if ev.TagName != "revisionHistoryEntry" {
+			continue
+		}
+		var row struct {
+			Revision string
+			Parent   [2]string
+		}
+		if json.Unmarshal(ev.Data, &row) != nil || row.Revision != tip || !fullMergeHash(row.Parent[1], 64) {
+			return false
+		}
+		if row.Parent[1] == pull.HeadRevision {
+			return true
+		}
+		source, err := m.server.runMirrorLore(ctx, base, token, false, "--remote", "history", "--revision",
+			pull.SourceBranchID+"@"+row.Parent[1], "--only-branch", "100")
+		return err == nil && mirrorDescends(source, row.Parent[1], pull.HeadRevision)
+	}
+	return false
+}
+
 func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Conflict) (mirrorjob.Review, error) {
 	if existing, err := m.Find(ctx, conflict.Key); err != nil || existing.ID != "" {
 		return existing, err
@@ -72,6 +152,9 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 	name := "mirror-sync-" + conflict.Key[:12]
 	ancestor := conflict.CommonLocal
 	description := "Both mirror branches changed since their last matching snapshot. Review and resolve this pull request to resume synchronization."
+	if conflict.Direction == mirrorpolicy.Pull {
+		description = "The incoming mirror differs from the protected SourceLab branch. Review the incoming files and resolve any conflicts before merging. This pull-only mirror never writes back to the remote."
+	}
 	if ancestor == "" {
 		ancestor = tip
 		description = "There is no verified common snapshot. This pull request shows the incoming mirror tree against the entire local tree. Review all changes, including deletions, before resolving."

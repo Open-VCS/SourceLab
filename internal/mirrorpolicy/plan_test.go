@@ -26,6 +26,9 @@ func TestPlan(t *testing.T) {
 		{"overwrite preexisting destination", Push, true, l, p, "", false, CopyPeer, "peer-p"},
 		{"clean push", Push, false, l, b, "same", false, CopyPeer, "peer-b"},
 		{"clean pull", Pull, false, a, p, "same", false, CopyLocal, "local-a"},
+		{"divergent pull", Pull, false, l, p, "same", false, Review, ""},
+		{"first pull into different files", Pull, false, l, p, "", false, Review, ""},
+		{"pull with overwrite", Pull, true, l, p, "", false, CopyLocal, "local-l"},
 		{"destination only edited", Push, false, a, p, "same", false, Pause, ""},
 		{"two-way source local", TwoWay, false, l, b, "same", false, CopyPeer, "peer-b"},
 		{"two-way source peer", TwoWay, false, a, p, "same", false, CopyLocal, "local-a"},
@@ -36,7 +39,7 @@ func TestPlan(t *testing.T) {
 		{"do not erase destination for missing source", Pull, true, a, absent, "", false, Pause, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := Plan(Request{test.direction, test.overwrite, test.local, test.peer, State{test.base, test.review}})
+			got, err := Plan(Request{test.direction, test.overwrite, test.local, test.peer, State{CommonSnapshot: test.base, ReviewOpen: test.review}})
 			if err != nil || got.Action != test.action || got.ExpectedTargetRevision != test.expected {
 				t.Fatalf("plan=%+v error=%v want %s with target %q", got, err, test.action, test.expected)
 			}
@@ -75,5 +78,21 @@ func TestAfterReviewRequiresVerifiedMergeAndUnmovedTips(t *testing.T) {
 		if got := AfterReview(tc.review, tc.local, tc.peer); got != tc.want {
 			t.Fatalf("got %+v, want %+v", got, tc.want)
 		}
+	}
+}
+
+func TestAcceptedDivergenceIsNotAnOverwriteBaseline(t *testing.T) {
+	req := Request{Direction: Pull, Local: Tip{"L", "local"}, Peer: Tip{"P", "accepted"},
+		State: State{CommonSnapshot: "local", AcceptedPullPeerSnapshot: "accepted"}}
+	if got, err := Plan(req); err != nil || got.Action != Reviewed {
+		t.Fatal(got, err)
+	}
+	req.Peer = Tip{"P2", "new"}
+	if got, err := Plan(req); err != nil || got.Action != Review {
+		t.Fatal(got, err)
+	}
+	req.Overwrite = true
+	if got, err := Plan(req); err != nil || got.Action != CopyLocal {
+		t.Fatal(got, err)
 	}
 }

@@ -40,6 +40,10 @@ type Reviews interface {
 	// resolution PR and its original target. An open or closed-unmerged PR
 	// returns an empty revision.
 	MergedRevision(ctx context.Context, reviewID string) (string, error)
+	CanCreate(ctx context.Context) (bool, error)
+	// SettleNative closes a review if the pinned files already match, or
+	// records a proven native merge of the reviewed head when allowed.
+	SettleNative(ctx context.Context, reviewID, localRevision string, match, allowNativeMerge bool) (bool, error)
 }
 
 type Review struct {
@@ -53,6 +57,7 @@ type Conflict struct {
 	CommonLocal string
 	Local, Peer mirrorpolicy.Tip
 	Incoming    mirrorbridge.Snapshot
+	Direction   mirrorpolicy.Direction
 }
 
 type Session struct {
@@ -74,7 +79,8 @@ type Runner struct {
 
 type checkpoint struct {
 	status, commonSnapshot, commonLocal, reviewID, reviewedPeer string
-	intentKey, intentLocal, intentPeer                          string
+	intentKey, intentLocal, intentPeer, intentPeerSnapshot      string
+	acceptedPullPeer                                            string
 }
 
 func (r Runner) now() time.Time {
@@ -124,7 +130,7 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 	state := checkpoint{
 		status: "sync_failed", commonSnapshot: job.CommonSnapshot, commonLocal: job.CommonLocalRevision,
 		reviewID: job.ReviewID, reviewedPeer: job.ReviewedPeerRevision,
-		intentKey: job.IntentKey, intentLocal: job.IntentLocal, intentPeer: job.IntentPeer,
+		acceptedPullPeer: job.AcceptedPullPeerSnapshot, intentKey: job.IntentKey, intentLocal: job.IntentLocal, intentPeer: job.IntentPeer, intentPeerSnapshot: job.IntentPeerSnapshot,
 	}
 	mark := func(state checkpoint) error { return saveIntent(work, r.DB, *job, state, r.now()) }
 	session, cleanup, runErr := r.Open(work, *job)
@@ -235,7 +241,7 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 			state.status = "review_intent_tips_moved"
 			return state, nil
 		}
-		return createReview(ctx, s.Reviews, state, local, peer, *peerSnap)
+		return createReview(ctx, s.Reviews, state, local, peer, *peerSnap, job.Direction)
 	}
 	var plan mirrorpolicy.Decision
 	if state.reviewID != "" {
@@ -246,11 +252,60 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 		if err != nil {
 			return state, err
 		}
+		match := local.Snapshot != "" && local.Snapshot == peer.Snapshot
+		pull := job.Direction == mirrorpolicy.Pull
+		native := pull && local.Revision != "" && local.Revision != state.intentLocal && peer.Revision != "" &&
+			(state.intentPeerSnapshot != "" || peer.Revision == state.reviewedPeer)
+		if (match && merged != local.Revision) || (native && merged == "") {
+			// Recheck both pins before marking external work as resolved.
+			_, localNow, err := read(ctx, s.Local)
+			if err != nil {
+				state.status = "local_read_failed"
+				return state, err
+			}
+			_, peerNow, err := read(ctx, s.Peer)
+			if err != nil {
+				state.status = "remote_read_failed"
+				return state, err
+			}
+			if localNow != local || peerNow != peer {
+				state.status = "tips_changed_during_sync"
+				return state, nil
+			}
+			settled, err := s.Reviews.SettleNative(ctx, state.reviewID, local.Revision, match, native)
+			if err != nil {
+				return state, err
+			}
+			if settled {
+				// The provider checked that this target contains the resolution.
+				merged = local.Revision
+			}
+		}
+		if match && merged == local.Revision {
+			return checkpoint{status: "synced", commonSnapshot: local.Snapshot, commonLocal: local.Revision}, nil
+		}
+		if pull && merged != "" && merged == local.Revision && peer.Snapshot != "" {
+			// A merge settles only the incoming contents recorded when the PR
+			// was created. A newer upstream tree goes through review on the
+			// next run. Never write to the peer or treat the local result as a
+			// safe overwrite baseline.
+			accepted := state.intentPeerSnapshot
+			if accepted == "" && peer.Revision == state.reviewedPeer {
+				accepted = peer.Snapshot
+			}
+			if accepted != "" {
+				return checkpoint{status: "reviewed", commonSnapshot: state.commonSnapshot,
+					commonLocal: state.commonLocal, acceptedPullPeer: accepted}, nil
+			}
+		}
 		plan = mirrorpolicy.AfterReview(mirrorpolicy.Resolution{MergedRevision: merged, ReviewedPeerRevision: state.reviewedPeer}, local, peer)
+		if pull && plan.Action == mirrorpolicy.CopyPeer {
+			return state, errors.New("pull mirror cannot publish to its source")
+		}
 	} else {
 		plan, err = mirrorpolicy.Plan(mirrorpolicy.Request{
 			Local: local, Peer: peer, Direction: job.Direction, Overwrite: job.Overwrite,
-			State: mirrorpolicy.State{CommonSnapshot: state.commonSnapshot},
+			State: mirrorpolicy.State{CommonSnapshot: state.commonSnapshot, AcceptedPullPeerSnapshot: state.acceptedPullPeer},
 		})
 		if err != nil {
 			return state, err
@@ -264,13 +319,21 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 		if s.Reviews == nil {
 			return state, errors.New("mirror reviewer unavailable")
 		}
+		allowed, err := s.Reviews.CanCreate(ctx)
+		if err != nil {
+			return state, err
+		}
+		if !allowed {
+			state.status = "review_disabled"
+			return state, nil
+		}
 		input, _ := json.Marshal([]string{job.ID, state.commonLocal, local.Revision, peer.Revision})
 		state.intentKey = fmt.Sprintf("%x", sha256.Sum256(input))
-		state.intentLocal, state.intentPeer = local.Revision, peer.Revision
+		state.intentLocal, state.intentPeer, state.intentPeerSnapshot = local.Revision, peer.Revision, peer.Snapshot
 		if err := mark(state); err != nil {
 			return state, err
 		}
-		return createReview(ctx, s.Reviews, state, local, peer, *peerSnap)
+		return createReview(ctx, s.Reviews, state, local, peer, *peerSnap, job.Direction)
 	case mirrorpolicy.CopyLocal, mirrorpolicy.CopyPeer:
 		src, target, source, wanted := s.Local, s.Peer, localSnap, local
 		sourceFailure, targetFailure := "local_read_failed", "remote_publish_failed"
@@ -311,6 +374,9 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 		if plan.Action == mirrorpolicy.CopyLocal {
 			local = nowTarget
 		}
+	case mirrorpolicy.Reviewed:
+		state.status = "reviewed"
+		return state, nil
 	case mirrorpolicy.Unchanged:
 	default:
 		return state, errors.New("unhandled mirror decision")
@@ -318,8 +384,10 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 	return checkpoint{status: "synced", commonSnapshot: local.Snapshot, commonLocal: local.Revision}, nil
 }
 
-func createReview(ctx context.Context, provider Reviews, state checkpoint, local, peer mirrorpolicy.Tip, snap mirrorbridge.Snapshot) (checkpoint, error) {
-	review, err := provider.Ensure(ctx, Conflict{state.intentKey, state.commonLocal, local, peer, snap})
+func createReview(ctx context.Context, provider Reviews, state checkpoint, local, peer mirrorpolicy.Tip, snap mirrorbridge.Snapshot, direction mirrorpolicy.Direction) (checkpoint, error) {
+	review, err := provider.Ensure(ctx, Conflict{
+		Key: state.intentKey, CommonLocal: state.commonLocal, Local: local, Peer: peer, Incoming: snap, Direction: direction,
+	})
 	if err != nil {
 		return state, err
 	}

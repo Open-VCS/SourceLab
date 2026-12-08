@@ -19,6 +19,7 @@ const (
 	CopyLocal Action = "copy_to_local"
 	CopyPeer  Action = "copy_to_peer"
 	Pause     Action = "pause"
+	Reviewed  Action = "reviewed_without_push"
 	Review    Action = "open_or_reuse_resolution_pr"
 )
 
@@ -32,6 +33,9 @@ type State struct {
 	CommonSnapshot string
 	// ReviewOpen holds the mirror until a provider verifies manual resolution.
 	ReviewOpen bool
+	// AcceptedPullPeerSnapshot is the last incoming tree reviewed without
+	// making both branches match. It is never a safe overwrite baseline.
+	AcceptedPullPeerSnapshot string
 }
 
 type Request struct {
@@ -97,8 +101,18 @@ func Plan(req Request) (Decision, error) {
 	if source.Revision == "" {
 		return pause("source_branch_missing"), nil
 	}
-	if !req.Overwrite && target.Revision != "" && (base == "" || target.Snapshot != base) {
-		return pause("destination_changed"), nil
+	if !req.Overwrite && target.Revision != "" {
+		if req.Direction == Pull {
+			accepted := req.State.AcceptedPullPeerSnapshot
+			switch {
+			case accepted != "" && source.Snapshot == accepted:
+				return Decision{Action: Reviewed}, nil
+			case accepted != "" || base == "" || target.Snapshot != base:
+				return Decision{Action: Review, Reason: "destination_changed"}, nil
+			}
+		} else if base == "" || target.Snapshot != base {
+			return pause("destination_changed"), nil
+		}
 	}
 	return copyDecision(action, target), nil
 }
