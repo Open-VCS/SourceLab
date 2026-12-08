@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,7 +16,11 @@ import (
 
 func TestOperatorMirrorManifestReloadsWithoutRestart(t *testing.T) {
 	temp := t.TempDir()
-	manifestPath := filepath.Join(temp, "peers.toml")
+	directory := filepath.Join(temp, "mirror-manifests")
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(directory, "peers.toml")
 	settingsPath := filepath.Join(temp, "sourcelab.toml")
 	workspace := filepath.Join(temp, "workspace")
 	if err := os.Mkdir(workspace, 0o700); err != nil {
@@ -48,7 +53,7 @@ branch = "main"
 `, workspace)
 	replace(manifestPath, manifest)
 	var warnings bytes.Buffer
-	get, stop := watchMirrorManifest(t.Context(), func() string {
+	get, stop := watchMirrorManifest(t.Context(), settingsPath, func() string {
 		return lookupRuntimeSetting(manager, "mirroring.peer_manifest", "")
 	}, &warnings, time.Millisecond)
 	defer stop()
@@ -76,11 +81,31 @@ branch = "main"
 	wait(func(c *mirrorconfig.Config) bool { return c == nil })
 	replace(manifestPath, manifest)
 	wait(func(c *mirrorconfig.Config) bool { return c != nil && c.Peers[0].Branch == "main" })
-	replace(settingsPath, "[mirroring]\npeer_manifest = ''\n")
-	if _, err := manager.Reload(); err != nil {
-		t.Fatal(err)
+	// Switch from the original operator path to a browser-selected name and
+	// clear it, with the same watcher and no SIGHUP.
+	otherPath := filepath.Join(directory, "stable.toml")
+	replace(otherPath, strings.Replace(manifest, `branch = "main"`, `branch = "stable"`, 1))
+	update := func(value string) instanceconfig.Snapshot {
+		t.Helper()
+		encoded, _ := json.Marshal(value)
+		snap, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{"mirroring.peer_manifest": encoded})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap
 	}
-	wait(func(c *mirrorconfig.Config) bool { return c == nil })
+	update("stable.toml")
+	if c := get(); c == nil || c.Peers[0].Branch != "stable" {
+		t.Fatal("browser save did not activate the selected catalogue")
+	}
+	persisted, err := instanceconfig.Open(settingsPath, instanceconfig.Options{})
+	if err != nil || persisted.Value("mirroring.peer_manifest") != "stable.toml" {
+		t.Fatalf("browser selection did not persist: %v", err)
+	}
+	update("")
+	if get() != nil {
+		t.Fatal("browser clear left an old peer catalogue active")
+	}
 	stop()
 	if report := warnings.String(); !strings.Contains(report, "peers unavailable") || strings.Contains(report, "should-not-log") || strings.Contains(report, temp) {
 		t.Fatalf("manifest warnings missing or unsafe: %s", report)
