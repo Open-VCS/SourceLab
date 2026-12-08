@@ -75,7 +75,9 @@ func newTestDB(t *testing.T) *sql.DB {
 			UNIQUE(repository_id, version_key))`,
 		`CREATE TABLE repository_webhooks (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL, dropped INTEGER NOT NULL, subscriptions TEXT NOT NULL DEFAULT 'release.published')`,
+		`CREATE TABLE repository_webhook_branch_subscriptions (endpoint_id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, native_id TEXT NOT NULL, actor_id TEXT NOT NULL, epoch TEXT NOT NULL, lease TEXT NOT NULL, next_scan INTEGER NOT NULL, baseline TEXT NOT NULL)`,
 		`CREATE TABLE repository_webhook_deliveries (
+			branch_epoch TEXT NOT NULL DEFAULT '',
 			id TEXT PRIMARY KEY, endpoint_id TEXT NOT NULL,event TEXT NOT NULL,payload TEXT NOT NULL,state TEXT NOT NULL,
 			attempts INTEGER NOT NULL,due_at INTEGER NOT NULL,created_at INTEGER NOT NULL,lease_until INTEGER NOT NULL,
 			lease_id TEXT NOT NULL,status_code INTEGER NOT NULL,error TEXT NOT NULL)`,

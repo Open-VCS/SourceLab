@@ -52,6 +52,12 @@ func NativeActivityReader(db *gorm.DB, cli LoreCLI, opts Options) workfeed.Remot
 // printed some branches and exited. Archive and zero hashes are legitimate
 // entries but are not active committed branch heads.
 func confirmedRemoteHeads(events []loreEvent) ([]workfeed.RemoteHead, error) {
+	return confirmedRemoteBranches(events, false)
+}
+
+// The observer uses the inventory only to discover branch IDs. A listing's
+// stale latest/archived metadata must not decide which IDs have fresh tips.
+func confirmedRemoteBranches(events []loreEvent, includeInactive bool) ([]workfeed.RemoteHead, error) {
 	var start, finish, complete bool
 	var count int
 	seen := make(map[string]bool)
@@ -80,8 +86,8 @@ func confirmedRemoteHeads(events []loreEvent) ([]workfeed.RemoteHead, error) {
 				}
 				count++
 				seen[data.ID] = true
-				if !data.Archived && strings.Trim(data.Latest, "0") != "" {
-					heads = append(heads, workfeed.RemoteHead{BranchLabel: data.label(), Revision: data.Latest})
+				if includeInactive || (!data.Archived && strings.Trim(data.Latest, "0") != "") {
+					heads = append(heads, workfeed.RemoteHead{BranchID: data.ID, BranchLabel: data.label(), Revision: data.Latest})
 				}
 			case "branchListEnd":
 				if !start || finish || data.Count == nil || *data.Count != count {

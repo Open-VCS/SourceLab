@@ -19,8 +19,8 @@ Supported events:
   SourceLab-managed native pull request activity. See [Pull request
   webhooks](PULL_REQUEST_WEBHOOKS.md) for payload details and coverage.
 
-This is an outbound event integration, not a CI runner. It does not emit
-events for direct native Lore pushes or provide historical backfill.
+This is an outbound event integration, not a CI runner. Native branch tip
+observations are opt-in and do not provide historical backfill.
 
 The receiver handles a JSON POST. `X-SourceLab-Signature` contains
 `sha256=<lowercase hex HMAC-SHA256>`, using the signing secret over the exact
@@ -47,3 +47,40 @@ addresses against the public network policy, and dials only a vetted numeric
 IP while verifying TLS for the configured hostname. LAN, loopback and cloud
 metadata targets are not supported. Configure the receiver on an
 independently managed public HTTPS endpoint.
+
+### Observed native branch tips
+
+Select **Observed branch tip changed** to receive `branch.tip_changed` after
+SourceLab sees an existing Lore branch move to a different immutable revision.
+It works for direct native Lore pushes as well as changes made through
+SourceLab. Use the repository and revision from the event to report exact
+[external CI revision statuses](REVISION_STATUS_REPORTING.md); never infer that the
+observed revision is still the current branch tip when a job runs.
+
+Along with the signed delivery envelope, this event contains
+`repository_id` (SourceLab), `native_repository_id` (Lore), and a
+`branch` object with immutable `id`, `previous_revision`, and
+`revision`. It does not contain a branch name, identity of the person who
+pushed, file paths, contents, or credentials.
+
+This is an observation, not a native receive hook. The first successful
+scan establishes a silent baseline. New, archived, and empty branches do
+not trigger events. Multiple pushes between observations may coalesce,
+and a branch that returns to an already observed tip before the next scan
+does not generate an event. No historical backfill is performed.
+
+Only opted-in endpoints are scanned. A scan uses a short-lived
+repository-bound read-only Lore credential for the administrator who opted
+in; it does not clone repositories or read files. If the administrator
+loses access or the repository is archived, observation pauses and unsent
+branch events are suppressed. On observed loss of access the baseline is
+cleared; an eligible administrator can resave the event subscription to
+rebind it. An HTTP request already admitted cannot be canceled retroactively.
+
+Under light load each subscribed endpoint is due once a minute. The worker
+is globally bounded within each process, and busy instances can take
+longer. A listing is accepted only when complete, with at most 32 branch entries, each independently verified to discard stale
+listing metadata. Larger listings and transient native errors leave the previous
+baseline untouched and emit an operational warning. If an endpoint queue is full, unqueued branch changes
+retain their previous observed revision and are reconsidered on the next
+scan, subject to the same coalescing rules.

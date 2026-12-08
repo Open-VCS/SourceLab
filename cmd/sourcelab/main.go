@@ -712,6 +712,12 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		})
 	}()
 	defer func() { cancelWebhook(); <-webhookDone }()
+	branchHookDone := make(chan struct{})
+	go func() {
+		defer close(branchHookDone)
+		hookWorker.RunBranchObserver(webhookCtx, events.branchObservationUnavailable)
+	}()
+	defer func() { cancelWebhook(); <-branchHookDone }()
 
 	var runErr error
 	var internalErr <-chan error

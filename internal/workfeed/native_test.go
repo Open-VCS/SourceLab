@@ -18,7 +18,7 @@ func TestNativeObservationBaselinesThenProjectsVerifiedHeads(t *testing.T) {
 	addRepo(t, db, "failed", "alice", "project-org-other", "public", "failed")
 	base := strings.Repeat("a", 64)
 	pushed := strings.Repeat("b", 64)
-	revisions := []RemoteHead{{"main", base}}
+	revisions := []RemoteHead{{BranchLabel: "main", Revision: base}}
 	var calls int
 	fail := false
 	o := nativeObserver{active: make(chan struct{}, 1), reader: func(_ context.Context, caller, repo string) ([]RemoteHead, error) {
@@ -40,7 +40,7 @@ func TestNativeObservationBaselinesThenProjectsVerifiedHeads(t *testing.T) {
 	if calls != 1 || len(observed("alice", "all")) != 0 {
 		t.Fatal("baseline was incorrectly emitted")
 	}
-	revisions = []RemoteHead{{"main", pushed}, {"same-revision", pushed}, {"old-branch", base}}
+	revisions = []RemoteHead{{BranchLabel: "main", Revision: pushed}, {BranchLabel: "same-revision", Revision: pushed}, {BranchLabel: "old-branch", Revision: base}}
 	o.refresh(ctx, db, "alice", now.Add(time.Second))
 	if calls != 1 {
 		t.Fatal("repository was polled inside its TTL")

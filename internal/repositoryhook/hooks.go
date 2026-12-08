@@ -47,18 +47,19 @@ type Endpoint struct {
 func (Endpoint) TableName() string { return "repository_webhooks" }
 
 type Delivery struct {
-	ID         string `gorm:"primaryKey;size:36" json:"id"`
-	EndpointID string `gorm:"not null;size:36;index" json:"-"`
-	Event      string `gorm:"not null;size:40" json:"event"`
-	Payload    string `gorm:"not null;type:text" json:"-"`
-	State      string `gorm:"not null;size:16;index:idx_hook_due,priority:1" json:"state"`
-	Attempts   int    `gorm:"not null" json:"attempts"`
-	DueAt      int64  `gorm:"not null;index:idx_hook_due,priority:2" json:"next_attempt_unix"`
-	CreatedAt  int64  `gorm:"not null;autoCreateTime:false" json:"created_unix"`
-	LeaseUntil int64  `gorm:"not null;index" json:"-"`
-	LeaseID    string `gorm:"not null;size:36" json:"-"`
-	StatusCode int    `gorm:"not null" json:"status_code"`
-	Error      string `gorm:"not null;size:32" json:"error"`
+	BranchEpoch string `gorm:"not null;size:36;default:''" json:"-"`
+	ID          string `gorm:"primaryKey;size:36" json:"id"`
+	EndpointID  string `gorm:"not null;size:36;index" json:"-"`
+	Event       string `gorm:"not null;size:40" json:"event"`
+	Payload     string `gorm:"not null;type:text" json:"-"`
+	State       string `gorm:"not null;size:16;index:idx_hook_due,priority:1" json:"state"`
+	Attempts    int    `gorm:"not null" json:"attempts"`
+	DueAt       int64  `gorm:"not null;index:idx_hook_due,priority:2" json:"next_attempt_unix"`
+	CreatedAt   int64  `gorm:"not null;autoCreateTime:false" json:"created_unix"`
+	LeaseUntil  int64  `gorm:"not null;index" json:"-"`
+	LeaseID     string `gorm:"not null;size:36" json:"-"`
+	StatusCode  int    `gorm:"not null" json:"status_code"`
+	Error       string `gorm:"not null;size:32" json:"error"`
 }
 
 func (Delivery) TableName() string { return "repository_webhook_deliveries" }
@@ -81,20 +82,25 @@ type Pull struct {
 }
 
 type Payload struct {
-	Pull           *Pull    `json:"pull_request,omitempty"`
-	Event          string   `json:"event"`
-	DeliveryID     string   `json:"delivery_id"`
-	RepositoryID   string   `json:"repository_id"`
-	RepositorySlug string   `json:"repository_slug"`
-	OccurredAt     string   `json:"occurred_at"`
-	Release        *Release `json:"release,omitempty"`
+	Branch             *BranchTip `json:"branch,omitempty"`
+	BranchEpoch        string     `json:"-"`
+	NativeRepositoryID string     `json:"native_repository_id,omitempty"`
+	Pull               *Pull      `json:"pull_request,omitempty"`
+	Event              string     `json:"event"`
+	DeliveryID         string     `json:"delivery_id"`
+	RepositoryID       string     `json:"repository_id"`
+	RepositorySlug     string     `json:"repository_slug,omitempty"`
+	OccurredAt         string     `json:"occurred_at"`
+	Release            *Release   `json:"release,omitempty"`
 }
 
 type Service struct {
-	db   *gorm.DB
-	aead cipher.AEAD
-	post postDelivery
-	now  func() time.Time
+	branchFence BranchFence
+	branchRead  BranchReader
+	db          *gorm.DB
+	aead        cipher.AEAD
+	post        postDelivery
+	now         func() time.Time
 }
 
 func New(db *gorm.DB, master []byte) *Service {
@@ -132,7 +138,9 @@ func ValidSecret(secret string) bool {
 	return len(secret) >= 32 && len(secret) <= 256 && !strings.ContainsAny(secret, "\x00\r\n")
 }
 
-func SupportedEvents() []string { return []string{ReleasePublished, PullOpened, PullSourceUpdated} }
+func SupportedEvents() []string {
+	return []string{ReleasePublished, PullOpened, PullSourceUpdated, BranchTipChanged}
+}
 
 func NormalizeEvents(events []string) ([]string, error) {
 	if events == nil {
@@ -223,6 +231,9 @@ func (s *Service) List(ctx context.Context, endpoint string) ([]Delivery, error)
 }
 
 func (s *Service) Delete(tx *gorm.DB, e Endpoint) error {
+	if err := tx.Delete(&BranchSubscription{}, "endpoint_id = ?", e.ID).Error; err != nil {
+		return err
+	}
 	if err := tx.Where("endpoint_id = ?", e.ID).Delete(&Delivery{}).Error; err != nil {
 		return err
 	}
@@ -278,7 +289,7 @@ func (s *Service) Enqueue(tx *gorm.DB, payload Payload, only string) error {
 		if err != nil {
 			return err
 		}
-		job := Delivery{ID: id, EndpointID: e.ID, Event: payload.Event, Payload: string(body), State: "queued",
+		job := Delivery{BranchEpoch: payload.BranchEpoch, ID: id, EndpointID: e.ID, Event: payload.Event, Payload: string(body), State: "queued",
 			DueAt: now.Unix(), CreatedAt: now.Unix()}
 		if err := tx.Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Create(&job).Error; err != nil {
 			return err

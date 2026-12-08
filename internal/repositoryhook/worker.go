@@ -125,6 +125,10 @@ func (s *Service) once(ctx context.Context) (bool, error) {
 			reason = "endpoint_unavailable"
 		} else if err != nil {
 			return false, err
+		} else if allowed, err := s.authorizeDelivery(ctx, db, e, d); err != nil {
+			return false, err
+		} else if !allowed {
+			reason = "subscription_unavailable"
 		} else if key, err := s.secret(e); err != nil {
 			reason = "key_unavailable"
 		} else {
@@ -147,4 +151,11 @@ func (s *Service) once(ctx context.Context) (bool, error) {
 	}
 	return true, db.Model(&Delivery{}).Where("id=? AND lease_id=?", d.ID, lease).
 		Updates(map[string]any{"state": state, "error": reason, "status_code": status, "due_at": next, "lease_id": "", "lease_until": 0}).Error
+}
+
+func (s *Service) authorizeDelivery(ctx context.Context, db *gorm.DB, e Endpoint, d Delivery) (bool, error) {
+	if d.Event != BranchTipChanged {
+		return true, nil
+	}
+	return s.branchDeliveryAllowed(ctx, db, e, d)
 }
