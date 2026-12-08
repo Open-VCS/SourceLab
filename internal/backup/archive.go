@@ -933,6 +933,8 @@ func dumpMySQL(ctx context.Context, databaseURL, dir string, runner CommandRunne
 		"--routines",
 		"--triggers",
 		"--no-tablespaces",
+		"--hex-blob",
+		"--max-allowed-packet=64M",
 		"--default-character-set=utf8mb4",
 		spec.database,
 	)
@@ -1004,7 +1006,7 @@ func restoreLogicalDatabase(ctx context.Context, dialect store.Dialect, database
 		}
 		defer func() { _ = file.Close() }()
 		var stderr bytes.Buffer
-		args := append(spec.args(), "--default-character-set=utf8mb4", "--database="+spec.database)
+		args := append(spec.args(), "--default-character-set=utf8mb4", "--max-allowed-packet=64M", "--database="+spec.database)
 		if err := runner.Run(ctx, tool, args, spec.env(), file, io.Discard, &stderr); err != nil {
 			return commandError(filepath.Base(tool), err, &stderr)
 		}

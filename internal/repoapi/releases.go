@@ -223,7 +223,7 @@ func (s *Server) publishRelease(w http.ResponseWriter, r *http.Request) {
 		VersionKey: strings.ToLower(input.Version), Title: input.Title, Notes: input.Notes,
 		BranchID: strings.ToLower(branch.ID), BranchName: branch.Name, Revision: strings.ToLower(branch.Revision),
 		CreatedAt: now, UpdatedAt: now}
-	err = s.writeRelease(r.Context(), actor, repo, func(tx *gorm.DB) error {
+	err = s.writeRelease(r.Context(), actor, repo, "publish_release", func(tx *gorm.DB) error {
 		return tx.Create(&row).Error
 	})
 	if err != nil {
@@ -254,7 +254,7 @@ func (s *Server) editRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var row releaseRow
-	err := s.writeRelease(r.Context(), actor, repo, func(tx *gorm.DB) error {
+	err := s.writeRelease(r.Context(), actor, repo, "edit_release", func(tx *gorm.DB) error {
 		query := tx.Where("repository_id = ? AND id = ?", repo.ID, id)
 		if err := query.Take(&row).Error; err != nil {
 			return err
@@ -270,7 +270,7 @@ func (s *Server) editRelease(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.releaseView(repo, actor, row))
 }
 
-func (s *Server) writeRelease(ctx context.Context, actor string, repo *repository, write func(*gorm.DB) error) error {
+func (s *Server) writeRelease(ctx context.Context, actor string, repo *repository, action string, write func(*gorm.DB) error) error {
 	// Release notes may be private. GORM's default slow/failed-query logs
 	// interpolate values, so do not include release content in SQL logs.
 	orm := s.orm.WithContext(ctx).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)})
@@ -292,7 +292,10 @@ func (s *Server) writeRelease(ctx context.Context, actor string, repo *repositor
 		if !allowed {
 			return &apiError{http.StatusForbidden, "repository administration permission required"}
 		}
-		return write(tx)
+		if err := write(tx); err != nil {
+			return err
+		}
+		return appendRepositoryAudit(tx, actor, repo.ID, action)
 	})
 }
 

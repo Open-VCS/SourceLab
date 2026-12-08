@@ -70,6 +70,7 @@ export const repositorySectionFromPath = (
 export const repositorySettingsPages = [
   { slug: '', label: 'General' },
   { slug: 'repository', label: 'Repository' },
+  { slug: 'custom-properties', label: 'Custom properties' },
   { slug: 'access', label: 'Collaborators' },
   { slug: 'access-tokens', label: 'Access tokens' },
   { slug: 'pulls', label: 'Pull request rules' },

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { repositoryIconVersionSchema } from './repository-icon';
 import { requestJson } from './request';
 import { readWithDeadline } from './read-deadline';
 
@@ -11,6 +12,7 @@ export const repositoryResponseSchema = z.object({
   description: z.string(),
   website: z.string().optional(),
   topics: z.array(z.string()).optional(),
+  icon_version: repositoryIconVersionSchema.optional(),
   visibility: z.string().min(1),
   archived: z.boolean(),
   issues_enabled: z.boolean(),

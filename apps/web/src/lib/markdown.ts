@@ -1,3 +1,5 @@
+import { resolveRepositoryMarkdownLink, type RepositoryMarkdownContext } from './repositories/markdown-links';
+
 export type InlinePart =
   | { readonly kind: 'text'; readonly value: string }
   | { readonly kind: 'code' | 'strong' | 'emphasis' | 'strike'; readonly value: string }
@@ -12,13 +14,18 @@ export type MarkdownBlock =
   | { readonly kind: 'table'; readonly headings: readonly (readonly InlinePart[])[]; readonly rows: readonly (readonly (readonly InlinePart[])[])[] }
   | { readonly kind: 'rule' };
 
-const safeHref = (raw: string): string | null => {
+const safeHref = (raw: string, repository?: RepositoryMarkdownContext): string | null => {
   const href = raw.trim();
-  if (/^(https?:\/\/|mailto:)/i.test(href) || /^(\/|#|\?)/.test(href)) return href;
-  return null;
+  if (repository && /^#L[0-9]+(?:-L[0-9]+)?$/.test(href)) {
+    const file = repository.path.split('/').at(-1);
+    if (file) return resolveRepositoryMarkdownLink(`./${encodeURIComponent(file)}${href}`, repository);
+  }
+  if (/^(https?:\/\/|mailto:|#|\?)/i.test(href)) return href;
+  if (href.startsWith('/') && !/^\/[\s/\\]/.test(href)) return href;
+  return repository ? resolveRepositoryMarkdownLink(href, repository) : null;
 };
 
-export const parseInline = (source: string): readonly InlinePart[] => {
+export const parseInline = (source: string, repository?: RepositoryMarkdownContext): readonly InlinePart[] => {
   const parts: InlinePart[] = [];
   const pattern = /(`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(([^)]+)\)|~~([^~]+)~~)/g;
   let cursor = 0;
@@ -30,7 +37,7 @@ export const parseInline = (source: string): readonly InlinePart[] => {
     else if (match[4]) parts.push({ kind: 'emphasis', value: match[4] });
     else if (match[7]) parts.push({ kind: 'strike', value: match[7] });
     else {
-      const href = safeHref(match[6] ?? '');
+      const href = safeHref(match[6] ?? '', repository);
       if (href) parts.push({ kind: 'link', label: match[5] ?? '', href });
       else parts.push({ kind: 'text', value: match[0] });
     }
@@ -45,14 +52,15 @@ const tableCells = (line: string): string[] => {
   return input.split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll('\\|', '|'));
 };
 
-export const renderMarkdown = (source: string): readonly MarkdownBlock[] => {
+export const renderMarkdown = (source: string, repository?: RepositoryMarkdownContext): readonly MarkdownBlock[] => {
+  const inline = (value: string) => parseInline(value, repository);
   const lines = source.replace(/\r\n?/g, '\n').split('\n');
   const blocks: MarkdownBlock[] = [];
   let paragraph: string[] = [];
   let code: string[] | null = null;
   let language = '';
   const flush = (): void => {
-    if (paragraph.length) blocks.push({ kind: 'paragraph', parts: parseInline(paragraph.join(' ')) });
+    if (paragraph.length) blocks.push({ kind: 'paragraph', parts: inline(paragraph.join(' ')) });
     paragraph = [];
   };
   for (let index = 0; index < lines.length; index++) {
@@ -67,10 +75,10 @@ export const renderMarkdown = (source: string): readonly MarkdownBlock[] => {
     if (code !== null) { code.push(line); continue; }
     if (!line.trim()) { flush(); continue; }
     const heading = line.match(/^(#{1,6})\s+(.+)$/);
-    if (heading) { flush(); blocks.push({ kind: 'heading', level: (heading[1] ?? '').length, parts: parseInline(heading[2] ?? '') }); continue; }
+    if (heading) { flush(); blocks.push({ kind: 'heading', level: (heading[1] ?? '').length, parts: inline(heading[2] ?? '') }); continue; }
     if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) { flush(); blocks.push({ kind: 'rule' }); continue; }
     const quote = line.match(/^>\s?(.*)$/);
-    if (quote) { flush(); blocks.push({ kind: 'quote', parts: parseInline(quote[1] ?? '') }); continue; }
+    if (quote) { flush(); blocks.push({ kind: 'quote', parts: inline(quote[1] ?? '') }); continue; }
     if (line.includes('|')) {
       const headingCells = tableCells(line);
       const separatorCells = tableCells(lines[index + 1] ?? '');
@@ -80,9 +88,9 @@ export const renderMarkdown = (source: string): readonly MarkdownBlock[] => {
         index++;
         while (rows.length < 500 && (lines[index + 1] ?? '').includes('|') && !/^\s*[`#>]/.test(lines[index + 1] ?? '')) {
           const cells = tableCells(lines[++index] ?? '');
-          rows.push(headingCells.map((_, column) => parseInline(cells[column] ?? '')));
+          rows.push(headingCells.map((_, column) => inline(cells[column] ?? '')));
         }
-        blocks.push({ kind: 'table', headings: headingCells.map(parseInline), rows });
+        blocks.push({ kind: 'table', headings: headingCells.map(inline), rows });
         continue;
       }
     }
@@ -90,7 +98,7 @@ export const renderMarkdown = (source: string): readonly MarkdownBlock[] => {
     if (item) {
       flush();
       const ordered = Boolean(item[2]);
-      const itemParts = parseInline(item[3] ?? '');
+      const itemParts = inline(item[3] ?? '');
       const previous = blocks.at(-1);
       if (previous?.kind === 'list' && previous.ordered === ordered) {
         blocks[blocks.length - 1] = { ...previous, items: [...previous.items, itemParts] };

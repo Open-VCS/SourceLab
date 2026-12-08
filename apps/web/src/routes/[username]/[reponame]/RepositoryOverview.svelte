@@ -58,7 +58,7 @@
         {#each topics as topic (topic)}<li>{topic}</li>{/each}
       </ul>
     {/if}
-    {#if readmeHref || licenseHref || historyTotal !== null || branchCount > 0 || starCount !== undefined || canReport}
+    {#if readmeHref || licenseHref || historyTotal !== null || branchCount > 0 || starCount !== undefined || canReport || canEdit}
       <ul class="resources" aria-label="Repository resources">
         {#if readmeHref}
           <li><a href={readmeHref}><Icon name="file-text" /> <span>README</span></a></li>
@@ -74,6 +74,9 @@
         {/if}
         {#if starCount !== undefined}
           <li><span class="stat"><Icon name="star" /> <span>{formatCount.format(starCount)} {starCount === 1 ? 'star' : 'stars'}</span></span></li>
+        {/if}
+        {#if canEdit}
+          <li><a href={`${repositoryHref}/audit-log`}><Icon name="file-text" /> <span>Audit log</span></a></li>
         {/if}
         {#if canReport}
           <li><a href={`${repositoryHref}/report`}><Icon name="file-text" /> <span>Report repository</span></a></li>
