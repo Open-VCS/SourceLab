@@ -2,13 +2,17 @@ package authapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/websession"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 type userRecord struct {
@@ -24,8 +28,7 @@ type userRecord struct {
 type sessionRecord struct {
 	id            string
 	userID        string
-	sessionToken  string
-	csrfToken     string
+	csrfDigest    string
 	createdAt     time.Time
 	expiresAt     time.Time
 	lastRotatedAt time.Time
@@ -120,48 +123,66 @@ func (s *server) findUser(ctx context.Context, predicate string, args ...any) (u
 	}, nil
 }
 
+// Session SQL may carry credential digests or private IDs. Do not include
+// these values or backing-driver errors in request or SQL diagnostics.
+func (s *server) sessionStore(ctx context.Context) *gorm.DB {
+	return s.orm.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard})
+}
+
+func errSessionStore() *Error {
+	return newError(http.StatusInternalServerError, "could not access the web session")
+}
+
 func (s *server) createSession(ctx context.Context, userID, session, csrf string, now time.Time) error {
 	row := sessionRow{
 		ID:            uuid.NewString(),
 		UserID:        userID,
-		SessionToken:  session,
-		CSRFToken:     csrf,
+		SessionDigest: websession.IDDigest(session),
+		CSRFDigest:    websession.CSRFDigest(csrf),
 		CreatedAt:     formatDBTime(now),
 		ExpiresAt:     formatDBTime(now.Add(sessionDuration)),
 		LastRotatedAt: formatDBTime(now),
 	}
-	if err := s.orm.WithContext(ctx).Create(&row).Error; err != nil {
-		return errInternal(err)
+	if err := s.sessionStore(ctx).Create(&row).Error; err != nil {
+		return errSessionStore()
 	}
 	return nil
 }
 
 func (s *server) findSessionByToken(ctx context.Context, token string) (sessionRecord, error) {
+	if !websession.ValidRaw(token) {
+		return sessionRecord{}, errAuthenticationRequired()
+	}
+	digest := websession.IDDigest(token)
 	var row sessionRow
-	err := s.orm.WithContext(ctx).Where("session_token = ?", token).Take(&row).Error
+	err := s.sessionStore(ctx).Where("session_token = ?", digest).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return sessionRecord{}, errAuthenticationRequired()
 	}
 	if err != nil {
-		return sessionRecord{}, errInternal(err)
+		return sessionRecord{}, errSessionStore()
+	}
+	// Some databases use case-insensitive text collations. Even if their
+	// lookup admits a damaged noncanonical digest, the app does not.
+	if subtle.ConstantTimeCompare([]byte(row.SessionDigest), []byte(digest)) != 1 || !websession.ValidDigest(row.CSRFDigest) {
+		return sessionRecord{}, errAuthenticationRequired()
 	}
 	createdAt, err := parseStoredTime(row.CreatedAt)
 	if err != nil {
-		return sessionRecord{}, errInternal(err)
+		return sessionRecord{}, errSessionStore()
 	}
 	expiresAt, err := parseStoredTime(row.ExpiresAt)
 	if err != nil {
-		return sessionRecord{}, errInternal(err)
+		return sessionRecord{}, errSessionStore()
 	}
 	lastRotatedAt, err := parseStoredTime(row.LastRotatedAt)
 	if err != nil {
-		return sessionRecord{}, errInternal(err)
+		return sessionRecord{}, errSessionStore()
 	}
 	return sessionRecord{
 		id:            row.ID,
 		userID:        row.UserID,
-		sessionToken:  row.SessionToken,
-		csrfToken:     row.CSRFToken,
+		csrfDigest:    row.CSRFDigest,
 		createdAt:     createdAt,
 		expiresAt:     expiresAt,
 		lastRotatedAt: lastRotatedAt,
@@ -169,21 +190,21 @@ func (s *server) findSessionByToken(ctx context.Context, token string) (sessionR
 }
 
 func (s *server) updateSessionTokens(ctx context.Context, id, session, csrf string, now time.Time) error {
-	err := s.orm.WithContext(ctx).Model(&sessionRow{}).Where("id = ?", id).Updates(map[string]any{
-		"session_token":   session,
-		"csrf_token":      csrf,
+	err := s.sessionStore(ctx).Model(&sessionRow{}).Where("id = ?", id).Updates(map[string]any{
+		"session_token":   websession.IDDigest(session),
+		"csrf_token":      websession.CSRFDigest(csrf),
 		"expires_at":      formatDBTime(now.Add(sessionDuration)),
 		"last_rotated_at": formatDBTime(now),
 	}).Error
 	if err != nil {
-		return errInternal(err)
+		return errSessionStore()
 	}
 	return nil
 }
 
 func (s *server) deleteSession(ctx context.Context, id string) error {
-	if err := s.orm.WithContext(ctx).Where("id = ?", id).Delete(&sessionRow{}).Error; err != nil {
-		return errInternal(err)
+	if err := s.sessionStore(ctx).Where("id = ?", id).Delete(&sessionRow{}).Error; err != nil {
+		return errSessionStore()
 	}
 	return nil
 }
@@ -191,8 +212,8 @@ func (s *server) deleteSession(ctx context.Context, id string) error {
 // deleteSessionsForUser invalidates every stored session for a user. It is
 // used when an account is suspended and when a suspended session is detected.
 func (s *server) deleteSessionsForUser(ctx context.Context, userID string) error {
-	if err := s.orm.WithContext(ctx).Where("user_id = ?", userID).Delete(&sessionRow{}).Error; err != nil {
-		return errInternal(err)
+	if err := s.sessionStore(ctx).Where("user_id = ?", userID).Delete(&sessionRow{}).Error; err != nil {
+		return errSessionStore()
 	}
 	return nil
 }

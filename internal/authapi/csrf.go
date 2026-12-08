@@ -4,6 +4,8 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"net/url"
+
+	"github.com/Open-VCS/SourceLab/internal/websession"
 )
 
 // requiresCSRF reports whether method is unsafe and therefore needs the
@@ -66,17 +68,17 @@ func loopbackAlternate(raw string) (string, bool) {
 	return parsed.String(), true
 }
 
-// validateCSRF compares the request token with the session's persisted token.
+// validateCSRF compares the current token's digest with the persisted digest.
 // It accepts the X-CSRF-Token header or a _csrf query parameter.
 func validateCSRF(r *http.Request, want string) error {
 	got := r.Header.Get("X-CSRF-Token")
 	if got == "" {
 		got = r.URL.Query().Get("_csrf")
 	}
-	if got == "" {
+	if !websession.ValidRaw(got) {
 		return errCSRF()
 	}
-	if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(websession.CSRFDigest(got)), []byte(want)) != 1 {
 		return errCSRF()
 	}
 	return nil
