@@ -34,11 +34,26 @@ guessing. This bound includes shared ancestors, so a large shared history may
 leave counts unavailable even for a small divergence. New pull request, ZIP snapshot and the row menu sit beside the
 counts. The menu includes Browse and, for differing tips, Compare.
 
-The ZIP is pinned to the displayed Lore revision. It supports ordinary
-trees up to 64 MiB and 4,096 entries in a managed native repository, and
-rejects portable-path collisions, unsupported links or unverifiable checkouts. It excludes Lore's
-administrative metadata. For larger or linked repositories, clone using
-the official Lore client.
+The browser downloads the ZIP for the displayed immutable Lore revision;
+it does not buffer the archive in page memory. SourceLab checks the remote
+manifest and exact native checkout first. It rejects unsupported links and
+unsafe or aliased paths, and excludes Lore's administrative metadata. If
+preparation fails, the download tab shows the error instead of a partial ZIP.
+Releases use the same service.
+
+A download supports up to 4 GiB of tracked files, 32,768 paths (including
+directories), and 16 MiB of path metadata. ZIP staging is capped at 4 GiB
+plus 128 MiB for headers and compression overhead. SourceLab prepares the
+archive in private operation scratch (normally beside the repository root,
+outside managed backup trees) before sending it, allows two concurrent
+requests per process, and limits preparation to ten minutes. A stalled
+response is disconnected after 30 seconds without write progress.
+Allow room for both the checkout and completed ZIP plus the native client's
+temporary store and filesystem overhead. The native store's compaction
+threshold is not a filesystem quota; use a quota-managed volume if you need
+a hard disk limit including Lore metadata. Upstream credential TTL and reverse
+proxy timeouts can also limit large downloads. Use the official Lore client
+for larger, linked, or repeatedly timing-out repositories.
 
 Repository administrators can archive a non-default, unprotected native
 branch after confirming its revision. The archive removes the branch from

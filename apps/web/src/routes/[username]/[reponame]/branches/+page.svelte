@@ -215,7 +215,7 @@
             </div>
             <div class="row-actions">
               {#if repo}
-                <BranchRowActions {branch} repoId={repo.id} repoSlug={repo.slug} details={actions[branch.id]}
+                <BranchRowActions {branch} repoId={repo.id} details={actions[branch.id]}
                 browseHref={browseHref(branch)}
                 compareHref={defaultBranch && defaultID !== branch.id && branch.revision !== defaultBranch.revision ? compareHref(branch, defaultBranch) : undefined}
                 pullHref={canPull && defaultBranch && defaultID !== branch.id && branch.revision !== defaultBranch.revision ? pullHref(branch, defaultBranch) : undefined}
