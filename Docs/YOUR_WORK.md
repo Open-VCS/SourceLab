@@ -105,8 +105,10 @@ configures a template. No repository content or review history is rewritten.
 
 ### Inline pull request threads
 
-Open **Changes** and select an old or new line number to leave a Markdown
-comment. Use **Through line** to comment on a range within the same hunk.
+Open **Changes** and jump to a file from the **Changed files** tree. Switch
+between **Unified** and **Side by side** without reloading the comparison or
+moving review threads to another line. Select an old or new line number to
+leave a Markdown comment. Use **Through line** to comment on a range within the same hunk.
 Collaborators can reply; the thread author, pull request author, or a contributor
 with write access can resolve or reopen a thread. Closed or archived reviews
 remain readable but cannot be changed.

@@ -5,14 +5,14 @@
   } from '$lib/api/review-threads';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
 
-  let { pullId, thread, canReply, changed }: {
+  let { pullId, thread, canReply, changed, draft, draftChanged }: {
     pullId: string; thread: ReviewThread; canReply: boolean; changed: (thread: ReviewThread) => void;
+    draft: string; draftChanged: (value: string) => void;
   } = $props();
   let expanded = $state(false);
   let loaded = $state(false);
   let replies = $state<ReviewReply[]>([]);
   let next = $state<number | null>(null);
-  let draft = $state('');
   let busy = $state(false);
   let error = $state('');
 
@@ -43,7 +43,7 @@
     try {
       const saved = await createReviewReply(pullId, thread.id, draft.trim());
       replies = [...replies, saved];
-      draft = '';
+      draftChanged('');
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Could not post the reply.';
     } finally {
@@ -92,7 +92,7 @@
       {#if next !== null}<button type="button" disabled={busy} onclick={() => load(next ?? 0)}>Load more replies</button>{/if}
       {#if canReply}
         <form onsubmit={reply}>
-          <label>Reply <textarea bind:value={draft} required maxlength="16384" rows="2" disabled={busy}></textarea></label>
+          <label>Reply <textarea value={draft} oninput={(event) => draftChanged(event.currentTarget.value)} required maxlength="16384" rows="2" disabled={busy}></textarea></label>
           <button type="submit" disabled={busy || !draft.trim()}>Post reply</button>
         </form>
       {:else if !replies.length}<p>No replies yet.</p>{/if}
