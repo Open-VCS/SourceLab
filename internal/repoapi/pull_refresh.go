@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"gorm.io/gorm"
 )
 
 // refreshPullSource changes only the reviewed source pin of an open
@@ -81,18 +84,40 @@ func (s *Server) refreshPullSource(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusConflict, "a native branch moved during refresh; check again")
 		return
 	}
-	result := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET head_revision=?, source_refreshed=TRUE, updated_at=?
+	sendWebhook := s.nativePullHooks(ctx, repo)
+	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Exec(`UPDATE pull_requests SET head_revision=?, source_refreshed=TRUE, updated_at=?
 		WHERE id=? AND repository_id=? AND state='open' AND base_revision=? AND head_revision=?
 		AND source_branch_id=? AND target_branch_id=? AND COALESCE(merge_revision,'')=''
 		AND NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=pull_requests.id)
 		AND `+mergeRepoPermission, head, nowTimestamp(), pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision,
-		pull.SourceBranchID, pull.TargetBranchID, user)
-	if result.Error != nil {
-		fail(w, r, http.StatusInternalServerError, "could not refresh the source revision")
-		return
-	}
-	if result.RowsAffected != 1 {
-		fail(w, r, http.StatusConflict, "pull request state, permission or pins changed before refresh")
+			pull.SourceBranchID, pull.TargetBranchID, user)
+
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return &apiError{http.StatusConflict, "pull request state, permission or pins changed before refresh"}
+		}
+		if !sendWebhook {
+			return nil
+		}
+		var draft bool
+		if err := tx.Raw("SELECT draft FROM pull_requests WHERE id=?", pull.ID).Row().Scan(&draft); err != nil {
+			return err
+		}
+		return s.enqueuePullWebhook(tx, repo, repositoryhook.PullSourceUpdated, repositoryhook.Pull{
+			ID: pull.ID, Draft: draft, SourceBranchID: pull.SourceBranchID, SourceRevision: head, TargetBranchID: pull.TargetBranchID,
+			TargetRevision: pull.BaseRevision, PreviousSourceRevision: pull.HeadRevision,
+		})
+	})
+	if err != nil {
+		var response *apiError
+		if errors.As(err, &response) {
+			fail(w, r, response.status, response.message)
+		} else {
+			fail(w, r, http.StatusInternalServerError, "could not refresh the source revision")
+		}
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {

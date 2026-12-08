@@ -15,10 +15,12 @@ Supported events:
   version, repository ID and slug. It does not include the release notes,
   source contents, or credentials. Editing a release does not trigger it.
 
-This is an outbound event integration, not a CI runner. It does not yet
-trigger CI on pull requests or native Lore pushes. Stock Lore’s client
-supports a live repository notification subscription, but this slice does
-not use it or promise replay/backfill across disconnections.
+- `pull_request.opened` and `pull_request.source_updated`: opt-in events for
+  SourceLab-managed native pull request activity. See [Pull request
+  webhooks](PULL_REQUEST_WEBHOOKS.md) for payload details and coverage.
+
+This is an outbound event integration, not a CI runner. It does not emit
+events for direct native Lore pushes or provide historical backfill.
 
 The receiver handles a JSON POST. `X-SourceLab-Signature` contains
 `sha256=<lowercase hex HMAC-SHA256>`, using the signing secret over the exact
@@ -35,8 +37,8 @@ backoff and attempt history; a request already acknowledged by the receiver
 can be repeated if SourceLab stopped before recording it. Configuration is
 limited to five endpoints per repository and fifty recent/queued records per
 endpoint. Terminal history is evicted first; if the queue is all pending,
-new release events increment the visible dropped counter without blocking
-the release. Test delivery reports a full queue as an error.
+new subscribed events increment the visible dropped counter without blocking
+the repository operation. Test delivery reports a full queue as an error.
 
 Public HTTPS on port 443 only. Credentials, queries and fragments are not
 accepted in receiver URLs. Proxy environment settings and redirects are not
