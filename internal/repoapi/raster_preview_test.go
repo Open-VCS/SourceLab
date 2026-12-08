@@ -160,6 +160,28 @@ func TestOfficialRemotePinnedRasterComparison(t *testing.T) {
 	if got.Code != 200 || !bytes.Equal(got.Body.Bytes(), newImage) {
 		t.Fatalf("renamed texture preview: %d %s", got.Code, got.Header())
 	}
+
+	linked := t.TempDir()
+	linkedURL := strings.TrimSuffix(f.remoteURL, "native-merge") + "linked-raster"
+	f.run(linked, "repository", "create", linkedURL)
+	f.commit(linked, "texture.PNG", string(oldImage))
+	f.run(contributor, "link", "add", "mount", linkedURL, "/")
+	if err := os.MkdirAll(filepath.Join(contributor, "nested", "textures"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.commit(contributor, "nested/textures/texture.PNG", string(newImage))
+	linkedPin, err := (&Server{lore: cli}).actualMergeBranch(t.Context(), workspace, "", base.ID)
+	if err != nil || linkedPin == moved.Latest {
+		t.Fatalf("native fixture did not advance: %s %v", linkedPin, err)
+	}
+	got = request(t, mux, http.MethodGet, rasterURL("nested/textures/texture.PNG", linkedPin), seed.OwnerID, nil)
+	if got.Code != 200 || !bytes.Equal(got.Body.Bytes(), newImage) {
+		t.Fatalf("ordinary nested texture: %d %s", got.Code, got.Header())
+	}
+	got = request(t, mux, http.MethodGet, rasterURL("mount/texture.PNG", linkedPin), seed.OwnerID, nil)
+	if got.Code != 404 {
+		t.Fatalf("linked texture preview was not refused: %d", got.Code)
+	}
 }
 
 func TestOversizedRasterIsNotHydrated(t *testing.T) {
@@ -170,15 +192,22 @@ func TestOversizedRasterIsNotHydrated(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, storageID), 0700); err != nil {
 		t.Fatal(err)
 	}
+	nativeID, revision := strings.Repeat("1", 32), strings.Repeat("a", 64)
+	if _, err := db.Exec(`UPDATE repositories SET lore_repository_id = ? WHERE id = ?`, nativeID, repoID); err != nil {
+		t.Fatal(err)
+	}
 	cli := &fakeCLI{run: func(_ context.Context, _ string, _ bool, args []string) (string, error) {
-		if !strings.Contains(strings.Join(args, " "), "file info --revision ") {
+		if !strings.Contains(strings.Join(args, " "), "repository dump --revision ") {
 			t.Fatalf("oversized preview continued to a native read: %v", args)
 		}
-		return `{"tagName":"fileInfo","data":{"path":"huge.png","isFile":true,"size":8388609}}`, nil
+		return `{"tagName":"repositoryDumpBegin","data":{"repository":"` + nativeID + `","revision":"` + revision + `"}}
+{"tagName":"repositoryStateDumpNode","data":{"name":"huge.png","typeData":"addr exact","flags":1,"size":8388609}}
+{"tagName":"repositoryDumpEnd","data":{}}
+{"tagName":"complete","data":{"status":0}}`, nil
 	}}
 	mux := http.NewServeMux()
 	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: root})
-	path := "/api/v1/repos/" + repoID + "/raw?preview=raster&path=huge.png&revision=" + strings.Repeat("a", 64)
+	path := "/api/v1/repos/" + repoID + "/raw?preview=raster&path=huge.png&revision=" + revision
 	r := request(t, mux, http.MethodGet, path, seed.OwnerID, nil)
 	if r.Code != 413 {
 		t.Fatalf("oversized image status %d: %s", r.Code, r.Body)

@@ -17,8 +17,11 @@ readable and the combined view stays disabled.
 Comparison previews accept PNG and JPEG only, with up to 8 MiB per asset,
 16,777,216 pixels, and 8,192 pixels on either axis. The same-origin endpoint
 checks current repository permissions, requires a full Lore revision, and
-checks Lore’s tracked file size before loading it, then validates the
+verifies the file is in that repository’s own tree (at most 16 path
+components, no linked repository mounts), and checks Lore’s tracked file
+size before loading it. It then validates the
 actual format, dimensions and size before serving it. Its limits
 apply to the browser comparison preview only; ordinary raw downloads are
-unchanged. SVG, video, 3D formats and other unsupported assets do not load
-in the viewer.
+unchanged. SVG, media, 3D formats and other unsupported assets do not load
+in this image viewer. For separate WAV and WebM playback, see [Pinned media
+playback](MEDIA_PREVIEWS.md).
