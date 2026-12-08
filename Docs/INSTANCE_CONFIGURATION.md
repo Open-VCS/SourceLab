@@ -83,7 +83,9 @@ current configuration, where each setting came from, and whether it is live
 or restart-only. Sensitive values (including the database URL, JWT/PEM secrets,
 and private key paths) are never returned by the API, even to administrators.
 Deployment-critical settings such as storage roots, secret sources and
-certificate paths are managed directly in TOML or by the deployment.
+certificate paths are managed directly in TOML or by the deployment. Each
+read-only row explains why the web UI cannot change it, and distinguishes
+deployment ownership from an environment override or secret redaction.
 
 Save server settings to apply live settings immediately or to stage restart
 settings. Changes are validated together and written transactionally from the
