@@ -267,6 +267,7 @@ export async function createPull(repositoryID: string, draft: {
   source: string;
   target: string;
   draft?: boolean;
+  request_id?: string;
 }) {
   return z.object({ id: z.string().min(1) }).parse(await requestJson(
     `/api/v1/repos/${encodeURIComponent(repositoryID)}/pulls`,
