@@ -1,0 +1,134 @@
+package backup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+type scheduledFullArchive struct {
+	Destination string
+	Name        string
+	Prefix      string
+	Scope       Scope
+	Size        int64
+	Modified    int64
+}
+
+func recordScheduledFull(destination, name, prefix string, scope Scope) (scheduledFullArchive, error) {
+	info, err := os.Lstat(filepath.Join(destination, name))
+	if err != nil {
+		return scheduledFullArchive{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return scheduledFullArchive{}, errors.New("expected a regular archive file")
+	}
+	return scheduledFullArchive{destination, name, prefix, scope, info.Size(), info.ModTime().UnixNano()}, nil
+}
+
+func (a scheduledFullArchive) matches(info fs.FileInfo) bool {
+	return info.Mode().IsRegular() && a.Size == info.Size() && a.Modified == info.ModTime().UnixNano()
+}
+
+func validArchivePrefix(prefix string) bool {
+	return prefix == "sourcelab" || prefix == "sourcelab-sql"
+}
+
+func (a scheduledFullArchive) validName() bool {
+	if !validArchivePrefix(a.Prefix) {
+		return false
+	}
+	date, ok := strings.CutPrefix(a.Name, a.Prefix+"-"+string(a.Scope)+"-")
+	date, suffix := strings.CutSuffix(date, ".tar.gz")
+	if !suffix {
+		date, suffix = strings.CutSuffix(date, ".tar.xz")
+	}
+	stamp, err := time.Parse("20060102T150405Z", date)
+	return ok && suffix && err == nil && stamp.Format("20060102T150405Z") == date
+}
+
+// Rotation owns only entries recorded by this scheduler after verification.
+// Files merely resembling scheduled archive names are never adopted or removed.
+func syncBackupDirectory(dir *os.File) error {
+	defer dir.Close()
+	return dir.Sync()
+}
+
+func pruneScheduledFull(ctx context.Context, journal *scheduleJournal, newest scheduledFullArchive, keep int) error {
+	root, err := os.OpenRoot(newest.Destination)
+	if err != nil {
+		return fmt.Errorf("open full-backup retention destination: %w", err)
+	}
+	defer root.Close()
+	// Create syncs the archive bytes before rename. Sync the destination
+	// directory before deleting any older recovery point.
+	dir, err := root.Open(".")
+	if err != nil {
+		return fmt.Errorf("open archive directory for sync: %w", err)
+	}
+	if err := syncBackupDirectory(dir); err != nil {
+		return fmt.Errorf("persist new archive before retention: %w", err)
+	}
+	// Never rotate against a vanished or externally replaced recovery point.
+	current, err := root.Lstat(newest.Name)
+	if err != nil || !newest.matches(current) {
+		return errors.New("the newly verified archive is no longer available for safe retention")
+	}
+
+	var candidates []scheduledFullArchive
+	managed := make([]scheduledFullArchive, 0, len(journal.FullArchives))
+	var pruneErr error
+	for _, entry := range journal.FullArchives {
+		if entry.Destination != newest.Destination || entry.Scope != newest.Scope || entry.Prefix != newest.Prefix || !entry.validName() {
+			managed = append(managed, entry)
+			continue
+		}
+		info, err := root.Lstat(entry.Name)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			// An operator already removed this file.
+		case err != nil:
+			// Cannot determine if this is a usable backup. Do not rotate at all.
+			return fmt.Errorf("inspect full archive %s for retention: %w", entry.Name, err)
+		case !entry.matches(info):
+			// An operator replaced this file. We no longer own it.
+		default:
+			candidates = append(candidates, entry)
+		}
+	}
+	slices.SortFunc(candidates, func(a, b scheduledFullArchive) int { return strings.Compare(b.Name, a.Name) })
+	// Always retain the newly verified recovery point, even if the wall clock
+	// was moved backwards between runs.
+	remaining := keep - 1
+	for _, entry := range candidates {
+		switch {
+		case entry.Name == newest.Name:
+			managed = append(managed, entry)
+		case remaining > 0:
+			remaining--
+			managed = append(managed, entry)
+		case ctx.Err() != nil:
+			managed = append(managed, entry)
+		default:
+			info, err := root.Lstat(entry.Name)
+			if errors.Is(err, fs.ErrNotExist) || (err == nil && !entry.matches(info)) {
+				continue
+			}
+			if err == nil {
+				err = root.Remove(entry.Name)
+			}
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				managed = append(managed, entry)
+				pruneErr = errors.Join(pruneErr, fmt.Errorf("remove expired full archive %s: %w", entry.Name, err))
+			}
+		}
+	}
+	journal.FullArchives = managed
+	return errors.Join(pruneErr, ctx.Err())
+}

@@ -1,7 +1,9 @@
 <script lang="ts">
   import { fetchAdminBackupStatus, type BackupStatus } from '$lib/api/admin-backups';
 
-  let { revision }: { revision: string } = $props();
+  let { revision, schedule = 'optional' }: { revision: string; schedule?: 'database' | 'optional' } = $props();
+  const headingID = $derived(schedule === 'database' ? 'database-backup-status-title' : 'backup-status-title');
+  const title = $derived(schedule === 'database' ? 'Database backup status' : 'Backup status');
   let status = $state<BackupStatus>();
   let loading = $state(true);
   let error = $state(false);
@@ -31,7 +33,7 @@
     const controller = new AbortController();
     loading = true;
     error = false;
-    void fetchAdminBackupStatus(controller.signal)
+    void fetchAdminBackupStatus(controller.signal, schedule)
       .then((result) => { if (!controller.signal.aborted) status = result; })
       .catch(() => { if (!controller.signal.aborted) error = true; })
       .finally(() => { if (!controller.signal.aborted) loading = false; });
@@ -39,9 +41,9 @@
   });
 </script>
 
-<section class="backup-status" aria-labelledby="backup-status-title" aria-busy={loading}>
+<section class="backup-status" aria-labelledby={headingID} aria-busy={loading}>
   <div class="heading">
-    <h2 id="backup-status-title">Backup status</h2>
+    <h2 id={headingID}>{title}</h2>
     <button type="button" disabled={loading} onclick={() => { refresh += 1; }}>Refresh status</button>
   </div>
   {#if error}
@@ -51,7 +53,7 @@
   {:else}
     <dl>
       <div><dt>Schedule</dt><dd>{status.enabled ? 'Enabled' : 'Disabled'}</dd></div>
-      <div><dt>Backup method</dt><dd>{status.mode === 'incremental' ? 'Incremental (restic)' : 'Full archive'}</dd></div>
+      <div><dt>Backup method</dt><dd>{status.mode === 'incremental' ? 'Incremental (restic)' : 'Full archive (compressed tar)'}</dd></div>
       <div><dt>Runner</dt><dd>{status.runner === 'offline_host' ? 'Host scheduler (SourceLab stopped)' : 'SourceLab (online)'}</dd></div>
       <div><dt>Outcome</dt><dd>{outcomes[status.result]}</dd></div>
       <div><dt>Next scheduled time</dt><dd>{datetime(status.next_run_at, 'Not scheduled')}</dd></div>
@@ -59,6 +61,9 @@
       <div><dt>Last verified</dt><dd>{datetime(status.last_success_at, 'Never')}</dd></div>
       {#if status.archive}<div><dt>Latest verified backup</dt><dd><code>{status.archive}</code></dd></div>{/if}
     </dl>
+    {#if schedule === 'database'}
+      <p>Automatic database archives do not include Lore repository history. Keep an off-host copy for disaster recovery.</p>
+    {/if}
     {#if status.runner === 'offline_host'}
       <p>A host scheduler must be configured. It stops SourceLab before copying Lore storage and restarts it afterwards.</p>
     {/if}

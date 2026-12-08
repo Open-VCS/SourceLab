@@ -52,6 +52,12 @@ func TestBackupCommandsRequirePaths(t *testing.T) {
 }
 
 func TestBackupRestoreCLI(t *testing.T) {
+	t.Run("gzip_default", func(t *testing.T) { testBackupRestoreCLI(t, ".tar.gz") })
+	t.Run("xz_maximum", func(t *testing.T) { testBackupRestoreCLI(t, ".tar.xz", "--compression-level=maximum") })
+}
+
+func testBackupRestoreCLI(t *testing.T, suffix string, flags ...string) {
+	t.Helper()
 	ctx := context.Background()
 	work := t.TempDir()
 	dbPath := filepath.Join(work, "data", "sourcelab.db")
@@ -85,9 +91,9 @@ func TestBackupRestoreCLI(t *testing.T) {
 	}
 	_ = db.Close()
 
-	archivePath := filepath.Join(work, "backup.tar.gz")
+	archivePath := filepath.Join(work, "backup"+suffix)
 	var stdout, stderr bytes.Buffer
-	if err := run(ctx, []string{"backup", archivePath}, &stdout, &stderr); err != nil {
+	if err := run(ctx, append([]string{"backup", archivePath}, flags...), &stdout, &stderr); err != nil {
 		t.Fatalf("backup: %v (%s)", err, stderr.String())
 	}
 	if _, err := os.Stat(archivePath); err != nil {
@@ -150,5 +156,16 @@ func TestBackupUnknownCommandFlag(t *testing.T) {
 	err := run(context.Background(), []string{"backup", "x.tar.gz", "--bogus"}, &stdout, &stderr)
 	if !errors.Is(err, errUsage) {
 		t.Fatalf("error = %v, want errUsage", err)
+	}
+}
+
+func TestBackupRejectsInvalidCompressionFlag(t *testing.T) {
+	for _, flags := range [][]string{
+		{"--compression-level"}, {"--compression-level=9"}, {"--compression-level=fast", "--compression-level", "maximum"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if err := run(context.Background(), append([]string{"backup", "unused.tar.xz"}, flags...), &stdout, &stderr); !errors.Is(err, errUsage) {
+			t.Fatalf("invalid options %v accepted: %v", flags, err)
+		}
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,5 +46,45 @@ func TestScheduledBackupCLIFailsClosedWhileServiceLockHeld(t *testing.T) {
 	}
 	if _, err := os.Stat(cfg.configurationPath + ".backup-status.json"); !os.IsNotExist(err) {
 		t.Fatal("rejected CLI attempts wrote a journal")
+	}
+}
+
+func TestFullBackupRetentionReadsPersistedConfiguration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sourcelab.toml")
+	env := func(string) (string, bool) { return "", false }
+	cfg := config{configurationPath: path}
+	open := func(getenv func(string) (string, bool)) {
+		t.Helper()
+		m, err := instanceconfig.Open(path, instanceconfig.Options{Getenv: getenv})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.configuration = m
+	}
+	open(env)
+	if got := scheduledBackup(cfg).Policy.FullKeep; got != 0 {
+		t.Fatalf("default must not rotate existing archives, got %d", got)
+	}
+	const key = "backups.full_keep"
+	update := func(value string) error {
+		_, err := cfg.configuration.Update(cfg.configuration.Snapshot().Revision, map[string]json.RawMessage{key: json.RawMessage(value)})
+		return err
+	}
+	if err := update("-1"); err == nil {
+		t.Fatal("negative retention accepted")
+	}
+	if err := update("7"); err != nil {
+		t.Fatal(err)
+	}
+	if got := scheduledBackup(cfg).Policy.FullKeep; got != 7 {
+		t.Fatalf("retention did not apply without restart: %d", got)
+	}
+	open(func(key string) (string, bool) { return "3", key == "SOURCELAB_BACKUPS_FULL_KEEP" })
+	if got := scheduledBackup(cfg).Policy.FullKeep; got != 3 {
+		t.Fatalf("environment override did not win: %d", got)
+	}
+	open(env)
+	if got := scheduledBackup(cfg).Policy.FullKeep; got != 7 {
+		t.Fatalf("saved retention did not survive reopen: %d", got)
 	}
 }

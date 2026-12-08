@@ -15,6 +15,11 @@ The commands read the same configuration as `serve`: `SOURCELAB_DATABASE_URL`,
 before taking a production backup so repository writes are quiescent; the
 database snapshot itself is consistent while the service is running.
 
+For an XZ archive, use a `.tar.xz` filename; `.tar.gz` remains the default.
+For example: `sourcelab backup /backups/sourcelab.tar.xz --compression-level maximum`.
+Choose `fast`, `balanced` (default), or `maximum`. Verification and restore
+recognize gzip and XZ from the file contents.
+
 ## What the archive contains
 
 | Path | Contents |
@@ -26,7 +31,7 @@ database snapshot itself is consistent while the service is running.
 | `repositories/...` | The configured repository root (`SOURCELAB_REPOSITORY_ROOT`, default `.data/go-lore/repos`) |
 | `lore-data/...` | The configured Lore data root (`SOURCELAB_LORE_DATA_ROOT`, default `.data/lore`) |
 
-The archive is a gzip-compressed tar stream. Every file carries a SHA-256
+The archive is a gzip- or XZ-compressed tar stream. Every file carries a SHA-256
 checksum in the manifest, and `verify` recomputes every checksum and compares
 the exact entry set before reporting success. The manifest is written last so
 backups and verification both stream without loading repositories into memory.
@@ -177,7 +182,7 @@ above.
 
 ## Current limitations
 
-- Archives are full snapshots; there is no incremental or differential mode.
+- Manual CLI archives are full snapshots. For incremental backups, use scheduled restic mode below.
 - Archives are not encrypted; encrypt them with external tooling.
 - PostgreSQL restores require an existing, empty database. SourceLab does not
   create databases or roles.
@@ -194,8 +199,8 @@ above.
 
 ## Scheduled backups
 
-Scheduled backups are disabled by default. Choose the data, storage mode,
-daily time, and existing destination inside the backup mount in server
+The additional scheduled backup is disabled by default. Choose the data, storage mode,
+frequency, UTC time, and existing destination inside the backup mount in server
 configuration. The equivalent TOML is:
 
 ```toml
@@ -203,7 +208,13 @@ configuration. The equivalent TOML is:
 enabled = true
 scope = "database"   # database or full
 mode = "full"       # full or incremental
-daily_utc = "02:00"
+full_compression = "gzip"            # gzip (.tar.gz) or xz (.tar.xz)
+full_compression_level = "balanced" # fast, balanced or maximum
+full_keep = 0       # 0 keeps all; set a positive number for full archive retention
+frequency = "daily"  # daily, weekly or monthly
+weekday = "sunday"   # weekly only
+month_day = 1       # monthly only; clamped to the last day in shorter months
+daily_utc = "02:00"  # UTC time for all frequencies (existing key)
 storage_root = "/backups"
 destination = "."
 restic_password_file = "" # operator-only; required for incremental mode
@@ -217,20 +228,35 @@ restic_password_file = "" # operator-only; required for incremental mode
   offline runner is required. Both configured storage roots must exist,
   be distinct and be on local storage managed by this instance.
 - **Full mode** writes a standalone, unencrypted, permission-restricted
-  `.tar.gz`, then runs the archive verifier. Encrypt it off-host or use
-  incremental mode when at-rest encryption is required.
+  compressed tar archive, then runs the archive verifier. Gzip (`.tar.gz`)
+  and the Balanced preset are the defaults. XZ (`.tar.xz`) can reduce
+  archive size but typically takes longer and needs more memory. The Fast,
+  Balanced and Maximum presets apply to the selected format. Verify and
+  restore automatically detect both formats, so older gzip archives still
+  work after switching. Encrypt full archives off-host or use incremental
+  mode when at-rest encryption is required.
 - **Incremental mode** writes a new independently restorable encrypted restic
   snapshot. Unchanged content is reused from previous snapshots; these are
   not delta tarballs. SourceLab verifies the new snapshot by fully reading it
   back through restic. Verification still reads the entire snapshot, so plan
-  for the I/O. Neither mode automatically deletes or prunes any backup.
+  for the I/O. SourceLab never prunes incremental snapshots.
+- **Full archive retention** is optional. Set `full_keep` (or
+  `SOURCELAB_BACKUPS_FULL_KEEP`) to keep the newest N verified scheduled
+  archives per destination and scope. Rotation runs only after the next full
+  archive is verified and safely published, never when saving settings or
+  after a failed backup. It only manages archives recorded by this instance
+  since it began tracking full archives; earlier archives, manual archives,
+  and restic snapshots are left alone. Preserve the backup status file so
+  the instance retains its inventory across restarts.
 - **Destination** is a mounted local directory or a filesystem mounted by the
   operator, not a URI/ad hoc network credential. `storage_root` is configured
   at deployment, and administrators select an existing relative directory
   beneath it. Symlinks and storage overlap are rejected. Use a dedicated
   directory owned by the SourceLab service user with mode `0700`. Keeping it
   on a separate storage system helps against losing the SourceLab disk.
-- **Schedule** is UTC, at most one attempt per day after the configured time.
+- **Schedule** is UTC. Choose daily, weekly on a selected weekday, or monthly
+  on a selected day (shorter months use the last day). SourceLab makes at most
+  one attempt per scheduled date after the configured time.
   An instance starting later on the same UTC day can catch up. It does not
   queue every missed day or retry indefinitely. Status shows the most recent
   attempt and last verified success; a failed run does not erase a previous
@@ -252,6 +278,29 @@ Create the host directory with the correct owner and access mode before
 mounting it. Verify disk space and keep a separately protected copy of
 `/data/sourcelab.toml`, the signing key, operator-managed secrets and
 deployment files. Backup archives and restored database dumps are sensitive.
+
+### Independent database backups
+
+SourceLab also takes an online, database-only backup independently of the
+additional schedule above. It is enabled by default and runs at **02:00 UTC
+every day**, or when SourceLab next starts on that UTC date. Repository and
+Lore storage are not included, and this schedule never stops SourceLab.
+
+Use **Server settings → Database backups** to change its frequency, time,
+archive format, compression preset, destination or retention. This schedule
+keeps seven tracked verified archives by default, separately from the other
+schedule. By default the files go in a private `database-backups` directory
+next to the TOML file; for the standard container that is
+`/data/database-backups`. Use separately mounted storage for off-host
+recovery. The database backup has a separate status and a distinct archive
+name prefix. An existing additional database-only schedule is not disabled
+or changed on upgrade; disable it yourself if it is no longer needed.
+
+SQLite backups work without additional executables. For PostgreSQL and
+MySQL/MariaDB, install the matching dump client in the **serving runtime**,
+including derived container images, so SourceLab can find it on `PATH`.
+The stock container does not include those tools. SourceLab reports missing
+tools as backup failures, without blocking the running instance.
 
 ### Host runner for full data scope
 
