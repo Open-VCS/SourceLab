@@ -3325,6 +3325,13 @@ const openAPISpecJSON = `{
         "responses": {"200": {"description": "Unavailable fields are null; counts use both parents of merge revisions.", "content": {"application/json": {"schema": {"type": "object", "required": ["protected","counts"], "properties": {"protected": {"type": "boolean", "nullable": true}, "counts": {"type": "object", "nullable": true, "required": ["behind","ahead"], "properties": {"behind": {"type": "integer", "minimum": 0}, "ahead": {"type": "integer", "minimum": 0}}}}}}}}, "404": {"description": "Repository not available."}, "422": {"description": "Invalid branch or revision pins."}}
       }
     },
+    "/api/v1/repos/{repo_id}/branches/{branch_id}/protection": {
+      "put": { "tags": ["work"], "summary": "Set stock Lore branch protection by immutable branch ID", "operationId": "setNativeBranchProtection",
+        "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"$ref": "#/components/parameters/CSRFToken"}, {"name": "branch_id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[0-9a-fA-F]{32}$"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["revision","protected","expected_protected"], "properties": {"revision": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"}, "protected": {"type": "boolean"}, "expected_protected": {"type": "boolean"}, "confirm_unprotect": {"type": "boolean", "description": "Must be true when requesting protected=false."}}}}}},
+        "responses": { "200": {"description": "Protection verified from Lore.", "content": {"application/json": {"schema": {"type": "object", "required": ["protected"], "properties": {"protected": {"type": "boolean"}}}}}}, "401": {"description": "Authentication required."}, "403": {"description": "Active managed repository and administrative permission required."}, "404": {"description": "Repository not visible."}, "409": {"description": "Branch or current policy changed, or Lore did not accept the change."}, "422": {"description": "Invalid selection or missing confirmation."}, "503": {"description": "Native credentials or resulting state could not be verified."}}
+      }
+    },
     "/api/v1/repos/{repo_id}/branches/{branch_id}/archive": {
       "post": {"tags": ["work"], "summary": "Archive a native branch without deleting its revisions", "operationId": "archiveRepositoryBranch",
         "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"$ref": "#/components/parameters/CSRFToken"}, {"name": "branch_id", "in": "path", "required": true, "schema": {"type": "string"}}],
