@@ -1,21 +1,37 @@
 # Operator-approved repository mirror peers
 
-Repository administrators can select a peer only if the instance operator has
-bound it to that SourceLab repository's UUID. They cannot supply arbitrary
-URLs, filesystem paths, or credentials. Store the peer catalogue separately
-from the instance TOML. In the instance TOML, set:
+## Set up a mirror in SourceLab
+
+Open **Repository settings → Mirrors → Add destination**. An instance
+administrator who also administers that repository can save a Git or Lore
+destination, including its branch and optional credential. Then use **Add
+mirror** to choose the local branch, direction and schedule. Existing
+repository administrators can use destinations approved for their repository.
+Adding a destination alone does not start a transfer.
+
+No TOML edits or service restart are required. SourceLab stores credentials
+encrypted under a key derived from the instance's persistent signing key.
+Keep that key with the database when restoring backups. Peer metadata views
+do not return saved tokens. Native Lore peers must use TLS trusted by the
+server; operators can use the optional file to supply a separate trust root.
+
+## Optional operator-managed peers
+
+Operators may additionally supply a separate catalogue, for example to use
+mounted secrets, an explicit LFS control URL or a dedicated quota volume.
+In the instance TOML, set:
 
 ```toml
 [mirroring]
 peer_manifest = "/config/mirror-peers.toml"
 ```
 
-Alternatively, use the `SOURCELAB_MIRROR_PEER_MANIFEST` environment override.
-Restart SourceLab after changing the setting or editing the catalogue.
-An unconfigured instance does not offer remote peers. Loading a catalogue
-does not itself start mirroring: use **Repository Settings → Mirrors** to
-enable the intended direction and configuration. For a local Lore branch,
-select an existing branch with at least one commit.
+Alternatively, use the `SOURCELAB_MIRROR_PEER_MANIFEST` deployment override.
+SourceLab re-reads the configured catalogue automatically. If you change its
+path in the instance TOML, reload instance configuration (SIGHUP); this does
+not restart the server. A missing or invalid catalogue disables file-managed
+peers until it is corrected, without disabling browser-managed peers or
+touching saved schedules. A local Lore branch needs an existing commit.
 
 Example catalogue (the UUIDs and addresses are illustrative):
 
@@ -84,7 +100,9 @@ secret_file = "/run/secrets/secondary-lore-token"
   credentials elsewhere. Git can receive a large pack before snapshot-level
   verification. Files and LFS objects are streamed to disk without a fixed
   SourceLab payload or file-count limit, so the volume quota is important.
-- Restrict service egress to the approved peer and auth endpoints using
+- Treat instance administrators who approve outbound peers as trusted operators.
+  SourceLab blocks loopback and system-service addresses for browser peers.
+  Restrict service egress to the approved peer and auth endpoints using
   deployment network controls. An origin hostname authorizes that logical
   origin; it does not pin DNS answers or impose a network firewall. Provision
   the operator's trust roots where needed rather than disabling TLS verification.

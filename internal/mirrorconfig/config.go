@@ -98,6 +98,9 @@ func Load(path string) (*Config, error) {
 		if pathInside(out.WorkspaceRoot, peer.SecretFile) || pathInside(out.WorkspaceRoot, peer.CAFile) {
 			return nil, fmt.Errorf("%w: peer #%d must keep secret and CA files outside workspace_root", ErrManifest, i+1)
 		}
+		if strings.HasPrefix(peer.ID, "web-") {
+			return nil, fmt.Errorf("%w: peer #%d uses a reserved ID prefix", ErrManifest, i+1)
+		}
 		if seen[peer.ID] {
 			return nil, fmt.Errorf("%w: peer #%d repeats an ID", ErrManifest, i+1)
 		}
