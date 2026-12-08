@@ -20,6 +20,7 @@ type gitHTTPFixture struct {
 	bare              string
 	remote            GitHTTPSRemote
 	beforeReceive     atomic.Pointer[func()]
+	publicReads       atomic.Bool
 	authCalls         atomic.Int32
 	refused           atomic.Int32
 	hideAdvertisement atomic.Bool
@@ -52,14 +53,18 @@ func newGitHTTPFixture(t *testing.T) *gitHTTPFixture {
 			http.NotFound(w, r)
 			return
 		}
-		u, p, ok := r.BasicAuth()
-		if !ok || u != name || p != pass {
-			f.refused.Add(1)
-			w.Header().Set("WWW-Authenticate", `Basic realm="fixture"`)
-			http.Error(w, "fixture authentication required", http.StatusUnauthorized)
-			return
+		anonymousRead := f.publicReads.Load() && r.Header.Get("Authorization") == "" &&
+			(r.URL.Query().Get("service") == "git-upload-pack" || r.URL.Path == "/mirror.git/git-upload-pack")
+		if !anonymousRead {
+			u, p, ok := r.BasicAuth()
+			if !ok || u != name || p != pass {
+				f.refused.Add(1)
+				w.Header().Set("WWW-Authenticate", `Basic realm="fixture"`)
+				http.Error(w, "fixture authentication required", http.StatusUnauthorized)
+				return
+			}
+			f.authCalls.Add(1)
 		}
-		f.authCalls.Add(1)
 		if strings.HasSuffix(r.URL.Path, "/info/refs") && f.hideAdvertisement.Load() {
 			http.Error(w, "verification unavailable", http.StatusServiceUnavailable)
 			return
@@ -170,7 +175,7 @@ func TestGitHTTPSRemoteAuthenticatedRoundTripAndOneBranch(t *testing.T) {
 	}
 	bad := f.remote
 	bad.Password = "wrong-secret"
-	if _, err := bad.Tip(ctx, read); !errors.Is(err, ErrGitRemoteTransfer) || strings.Contains(err.Error(), bad.Password) {
+	if _, err := bad.Tip(ctx, read); !errors.Is(err, ErrGitHTTPRejected) || strings.Contains(err.Error(), bad.Password) {
 		t.Fatalf("failed credential error: %v", err)
 	}
 	if f.authCalls.Load() == 0 || f.refused.Load() == 0 {
@@ -264,5 +269,26 @@ func TestGitHTTPSRemoteDoesNotClaimUnverifiedPublication(t *testing.T) {
 	f.hideAdvertisement.Store(false)
 	if actual, err := f.remote.Tip(ctx, dir); err != nil || actual != candidate.Revision {
 		t.Fatalf("could not later reconcile: %q %v", actual, err)
+	}
+}
+
+func TestGitHTTPSRemotePublicPullNeedsNoToken(t *testing.T) {
+	ctx := t.Context()
+	f := newGitHTTPFixture(t)
+	workspace := mirrorGitWorkspace(t)
+	candidate := remoteTestCandidate(t, workspace, "", "anonymous source")
+	if err := f.remote.Publish(ctx, workspace, "", candidate.Revision); err != nil {
+		t.Fatal(err)
+	}
+	f.publicReads.Store(true)
+	authenticated := f.authCalls.Load()
+	remote := f.remote
+	remote.Username, remote.Password = "", ""
+	got, err := remote.Read(ctx, mirrorGitWorkspace(t))
+	if err != nil || got.Revision != candidate.Revision || len(got.Files) != 1 || string(got.Files[0].Data) != "anonymous source" {
+		t.Fatalf("anonymous pull failed: %v", err)
+	}
+	if f.authCalls.Load() != authenticated || f.refused.Load() != 0 {
+		t.Fatal("public pull sent or required credentials")
 	}
 }

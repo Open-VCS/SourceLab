@@ -283,6 +283,9 @@ func checkLegacyManagedDNS(ctx context.Context, p mirrorconfig.Peer) error {
 		u, _ := url.Parse(raw)
 		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname())
 		if err != nil || len(ips) == 0 {
+			if p.Kind == "git" {
+				return mirrorbridge.ErrGitDNS
+			}
 			return errors.New("managed mirror host could not be resolved")
 		}
 		for _, ip := range ips {

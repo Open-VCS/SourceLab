@@ -201,7 +201,8 @@ func (r GitHTTPSRemote) runWithGuardedDial(ctx context.Context, dir string, ep g
 	}
 	// No shell, external credentials helper, inherited Git/HTTP config, or
 	// remote-controlled stderr. Do not include arguments or output in errors.
-	b, err := command(ctx, "git", dir, 0, maxMetadata, nil, env, append([]string{"--no-pager"}, args...)...)
+	var diagnostic gitHTTPSDiagnostic
+	b, err := commandWithDiagnostic(ctx, "git", dir, 0, maxMetadata, nil, &diagnostic, env, append([]string{"--no-pager"}, args...)...)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -209,7 +210,7 @@ func (r GitHTTPSRemote) runWithGuardedDial(ctx context.Context, dir string, ep g
 		if policyDenied.Load() {
 			return nil, ErrPublicMirror
 		}
-		return nil, ErrGitRemoteTransfer
+		return nil, diagnostic.failure()
 	}
 	return b, nil
 }
