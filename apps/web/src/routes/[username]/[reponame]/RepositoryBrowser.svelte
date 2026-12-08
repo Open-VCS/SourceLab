@@ -7,6 +7,8 @@ import { formatRelativeTime } from '$lib/dashboard/format';
 import { fetchFile, fetchTree, findRepositoryFiles, rawFileUrl } from '$lib/api/lore';
 import CodeLines from '$lib/components/CodeLines.svelte';
 import Icon from '$lib/components/Icon.svelte';
+import NativeFileLock from '$lib/components/NativeFileLock.svelte';
+import { authState } from '$lib/auth.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
 import { maxVisibleSourceLines, parseSourceLine, restoreSourceRange, type SourceLineRange } from '$lib/repositories/source-lines';
 
@@ -419,6 +421,11 @@ onMount(() => {
           Back to directory
         </a>
       </div>
+      {#if authState.isAuthenticated && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+        {#key JSON.stringify([repoId, branch, selectedFile.revision, selectedFile.path])}
+          <NativeFileLock {repoId} branch={branch ?? undefined} revision={selectedFile.revision} path={selectedFile.path} />
+        {/key}
+      {/if}
       {#if selectedFile.is_binary && imageMime}
         <div class="image-preview"><img src={rawFileUrl(repoId, selectedFile.path, selectedFile.revision)} alt={`Preview of ${fileName(selectedFile.path)}`} /></div>
       {:else if selectedFile.is_binary}
