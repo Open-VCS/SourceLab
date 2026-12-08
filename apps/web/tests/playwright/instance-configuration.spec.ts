@@ -127,9 +127,10 @@ const exampleSettings: ConfigurationSetting[] = [
     label: 'Default repository visibility',
     type: 'string',
     description: 'Initial visibility for new managed repositories.',
-    value: 'public',
+    value: 'private',
     default: 'private',
-    constraints: 'public, private',
+    constraints: 'public or private.',
+    choices: ['private', 'public'],
   },
 ];
 
@@ -138,13 +139,23 @@ type Patch = {
   changes: Record<string, ConfigurationValue>;
 };
 
-async function mockSignedInInstance(page: Page, admin = true) {
+async function mockSignedInInstance(page: Page, admin = true, lockVisibility = false) {
   let requests = 0;
   let conflict = false;
   const patches: Patch[] = [];
   let config: InstanceConfiguration = {
     revision: 'rev-1',
-    settings: exampleSettings,
+    settings: exampleSettings.map((setting) =>
+      lockVisibility && setting.key === 'repositories.default_visibility'
+        ? {
+            ...setting,
+            value: 'public',
+            source: 'environment',
+            environment: 'SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY',
+            editable: false,
+          }
+        : setting,
+    ),
   };
 
   await page.route('**/api/v1/auth/me', (route) =>
@@ -488,4 +499,41 @@ test('production surface explains locked security settings without revealing sec
   await expect(page.getByText('SourceLab keeps its value out of the browser', { exact: false })).toBeVisible();
   await expect(page.getByText('Hidden', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Database URL' })).toHaveCount(0);
+});
+
+test('default repository visibility uses a dropdown, saves, and survives reloading server settings', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error('Preview server URL is required');
+  const instance = await mockSignedInInstance(page);
+  await context.addCookies([
+    { name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL },
+  ]);
+  await page.setViewportSize({ width: 360, height: 844 });
+  await page.goto('/admin/settings');
+  const sections = page.getByRole('combobox', { name: 'Configuration section' });
+  await sections.selectOption('repositories');
+  const visibility = page.getByRole('combobox', { name: 'Default repository visibility' });
+  await expect(visibility).toHaveValue('private');
+  await expect(visibility.getByRole('option')).toHaveText(['Private', 'Public']);
+  await expect(page.getByRole('textbox', { name: 'Default repository visibility' })).toHaveCount(0);
+  await visibility.selectOption('public');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Configuration saved and applied.')).toBeVisible();
+  expect(instance.patches[0]?.changes).toEqual({ 'repositories.default_visibility': 'public' });
+  await page.reload();
+  await sections.selectOption('repositories');
+  await expect(visibility).toHaveValue('public');
+});
+
+test('environment-controlled repository visibility has no editable dropdown', async ({ page }) => {
+  const instance = await mockSignedInInstance(page, true, true);
+  await page.goto('/admin/settings');
+  await page.getByRole('button', { name: /^repositories\b/i }).click();
+  await expect(page.getByRole('combobox', { name: 'Default repository visibility' })).toHaveCount(0);
+  await expect(page.getByText('SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY', { exact: true })).toBeVisible();
+  await expect(page.getByText('Read-only', { exact: true })).toBeVisible();
+  expect(instance.patches).toHaveLength(0);
 });
