@@ -234,7 +234,7 @@ func load(ctx context.Context, db *gorm.DB, caller string, query activityQuery) 
 	q.WriteString(`WITH eligible_repositories AS (
  SELECT r.id, r.slug, r.pulls_enabled, owners.username
  FROM repositories r JOIN users owners ON owners.id = r.owner_id
- WHERE r.provisioning_state NOT IN ('failed','deleting') AND ` + predicate + `
+ WHERE r.provisioning_state = 'active' AND ` + predicate + `
 ), events AS (`)
 	for i, source := range sources {
 		if i > 0 {

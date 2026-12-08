@@ -194,7 +194,7 @@ func accessibleRepository(w http.ResponseWriter, query *gorm.DB) string {
 // issueapi's repository grant. EXISTS avoids duplicates and N+1 grants even
 // when a caller can read a repository through several grants.
 func visibleRepositories(db *gorm.DB, user string, includePublic bool) *gorm.DB {
-	query := db.Table("repositories AS r").Where("r.provisioning_state NOT IN ?", []string{"failed", "deleting"})
+	query := db.Table("repositories AS r").Where("r.provisioning_state = ?", "active")
 	grants := `r.owner_id = ? OR
 		EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id AND c.user_id = ? AND c.role IN ('read', 'write', 'admin')) OR
 		EXISTS (SELECT 1 FROM projects pr JOIN memberships m ON m.organisation_id = pr.organisation_id

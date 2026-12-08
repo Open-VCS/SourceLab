@@ -247,13 +247,20 @@ SourceLab records and reports the active Lore version. `SOURCELAB_LORE_EXPECTED_
 
 Backups should record both SourceLab and Lore versions.
 
-Repository creation is recorded only after native provisioning succeeds, so a
-failed create leaves no SourceLab repository row or browsable page. Stock Lore
-calls back into SourceLab synchronously during repository creation, so never
-hold a database transaction across that RPC. A crash after Lore creates the
-repository but before SourceLab inserts the row can leave an unreferenced native
-repository; reconcile it by immutable Lore ID. Deletion keeps a `deleting` row
-until cleanup completes so the operation can be retried.
+Repository creation becomes visible only after SourceLab verifies the native
+workspace identity and publishes the database row. A failed create is not a
+repository and is excluded from lists, search, activity, and the native
+authorization catalog. An internal creation receipt holds the chosen Lore ID
+and a short lease without creating a repository or granting access. No
+database transaction is held across the native create call, because Lore may
+call back into SourceLab synchronously.
+
+If the native result was ambiguous or SourceLab could not publish its row,
+retry the same name in the same project as the same owner. Stock Lore rejects
+reusing a native name with a different ID, so SourceLab retries the original
+ID and preserves the workspace. A conflicting or unverifiable identity is
+never reset or deleted automatically. An explicit repository deletion keeps
+its separate `deleting` row until cleanup completes.
 
 Upstream Lore v0.15.0 returns `UNIMPLEMENTED` for repository rename. Changing SourceLab display metadata must not silently change the native repository identity.
 
@@ -291,10 +298,11 @@ SourceLab records administrative operations through the process logger. There
 is no separate audit table; the structured `repository_audit` lines are the
 available operator record.
 
-At startup SourceLab removes repository rows left in `failed` or `provisioning`
-state by older builds, together with their dependent metadata and workspaces.
-Current builds never create those rows: a repository is inserted only after
-native provisioning succeeds.
+Historical rows marked failed, pending, or provisioning are hidden and are
+not purged at startup. When the original owner retries and Lore can verify
+the identity, SourceLab restores the existing row and preserves its history.
+If the original identity and workspace disagree or cannot be established,
+investigate with the instance operator rather than deleting native storage.
 
 ## Testing
 Integration tests must use real Lore repositories and the official binaries, covering:

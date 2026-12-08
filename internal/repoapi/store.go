@@ -31,10 +31,9 @@ type repository struct {
 func (r repository) isPublic() bool { return r.Visibility == "public" }
 
 // isUserVisible reports whether a repository should appear in normal listings
-// and pages. Failed and deleting rows are retained for safe retry/cleanup but
-// are not presented as usable repositories.
+// and pages. Only verified repositories can be read or used.
 func (r repository) isUserVisible() bool {
-	return r.ProvisioningState != "failed" && r.ProvisioningState != "deleting"
+	return r.ProvisioningState == "active"
 }
 
 type collaborator struct {
@@ -164,6 +163,7 @@ func (s *Server) searchRepositoriesByMetadata(ctx context.Context, query string,
 		Model(&repositoryRow{}).
 		Select("repositories.*").
 		Joins("JOIN users ON users.id = repositories.owner_id").
+		Where("repositories.provisioning_state = ?", "active").
 		Where("LOWER(repositories.slug) LIKE ? OR LOWER(repositories.description) LIKE ? OR LOWER(users.username) LIKE ?",
 			pattern, pattern, pattern).
 		Order("LOWER(repositories.slug) ASC, repositories.created_at ASC").
@@ -355,8 +355,8 @@ func (s *Server) listCollaboratorRows(ctx context.Context, repoID string) ([]col
 	return collaborators, nil
 }
 
-func (s *Server) insertRepository(ctx context.Context, repo repository) error {
-	return s.orm.WithContext(ctx).Create(&repositoryRow{
+func repositoryRowFor(repo repository) *repositoryRow {
+	return &repositoryRow{
 		ID:                repo.ID,
 		ProjectID:         repo.ProjectID,
 		StorageID:         repo.StorageID,
@@ -371,7 +371,7 @@ func (s *Server) insertRepository(ctx context.Context, repo repository) error {
 		LoreRemoteName:    repo.LoreRemoteName,
 		ProvisioningState: repo.ProvisioningState,
 		CreatedAt:         repo.CreatedAt,
-	}).Error
+	}
 }
 
 // updateRepositorySettings writes the mutable repository metadata as one row

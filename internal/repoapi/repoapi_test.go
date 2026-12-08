@@ -54,6 +54,10 @@ func newTestDB(t *testing.T) *sql.DB {
 			lore_repository_id TEXT NULL, lore_remote_name TEXT NOT NULL UNIQUE,
 			provisioning_state TEXT NOT NULL, created_at TEXT NOT NULL,
 			UNIQUE(project_id, slug))`,
+		`CREATE TABLE repository_creations (
+			repository_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, owner_id TEXT NOT NULL,
+			storage_id TEXT NOT NULL, lore_id TEXT NOT NULL, remote_name TEXT NOT NULL UNIQUE, lease_id TEXT NOT NULL,
+			lease_until INTEGER NOT NULL, UNIQUE(project_id, slug))`,
 		`CREATE TABLE repository_collaborators (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, user_id TEXT NOT NULL,
 			role TEXT NOT NULL, created_at TEXT NOT NULL,

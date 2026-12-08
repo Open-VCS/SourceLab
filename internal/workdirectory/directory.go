@@ -141,7 +141,7 @@ func repoQuery(q *gorm.DB, userID string) *gorm.DB {
 	return q.Table("repositories AS r").
 		Joins("JOIN users AS u ON u.id = r.owner_id").
 		Joins("JOIN projects AS p ON p.id = r.project_id").
-		Where("r.provisioning_state NOT IN ?", []string{"failed", "deleting"}).
+		Where("r.provisioning_state = ?", "active").
 		Where(`(r.visibility = 'public' OR r.owner_id = ?
 			OR EXISTS (SELECT 1 FROM memberships m
 				WHERE m.organisation_id = p.organisation_id AND m.user_id = ? AND m.role IN ?)

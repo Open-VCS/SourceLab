@@ -128,7 +128,7 @@ func TestRemoteProvisioningFailureLeavesNoRepositoryRow(t *testing.T) {
 		t.Fatalf("failed create left workspaces: %v", entries)
 	}
 
-	// Repeating the create is a fresh attempt, not a retry of a persisted row.
+	// Repeating the create retries the same native ID through an internal receipt.
 	rec = request(t, mux, http.MethodPost, "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID, body)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("retry create status = %d, body = %s", rec.Code, rec.Body)
@@ -244,14 +244,12 @@ func TestRepositoryResponseLoreRemoteURLUsesPublicEndpoint(t *testing.T) {
 		t.Fatalf("lore_remote_url = %v, want configured public endpoint", created.LoreRemoteURL)
 	}
 
-	// Pending repositories keep the old null contract.
+	// Unverified historical repositories never appear as usable details.
 	if _, err := db.Exec(`UPDATE repositories SET provisioning_state = 'provisioning' WHERE id = ?`, created.ID); err != nil {
 		t.Fatal(err)
 	}
-	pending := decode[repositoryResponse](t, request(t, mux, http.MethodGet,
-		"/api/v1/repos/"+created.ID, seed.OwnerID, nil))
-	if pending.LoreRemoteURL != nil {
-		t.Fatalf("pending lore_remote_url = %v, want nil", pending.LoreRemoteURL)
+	if pending := request(t, mux, http.MethodGet, "/api/v1/repos/"+created.ID, seed.OwnerID, nil); pending.Code != http.StatusNotFound {
+		t.Fatalf("pending repository detail status = %d, want 404", pending.Code)
 	}
 
 	// Repository creation without a native remote also keeps the old contract.
