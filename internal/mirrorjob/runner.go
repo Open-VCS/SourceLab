@@ -133,6 +133,8 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		state.status = "mirror_setup_failed"
 	}
 	switch {
+	case errors.Is(runErr, mirrorbridge.ErrPublicMirror):
+		state.status = "network_policy_blocked"
 	case errors.Is(runErr, mirrorbridge.ErrLFSOrigin):
 		state.status = "lfs_origin_required"
 	case errors.Is(runErr, mirrorbridge.ErrLFSTrackingRemoved):

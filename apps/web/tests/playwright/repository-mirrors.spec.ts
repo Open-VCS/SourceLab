@@ -46,14 +46,14 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       route.fulfill({ json: catalog }));
     await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
 
-    let approved = false;
+    let destinationConfigured = false;
     let mirrored: Mirror | undefined;
     await page.route(`**/api/v1/repos/${repoId}/mirrors**`, async (route) => {
       const request = route.request();
       if (request.method() === 'GET') {
         await route.fulfill({ json: {
           available: true,
-          peers: approved ? [{ id: 'staging', label: 'Staging', kind: 'git', branch: 'release' }] : [],
+          peers: destinationConfigured ? [{ id: 'staging', label: 'Staging', kind: 'git', branch: 'release' }] : [],
           mirrors: mirrored ? [mirrored] : [],
         } });
         return;
@@ -81,13 +81,13 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     });
 
     await page.goto('/river/renderer/settings/mirrors');
-    await expect(page.getByText('No mirror peers have been approved', { exact: false })).toBeVisible();
+    await expect(page.getByText('No configured mirror destinations are available', { exact: false })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add mirror' })).toHaveCount(0);
-    approved = true;
+    destinationConfigured = true;
     await page.getByRole('button', { name: 'Refresh status' }).click();
     await page.getByRole('button', { name: 'Add mirror' }).click();
     await page.getByLabel('Local Lore branch').selectOption(localBranch);
-    await page.getByLabel('Approved peer').selectOption('staging');
+    await page.getByLabel('Destination', { exact: true }).selectOption('staging');
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).not.toBeChecked();
     await page.getByRole('button', { name: 'Create mirror' }).click();
     await expect(page.getByText('Waiting for first sync')).toBeVisible();
