@@ -125,3 +125,15 @@ button in the **Changed files** tree. The progress bar counts every changed
 file, including binary files. Marks persist when you reload or switch layouts,
 but are private to your account; they are not approvals or merge requirements.
 If either pinned revision changes, the new comparison starts with no marks.
+
+### Draft pull requests
+
+Select **Create as a draft** to ask for early feedback without opening the
+pull request for merging. A draft uses the repository’s normal visibility and
+supports comments, reviews, and ordinary source refresh where eligible. The
+author, while they still have repository participation, or a repository writer
+can **Mark ready for review** or **Convert to
+draft** while the pull request is open. Toggling readiness neither changes
+the Lore pins nor clears existing approvals; the usual merge policy still
+applies. A draft cannot be merged, and an in-flight merge cannot be converted
+to draft. Mirror conflict-resolution pull requests cannot be drafts.

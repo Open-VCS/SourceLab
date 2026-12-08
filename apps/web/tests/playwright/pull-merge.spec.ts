@@ -36,6 +36,7 @@ const details = {
 };
 
 async function workspace(page: Page, authorized = true) {
+  let isDraft = false;
   let merged = false;
   let detailLoads = 0;
   let head = source;
@@ -91,7 +92,7 @@ async function workspace(page: Page, authorized = true) {
             can_change_state: false,
             merged_revision: revision,
           }
-        : { ...details, head_revision: head, can_merge: authorized },
+        : { ...details, draft: isDraft, head_revision: head, can_merge: authorized, can_change_draft: authorized },
     });
   });
   await page.route(
@@ -110,12 +111,20 @@ async function workspace(page: Page, authorized = true) {
   await page.route(`**/api/v1/user/work/pulls/${pullId}/review-threads?*`, (route) =>
     route.fulfill({ json: { items: [], can_comment: true, next_offset: null } }),
   );
+  await page.route(`**/api/v1/user/work/pulls/${pullId}/draft`, (route) => {
+    expect(route.request().method()).toBe('PATCH');
+    expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
+    isDraft = route.request().postDataJSON().draft;
+    return route.fulfill({ status: 204 });
+  });
   return {
     confirm: () => {
       merged = true;
     },
     detailLoads: () => detailLoads,
     repin: () => { head = revision; },
+    draft: () => isDraft,
+    createDraft: () => { isDraft = true; },
   };
 }
 
@@ -373,3 +382,58 @@ test('production surface refreshes an ordinary source pin without merging and re
   await page.getByRole('button', { name: 'Changes', exact: true }).click();
   await expect.poll(() => [...compared]).toEqual([source, revision]);
 });
+
+for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
+  test(`production surface creates and changes draft pull request readiness at ${width}px`, async ({ page, context, baseURL }) => {
+    if (!baseURL) throw new Error('Preview URL required');
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+    const fixture = await workspace(page);
+    const sourceBranch = 'a'.repeat(32);
+    const targetBranch = 'b'.repeat(32);
+    await page.route('**/api/v1/user/work/access?*', (route) => route.fulfill({ json: { items: [{
+      id: repositoryId, kind: 'repository', title: 'sourcelab', repository: 'river/sourcelab', href: '/river/sourcelab',
+      occurred_at: timestamp, repository_id: repositoryId, starred: false,
+    }], next_offset: null } }));
+    await page.route(`**/api/v1/repos/${repositoryId}/pull-branches`, (route) => route.fulfill({ json: [
+      { id: sourceBranch, name: 'review-documentation', category: '', latest: source, archived: false },
+      { id: targetBranch, name: 'main', category: '', latest: target, archived: false },
+    ] }));
+    await page.route(`**/api/v1/repos/${repositoryId}/pulls`, (route) => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
+      expect(route.request().postDataJSON()).toEqual({ title: 'Draft docs', description: '', source: sourceBranch, target: targetBranch, draft: true });
+      fixture.createDraft();
+      return route.fulfill({ status: 201, json: { id: pullId } });
+    });
+    await page.route(mergeURL, (route) => {
+      expect(route.request().method()).toBe('GET');
+      return route.fulfill({ json: fixture.draft() ? { state: 'blocked', reason: 'Mark this draft pull request ready for review before merging.' } : { state: 'ready' } });
+    });
+
+    await page.goto('/dashboard/pulls/new');
+    await page.getByLabel('Repository', { exact: true }).selectOption(repositoryId);
+    await page.getByLabel('Source branch').selectOption(sourceBranch);
+    await page.getByLabel('Target branch').selectOption(targetBranch);
+    await page.getByLabel('Title').fill('Draft docs');
+    await page.getByRole('checkbox', { name: 'Create as a draft' }).check();
+    await page.getByRole('button', { name: 'Create draft pull request' }).click();
+    await expect(page).toHaveURL(new RegExp(pullId));
+    await expect(page.getByText('Work in progress.', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Check merge', exact: true }).click();
+    await expect(page.getByText('Mark this draft pull request ready for review before merging.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Merge pull request' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Mark ready for review' }).click();
+    await expect(page.getByText('Pull request is ready for review.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Work in progress.', { exact: false })).toHaveCount(0);
+    await page.getByRole('button', { name: /^Check merge/ }).click();
+    await expect(page.getByRole('button', { name: 'Merge pull request' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Convert to draft' }).click();
+    await expect(page.getByText('Pull request converted to draft.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Mark ready for review' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('Work in progress.', { exact: false })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}

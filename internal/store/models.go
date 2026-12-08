@@ -242,6 +242,8 @@ type pullRequestModel struct {
 	MergedAt       *string `gorm:"column:merged_at;type:varchar(64)"`
 	MergedBy       *string `gorm:"column:merged_by;type:varchar(36)"`
 
+	Draft bool `gorm:"column:draft;type:boolean;not null;default:false"`
+
 	// Legacy approvals may be unpinned until the first explicit source refresh.
 	SourceRefreshed bool `gorm:"column:source_refreshed;type:boolean;not null;default:false"`
 }

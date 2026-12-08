@@ -15,6 +15,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/workqueue"
 	"github.com/google/uuid"
 )
 
@@ -151,6 +152,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	seed := seedBase(t, db)
 	mux := http.NewServeMux()
 	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	workqueue.RegisterManaged(mux, db, testUserID, true)
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
@@ -228,6 +230,27 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	}
 	if check := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); check.Code != http.StatusOK || decode[pullMergeResponse](t, check).State != "ready" {
 		t.Fatalf("approved readiness: %d %s", check.Code, check.Body)
+	}
+	draftEndpoint := "/api/v1/user/work/pulls/" + id + "/draft"
+	if rec := request(t, mux, http.MethodPatch, draftEndpoint, seed.OwnerID, map[string]bool{"draft": true}); rec.Code != http.StatusNoContent {
+		t.Fatalf("convert to draft: %d %s", rec.Code, rec.Body)
+	}
+	if check := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); check.Code != http.StatusOK ||
+		!strings.Contains(decode[pullMergeResponse](t, check).Reason, "Mark this draft") {
+		t.Fatalf("draft merge readiness: %d %s", check.Code, check.Body)
+	}
+	if attempt := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, nil); attempt.Code != http.StatusConflict ||
+		!strings.Contains(decode[pullMergeResponse](t, attempt).Reason, "Mark this draft") {
+		t.Fatalf("draft merge was not blocked: %d %s", attempt.Code, attempt.Body)
+	}
+	if got := f.get(workspace, "main", true).Latest; got != target.Latest {
+		t.Fatal("draft merge changed the native target")
+	}
+	if rec := request(t, mux, http.MethodPatch, draftEndpoint, seed.OwnerID, map[string]bool{"draft": false}); rec.Code != http.StatusNoContent {
+		t.Fatalf("mark ready: %d %s", rec.Code, rec.Body)
+	}
+	if check := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); check.Code != http.StatusOK || decode[pullMergeResponse](t, check).State != "ready" {
+		t.Fatalf("ready pull request lost earlier approval: %d %s", check.Code, check.Body)
 	}
 	// An ordinary native push can be reviewed on the existing PR. Refresh
 	// updates only the source pin, and default policy drops stale approvals.
