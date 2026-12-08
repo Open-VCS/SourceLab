@@ -63,6 +63,9 @@ func newTestServer(t *testing.T) *server {
 			last_rotated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 		)`,
 		`CREATE UNIQUE INDEX idx_sessions_session_token ON sessions (session_token)`,
+		`CREATE TABLE web_totp (user_id TEXT PRIMARY KEY, active BOOLEAN NOT NULL DEFAULT FALSE,
+			encrypted_secret TEXT NOT NULL, setup_session_id TEXT NOT NULL DEFAULT '',
+			setup_expires_at INTEGER NOT NULL DEFAULT 0, last_step INTEGER NOT NULL DEFAULT 0, recovery_digests TEXT NOT NULL)`,
 		`CREATE TABLE lore_tokens (
 			id TEXT PRIMARY KEY,
 			user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
