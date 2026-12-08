@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -224,7 +225,11 @@ func (s *Server) publishRelease(w http.ResponseWriter, r *http.Request) {
 		BranchID: strings.ToLower(branch.ID), BranchName: branch.Name, Revision: strings.ToLower(branch.Revision),
 		CreatedAt: now, UpdatedAt: now}
 	err = s.writeRelease(r.Context(), actor, repo, "publish_release", func(tx *gorm.DB) error {
-		return tx.Create(&row).Error
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		return s.hooks.Enqueue(tx, repositoryhook.Payload{Event: repositoryhook.ReleasePublished, RepositoryID: repo.ID,
+			RepositorySlug: repo.Slug, Release: &repositoryhook.Release{ID: row.ID, Version: row.Version, BranchID: row.BranchID, Revision: row.Revision}}, "")
 	})
 	if err != nil {
 		s.releaseWriteError(w, r, err)

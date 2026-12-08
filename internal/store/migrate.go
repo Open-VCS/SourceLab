@@ -52,6 +52,8 @@ var applicationTables = []string{
 	"work_lore_native_cursors",
 	"repository_collaborators",
 	"repository_releases",
+	"repository_webhooks",
+	"repository_webhook_deliveries",
 	"repository_packages",
 	"repository_package_blobs",
 	"lore_tokens",
