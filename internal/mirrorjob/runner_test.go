@@ -280,3 +280,16 @@ func TestLongMirrorRenewsLeaseWhileTransferring(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestMirrorReportsAnExplicitNetworkPolicyBlock(t *testing.T) {
+	db := openDB(t, filepath.Join(t.TempDir(), "jobs.db"))
+	now := time.Unix(1000, 0)
+	job := add(t, db, now, mirrorpolicy.Pull, false)
+	r := Runner{DB: db, clock: func() time.Time { return now }, Open: func(context.Context, Job) (Session, func(), error) {
+		return Session{}, nil, mirrorbridge.ErrPublicMirror
+	}}
+	run(t, r, true)
+	if got := row(t, db, job.ID); got.Status != "network_policy_blocked" {
+		t.Fatalf("network policy status: %q", got.Status)
+	}
+}

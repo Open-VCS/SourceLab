@@ -10,6 +10,7 @@ const peerSchema = z.object({
   kind: peerKind,
   branch: z.string().min(1),
   managed: z.boolean().optional(),
+  unavailable: z.boolean().optional(),
 });
 const timestamp = z.union([z.number().int(), z.string()]).nullish();
 const mirrorSchema = z.object({
@@ -30,6 +31,7 @@ const mirrorSchema = z.object({
 const listingSchema = z.object({
   available: z.boolean().default(true),
   can_manage_peers: z.boolean().default(false),
+  can_add_lore_peer: z.boolean().default(false),
   peers: z.array(peerSchema),
   mirrors: z.array(mirrorSchema),
 });

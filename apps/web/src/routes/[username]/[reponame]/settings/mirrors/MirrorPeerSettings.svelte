@@ -5,10 +5,11 @@
   } from '$lib/api/repository-mirrors';
   import SettingsSection from '../SettingsSection.svelte';
 
-  let { repositoryId, peers, referenced, changed }: {
+  let { repositoryId, peers, referenced, canAddLorePeer, changed }: {
     repositoryId: string;
     peers: MirrorPeer[];
     referenced: string[];
+    canAddLorePeer: boolean;
     changed: () => Promise<void>;
   } = $props();
 
@@ -41,9 +42,20 @@
       return false;
     }
   };
+  function validLoreUrl(value: string) {
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === 'lores:' && Boolean(parsed.port) && Boolean(parsed.hostname) &&
+        !parsed.username && !parsed.password && !parsed.search && !parsed.hash &&
+        (!parsed.pathname || parsed.pathname === '/' || parsed.pathname === `/${nativeId.trim().toLowerCase()}`);
+    } catch {
+      return false;
+    }
+  }
+
   const canSave = $derived(Boolean(label.trim() && branch.trim() && (
     kind === 'lore'
-      ? validUrl(url.trim(), 'lores:') && nativeIdentifier(nativeId.trim().toLowerCase()) && nativeIdentifier(branch.trim().toLowerCase()) && secret
+      ? canAddLorePeer && validLoreUrl(url.trim()) && nativeIdentifier(nativeId.trim().toLowerCase()) && nativeIdentifier(branch.trim().toLowerCase()) && secret
       : validUrl(url.trim(), 'https:') && Boolean(username.trim()) === Boolean(secret) &&
         origins.every((origin) => validUrl(origin, 'https:', true))
   )));
@@ -120,7 +132,7 @@
 </script>
 
 <SettingsSection id="mirror-destinations" title="Mirror destinations">
-  <p class="section-intro">As an instance administrator, you can approve a Git or Lore destination for this repository. Use a credential scoped to that destination. SourceLab won’t display it after saving.</p>
+  <p class="section-intro">Add a destination for this repository using its clone URL and a scoped credential. SourceLab won’t display the credential after saving.</p>
   {#if error}<p role="alert" class="message message--error">{error}</p>{/if}
   {#if notice}<p role="status" class="message message--ok">{notice}</p>{/if}
   {#if formOpen}
@@ -131,8 +143,9 @@
           <label for="mirror-peer-kind">Repository type</label>
           <select id="mirror-peer-kind" bind:value={kind} onchange={changeKind} disabled={busy}>
             <option value="git">Git</option>
-            <option value="lore">Lore</option>
+            <option value="lore" disabled={!canAddLorePeer}>Lore</option>
           </select>
+          {#if !canAddLorePeer}<p class="help">Lore destinations require a trusted instance under Server settings → Mirroring. No separate approval is needed for public Git HTTPS destinations.</p>{/if}
         </div>
         <div class="field">
           <label for="mirror-peer-label">Destination name</label>
@@ -141,8 +154,8 @@
       </div>
       <div class="field">
         <label for="mirror-peer-url">Repository URL</label>
-        <input id="mirror-peer-url" type="url" bind:value={url} required maxlength="2048" placeholder={kind === 'git' ? 'https://git.example.net/team/project.git' : 'lores://lore.example.net/team/project'} autocomplete="off" disabled={busy} />
-        <p class="help">{kind === 'git' ? 'Use an HTTPS clone URL. Do not include credentials in the URL.' : 'Use the secure lores:// clone URL. The server certificate must be trusted by this instance.'}</p>
+        <input id="mirror-peer-url" type="url" bind:value={url} required maxlength="2048" placeholder={kind === 'git' ? 'https://git.example.net/team/project.git' : 'lores://lore.example.net:41337'} autocomplete="off" disabled={busy} />
+        <p class="help">{kind === 'git' ? 'Use an HTTPS clone URL without credentials. Private origins must be listed under Server settings → Mirroring.' : 'Use the secure lores:// clone URL. The server certificate must be trusted by this instance.'}</p>
       </div>
       <div class="peer-fields">
         <div class="field">
@@ -173,7 +186,7 @@
         <details bind:open={advanced}>
           <summary>Advanced: Git LFS storage</summary>
           <div class="field lfs">
-            <label for="mirror-lfs-origins">Additional approved HTTPS origins</label>
+            <label for="mirror-lfs-origins">Additional Git LFS HTTPS origins</label>
             <textarea id="mirror-lfs-origins" bind:value={lfsOrigins} rows="3" placeholder="https://storage.example.net" disabled={busy}></textarea>
             <p class="help">One origin per line, with no path. Only add a trusted host used by this destination for Git LFS objects.</p>
           </div>
@@ -193,7 +206,7 @@
         <li>
           <div>
             <strong>{peer.label}</strong>
-            <p class="help">{peer.kind === 'git' ? 'Git' : 'Lore'} · {peer.branch}{peer.managed ? '' : ' · Instance configuration'}</p>
+            <p class="help">{peer.kind === 'git' ? 'Git' : 'Lore'} · {peer.branch}{peer.managed ? '' : ' · Instance configuration'}{peer.unavailable ? ' · Unavailable' : ''}</p>
           </div>
           {#if peer.managed}
             {#if referenced.includes(peer.id)}

@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 )
 
 const managedPrefix = "web-"
@@ -40,16 +40,49 @@ func (s *Server) mirrorCipher() (cipher.AEAD, error) {
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
-func (s *Server) canManageMirrorPeers(ctx context.Context, actor string) bool {
-	if s.mirrorWorkspace == "" || len(s.mirrorKey) == 0 || actor == "" {
-		return false
-	}
-	return instanceMirrorAdmin(ctx, s.orm, actor)
+func (s *Server) canManageMirrorPeers() bool {
+	return s.mirrorWorkspace != "" && len(s.mirrorKey) != 0
 }
 
-func instanceMirrorAdmin(ctx context.Context, db *gorm.DB, actor string) bool {
-	var total int64
-	return db.WithContext(ctx).Table("users").Where("id=? AND is_admin=TRUE AND suspended=FALSE", actor).Count(&total).Error == nil && total == 1
+func (s *Server) trustedLoreMirrorOrigins() []string {
+	if s.configuration == nil {
+		return nil
+	}
+	values, _ := s.configuration.Value(mirrorconfig.TrustedLoreOriginsKey).([]string)
+	return values
+}
+
+func (s *Server) trustsPrivateGitOrigin(origin string) bool {
+	if s.configuration == nil {
+		return false
+	}
+	values, _ := s.configuration.Value(mirrorconfig.TrustedGitOriginsKey).([]string)
+	return mirrorconfig.IsTrustedGitOrigin(origin, values)
+}
+
+func (s *Server) managedMirrorPeerAvailable(row mirrorconfig.ManagedPeer) bool {
+	if !row.Restricted {
+		return true
+	}
+	if row.Kind == "lore" {
+		return mirrorconfig.IsTrustedLoreOrigin(row.AllowedOrigin, s.trustedLoreMirrorOrigins())
+	}
+	// This uses no DNS. A host whose addresses change is evaluated only by
+	// the guarded connection; known private literals can be marked now.
+	return s.validateGitMirrorHosts(fromManagedPeer(row)) == nil
+}
+
+func (s *Server) validateGitMirrorHosts(p mirrorconfig.Peer) error {
+	for _, raw := range append([]string{p.URL}, p.LFSAllowedOrigins...) {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return mirrorbridge.ErrPublicMirror
+		}
+		if err := mirrorbridge.ValidateMirrorHTTPSHost(u.Hostname(), s.trustsPrivateGitOrigin("https://"+u.Host)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func managedPeerView(row mirrorconfig.ManagedPeer) mirrorPeerView {
@@ -74,8 +107,8 @@ func (s *Server) createManagedMirrorPeer(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if !s.canManageMirrorPeers(r.Context(), actor) {
-		fail(w, r, http.StatusForbidden, "instance administrator permission required to approve mirror peers")
+	if !s.canManageMirrorPeers() {
+		fail(w, r, http.StatusServiceUnavailable, "browser-managed mirror destinations are unavailable")
 		return
 	}
 	if repo.Archived {
@@ -102,8 +135,13 @@ func (s *Server) createManagedMirrorPeer(w http.ResponseWriter, r *http.Request)
 		fail(w, r, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	if err := checkManagedLiteral(p); err != nil {
-		fail(w, r, http.StatusUnprocessableEntity, err.Error())
+	if p.Kind == "git" {
+		if err := s.validateGitMirrorHosts(p); err != nil {
+			fail(w, r, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+	} else if !mirrorconfig.IsTrustedLoreOrigin(p.AllowedOrigin, s.trustedLoreMirrorOrigins()) {
+		fail(w, r, http.StatusUnprocessableEntity, "this Lore origin is not listed in Server settings → Mirroring → Trusted Lore mirror origins")
 		return
 	}
 	aead, err := s.mirrorCipher()
@@ -117,14 +155,23 @@ func (s *Server) createManagedMirrorPeer(w http.ResponseWriter, r *http.Request)
 	}
 	origins, _ := json.Marshal(p.LFSAllowedOrigins)
 	row := mirrorconfig.ManagedPeer{ID: p.ID, RepositoryID: repo.ID, Label: p.Label, Kind: p.Kind, URL: p.URL,
-		AllowedOrigin: p.AllowedOrigin, Branch: p.Branch, NativeID: p.NativeID, Username: p.Username, LFSOrigins: string(origins), Ciphertext: sealed}
+		AllowedOrigin: p.AllowedOrigin, Branch: p.Branch, NativeID: p.NativeID, Username: p.Username, LFSOrigins: string(origins), Ciphertext: sealed, Restricted: true}
 	if err := s.auditMutation(r.Context(), actor, repo.ID, "add_mirror_peer", func(tx *Server) error {
-		if !instanceMirrorAdmin(r.Context(), tx.orm, actor) {
-			return &apiError{http.StatusForbidden, "instance administrator permission required"}
+		current, err := tx.findRepository(r.Context(), repo.ID)
+		if err != nil {
+			return err
+		}
+		if current == nil || current.Archived {
+			return &apiError{http.StatusConflict, "unarchive the repository before adding a mirror destination"}
 		}
 		return tx.orm.Create(&row).Error
 	}); err != nil {
-		fail(w, r, http.StatusInternalServerError, "could not save mirror destination")
+		var api *apiError
+		if errors.As(err, &api) {
+			fail(w, r, api.status, api.message)
+		} else {
+			fail(w, r, http.StatusInternalServerError, "could not save mirror destination")
+		}
 		return
 	}
 	writeJSON(w, http.StatusCreated, managedPeerView(row))
@@ -135,8 +182,8 @@ func (s *Server) deleteManagedMirrorPeer(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if !s.canManageMirrorPeers(r.Context(), actor) {
-		fail(w, r, http.StatusForbidden, "instance administrator permission required to remove mirror peers")
+	if !s.canManageMirrorPeers() {
+		fail(w, r, http.StatusServiceUnavailable, "browser-managed mirror destinations are unavailable")
 		return
 	}
 	id := r.PathValue("peer_id")
@@ -145,9 +192,6 @@ func (s *Server) deleteManagedMirrorPeer(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	err := s.auditMutation(r.Context(), actor, repo.ID, "remove_mirror_peer", func(tx *Server) error {
-		if !instanceMirrorAdmin(r.Context(), tx.orm, actor) {
-			return &apiError{http.StatusForbidden, "instance administrator permission required"}
-		}
 		var n int64
 		if err := tx.orm.Model(&mirrorjob.Job{}).Where("repository_id=? AND peer_ref=?", repo.ID, id).Count(&n).Error; err != nil {
 			return err
@@ -212,7 +256,9 @@ func allowedManagedMirrorIP(ip netip.Addr) bool {
 	}
 	return true
 }
-func checkManagedLiteral(p mirrorconfig.Peer) error {
+
+// Legacy destinations keep the existing administrator-managed network policy.
+func checkLegacyManagedLiteral(p mirrorconfig.Peer) error {
 	for _, raw := range append([]string{p.URL}, p.LFSAllowedOrigins...) {
 		u, err := url.Parse(raw)
 		if err != nil {
@@ -227,7 +273,10 @@ func checkManagedLiteral(p mirrorconfig.Peer) error {
 	}
 	return nil
 }
-func checkManagedDNS(ctx context.Context, p mirrorconfig.Peer) error {
+func checkLegacyManagedDNS(ctx context.Context, p mirrorconfig.Peer) error {
+	if err := checkLegacyManagedLiteral(p); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for _, raw := range append([]string{p.URL}, p.LFSAllowedOrigins...) {

@@ -11,6 +11,7 @@
   let { repositoryId, archived }: { repositoryId: string; archived: boolean } = $props();
 
   let listing = $state.raw<MirrorListing>();
+  let availablePeers = $derived(listing?.peers.filter((candidate) => !candidate.unavailable) ?? []);
   let branches = $state.raw<RepositoryBranch[]>([]);
   let error = $state('');
   let branchesLoading = $state(true);
@@ -38,7 +39,8 @@
     pending: 'Waiting for first sync',
     synced: 'In sync',
     sync_failed: 'Sync failed; will retry',
-    lfs_origin_required: 'Git LFS storage origin needs instance approval',
+    network_policy_blocked: 'Sync blocked by destination network policy',
+    lfs_origin_required: 'Git LFS storage origin is not configured on the destination',
     lfs_tracking_removed: 'Git LFS tracking changed; check .gitattributes',
     lfs_object_invalid: 'Git LFS pointer or object could not be verified',
     lfs_transfer_failed: 'Git LFS transfer failed; check peer access and storage',
@@ -52,7 +54,7 @@
     reviewed_peer_moved: 'Paused: reviewed peer has moved',
     review_intent_tips_moved: 'Paused: branches changed before review was created',
     review_disabled: 'Paused: pull requests are disabled',
-    peer_unavailable: 'Paused: approved peer is unavailable',
+    peer_unavailable: 'Paused: destination is unavailable',
     queued: 'Queued',
   };
 
@@ -184,6 +186,7 @@
   <MirrorPeerSettings
     {repositoryId}
     peers={listing.peers}
+    canAddLorePeer={listing.can_add_lore_peer}
     referenced={listing.mirrors.map(({ peer_ref }) => peer_ref)}
     changed={() => scope ? refresh(repositoryId, scope) : Promise.resolve()}
   />
@@ -197,18 +200,18 @@
   {:else}
     <div class="toolbar">
       <button type="button" class="button" disabled={busy} onclick={() => { if (scope) { void refresh(repositoryId, scope); void readBranches(repositoryId, scope); } }}>Refresh status</button>
-      {#if !archived && listing?.available && listing.peers.length && branches.length}
+      {#if !archived && listing?.available && availablePeers.length && branches.length}
         <button type="button" class="button button--primary" disabled={busy} onclick={() => edit()}>Add mirror</button>
       {/if}
     </div>
     {#if archived}
       <p class="section-intro">This repository is archived. You can view or remove mirror configurations, but cannot create or run mirrors.</p>
-    {:else if listing?.can_manage_peers && listing.peers.length === 0}
-      <p class="section-intro">Add a mirror destination above to set up this repository’s first sync.</p>
+    {:else if listing?.can_manage_peers && availablePeers.length === 0}
+      <p class="section-intro">{listing.peers.length ? 'Add another destination above or restore trust for an existing destination.' : 'Add a mirror destination above to set up this repository’s first sync.'}</p>
     {:else if listing && !listing.available}
       <p class="section-intro">Mirroring is not enabled on this instance. Ask an instance administrator about enabling it.</p>
     {:else if listing?.peers.length === 0}
-      <p class="section-intro">No mirror peers have been approved for this repository. Ask an instance administrator to configure a peer before adding a mirror.</p>
+      <p class="section-intro">No configured mirror destinations are available for this repository.</p>
     {:else if branchError}
       <p class="message message--error" role="status">{branchError}</p>
     {:else if branchesLoading}
@@ -232,10 +235,10 @@
               </select>
             </div>
             <div class="field">
-              <label for="mirror-peer">Approved peer</label>
+              <label for="mirror-peer">Destination</label>
               <select id="mirror-peer" bind:value={peer} required disabled={busy}>
-                <option value="">Select a peer</option>
-                {#each listing.peers as candidate (candidate.id)}
+                <option value="">Select a destination</option>
+                {#each availablePeers as candidate (candidate.id)}
                   <option value={candidate.id}>{candidate.label} ({candidate.kind === 'git' ? 'Git' : 'Lore'} · {candidate.branch})</option>
                 {/each}
               </select>

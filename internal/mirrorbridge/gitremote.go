@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -24,8 +25,8 @@ var (
 	ErrGitPublishUnverified = errors.New("Git publication could not be confirmed")
 )
 
-// GitHTTPSRemote must be created from trusted operator configuration, not
-// arbitrary end-user input. AllowedOrigin is the separately approved HTTPS
+// GitHTTPSRemote is created from trusted operator configuration, or guarded
+// by GuardOutbound for repository-managed destinations. AllowedOrigin is the HTTPS
 // origin (scheme, host, and optional port); path-scoped credentials apply only
 // to URL. Administrators must also apply their deployment's egress policy.
 // CAFile optionally selects an operator-managed trust store, never bypasses TLS.
@@ -34,6 +35,9 @@ type GitHTTPSRemote struct {
 	Username, Password, CAFile string
 	LFSURL                     string
 	LFSAllowedOrigins          []string
+	GuardOutbound              bool
+	// TrustPrivate receives the exact host:port checked at connection time.
+	TrustPrivate func(string) bool
 }
 
 type gitEndpoint struct{ url, ref string }
@@ -109,6 +113,8 @@ func (r GitHTTPSRemote) endpoint(ctx context.Context, dir string) (gitEndpoint, 
 	if _, err := git(ctx, dir, "", 128, nil, "check-ref-format", ref); err != nil {
 		return gitEndpoint{}, ErrGitRemoteConfig
 	}
+	// Keep the spelling used by Git/cURL identical to the DNS pin.
+	u.Host = strings.ToLower(u.Host)
 	return gitEndpoint{u.String(), ref}, nil
 }
 
@@ -144,6 +150,15 @@ func jobEnv(dir string) []string {
 }
 
 func (r GitHTTPSRemote) run(ctx context.Context, dir string, ep gitEndpoint, args ...string) ([]byte, error) {
+	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	return r.runWithGuardedDial(ctx, dir, ep, func(ctx context.Context, network, address string) (net.Conn, error) {
+		return dialManagedMirror(ctx, network, address, net.DefaultResolver.LookupNetIP, r.TrustPrivate, dialer.DialContext)
+	}, args...)
+}
+
+func (r GitHTTPSRemote) runWithGuardedDial(ctx context.Context, dir string, ep gitEndpoint,
+	dial func(context.Context, string, string) (net.Conn, error), args ...string,
+) ([]byte, error) {
 	if !privateGitDirectory(dir) {
 		return nil, ErrGitRemoteConfig
 	}
@@ -152,6 +167,25 @@ func (r GitHTTPSRemote) run(ctx context.Context, dir string, ep gitEndpoint, arg
 		{"http.sslVerify", "true"}, {"http.proxy", ""}, {"credential.helper", ""}, {"core.hooksPath", os.DevNull},
 		{"fetch.recurseSubmodules", "false"}, {"push.recurseSubmodules", "no"}, {"gc.auto", "0"},
 		{"transfer.fsckObjects", "true"}, {"http.lowSpeedLimit", "1024"}, {"http.lowSpeedTime", "15"},
+	}
+	var policyDenied atomic.Bool
+	if r.GuardOutbound {
+		u, err := httpsURL(ep.url)
+		if err != nil {
+			return nil, err
+		}
+		proxyURL, stopProxy, err := startGitMirrorProxy(ctx, origin(u), func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := dial(ctx, network, addr)
+			if errors.Is(err, ErrPublicMirror) {
+				policyDenied.Store(true)
+			}
+			return conn, err
+		})
+		if err != nil {
+			return nil, err
+		}
+		defer stopProxy()
+		config = append(config, [2]string{"http.proxy", proxyURL}, [2]string{"http.proxyAuthMethod", "basic"})
 	}
 	if r.CAFile != "" {
 		config = append(config, [2]string{"http.sslCAInfo", r.CAFile})
@@ -171,6 +205,9 @@ func (r GitHTTPSRemote) run(ctx context.Context, dir string, ep gitEndpoint, arg
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if policyDenied.Load() {
+			return nil, ErrPublicMirror
 		}
 		return nil, ErrGitRemoteTransfer
 	}
