@@ -67,3 +67,13 @@ non-UTF-8 files, deletions, divergent target, explicit overwrite, a
 destination move during a run, revocation and restart. Test a two-way
 conflict all the way through PR creation, human merge, and synchronized
 post-merge state before exposing two-way configuration.
+
+## Second draft milestone: transport, scheduling and reviews
+
+- The Git adapter uses HTTPS, a separately approved exact origin, path-scoped credentials, and no redirects. It fetches a single shallow branch into a private bare workspace. Its exact-tip lease is used only for compare-and-set: new commits must be direct children, so the option to overwrite content never rewinds a branch. It verifies advertisement after publishing. Production provisioning must enforce egress and a workspace disk quota: a malicious or oversized Git pack can otherwise consume space before tree validation.
+- The SourceLab-native local adapter reads a pinned Lore revision into a disposable checkout. Writes require an active repository, a current writer, an existing branch, and stock unforced publication against the expected tip. It never stages changes in the shared browse checkout.
+- The durable worker stores only credential references. Run deadlines are shorter than leases; checkpoint writes are fenced by the lease token. A failure backs off; a crash leaves work retryable after lease expiry. The worker records a conflict intent before external branch or review creation and verifies the original peer revision on retry and resumption.
+- SourceLab's review adapter creates a deterministic resolution branch and an ordinary SourceLab PR. With a common local revision the branch starts from that revision, so unrelated local changes survive review. A first-time divergence has no verified common tree and explicitly asks for whole-tree review. Only a verified native merge can resume sync. Tests use real Lore and the normal PR merge endpoint.
+- Two independent TLS SourceLab fixture processes confirm the credential boundary: a repository-scoped token can clone a private source but cannot publish. A separate non-admin PAT whose account only has write access to the destination can publish and is denied an unrelated private repository. Do not weaken existing repository tokens or silently reuse an instance administrator credential.
+
+The worker and adapters are not registered with the live server in this draft. Repository settings, runtime configuration and approval for remote credential provisioning, disk quota enforcement, and a production Lore-to-Lore mirror adapter still need wiring. The tests cover individual integration boundaries, not deployment or a live timed cross-server mirror.

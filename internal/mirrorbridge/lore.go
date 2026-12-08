@@ -173,7 +173,7 @@ func checkDirectories(files, dirs []string) error {
 	return nil
 }
 
-type status struct{ Revision, RevisionStaged, RevisionMerged, Branch string }
+type status struct{ Revision, RevisionLocal, RevisionStaged, Branch string }
 
 func loreStatus(ctx context.Context, binary, dir string) (status, error) {
 	events, err := lore(ctx, binary, dir, "status")
@@ -181,13 +181,16 @@ func loreStatus(ctx context.Context, binary, dir string) (status, error) {
 		return status{}, err
 	}
 	var state status
+	// RevisionMerged is also populated after cloning a completed merge.
+	// Require the checked-out and committed local revisions to agree; the
+	// candidate still must prove one exact parent and no second parent.
 	if confirmed(events) {
 		for _, e := range events {
 			if e.Tag != "repositoryStatusRevision" {
 				continue
 			}
 			if state.Branch != "" || json.Unmarshal(e.Data, &state) != nil || !validRevision(state.Branch, 32) ||
-				state.Revision != zeroLore && !validRevision(state.Revision, 64) || state.RevisionStaged != zeroLore || state.RevisionMerged != zeroLore {
+				state.Revision != zeroLore && !validRevision(state.Revision, 64) || state.RevisionStaged != zeroLore || state.RevisionLocal != state.Revision {
 				return status{}, errors.New("Lore checkout has a pending change or invalid revision")
 			}
 		}

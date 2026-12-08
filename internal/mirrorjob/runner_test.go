@@ -1,0 +1,240 @@
+package mirrorjob
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+type endpoint struct {
+	tip    *mirrorbridge.Snapshot
+	writes int
+	move   func(*endpoint)
+	err    error
+}
+
+func (e *endpoint) Read(context.Context) (*mirrorbridge.Snapshot, error) { return e.tip, e.err }
+func (e *endpoint) Publish(_ context.Context, expected string, src mirrorbridge.Snapshot) (string, error) {
+	if e.move != nil {
+		e.move(e)
+	}
+	if (e.tip == nil && expected != "") || (e.tip != nil && expected != e.tip.Revision) {
+		return "", errors.New("peer changed")
+	}
+	e.writes++
+	e.tip = &mirrorbridge.Snapshot{VCS: "lore", Revision: fmt.Sprintf("published-%d", e.writes), Files: src.Files}
+	return e.tip.Revision, nil
+}
+
+func snap(id, body string) *mirrorbridge.Snapshot {
+	return &mirrorbridge.Snapshot{VCS: "lore", Revision: id, Files: []mirrorbridge.File{{Path: "demo.txt", Data: []byte(body)}}}
+}
+func openDB(t *testing.T, path string) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, _ := db.DB()
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { pool.Close() })
+	if err := db.AutoMigrate(&Job{}); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+func add(t *testing.T, db *gorm.DB, now time.Time, dir mirrorpolicy.Direction, overwrite bool) Job {
+	t.Helper()
+	job, err := Create(t.Context(), db, Job{RepositoryID: "repo", LocalBranch: "main", PeerRef: "trusted", PeerBranch: "develop",
+		Direction: dir, Overwrite: overwrite, IntervalSeconds: 3600, Enabled: true}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return job
+}
+func row(t *testing.T, db *gorm.DB, id string) Job {
+	t.Helper()
+	var j Job
+	if err := db.First(&j, "id = ?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	return j
+}
+func run(t *testing.T, r Runner, want bool) {
+	t.Helper()
+	if got, err := r.ProcessDue(t.Context()); err != nil || got != want {
+		t.Fatalf("processed=%v want=%v err=%v", got, want, err)
+	}
+}
+
+func TestTimerCheckpointSurvivesRestartAndRacedPublish(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "mirror.db")
+	db := openDB(t, p)
+	now := time.Unix(1000, 0)
+	job := add(t, db, now, mirrorpolicy.Push, false)
+	src, dst := &endpoint{tip: snap("source1", "first")}, &endpoint{}
+	r := Runner{DB: db, clock: func() time.Time { return now }, Open: func(context.Context, Job) (Session, func(), error) {
+		return Session{Local: src, Peer: dst}, nil, nil
+	}}
+	run(t, r, true)
+	run(t, r, false)
+	j := row(t, db, job.ID)
+	if j.Status != "synced" || j.CommonSnapshot == "" || dst.writes != 1 || j.NextDue != 4600 {
+		t.Fatalf("job=%+v writes=%d", j, dst.writes)
+	}
+	pool, _ := db.DB()
+	pool.Close()
+	r.DB = openDB(t, p)
+	now = now.Add(time.Hour)
+	src.tip = snap("source2", "second")
+	dst.move = func(e *endpoint) { e.tip = snap("raced", "keep this change") }
+	run(t, r, true)
+	j2 := row(t, r.DB, job.ID)
+	if dst.writes != 1 || dst.tip.Revision != "raced" || j2.Status != "sync_failed" || j2.CommonSnapshot != j.CommonSnapshot || j2.NextDue != 4660 {
+		t.Fatalf("job=%+v peer=%+v", j2, dst.tip)
+	}
+	now = now.Add(time.Minute)
+	run(t, r, true)
+	if j := row(t, r.DB, job.ID); j.Status != "destination_changed" || j.Failures != 0 {
+		t.Fatalf("job=%+v", j)
+	}
+}
+
+func TestSingleLeaseAndStaleWorkerCannotFinish(t *testing.T) {
+	db := openDB(t, filepath.Join(t.TempDir(), "jobs.db"))
+	now := time.Unix(1000, 0)
+	j := add(t, db, now, mirrorpolicy.Push, false)
+	var wg sync.WaitGroup
+	results := make(chan *Job, 8)
+	for range 8 {
+		wg.Go(func() {
+			got, err := claim(t.Context(), db, now)
+			if err != nil {
+				t.Error(err)
+			}
+			results <- got
+		})
+	}
+	wg.Wait()
+	close(results)
+	var first *Job
+	for got := range results {
+		if got != nil {
+			if first != nil {
+				t.Fatal("double claim")
+			}
+			first = got
+		}
+	}
+	if first == nil {
+		t.Fatal("no claim")
+	}
+	if ok, err := ScheduleNow(t.Context(), db, j.RepositoryID, j.ID, now); ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	now = now.Add(leaseTime)
+	second, err := claim(t.Context(), db, now)
+	if err != nil || second == nil || second.LeaseToken == first.LeaseToken {
+		t.Fatal(second, err)
+	}
+	if err := finish(t.Context(), db, *first, checkpoint{status: "stale"}, now, false); !errors.Is(err, ErrLeaseLost) {
+		t.Fatal(err)
+	}
+	if err := finish(t.Context(), db, *second, checkpoint{status: "fresh"}, now, false); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := ScheduleNow(t.Context(), db, "another-repo", j.ID, now); ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if ok, err := ScheduleNow(t.Context(), db, j.RepositoryID, j.ID, now); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+}
+
+type fakeReview struct {
+	key, seenPeer, merged string
+	calls, created        int
+}
+
+func (r *fakeReview) Ensure(_ context.Context, c Conflict) (Review, error) {
+	r.calls++
+	if r.key != c.Key {
+		r.key, r.seenPeer = c.Key, c.Peer.Revision
+		r.created++
+	}
+	if r.calls == 1 {
+		return Review{}, errors.New("simulated crash after PR creation")
+	}
+	return Review{ID: "pr-1", PeerRevision: r.seenPeer}, nil
+}
+
+func (r *fakeReview) Find(_ context.Context, key string) (Review, error) {
+	if r.key != key {
+		return Review{}, nil
+	}
+	return Review{ID: "pr-1", PeerRevision: r.seenPeer}, nil
+}
+func (r *fakeReview) MergedRevision(context.Context, string) (string, error) { return r.merged, nil }
+
+func TestReviewRetriesReuseOriginalPeerAndNeverOverwriteNewChange(t *testing.T) {
+	db := openDB(t, filepath.Join(t.TempDir(), "jobs.db"))
+	now := time.Unix(1000, 0)
+	j := add(t, db, now, mirrorpolicy.TwoWay, false)
+	local, peer := &endpoint{tip: snap("L1", "first")}, &endpoint{tip: snap("P1", "first")}
+	review := &fakeReview{}
+	r := Runner{DB: db, clock: func() time.Time { return now }, Open: func(context.Context, Job) (Session, func(), error) {
+		return Session{Local: local, Peer: peer, Reviews: review}, nil, nil
+	}}
+	run(t, r, true)
+	now = now.Add(time.Hour)
+	local.tip, peer.tip = snap("L2", "local changes"), snap("P2", "peer changes")
+	run(t, r, true)
+	now = now.Add(time.Minute)
+	peer.tip = snap("P3", "unreviewed changes")
+	run(t, r, true)
+	if got := row(t, db, j.ID); got.ReviewID != "pr-1" || got.ReviewedPeerRevision != "P2" || review.created != 1 {
+		t.Fatalf("review must preserve original peer: %+v, %+v", got, review)
+	}
+	now = now.Add(time.Hour)
+	run(t, r, true)
+	if got := row(t, db, j.ID); got.Status != "awaiting_resolution" {
+		t.Fatal(got)
+	}
+	local.tip = snap("L3", "human resolution")
+	review.merged = "L3"
+	now = now.Add(time.Hour)
+	run(t, r, true)
+	if got := row(t, db, j.ID); got.Status != "reviewed_peer_moved" || peer.writes != 0 || local.writes != 0 {
+		t.Fatal(got)
+	}
+}
+
+func TestConfirmedReviewSyncsAndClearsCheckpoint(t *testing.T) {
+	db := openDB(t, filepath.Join(t.TempDir(), "jobs.db"))
+	now := time.Unix(1000, 0)
+	j := add(t, db, now, mirrorpolicy.TwoWay, false)
+	local, peer := &endpoint{tip: snap("L1", "mine")}, &endpoint{tip: snap("P1", "theirs")}
+	review := &fakeReview{calls: 1}
+	r := Runner{DB: db, clock: func() time.Time { return now }, Open: func(context.Context, Job) (Session, func(), error) {
+		return Session{Local: local, Peer: peer, Reviews: review}, nil, nil
+	}}
+	run(t, r, true)
+	local.tip = snap("L2", "merged")
+	review.merged = "L2"
+	now = now.Add(time.Hour)
+	run(t, r, true)
+	got := row(t, db, j.ID)
+	if got.Status != "synced" || got.ReviewID != "" || got.CommonLocalRevision != "L2" || peer.writes != 1 {
+		t.Fatal(got)
+	}
+}
