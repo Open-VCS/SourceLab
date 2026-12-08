@@ -46,6 +46,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/metrics"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/projectapi"
@@ -114,6 +115,7 @@ type processReadiness interface {
 // the supervisor loop.
 type serviceState struct {
 	process      processReadiness
+	metrics      *metrics.Metrics
 	shuttingDown atomic.Bool
 }
 
@@ -175,7 +177,8 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 		}
 		components := []map[string]string{component}
 		status, code := "healthy", http.StatusOK
-		if db == nil || db.PingContext(ctx) != nil {
+		databaseReady := db != nil && db.PingContext(ctx) == nil
+		if !databaseReady {
 			component["status"] = "not_ready"
 			status, code = "unhealthy", http.StatusServiceUnavailable
 		}
@@ -199,6 +202,10 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 					processStatus := state.process.Status()
 					loreComponent["message"] = fmt.Sprintf("version=%s grpc=%s", processStatus.Version, state.process.GRPCAddress())
 				}
+			}
+			if state.metrics != nil {
+				state.metrics.ObserveDatabase(databaseReady)
+				state.metrics.ObserveLore(loreComponent["status"] == "ready")
 			}
 			components = append(components, loreComponent)
 		}
@@ -564,7 +571,17 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
-	state := &serviceState{process: supervisor}
+	scrapeMetrics, stopMetrics, err := metrics.Start(
+		lookupRuntimeSetting(cfg.configuration, "metrics.bind_address", "", "SOURCELAB_METRICS_BIND_ADDRESS"),
+		func() string {
+			return lookupRuntimeSetting(cfg.configuration, "metrics.bearer_token", "", "SOURCELAB_METRICS_TOKEN")
+		},
+	)
+	if err != nil {
+		return fmt.Errorf("start Prometheus metrics: %w", err)
+	}
+	defer stopMetrics()
+	state := &serviceState{process: supervisor, metrics: scrapeMetrics}
 	remoteScheme := "lore"
 	if supervisor.TLSConfigured() {
 		remoteScheme = "lores"
@@ -591,13 +608,18 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		IssueRepositoryToken: authService.IssueRepositoryToken,
 	}, cfg.configuration)
 	mux := http.NewServeMux()
+	mux.HandleFunc(metrics.Path, http.NotFound)
 	deviceapi.Register(mux, db, authService, cfg.configuration)
 	mux.Handle("/", app)
 	mountLoreAuth(mux, authService)
 
 	// The auth listener must be live before the child starts: lore fetches the
 	// JWKS and calls UrcAuthApi during startup.
-	server := loreauth.NewHTTPServer(listener.Addr().String(), mux)
+	var mainHandler http.Handler = mux
+	if scrapeMetrics != nil {
+		mainHandler = scrapeMetrics.WrapHTTP(mainHandler)
+	}
+	server := loreauth.NewHTTPServer(listener.Addr().String(), mainHandler)
 	serveErr := make(chan error, 1)
 	go func() {
 		err := server.Serve(listener)
