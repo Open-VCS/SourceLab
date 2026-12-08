@@ -3,6 +3,10 @@ package projectapi
 import (
 	"errors"
 	"net/http"
+	"strings"
+	"unicode"
+
+	"gorm.io/gorm"
 )
 
 func (s *server) listMemberships(w http.ResponseWriter, r *http.Request) {
@@ -50,14 +54,18 @@ func (s *server) addMembership(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errInvalidOperation("invalid organisation ID"))
 		return
 	}
-	userID := body.UserID
-	if !validUUID(userID) {
-		writeError(w, errInvalidOperation("invalid user ID"))
+	username := strings.TrimSpace(body.Username)
+	if (body.UserID == "") == (username == "") {
+		writeError(w, errInvalidOperation("supply exactly one username or user ID"))
+		return
+	}
+	if (body.UserID != "" && !validUUID(body.UserID)) || (username != "" && (!validName(username) || strings.ContainsFunc(username, unicode.IsControl))) {
+		writeError(w, errInvalidOperation("invalid user ID or username"))
 		return
 	}
 	newRole := body.Role
-	if newRole == roleOwner {
-		writeError(w, errInvalidOperation("cannot add a member with Owner role via this endpoint"))
+	if newRole == roleOwner || newRole == "" {
+		writeError(w, errInvalidOperation("choose a non-owner role"))
 		return
 	}
 
@@ -67,6 +75,16 @@ func (s *server) addMembership(w http.ResponseWriter, r *http.Request) {
 	}
 	if !m.Role.allows(permissionManageMemberships) {
 		writeError(w, errPermissionDenied("insufficient permissions to manage memberships"))
+		return
+	}
+
+	userID, username, err := s.store.FindActiveAccount(r.Context(), body.UserID, username)
+	if err != nil {
+		if errors.Is(err, errStoreNotFound) {
+			writeError(w, errNotFound("active account"))
+		} else {
+			writeInternal(w, err)
+		}
 		return
 	}
 
@@ -82,11 +100,16 @@ func (s *server) addMembership(w http.ResponseWriter, r *http.Request) {
 		ID:             newUUID(),
 		OrganisationID: orgID,
 		UserID:         userID,
+		Username:       username,
 		Role:           newRole,
 		CreatedAt:      nowUTC(),
 	}
 	if err := s.store.CreateMembership(r.Context(), created); err != nil {
-		writeInternal(w, err)
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			writeError(w, errConflict("user is already a member of this organisation"))
+		} else {
+			writeInternal(w, err)
+		}
 		return
 	}
 	writeJSON(w, http.StatusCreated, created.response())
@@ -97,19 +120,28 @@ func (s *server) updateMembershipRole(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	membershipID := r.PathValue("membership_id")
+	orgID, membershipID := r.PathValue("org_id"), r.PathValue("membership_id")
 	var body updateMembershipRequest
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, err)
 		return
 	}
-	if !validUUID(membershipID) {
+	if !validUUID(orgID) || !validUUID(membershipID) {
 		writeError(w, errInvalidOperation("invalid membership ID"))
 		return
 	}
 	newRole := body.Role
-	if newRole == roleOwner {
-		writeError(w, errInvalidOperation("cannot set Owner role via this endpoint"))
+	if newRole == roleOwner || newRole == "" {
+		writeError(w, errInvalidOperation("choose a non-owner role"))
+		return
+	}
+
+	callerMembership, ok := s.callerMembership(w, r, orgID, callerID)
+	if !ok {
+		return
+	}
+	if !callerMembership.Role.allows(permissionManageMemberships) {
+		writeError(w, errPermissionDenied("insufficient permissions to manage memberships"))
 		return
 	}
 
@@ -123,12 +155,8 @@ func (s *server) updateMembershipRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	callerMembership, ok := s.callerMembership(w, r, target.OrganisationID, callerID)
-	if !ok {
-		return
-	}
-	if !callerMembership.Role.allows(permissionManageMemberships) {
-		writeError(w, errPermissionDenied("insufficient permissions to manage memberships"))
+	if target.OrganisationID != orgID {
+		writeError(w, errNotFound("membership"))
 		return
 	}
 	if target.Role == roleOwner {
@@ -160,11 +188,20 @@ func (s *server) removeMembership(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	membershipID := r.PathValue("membership_id")
-	if !validUUID(membershipID) {
+	orgID, membershipID := r.PathValue("org_id"), r.PathValue("membership_id")
+	if !validUUID(orgID) || !validUUID(membershipID) {
 		writeError(w, errInvalidOperation("invalid membership ID"))
 		return
 	}
+	callerMembership, ok := s.callerMembership(w, r, orgID, callerID)
+	if !ok {
+		return
+	}
+	if !callerMembership.Role.allows(permissionManageMemberships) {
+		writeError(w, errPermissionDenied("insufficient permissions to manage memberships"))
+		return
+	}
+
 	target, err := s.store.FindMembershipByID(r.Context(), membershipID)
 	if err != nil {
 		if errors.Is(err, errStoreNotFound) {
@@ -174,12 +211,8 @@ func (s *server) removeMembership(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	callerMembership, ok := s.callerMembership(w, r, target.OrganisationID, callerID)
-	if !ok {
-		return
-	}
-	if !callerMembership.Role.allows(permissionManageMemberships) {
-		writeError(w, errPermissionDenied("insufficient permissions to manage memberships"))
+	if target.OrganisationID != orgID {
+		writeError(w, errNotFound("membership"))
 		return
 	}
 	if target.Role == roleOwner {

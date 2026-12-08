@@ -26,6 +26,7 @@ type dataStore interface {
 	ListMembershipsForUser(ctx context.Context, userID string) ([]membership, error)
 	FindMembershipByOrgAndUser(ctx context.Context, orgID, userID string) (*membership, error)
 	FindMembershipByID(ctx context.Context, id string) (*membership, error)
+	FindActiveAccount(ctx context.Context, id, username string) (idResult, nameResult string, err error)
 	CreateMembership(ctx context.Context, m membership) error
 	UpdateMembershipRole(ctx context.Context, id string, r role) (*membership, error)
 	DeleteMembership(ctx context.Context, id string) error
@@ -55,6 +56,7 @@ type membershipRow struct {
 	ID             string `gorm:"column:id;primaryKey"`
 	OrganisationID string `gorm:"column:organisation_id"`
 	UserID         string `gorm:"column:user_id"`
+	Username       string `gorm:"column:username;->"`
 	Role           string `gorm:"column:role"`
 	CreatedAt      string `gorm:"column:created_at"`
 }
@@ -170,8 +172,11 @@ func (s *sqlStore) DeleteOrganisation(ctx context.Context, id string) error {
 func (s *sqlStore) ListMembershipsForOrganisation(ctx context.Context, orgID string) ([]membership, error) {
 	var rows []membershipRow
 	if err := s.orm.WithContext(ctx).
-		Where("organisation_id = ?", orgID).
-		Order("role ASC").
+		Model(&membershipRow{}).
+		Select("memberships.*, COALESCE(users.username, '') AS username").
+		Joins("LEFT JOIN users ON users.id = memberships.user_id").
+		Where("memberships.organisation_id = ?", orgID).
+		Order("memberships.role ASC, users.username ASC, memberships.id ASC").
 		Find(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -221,6 +226,22 @@ func (s *sqlStore) FindMembershipByID(ctx context.Context, id string) (*membersh
 		return nil, err
 	}
 	return &m, nil
+}
+
+// FindActiveAccount resolves a known account without exposing a user directory.
+func (s *sqlStore) FindActiveAccount(ctx context.Context, id, username string) (string, string, error) {
+	var account struct{ ID, Username string }
+	query := s.orm.WithContext(ctx).Table("users").Select("id, username").Where("suspended = FALSE")
+	if id != "" {
+		query = query.Where("id = ?", id)
+	} else {
+		query = query.Where("username = ?", username)
+	}
+	result := query.Take(&account)
+	if errors.Is(result.Error, gorm.ErrRecordNotFound) || (result.Error == nil && id == "" && account.Username != username) {
+		return "", "", errStoreNotFound
+	}
+	return account.ID, account.Username, result.Error
 }
 
 func (s *sqlStore) CreateMembership(ctx context.Context, m membership) error {
@@ -339,6 +360,7 @@ func membershipFromRow(row membershipRow) (membership, error) {
 		ID:             row.ID,
 		OrganisationID: row.OrganisationID,
 		UserID:         row.UserID,
+		Username:       row.Username,
 		Role:           r,
 		CreatedAt:      parseTimeValue(row.CreatedAt),
 	}, nil
