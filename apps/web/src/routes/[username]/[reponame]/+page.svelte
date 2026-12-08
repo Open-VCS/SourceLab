@@ -8,6 +8,7 @@ import {
   type HistoryEntry,
   type ReadmeResponse,
 } from '$lib/api/lore';
+import { ReadTimeoutError } from '$lib/api/read-deadline';
 import type { Repository } from '$lib/api/repos';
 import { setWorkStar } from '$lib/api/work';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
@@ -31,6 +32,7 @@ const selectedBranch = $derived(page.url.searchParams.get('branch'));
 const showingPulls = $derived(page.url.searchParams.get('view') === 'pulls');
 let loading = $state(true);
 let error = $state<string | null>(null);
+let lookupTimedOut = $state(false);
 let repository = $state<Repository | null>(null);
 let latestCommit = $state<HistoryEntry | null>(null);
 let historyTotal = $state<number | null>(null);
@@ -62,6 +64,7 @@ $effect(() => {
   let current = true;
   loading = true;
   error = null;
+  lookupTimedOut = false;
   repository = null;
   branches = [];
   star = null;
@@ -82,7 +85,9 @@ $effect(() => {
       repository = data;
     })
     .catch((cause: unknown) => {
-      if (current) error = cause instanceof Error ? cause.message : 'Failed to load repository';
+      if (!current) return;
+      lookupTimedOut = cause instanceof ReadTimeoutError;
+      error = cause instanceof Error ? cause.message : 'Failed to load repository';
     })
     .finally(() => {
       if (current) loading = false;
@@ -169,12 +174,22 @@ async function toggleStar(): Promise<void> {
   <title>{username}/{reponame} — SourceLab</title>
 </svelte:head>
 
+{#if authState.sessionCheckTimedOut}
+  <div class="session-warning" role="status">
+    <span>SourceLab couldn’t check your session. Signed-in controls may be unavailable.</span>
+    <button class="star-button" type="button" onclick={() => window.location.reload()}>Retry session check</button>
+  </div>
+{/if}
+
 {#if authState.status === 'loading' || loading}
   <div class="repo-loading" role="status">Loading repository…</div>
 {:else if error}
   <div class="repo-error" role="alert">
-    <h1>Repository not found</h1>
+    <h1>{lookupTimedOut ? 'Repository lookup timed out' : 'Repository not found'}</h1>
     <p>{error}</p>
+    {#if lookupTimedOut}
+      <button class="star-button" type="button" onclick={() => window.location.reload()}>Try again</button>
+    {/if}
     <a href="/dashboard">Back to dashboard</a>
   </div>
 {:else if repository}
@@ -336,6 +351,7 @@ async function toggleStar(): Promise<void> {
   .repo-notice { margin: 0 0 var(--space-3); padding: var(--space-3); border: 1px solid var(--color-status-attention); border-radius: var(--radius-control); color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   .repo-error, .repo-loading { margin: var(--space-8) auto; padding: var(--space-6); text-align: center; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .repo-error h1 { color: var(--color-ink-1); }
+  .session-warning { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
 
   @media (max-width: 1050px) {
     .repo-layout { gap: var(--space-3); grid-template-columns: minmax(0, 1fr) 165px; }
