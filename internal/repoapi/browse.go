@@ -321,7 +321,11 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, rasterP
 		fail(w, r, http.StatusUnprocessableEntity, "invalid file path")
 		return "", "", "", false
 	}
+	ctx := r.Context()
 	if rasterPreview {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
 		if !fullMergeHash(r.URL.Query().Get("revision"), 64) {
 			fail(w, r, http.StatusUnprocessableEntity, "image comparisons require an exact revision")
 			return "", "", "", false
@@ -335,8 +339,12 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, rasterP
 		// The request is already pinned. Do not sync the working tree (or
 		// hydrate the file) before checking native tracked size.
 		revision = r.URL.Query().Get("revision")
-		size, err := s.pinnedRasterFileSize(r.Context(), workspace, callerID, filePath, revision)
+		size, err := s.pinnedOwnTreeFileSize(ctx, workspace, callerID, repo, filePath, revision)
 		if err != nil {
+			if ctx.Err() != nil {
+				fail(w, r, http.StatusServiceUnavailable, "pinned preview is temporarily unavailable")
+				return "", "", "", false
+			}
 			api := normalizeError(err)
 			fail(w, r, api.status, api.message)
 			return "", "", "", false
@@ -349,7 +357,7 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, rasterP
 		s.syncForBrowse(r.Context(), workspace, callerID)
 		revision = s.resolveRevision(r.Context(), workspace, callerID, r.URL.Query().Get("revision"))
 	}
-	tmpName, err = s.fetchFileTemp(r.Context(), workspace, callerID, filePath, revision)
+	tmpName, err = s.fetchFileTemp(ctx, workspace, callerID, filePath, revision)
 	if err != nil {
 		api := loreFailure(err)
 		fail(w, r, api.status, api.message)
