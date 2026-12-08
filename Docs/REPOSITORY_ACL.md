@@ -15,14 +15,22 @@ rights; an archived repository can still have a web administrator but all
 native permission levels are capped at read. Existing Lore QUIC sessions may
 retain previously established grants; new authorization sees current state.
 
+Dashboard Access, Activity, notifications and the native observation
+candidate list also share a bound linked-repository read predicate. Public
+visibility, active-state filtering, result paging, feature filters and
+observation budgets remain with each caller. A public repository does not
+become linked to its visitor, and stars and watches do not preserve a lost
+private grant.
+
 ## Remaining work before introducing team grants
 
 Do not introduce a new grant type until it is applied consistently both to
 individual reads and to authorization inside mutation and list SQL:
 
-- `repoapi/repositories.go` list discovery and `workaccess`, `workdirectory`,
-  `workfeed` and watch authorization, including permission before pagination
-  and counts; do not filter only after loading a page.
+- `repoapi/repositories.go` list discovery, `workdirectory`, and
+  `workfeed/watch.go` watcher counts (which use a correlated watcher rather
+  than the signed-in actor). Preserve existing filtering before pagination
+  and counts.
 - `issueapi` issue visibility, comment/metadata and milestone/label changes,
   assignee candidate queries and permission at write time.
 - `workqueue` pull visibility, discussion/review decisions, reviewers,

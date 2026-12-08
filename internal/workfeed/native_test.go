@@ -84,7 +84,13 @@ func TestNativeObserverBoundsAndRotatesCandidates(t *testing.T) {
 	for _, id := range ids {
 		addRepo(t, db, id, "alice", "project-org-other", "private", "active")
 	}
-	calls := make(chan string, len(ids))
+	// Public read alone, an unrecognized direct role and a non-active
+	// owned repository are not eligible to consume any polling slots.
+	addRepo(t, db, "0-public-only", "bob", "project-org-other", "public", "active")
+	addRepo(t, db, "1-unknown-role", "bob", "project-org-other", "private", "active")
+	addRepo(t, db, "2-not-active", "alice", "project-org-other", "private", "deleting")
+	exec(t, db, "INSERT INTO repository_collaborators (id,repository_id,user_id,role) VALUES ('unknown-native','1-unknown-role','alice','viewer')")
+	calls := make(chan string, len(ids)+3)
 	o := nativeObserver{active: make(chan struct{}, 1), reader: func(_ context.Context, caller, repo string) ([]RemoteHead, error) {
 		calls <- repo
 		return nil, nil

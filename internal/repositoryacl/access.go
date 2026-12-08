@@ -31,33 +31,26 @@ const (
 	ManageProject        = "manage_project"
 )
 
-func DirectLevel(role string) Level {
-	switch role {
-	case "read":
-		return Read
-	case "write":
-		return Write
-	case "admin":
-		return Admin
-	default:
-		return None
-	}
+type storedRole struct {
+	name  string
+	level Level
 }
 
-func MembershipLevel(role string) Level {
-	switch role {
-	case "guest", "reporter":
-		return Read
-	case "developer":
-		return Write
-	case "maintainer":
-		return Admin
-	case "owner":
-		return Owner
-	default:
-		return None
+var directRoles = [...]storedRole{{"read", Read}, {"write", Write}, {"admin", Admin}}
+var membershipRoles = [...]storedRole{{"guest", Read}, {"reporter", Read}, {"developer", Write}, {"maintainer", Admin}, {"owner", Owner}}
+
+func roleLevel(roles []storedRole, name string) Level {
+	for _, role := range roles {
+		if role.name == name {
+			return role.level
+		}
 	}
+	return None
 }
+
+func DirectLevel(role string) Level { return roleLevel(directRoles[:], role) }
+
+func MembershipLevel(role string) Level { return roleLevel(membershipRoles[:], role) }
 
 func DirectAllows(role, permission string) bool {
 	level := DirectLevel(role)

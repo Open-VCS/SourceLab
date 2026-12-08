@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -128,15 +129,16 @@ func sortTimestamp(expression string) string {
 }
 
 func loadNotifications(ctx context.Context, db *gorm.DB, caller string, offset int, kind, eventID string) ([]notificationRow, error) {
+	linked, grantArgs := repositoryacl.LinkedRead(caller)
 	var q strings.Builder
 	q.WriteString(`WITH eligible_repositories AS (
  SELECT r.id, r.slug, r.pulls_enabled, r.issues_enabled, owners.username, w.id AS watch_id, w.started_at
  FROM repository_watches w JOIN repositories r ON r.id = w.repository_id
  JOIN users owners ON owners.id = r.owner_id
  WHERE w.user_id = ? AND r.provisioning_state = 'active'
-   AND (r.visibility = 'public' OR ` + linkedRepository + `)
+   AND (r.visibility = 'public' OR ` + linked + `)
 ), events AS (`)
-	args := []any{caller, caller, caller, caller}
+	args := append([]any{caller}, grantArgs...)
 	numSources := 0
 	for _, source := range notificationSources {
 		if kind != "" && source.kind != kind {
