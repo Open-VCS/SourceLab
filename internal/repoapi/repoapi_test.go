@@ -91,6 +91,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			source_branch_id TEXT, target_branch_id TEXT, merge_revision TEXT, merged_revision TEXT, merged_at TEXT, merged_by TEXT,
 			created_at TEXT NOT NULL, updated_at TEXT NOT NULL, draft BOOLEAN NOT NULL DEFAULT FALSE)`,
 		`CREATE TABLE pull_request_discussion (pull_request_id TEXT NOT NULL)`,
+		`CREATE TABLE pull_review_drafts (pull_id TEXT NOT NULL)`,
 		`CREATE TABLE pull_review_threads (id TEXT PRIMARY KEY, pull_id TEXT NOT NULL)`,
 		`CREATE TABLE pull_review_replies (thread_id TEXT NOT NULL)`,
 		`CREATE TABLE pull_reviewed_files (pull_id TEXT NOT NULL)`,

@@ -2,11 +2,15 @@
   import { tick, untrack } from 'svelte';
   import type { CompareResponse } from '$lib/api/lore';
   import { fetchReviewedFiles, setFileReviewed } from '$lib/api/reviewed-files';
-  import { createReviewThread, fetchReviewThreads, type ReviewAnchor, type ReviewThread } from '$lib/api/review-threads';
+  import {
+    createReviewDraft, createReviewThread, discardReviewDraft, editReviewDraft, fetchReviewDrafts,
+    fetchReviewThreads, publishReviewDrafts, type ReviewAnchor, type ReviewDraft, type ReviewThread,
+  } from '$lib/api/review-threads';
   import DiffView from '$lib/components/DiffView.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { reviewFileHref, reviewFileId, reviewPatchLines, type PatchLine, type ReviewSide } from '$lib/repositories/review-patch';
   import PullReviewThread from './PullReviewThread.svelte';
+  import PendingReviewComments from './PendingReviewComments.svelte';
   import PullChangedFiles from './PullChangedFiles.svelte';
 
   let { pullId, comparison }: { pullId: string; comparison: CompareResponse } = $props();
@@ -22,6 +26,10 @@
   let replyDrafts = $state<Record<string, string>>({});
   let threads = $state<ReviewThread[]>([]);
   let canComment = $state(false);
+  let pending = $state<ReviewDraft[]>([]);
+  let canSavePending = $state(false);
+  let pendingBusy = $state(false);
+  let pendingError = $state('');
   let next = $state<number | null>(null);
   let loading = $state(false);
   let saving = $state(false);
@@ -131,16 +139,82 @@
     }
   }
 
+  async function loadPending(id = pullId, epoch = version) {
+    pendingBusy = true;
+    pendingError = '';
+    try {
+      const result = await fetchReviewDrafts(id);
+      if (epoch !== version) return;
+      pending = result.items;
+      canSavePending = result.can_save;
+    } catch (cause) {
+      if (epoch === version) pendingError = cause instanceof Error ? cause.message : 'Could not load pending comments.';
+    } finally {
+      if (epoch === version) pendingBusy = false;
+    }
+  }
+
+  async function updatePending(task: () => Promise<void>): Promise<boolean> {
+    if (pendingBusy) return false;
+    const epoch = version;
+    pendingBusy = true;
+    pendingError = '';
+    try {
+      await task();
+      return epoch === version;
+    } catch (cause) {
+      if (epoch === version) pendingError = cause instanceof Error ? cause.message : 'Could not update pending comments.';
+      return false;
+    } finally {
+      if (epoch === version) pendingBusy = false;
+    }
+  }
+
+  async function saveEdit(item: ReviewDraft, content: string) {
+    const epoch = version;
+    return updatePending(async () => {
+      const changed = await editReviewDraft(pullId, item, content);
+      if (epoch === version) pending = pending.map((draft) => draft.id === changed.id ? changed : draft);
+    });
+  }
+
+  async function discard(id: string) {
+    const epoch = version;
+    return updatePending(async () => {
+      await discardReviewDraft(pullId, id);
+      if (epoch === version) pending = pending.filter((draft) => draft.id !== id);
+    });
+  }
+
+  async function publish(items: ReviewDraft[]) {
+    const epoch = version;
+    return updatePending(async () => {
+      const sent = await publishReviewDrafts(pullId, items);
+      if (epoch !== version) return;
+      const ids = new Set(items.map(({ id }) => id));
+      pending = pending.filter((draft) => !ids.has(draft.id));
+      threads = [...threads, ...sent.items.filter((item) => !threads.some(({ id }) => id === item.id))];
+      notice = sent.items.length === 1 ? 'Published 1 inline comment.' : `Published ${sent.items.length} inline comments.`;
+    });
+  }
+
   $effect(() => {
     const id = pullId;
     const epoch = ++version;
     threads = [];
     replyDrafts = {};
     canComment = false;
+    pending = [];
+    canSavePending = false;
+    pendingBusy = false;
+    pendingError = '';
     next = null;
     anchor = undefined;
     body = '';
-    untrack(() => void load(id, epoch));
+    untrack(() => {
+      void load(id, epoch);
+      void loadPending(id, epoch);
+    });
     return () => { version++; };
   });
 
@@ -156,21 +230,34 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!canComment || !anchor || !body.trim() || !end || end < anchor.start_line || end > limit || saving) return;
+    const asDraft = event.submitter?.getAttribute('value') === 'pending';
+    if ((asDraft ? !canSavePending || pendingBusy : !canComment) || !anchor || !body.trim() || !end || end < anchor.start_line || end > limit || saving) return;
     const epoch = version;
     saving = true;
     composerError = '';
     try {
-      const item = await createReviewThread(pullId, { anchor: { ...anchor, end_line: end }, base_revision: comparison.base, head_revision: comparison.head, body });
-      if (epoch !== version) return;
-      threads = [...threads, item];
+      const input = { anchor: { ...anchor, end_line: end }, base_revision: comparison.base, head_revision: comparison.head, body };
+      if (asDraft) {
+        pendingBusy = true;
+        const item = await createReviewDraft(pullId, input);
+        if (epoch !== version) return;
+        pending = [...pending, item];
+        notice = 'Pending comment saved privately.';
+      } else {
+        const item = await createReviewThread(pullId, input);
+        if (epoch !== version) return;
+        threads = [...threads, item];
+        notice = 'Inline comment posted.';
+      }
       anchor = undefined;
       body = '';
-      notice = 'Inline comment posted.';
     } catch (cause) {
-      if (epoch === version) composerError = cause instanceof Error ? cause.message : 'Could not post your comment.';
+      if (epoch === version) composerError = cause instanceof Error ? cause.message : (asDraft ? 'Could not save your pending comment.' : 'Could not post your comment.');
     } finally {
-      if (epoch === version) saving = false;
+      if (epoch === version) {
+        saving = false;
+        if (asDraft) pendingBusy = false;
+      }
     }
   }
 
@@ -188,7 +275,7 @@
     <button type="button" aria-pressed={layout === 'split'} onclick={() => { layout = 'split'; }}>Side by side</button>
   </fieldset>
 {/if}
-{#if canComment}<p class="review-help">Select an old or new line number to start an inline thread. You can extend the selection within the same diff hunk.</p>{/if}
+{#if canComment}<p class="review-help">Select an old or new line number to start an inline thread. You can extend the selection within the same diff hunk. <button class="pending-shortcut" type="button" onclick={() => document.getElementById('pending-inline-review')?.focus()}>Pending comments</button></p>{/if}
 {#if notice}<p role="status">{notice}</p>{/if}
 {#if error}<p role="alert">{error}</p><button type="button" onclick={() => load(pullId, version, next ?? 0)}>Retry threads</button>{/if}
 {#if loading}<p role="status">Loading inline threads…</p>{/if}
@@ -211,6 +298,9 @@
           {#if composerError}<p role="alert">{composerError}</p>{/if}
           <div class="actions">
             <button type="button" disabled={saving} onclick={() => { anchor = undefined; body = ''; }}>Cancel comment</button>
+            {#if canSavePending}
+              <button type="submit" value="pending" disabled={saving || pendingBusy || !body.trim()}>Save pending comment</button>
+            {/if}
             <button type="submit" disabled={saving || !body.trim()}>Post inline comment</button>
           </div>
         </form>
@@ -269,6 +359,9 @@
 {/if}
 {#if next !== null}<button type="button" disabled={loading} onclick={() => load(pullId, version, next ?? 0)}>Load more inline threads</button>{/if}
 
+<PendingReviewComments items={pending} base={comparison.base} head={comparison.head} canSave={canSavePending}
+  busy={pendingBusy} issue={pendingError} reload={loadPending} edit={saveEdit} {discard} {publish} />
+
 <style>
   button { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
   .layout-switch { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); border: 0; margin: 0 0 var(--space-3); padding: 0; }
@@ -292,6 +385,7 @@
   .mark-empty { border: 1px solid var(--color-line-2); border-radius: 3px; }
   .compact-mark { min-width: 2rem; }
   @media (max-width: 640px) { .compact-mark { min-width: 2.75rem; min-height: 2.75rem; } }
+  .pending-shortcut { font: inherit; color: var(--color-signal-1); }
   .review-help { color: var(--color-ink-2); }
   .inline-content, .detached { display: grid; gap: var(--space-2); min-width: 0; padding: var(--space-2); }
   .detached { margin-block: var(--space-3); }

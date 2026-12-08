@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { ReviewReply, ReviewThread } from '../../src/lib/api/review-threads';
+import type { ReviewDraft, ReviewReply, ReviewThread } from '../../src/lib/api/review-threads';
 
 const pull = '00000000-0000-4000-8000-000000000064';
 const actor = '00000000-0000-4000-8000-000000000062';
@@ -17,7 +17,7 @@ const original: ReviewThread = {
 };
 
 for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
-  test(`production surface threads comments on pinned line ranges at ${width}px`, async ({ page, context, baseURL }) => {
+  test(`production surface publishes direct and pending comments on pinned line ranges at ${width}px`, async ({ page, context, baseURL }) => {
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme });
@@ -70,6 +70,49 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     });
     let thread: ReviewThread | undefined;
     const replies: ReviewReply[] = [];
+    let drafts: ReviewDraft[] = [{ id: 'stale', version: 'v-old', body: 'Private note on old revision',
+      anchor: original.anchor, base_revision: base, head_revision: oldHead }];
+    const published: ReviewThread[] = [];
+    let saved = 0;
+    await page.route(`${path}/review-drafts**`, (route) => {
+      const request = route.request();
+      const method = request.method();
+      const url = new URL(request.url());
+      if (method === 'GET') return route.fulfill({ json: { items: drafts, can_save: true } });
+      expect(request.headers()['x-csrf-token']).toBe('fixture-csrf');
+      if (method === 'DELETE') {
+        expect(url.pathname).toMatch(/\/review-drafts\/stale$/);
+        drafts = drafts.filter(({ id }) => id !== 'stale');
+        return route.fulfill({ status: 204 });
+      }
+      if (method === 'PATCH') {
+        const { body, version } = request.postDataJSON();
+        const existing = drafts.find(({ id }) => url.pathname.endsWith(`/${id}`));
+        if (!existing) throw Error('Expected draft for edit');
+        expect(version).toBe(existing.version);
+        const off = { ...existing, body, version: 'edited' };
+        drafts = drafts.map((draft) => draft.id === off.id ? off : draft);
+        return route.fulfill({ json: off });
+      }
+      if (url.pathname.endsWith('/publish')) {
+        expect(method).toBe('POST');
+        expect(request.postDataJSON()).toEqual({ drafts: [
+          { id: 'pending-1', version: 'edited' }, { id: 'pending-2', version: 'v-new' },
+        ] });
+        for (const draft of drafts) {
+          published.push({ ...description, ...draft, id: `published-${draft.id}`, resolved_at: null, resolved_by: null, can_resolve: true });
+        }
+        drafts = [];
+        return route.fulfill({ status: 201, json: { items: published } });
+      }
+      expect(method).toBe('POST');
+      const draft = { ...request.postDataJSON(), id: `pending-${++saved}`, version: 'v-new' };
+      expect(draft.base_revision).toBe(base);
+      expect(draft.head_revision).toBe(head);
+      expect(draft.anchor).toEqual({ path: 'src/game.cpp', side: saved === 1 ? 'base' : 'head', start_line: saved === 1 ? 6 : 7, end_line: saved === 1 ? 6 : 8 });
+      drafts.push(draft);
+      return route.fulfill({ status: 201, json: draft });
+    });
     await page.route(`${path}/review-threads**`, (route) => {
       const request = route.request();
       const method = request.method();
@@ -97,7 +140,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
         thread = { ...description, ...input, id: 'thread', resolved_at: null, resolved_by: null, can_resolve: true };
         return route.fulfill({ status: 201, json: thread });
       }
-      return route.fulfill({ json: { can_comment: true, items: thread ? [original, thread] : [original], next_offset: null } });
+      return route.fulfill({ json: { can_comment: true, items: [...(thread ? [original, thread] : [original]), ...published], next_offset: null } });
     });
 
     await page.goto(`/dashboard/pulls/${pull}`);
@@ -129,12 +172,12 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(unified).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Comment on src/game.cpp, old line 6' })).toBeVisible();
     await page.getByRole('button', { name: 'Comment on src/game.cpp, new line 7' }).click();
-    await expect(page.getByLabel('Inline comment')).toBeFocused();
+    await expect(page.getByLabel('Inline comment', { exact: true })).toBeFocused();
     await page.getByLabel('Through line').fill('8');
-    await page.getByLabel('Inline comment').fill('**Check the new branch**');
+    await page.getByLabel('Inline comment', { exact: true }).fill('**Check the new branch**');
     await split.click();
     await expect(split).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByLabel('Inline comment')).toHaveValue('**Check the new branch**');
+    await expect(page.getByLabel('Inline comment', { exact: true })).toHaveValue('**Check the new branch**');
     await expect(page.getByLabel('Through line')).toHaveValue('8');
     const replacement = page.locator('.diff-pair').filter({
       has: page.getByRole('button', { name: 'Comment on src/game.cpp, old line 6' }),
@@ -164,7 +207,33 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(page.getByText('Your review: 2 of 2 files reviewed')).toBeVisible();
     await codeMark.click();
     await expect(page.getByText('Your review: 1 of 2 files reviewed')).toBeVisible();
+    const pending = page.getByRole('region', { name: /Pending inline comments/ });
+    await expect(pending.getByText('Older revision', { exact: true })).toBeVisible();
+    await expect(pending.getByRole('button', { name: /Publish/ })).toHaveCount(0);
+    await pending.getByRole('button', { name: 'Discard pending comment' }).click();
+    await expect(pending.getByText(/No pending comments/)).toBeVisible();
+    await page.getByRole('button', { name: 'Comment on src/game.cpp, old line 6' }).click();
+    await page.getByLabel('Inline comment', { exact: true }).fill('Private old line note');
+    await page.getByRole('button', { name: 'Save pending comment' }).click();
+    await expect(pending.getByText('Private old line note', { exact: true })).toBeVisible();
+    await expect(page.getByRole('article').getByText('Private old line note')).toHaveCount(0);
+    await pending.getByRole('button', { name: 'Edit pending comment' }).click();
+    await pending.getByLabel('Pending comment', { exact: true }).fill('Edited private line note');
+    await pending.getByRole('button', { name: 'Save edit' }).click();
+    await expect(pending.getByText('Edited private line note', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Comment on src/game.cpp, new line 7' }).click();
+    await page.getByLabel('Through line').fill('8');
+    await page.getByLabel('Inline comment', { exact: true }).fill('Private range note');
+    await page.getByRole('button', { name: 'Save pending comment' }).click();
+    await expect(pending.getByText('New lines 7–8', { exact: true })).toBeVisible();
     expect(comparisons).toBe(alreadyCompared);
+    await page.reload();
+    await expect(pending.getByText('Private range note', { exact: true })).toBeVisible();
+    await pending.getByRole('button', { name: 'Publish 2 pending comments' }).click();
+    await expect(pending.getByText(/No pending comments/)).toBeVisible();
+    await expect(page.getByText('Published 2 inline comments.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('article').getByText('Edited private line note')).toBeVisible();
+    await expect(page.getByRole('article').getByText('Private range note')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
