@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import Icon from '$lib/components/Icon.svelte';
   import type { IconName } from '$lib/components/icon';
   import { repositorySections, repositorySectionLabels, repositorySettingsPages, type RepositorySection, type RepositorySettingsSlug } from '$lib/repositories/navigation';
@@ -40,13 +40,61 @@
     section === 'code' || section === 'pulls' || section === 'branches' || section === 'commits' || section === 'compare'));
 
 
-  function toggleGroup(expanded: boolean, set: (value: boolean) => void): void {
-    if (collapsed) {
-      onCollapsedChange?.(false);
-      set(true);
-    } else {
+  let openCompactGroup = $state<string>();
+  let compactTrigger: HTMLButtonElement | undefined;
+  let navRoot: HTMLDivElement;
+
+  function closeCompact(restoreFocus = false): void {
+    openCompactGroup = undefined;
+    if (restoreFocus) compactTrigger?.focus({ preventScroll: true });
+    compactTrigger = undefined;
+  }
+
+  async function toggleGroup(
+    event: MouseEvent & { currentTarget: HTMLButtonElement },
+    id: string,
+    expanded: boolean,
+    set: (value: boolean) => void,
+  ): Promise<void> {
+    if (!collapsed) {
       set(!expanded);
+      return;
     }
+    if (openCompactGroup === id) {
+      closeCompact(true);
+      return;
+    }
+    compactTrigger = event.currentTarget;
+    openCompactGroup = id;
+    await tick();
+    if (openCompactGroup !== id) return;
+    const panel = document.getElementById(id);
+    panel?.querySelector<HTMLAnchorElement>('a')?.focus({ preventScroll: true });
+  }
+
+  $effect(() => {
+    // Route changes, including browser back/forward, must never leave a
+    // submenu from the previous repository view floating over the current one.
+    void owner;
+    void repo;
+    void active;
+    void settingsPage;
+    void collapsed;
+    closeCompact();
+  });
+
+  function closeOnOutsideInteraction(event: PointerEvent | FocusEvent): void {
+    if (!openCompactGroup || !(event.target instanceof Element)) return;
+    const group = event.target.closest('[data-repo-group]');
+    if (!group || !navRoot?.contains(group) || group.getAttribute('data-repo-group') !== openCompactGroup) {
+      closeCompact();
+    }
+  }
+
+  function onWindowKeydown(event: KeyboardEvent): void {
+    if (!openCompactGroup || event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    closeCompact(true);
   }
 
   function href(section: RepositorySection) {
@@ -56,12 +104,14 @@
   }
 </script>
 
+<svelte:window onpointerdown={closeOnOutsideInteraction} onfocusin={closeOnOutsideInteraction} onkeydown={onWindowKeydown} />
+
 {#snippet repoLink(section: RepositorySection)}
   {@const count = section === 'issues' ? openIssuesCount : section === 'pulls' ? openPullsCount : undefined}
   {@const counted = count !== undefined && count > 0}
   {@const countId = `${navId}-${section}-count`}
   <a class="repo-tab" class:repo-tab--active={active === section} aria-current={active === section ? 'page' : undefined}
-    aria-describedby={counted ? countId : undefined} href={href(section)}>
+    aria-describedby={counted ? countId : undefined} href={href(section)} onclick={() => { if (collapsed) closeCompact(true); }}>
     <span>{repositorySectionLabels[section]}</span>
     {#if counted}
       <span class="tab-count" aria-hidden="true">{count}</span>
@@ -72,11 +122,12 @@
 
 {#snippet group(id: string, label: string, icon: IconName, expanded: boolean, selected: boolean, count: number | undefined, countLabel: string, set: (value: boolean) => void, children: Snippet)}
   {@const counted = collapsed && count !== undefined && count > 0}
-  <div class="nav-group">
+  {@const isOpen = collapsed ? openCompactGroup === id : expanded}
+  <div class="nav-group" data-repo-group={id}>
     <button class="repo-tab group-toggle" class:repo-tab--active={collapsed && selected}
-      type="button" aria-expanded={!collapsed && expanded} aria-controls={id} aria-label={label === 'Code' ? 'Code navigation' : undefined}
+      id={`${id}-button`} type="button" aria-expanded={isOpen} aria-controls={id} aria-label={label === 'Code' ? 'Code navigation' : undefined}
       aria-describedby={counted ? `${id}-badge` : undefined} title={collapsed ? label : undefined}
-      onclick={() => toggleGroup(expanded, set)}>
+      onclick={(event) => void toggleGroup(event, id, expanded, set)}>
       <Icon name={icon} />
       <span class="rail-label">{label}</span>
       <span class="group-chevron" aria-hidden="true"><Icon name="chevron-down" /></span>
@@ -85,13 +136,13 @@
         <span id={`${id}-badge`} class="visually-hidden" aria-hidden="true">{count} open {count === 1 ? countLabel : `${countLabel}s`}</span>
       {/if}
     </button>
-    <ul class="group-pages" {id} hidden={collapsed || !expanded}>
+    <ul class="group-pages" class:overlay-glass={collapsed} {id} hidden={!isOpen} aria-labelledby={collapsed ? `${id}-button` : undefined}>
       {@render children()}
     </ul>
   </div>
 {/snippet}
 
-<div class="repository-nav" class:collapsed>
+<div class="repository-nav" class:collapsed bind:this={navRoot}>
   <span class="repo-sidebar-label">Project</span>
   <a class="repo-sidebar-project" href={repositoryHref} title={collapsed ? repo : undefined}>
     <span class="repo-sidebar-project-icon" aria-hidden="true">{repo.slice(0, 2).toUpperCase()}</span><span class="rail-label">{repo}</span>
@@ -117,7 +168,7 @@
           {@const selected = active === 'settings' && (settingsPage ?? '') === item.slug}
           <li>
             <a class="repo-tab" class:repo-tab--active={selected} aria-current={selected ? 'page' : undefined}
-              href={`${repositoryHref}/settings${item.slug ? `/${item.slug}` : ''}`}>{item.label}</a>
+              href={`${repositoryHref}/settings${item.slug ? `/${item.slug}` : ''}`} onclick={() => { if (collapsed) closeCompact(true); }}>{item.label}</a>
           </li>
         {/each}
       {/snippet}
@@ -168,6 +219,12 @@
   .collapsed .sidebar-toggle, .collapsed .repo-tabs > .repo-tab, .collapsed .group-toggle, .collapsed .repo-sidebar-project {
     justify-content: center; width: 44px; min-height: 40px; padding: 0; position: relative;
   }
+  .collapsed .nav-group { position: relative; }
+  .collapsed .group-pages {
+    position: absolute; z-index: var(--z-popover); inset-inline-start: calc(100% + var(--space-2));
+    inset-block-start: 0; width: min(210px, calc(100vw - 76px)); max-height: min(440px, calc(100dvh - 100px));
+    overflow: auto; margin: 0; padding: var(--space-1); border-inline-start: 1px solid var(--glass-edge);
+  }
   .collapsed .repo-tabs :global(svg) { flex: none; font-size: 17px; }
   .rail-count { position: absolute; inset-block-start: 1px; inset-inline-end: 0; min-width: 14px; padding-inline: 2px; border-radius: var(--radius-pill); background: var(--color-signal-subtle); color: var(--color-signal-1); text-align: center; font: 9px / 14px var(--font-mono); }
   @media (max-width: 840px) {
@@ -177,7 +234,13 @@
     .sidebar-actions { align-self: flex-start; padding-block-start: var(--space-1); }
     .collapsed .sidebar-actions { margin: 0; padding: 0; }
     .repository-nav.collapsed, .collapsed .repo-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-    .repository-nav.collapsed { flex-direction: row; }
+    .repository-nav.collapsed { flex-direction: row; position: relative; }
+    .collapsed .nav-group { position: static; }
+    .collapsed .group-pages {
+      inset-block-start: calc(100% + var(--space-1)); inset-inline: 0; width: auto; max-height: min(240px, 50dvh);
+      display: grid;
+    }
+    .collapsed .group-pages[hidden] { display: none; }
     .repo-tabs { grid-template-columns: minmax(0, 1fr); }
     .group-pages { display: flex; flex-wrap: wrap; }
     .group-toggle { width: 100%; }
