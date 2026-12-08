@@ -11,6 +11,15 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 )
 
+func TestStartScheduledBackupsWithoutConfiguration(t *testing.T) {
+	var out bytes.Buffer
+	stop := startScheduledBackups(context.Background(), config{}, &out)
+	stop()
+	if out.Len() != 0 {
+		t.Fatalf("configuration-free startup tried to schedule a backup: %q", out.String())
+	}
+}
+
 func TestScheduledBackupCLIFailsClosedWhileServiceLockHeld(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config{configurationPath: filepath.Join(dir, "sourcelab.toml")}
