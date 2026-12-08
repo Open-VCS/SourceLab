@@ -374,6 +374,7 @@ func schemaModels() []any {
 		&appSchemaVersionModel{},
 		&userModel{},
 		&sessionModel{},
+		&WebTOTP{},
 		&organisationModel{},
 		&membershipModel{},
 		&projectModel{},

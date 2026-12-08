@@ -357,7 +357,8 @@ const openAPISpecJSON = `{
         "required": ["email", "password"],
         "properties": {
           "email": { "type": "string", "format": "email" },
-          "password": { "type": "string", "format": "password" }
+          "password": { "type": "string", "format": "password" },
+          "mfa_code": { "type": "string", "maxLength": 35 }
         }
       },
       "LoreToken": {
@@ -2122,6 +2123,10 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/auth/totp": {"get": {"tags": ["auth"], "operationId": "webTotpStatus", "responses": {"200": {"description": "Completed."}, "401": {"description": "Authentication or second-factor proof refused."}}}},
+    "/api/v1/auth/totp/setup": {"post": {"tags": ["auth"], "operationId": "webTotpSetup", "responses": {"200": {"description": "Completed."}, "401": {"description": "Authentication or second-factor proof refused."}, "403": {"description": "Origin or CSRF validation failed."}, "409": {"description": "Setup unavailable, expired, or changed."}, "429": {"description": "Attempt budget reached."}}, "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["password"], "properties": {"password": {"type": "string", "format": "password"}, "code": {"type": "string", "maxLength": 35}}}}}}}},
+    "/api/v1/auth/totp/confirm": {"post": {"tags": ["auth"], "operationId": "webTotpConfirm", "responses": {"200": {"description": "Completed."}, "401": {"description": "Authentication or second-factor proof refused."}, "403": {"description": "Origin or CSRF validation failed."}, "409": {"description": "Setup unavailable, expired, or changed."}, "429": {"description": "Attempt budget reached."}}, "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["password", "code"], "properties": {"password": {"type": "string", "format": "password"}, "code": {"type": "string", "maxLength": 35}}}}}}}},
+    "/api/v1/auth/totp/disable": {"post": {"tags": ["auth"], "operationId": "webTotpDisable", "responses": {"204": {"description": "Completed."}, "401": {"description": "Authentication or second-factor proof refused."}, "403": {"description": "Origin or CSRF validation failed."}, "409": {"description": "Setup unavailable, expired, or changed."}, "429": {"description": "Attempt budget reached."}}, "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["password", "code"], "properties": {"password": {"type": "string", "format": "password"}, "code": {"type": "string", "maxLength": 35}}}}}}}},
     "/api/v1/auth/me": {
       "get": {
         "tags": ["auth"],

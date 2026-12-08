@@ -21,6 +21,7 @@ package authapi
 
 import (
 	"context"
+	"crypto/cipher"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/clientip"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/mfa"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -44,6 +46,8 @@ type server struct {
 	instanceManager *instanceconfig.Manager
 	loginGuard      *loginLimits
 	loginProxies    map[netip.Addr]struct{}
+	totpCipher      cipher.AEAD
+	totpClock       func() time.Time
 }
 
 type registerRequest struct {
@@ -53,6 +57,7 @@ type registerRequest struct {
 }
 
 type loginRequest struct {
+	MFACode  string `json:"mfa_code"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
 }
@@ -87,6 +92,7 @@ func Register(mux *http.ServeMux, db *sql.DB, managers ...*instanceconfig.Manage
 		s.instanceManager = managers[0]
 	}
 	if s.instanceManager != nil {
+		s.totpCipher, _ = mfa.Key(s.instanceManager.Value("security.totp_encryption_key").(string))
 		s.loginProxies, _ = clientip.TrustedProxies(s.instanceManager.Value("authentication.login_trusted_proxies").([]string))
 	}
 	s.routes(mux)
@@ -112,6 +118,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/register", s.register)
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
 	mux.HandleFunc("GET /api/v1/auth/me", s.me)
+	s.registerTOTP(mux)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/auth/lore-tokens", s.listLoreTokens)
 	mux.HandleFunc("POST /api/v1/auth/lore-tokens", s.createLoreToken)
@@ -357,16 +364,19 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, errInvalidCredentials())
 		return
 	}
-	s.loginGuard.refundAccount(key)
 	if user.suspended {
+		s.loginGuard.refundAccount(key)
 		_ = private.deleteSessionsForUser(ctx, user.id)
 		WriteError(w, errAccountSuspended())
 		return
 	}
 
-	session, csrf, err := private.startSession(ctx, user.id)
+	session, csrf, err := private.completePasswordLogin(ctx, user, req.MFACode)
+	if !errors.Is(err, errTOTPInvalid) {
+		s.loginGuard.refundAccount(key)
+	}
 	if err != nil {
-		WriteError(w, newError(http.StatusInternalServerError, "could not sign in"))
+		writeTOTPError(w, err)
 		return
 	}
 	setAuthCookies(w, s.cfg, session.token, csrf, session.expiresAt)

@@ -27,6 +27,7 @@ const loadPage = async () => {
     createLoreToken,
     listLoreTokens,
     revokeLoreToken,
+    loadTOTP: async () => ({ enabled: false, enrollment_available: false }),
   }));
   vi.doMock('$lib/auth.svelte', () => ({ authState, initialiseAuth }));
 

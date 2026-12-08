@@ -94,6 +94,10 @@ GORM's additive `AutoMigrate` builds a fresh schema from the current models. `mi
 
 See [Web sign-in throttling](LOGIN_THROTTLING.md) for the built-in limits and safe reverse proxy configuration.
 
+## Browser two-factor authentication
+
+See [Browser two-factor authentication](BROWSER_TOTP.md) for enrollment and key configuration.
+
 ## Operator password reset
 
 `sourcelabctl` is a small operator CLI shipped in the application image beside

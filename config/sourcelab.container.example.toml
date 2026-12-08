@@ -122,6 +122,19 @@ signing_key_directory = '/data'
 # Environment: SOURCELAB_LORE_SIGNING_KEY_FILE.
 signing_key_file = '/data/lore-signing-key.pem'
 
+# Stable independent key for browser authenticator secrets. Empty disables new enrollments, not existing second-factor checks.
+# Default: ''. Restart required: yes.
+# Supported: 64 hexadecimal characters, or empty.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: security.totp_encryption_key_file.
+# Environment: SOURCELAB_TOTP_ENCRYPTION_KEY.
+totp_encryption_key = ''
+
+# Read-only mounted TOTP encryption key. Preserve across restores and share with serving replicas.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+totp_encryption_key_file = ''
+
 # RSA private key in PEM form. Empty uses the persistent key path; prefer a read-only mounted secret over inline PEM.
 # Default: ''. Restart required: yes.
 # Sensitive: prefer an environment variable or a mounted secret file.
