@@ -98,7 +98,7 @@ async function useWorkspace(page: Page): Promise<void> {
   await page.route(`**/api/v1/repos/${repository.id}/permissions`, (route) =>
     route.fulfill({ status: 403, json: {} }),
   );
-  await page.route(`**/api/v1/repos/${repository.id}/settings`, (route) =>
+  await page.route(`**/api/v1/repos/${repository.id}/settings?include_storage=false`, (route) =>
     route.fulfill({
       json: {
         repository,
@@ -307,13 +307,15 @@ test('production surface contains the clone popover and settings dialog at 360px
   ).toBeVisible();
   await expectInsideViewport(page, clone);
 
-  await page.goto('/river/sourcelab/settings');
+  await page.goto('/river/sourcelab/settings/repository');
+  await expect(page.getByRole('heading', { name: 'Repository settings' })).toBeVisible();
   await page.getByRole('button', { name: 'Archive', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Archive repository?' });
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
   await expectInsideViewport(page, dialog);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
 test('production surface scrolls keyboard focus within a short account menu', async ({

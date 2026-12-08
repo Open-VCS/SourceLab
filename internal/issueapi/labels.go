@@ -36,16 +36,23 @@ type labelSummaryDTO struct {
 	Color string `json:"color"`
 }
 
+// milestoneProgress counts current issue states, separately from the milestone's state.
+type milestoneProgress struct {
+	Closed int `json:"closed"`
+	Total  int `json:"total"`
+}
+
 // milestoneDTO is the HTTP representation of a repository milestone.
 type milestoneDTO struct {
-	ID           string  `json:"id"`
-	RepositoryID string  `json:"repository_id"`
-	Title        string  `json:"title"`
-	Description  string  `json:"description"`
-	DueDate      *string `json:"due_date"`
-	State        string  `json:"state"`
-	CreatedAt    string  `json:"created_at"`
-	ClosedAt     *string `json:"closed_at"`
+	ID           string             `json:"id"`
+	RepositoryID string             `json:"repository_id"`
+	Title        string             `json:"title"`
+	Description  string             `json:"description"`
+	DueDate      *string            `json:"due_date"`
+	State        string             `json:"state"`
+	CreatedAt    string             `json:"created_at"`
+	ClosedAt     *string            `json:"closed_at"`
+	Progress     *milestoneProgress `json:"progress,omitempty"` // Included when listing milestones.
 }
 
 // milestoneSummaryDTO is the compact milestone embedded in an issue response.
@@ -662,7 +669,36 @@ func (s *sqlStore) listMilestones(ctx context.Context, repositoryID, userID stri
 		Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	return milestoneDTOsFromRows(rows)
+	items, err := milestoneDTOsFromRows(rows)
+	if err != nil || len(items) == 0 {
+		return items, err
+	}
+	// One aggregate for the whole repository, not two queries per milestone.
+	// Scope both ends of the relation to avoid disclosing cross-repo rows.
+	type issueProgressRow struct {
+		MilestoneID string `gorm:"column:milestone_id"`
+		Closed      int    `gorm:"column:closed_issues"`
+		Total       int    `gorm:"column:total_issues"`
+	}
+	var progressRows []issueProgressRow
+	if err := s.orm.WithContext(ctx).Table("issue_milestones AS linked").
+		Select("linked.milestone_id, COUNT(*) AS total_issues, SUM(CASE WHEN i.state = ? THEN 1 ELSE 0 END) AS closed_issues", "closed").
+		Joins("JOIN issues AS i ON i.id = linked.issue_id").
+		Joins("JOIN milestones AS m ON m.id = linked.milestone_id AND m.repository_id = i.repository_id").
+		Where("m.repository_id = ?", repositoryID).
+		Group("linked.milestone_id").
+		Scan(&progressRows).Error; err != nil {
+		return nil, err
+	}
+	progressByID := make(map[string]milestoneProgress, len(progressRows))
+	for _, row := range progressRows {
+		progressByID[row.MilestoneID] = milestoneProgress{Closed: row.Closed, Total: row.Total}
+	}
+	for index := range items {
+		progress := progressByID[items[index].ID]
+		items[index].Progress = &progress
+	}
+	return items, nil
 }
 
 func (s *sqlStore) createMilestone(ctx context.Context, repositoryID, userID, title, description, dueDate, state string) (milestoneDTO, error) {

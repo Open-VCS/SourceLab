@@ -1,0 +1,175 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import {
+    fetchPullSettings,
+    type PullSettings,
+    savePullSettings,
+  } from '$lib/api/pull-settings';
+  import type { Repository } from '$lib/api/repos';
+  import { authState } from '$lib/auth.svelte';
+  import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
+
+  const workspace = useRepositoryWorkspace();
+  const username = $derived(page.params.username ?? '');
+  const reponame = $derived(page.params.reponame ?? '');
+  const settingsHref = $derived(`/${encodeURIComponent(username)}/${encodeURIComponent(reponame)}/settings`);
+  let repository = $state<Repository>();
+  let original = $state<PullSettings>();
+  const repositoryId = $derived(repository?.id ?? '');
+  let pullsEnabled = $state(true);
+  let minimumApprovals = $state<number | undefined>(0);
+  let template = $state('');
+  let loadError = $state('');
+  let saveError = $state('');
+  let saved = $state(false);
+  let saving = $state(false);
+  const valid = $derived(minimumApprovals !== undefined && Number.isInteger(minimumApprovals) && minimumApprovals >= 0 && minimumApprovals <= 20);
+
+  const changed = $derived(original !== undefined && (
+    pullsEnabled !== original.pulls_enabled || minimumApprovals !== original.minimum_approvals ||
+    template !== original.merge_message_template
+  ));
+
+  $effect(() => {
+    if (authState.status === 'anonymous') void goto('/sign-in', { replaceState: true });
+  });
+
+  $effect(() => {
+    if (!authState.isAuthenticated || !username || !reponame) return;
+    repository = undefined;
+    original = undefined;
+    loadError = '';
+    saveError = '';
+    saved = false;
+    saving = false;
+    let current = true;
+    void workspace.repository(username, reponame).then(async (repo) => {
+      const settings = await fetchPullSettings(repo.id);
+      if (!current) return;
+      pullsEnabled = settings.pulls_enabled;
+      minimumApprovals = settings.minimum_approvals;
+      template = settings.merge_message_template;
+      original = settings;
+      repository = repo;
+      if (settings.pulls_enabled !== repo.pulls_enabled) workspace.reportSettings({ ...repo, pulls_enabled: settings.pulls_enabled });
+    }).catch((cause: unknown) => {
+      if (current) loadError = cause instanceof Error ? cause.message : 'Unable to load pull request settings.';
+    });
+    return () => { current = false; };
+  });
+
+  const save = async (event: SubmitEvent): Promise<void> => {
+    event.preventDefault();
+    const id = repositoryId;
+    if (!repository || !original || minimumApprovals === undefined || !valid || saving || !changed) return;
+    const previous = original;
+    saving = true;
+    saved = false;
+    saveError = '';
+    try {
+      const changes: Partial<PullSettings> = {};
+      if (pullsEnabled !== previous.pulls_enabled) changes.pulls_enabled = pullsEnabled;
+      if (minimumApprovals !== previous.minimum_approvals) changes.minimum_approvals = minimumApprovals;
+      if (template !== previous.merge_message_template) changes.merge_message_template = template;
+      const settings = await savePullSettings(id, changes);
+      if (!repository || id !== repositoryId) return;
+      if (settings.pulls_enabled !== previous.pulls_enabled) {
+        const repo = workspace.settings?.id === id ? { ...repository, ...workspace.settings } : repository;
+        workspace.reportSettings({ ...repo, pulls_enabled: settings.pulls_enabled });
+      }
+      pullsEnabled = settings.pulls_enabled;
+      original = settings;
+      minimumApprovals = settings.minimum_approvals;
+      template = settings.merge_message_template;
+      saved = true;
+    } catch (cause: unknown) {
+      if (id === repositoryId) saveError = cause instanceof Error ? cause.message : 'Unable to save pull request settings.';
+    } finally {
+      if (id === repositoryId) saving = false;
+    }
+  };
+</script>
+
+<svelte:head>
+  <title>Pull request settings · SourceLab</title>
+</svelte:head>
+
+<div class="pull-settings">
+  <header>
+    <a href={settingsHref}>Back to repository settings</a>
+    <h1>Pull request settings</h1>
+    <p>Manage the pull request feature, merge approvals, and default commit message for this repository.</p>
+  </header>
+
+  {#if loadError}
+    <p class="error" role="alert">{loadError}</p>
+  {:else if !repositoryId}
+    <p role="status">Loading pull request settings…</p>
+  {:else}
+    <form onsubmit={save}>
+      <fieldset disabled={saving}>
+        <div class="panel">
+          <h2>Availability</h2>
+          <label class="toggle">
+            <input type="checkbox" bind:checked={pullsEnabled} aria-describedby="availability-help" onchange={() => { saved = false; }} />
+            Enable pull requests
+          </label>
+          <p id="availability-help">Disabling pull requests hides their repository navigation and prevents opening or merging them. Existing pull requests and reviews are kept.</p>
+        </div>
+        <div class="panel">
+          <h2>Merge checks</h2>
+          <p>These checks apply to web merges in SourceLab. They do not restrict direct pushes from native Lore clients.</p>
+          <label for="minimum-approvals">Minimum independent approvals</label>
+          <input id="minimum-approvals" type="number" min="0" max="20" step="1" required aria-describedby="approval-help" bind:value={minimumApprovals} oninput={() => { saved = false; }} />
+          <p id="approval-help">Only the latest verdict from each current repository participant counts. The pull request author cannot count toward the minimum. Use 0 to require no approvals; outstanding change requests still block merges.</p>
+        </div>
+        <div class="panel">
+          <h2>Merge commit message</h2>
+          <label for="merge-message">Message template</label>
+          <textarea id="merge-message" rows="5" maxlength="1000" aria-describedby="template-help" placeholder={'Merge SourceLab pull request %{id}'} bind:value={template} oninput={() => { saved = false; }}></textarea>
+          <div id="template-help">
+            <p>Leave blank to use the standard SourceLab message. Available variables:</p>
+            <ul class="variables">
+              {#each ['%{title}', '%{id}', '%{source_branch}', '%{target_branch}'] as variable (variable)}
+                <li><code>{variable}</code></li>
+              {/each}
+            </ul>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="submit" disabled={!changed || !valid || saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+          {#if saved}<p role="status">Pull request settings saved.</p>{/if}
+          {#if saveError}<p class="error" role="alert">{saveError}</p>{/if}
+        </div>
+      </fieldset>
+    </form>
+  {/if}
+</div>
+
+<style>
+  .pull-settings { min-width: 0; padding: var(--space-4); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  header { margin-bottom: var(--space-5); }
+  header a { color: var(--color-signal-1); }
+  h1, h2, label { color: var(--color-ink-1); }
+  h1 { margin: var(--space-2) 0; font: 600 var(--type-display) var(--font-ui); }
+  h2 { margin: 0; font: 600 var(--type-heading) var(--font-ui); }
+  p { margin: 0; }
+  fieldset { display: grid; min-width: 0; gap: var(--space-4); margin: 0; padding: 0; border: 0; }
+  .panel { display: grid; gap: var(--space-3); min-width: 0; padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  label { font-weight: 600; }
+  input, textarea { box-sizing: border-box; min-width: 0; max-width: 100%; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-1); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
+  input[type="number"] { width: 7rem; }
+  .toggle { display: flex; align-items: center; gap: var(--space-2); width: fit-content; }
+  .toggle input { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--color-signal-1); }
+  textarea { width: 100%; font-family: var(--font-mono); resize: vertical; }
+  .variables { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: var(--space-2) 0 0; padding: 0; }
+  .variables li { min-width: 0; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
+  code { font-family: var(--font-mono); overflow-wrap: anywhere; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  button { min-height: 38px; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-signal-1); border-radius: var(--radius-control); color: var(--color-canvas); background: var(--color-signal-1); font: 600 var(--type-body) var(--font-ui); cursor: pointer; }
+  button:disabled { opacity: 0.65; cursor: not-allowed; }
+  .error { color: var(--color-status-error); }
+  :is(input, textarea):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
+  @media (max-width: 640px) { .pull-settings, .panel { padding: var(--space-3); } }
+</style>

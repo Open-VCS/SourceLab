@@ -457,6 +457,7 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 			`DELETE FROM work_lore_revisions WHERE repository_id = ?`,
 			`DELETE FROM work_lore_native_cursors WHERE repository_id = ?`,
 			`DELETE FROM repository_collaborators WHERE repository_id = ?`,
+			`DELETE FROM repository_lore_tokens WHERE repository_id = ?`,
 			`DELETE FROM repositories WHERE id = ?`,
 		}
 		for _, statement := range statements {

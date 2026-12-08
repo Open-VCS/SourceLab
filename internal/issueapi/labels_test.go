@@ -171,6 +171,68 @@ func TestSQLStoreMilestoneCRUD(t *testing.T) {
 	}
 }
 
+func TestSQLStoreMilestoneProgressFollowsLinkedIssueStates(t *testing.T) {
+	ctx := t.Context()
+	st, seed := newIssueTestStore(t)
+	createMilestone := func(title string) milestoneDTO {
+		t.Helper()
+		milestone, err := st.createMilestone(ctx, seed.repository, "owner-1", title, "", "", "open")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return milestone
+	}
+	milestone, empty := createMilestone("Release"), createMilestone("Later")
+	createIssue := func(title string, milestoneID *string) issueDTO {
+		t.Helper()
+		issue, err := st.createIssue(ctx, seed.repository, "owner-1", title, "", issueCreateOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if milestoneID != nil {
+			if _, err := st.setIssueMilestone(ctx, seed.repository, issue.ID, "owner-1", milestoneID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return issue
+	}
+	first := createIssue("first", &milestone.ID)
+	_ = createIssue("second", &milestone.ID)
+	unlinked := createIssue("unlinked", nil)
+	for _, id := range []string{first.ID, unlinked.ID} {
+		if _, err := st.closeIssue(ctx, id, "owner-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(expected milestoneProgress) {
+		t.Helper()
+		list, err := st.listMilestones(ctx, seed.repository, "guest-1")
+		if err != nil || len(list) != 2 {
+			t.Fatalf("list = %+v, err = %v", list, err)
+		}
+		for _, item := range list {
+			want := milestoneProgress{}
+			if item.ID == milestone.ID {
+				want = expected
+			} else if item.ID != empty.ID {
+				t.Fatalf("unexpected milestone: %+v", item)
+			}
+			if item.Progress == nil || *item.Progress != want {
+				t.Fatalf("milestone %q progress = %+v, want %+v", item.Title, item.Progress, want)
+			}
+		}
+	}
+	check(milestoneProgress{Closed: 1, Total: 2})
+	if _, err := st.reopenIssue(ctx, first.ID, "owner-1"); err != nil {
+		t.Fatal(err)
+	}
+	check(milestoneProgress{Closed: 0, Total: 2})
+	if _, err := st.setIssueMilestone(ctx, seed.repository, first.ID, "owner-1", nil); err != nil {
+		t.Fatal(err)
+	}
+	check(milestoneProgress{Closed: 0, Total: 1})
+}
+
 func TestSQLStoreIssueLabelAssignment(t *testing.T) {
 	ctx := context.Background()
 	st, seed := newIssueTestStore(t)

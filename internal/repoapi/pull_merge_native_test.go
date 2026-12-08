@@ -187,6 +187,19 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	endpoint := "/api/v1/repos/" + repoID + "/pulls/" + id + "/merge"
+	settingsPath := "/api/v1/repos/" + repoID + "/pull-settings"
+	template := pullSettings{PullsEnabled: true, MinimumApprovals: 1, MergeMessageTemplate: "-Merge %{title} [%{source_branch} → %{target_branch}]\n\nSourceLab pull %{id}"}
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, template); rec.Code != http.StatusOK {
+		t.Fatalf("configure repository merge policy: %d %s", rec.Code, rec.Body)
+	}
+	check := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil)
+	if check.Code != http.StatusOK || decode[pullMergeResponse](t, check).Reason != "Independent approvals required: 0 of 1 received." {
+		t.Fatalf("approval readiness: %d %s", check.Code, check.Body)
+	}
+	if rec := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, nil); rec.Code != http.StatusConflict ||
+		decode[pullMergeResponse](t, rec).Reason != "Independent approvals required: 0 of 1 received." {
+		t.Fatalf("unapproved merge: %d %s", rec.Code, rec.Body)
+	}
 	if _, err := db.Exec(`INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at)
 		VALUES (?,?,?,'read',?)`, uuid.NewString(), repoID, seed.OutsiderID, nowTimestamp()); err != nil {
 		t.Fatal(err)
@@ -203,11 +216,24 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	if _, err := db.Exec("DELETE FROM repository_collaborators WHERE repository_id = ? AND user_id = ?", repoID, seed.OutsiderID); err != nil {
 		t.Fatal(err)
 	}
+	if rec := request(t, mux, http.MethodGet, endpoint, seed.OutsiderID, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("outside viewer: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := db.Exec(`INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at)
+		VALUES (?,?,?,'read',?)`, uuid.NewString(), repoID, seed.OutsiderID, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE pull_request_discussion SET verdict = 'approve' WHERE id = ?`, review); err != nil {
+		t.Fatal(err)
+	}
+	if check := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); check.Code != http.StatusOK || decode[pullMergeResponse](t, check).State != "ready" {
+		t.Fatalf("approved readiness: %d %s", check.Code, check.Body)
+	}
 	for _, test := range []struct {
 		method, user string
 		code         int
 	}{
-		{http.MethodGet, "", http.StatusUnauthorized}, {http.MethodGet, seed.OutsiderID, http.StatusNotFound},
+		{http.MethodGet, "", http.StatusUnauthorized},
 		{http.MethodGet, seed.OwnerID, http.StatusOK}, {http.MethodPost, seed.OwnerID, http.StatusOK},
 	} {
 		rec := request(t, mux, test.method, endpoint, test.user, nil)
@@ -229,6 +255,10 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		}
 	}
 	clone := f.clone("verify", target.ID)
+	history := f.run(clone, "--remote", "history", "--revision", target.ID+"@"+revision, "1")
+	if !strings.Contains(history, "-Merge Web merge [feature → main]\\n\\nSourceLab pull "+id) {
+		t.Fatalf("official Lore history missing the configured native message: %s", history)
+	}
 	for name, want := range map[string]string{"src.txt": "source content", "target.txt": "target content"} {
 		got, err := os.ReadFile(filepath.Join(clone, name))
 		if err != nil || string(got) != want {
@@ -244,6 +274,9 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	if _, err := db.Exec("UPDATE pull_requests SET state = 'open', merge_revision = merged_revision, merged_revision = NULL WHERE id = ?", id); err != nil {
 		t.Fatal(err)
 	}
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]int{"minimum_approvals": 2}); rec.Code != http.StatusOK {
+		t.Fatalf("update merge policy after native acceptance: %d %s", rec.Code, rec.Body)
+	}
 	f.commit(clone, "later.txt", "native work after merge")
 	later := f.get(clone, "main", false)
 	rec := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, nil)
@@ -252,6 +285,10 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	}
 	if !strings.Contains(f.run(clone, "--remote", "branch", "info", target.ID), `"latestRemote":"`+later.Latest+`"`) {
 		t.Fatal("recovery rewrote the newer native target")
+	}
+
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, pullSettings{PullsEnabled: true}); rec.Code != http.StatusOK {
+		t.Fatalf("reset merge policy: %d %s", rec.Code, rec.Body)
 	}
 
 	// Both branches replace the same file with different binary payloads. The

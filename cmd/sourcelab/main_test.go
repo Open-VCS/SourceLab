@@ -1065,6 +1065,8 @@ func testOfficialRepositoryOperations(t *testing.T, internalMode string) {
 		legacySecret = "http-native-integration-secret"
 	)
 	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg-config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "xdg-data"))
 	dbPath := filepath.Join(root, "sourcelab.db")
 	seedOrgProject(t, dbPath, orgID, projectID)
 
@@ -1273,6 +1275,11 @@ func testOfficialRepositoryOperations(t *testing.T, internalMode string) {
 		map[string]any{"message": "outsider", "files": []string{"README.md"}})
 	if code == http.StatusOK {
 		t.Fatalf("outsider HTTP commit unexpectedly succeeded: %s", body)
+	}
+	if internalMode == "" {
+		t.Run("repository-read-token", func(t *testing.T) {
+			testNativeRepositoryReadToken(t, loreCLI, root, dbPath, baseURL, lorePort, projectID, created.ID, remote, ownerToken, owner, outsider)
+		})
 	}
 	t.Run("interactive-browser-login", func(t *testing.T) {
 		webOrigin := cfg.publicURL

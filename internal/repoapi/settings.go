@@ -157,7 +157,10 @@ func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
-	storage := s.repositoryStorage(r.Context(), repo)
+	storage := repositoryStorageResponse{}
+	if r.URL.Query().Get("include_storage") != "false" {
+		storage = s.repositoryStorage(r.Context(), repo)
+	}
 	writeJSON(w, http.StatusOK, repositorySettingsResponse{
 		Repository:             repositorySettingsDetailFrom(repo, s.publicRemoteURL(repo)),
 		Owner:                  userSummary{ID: repo.OwnerID, Username: owner},
