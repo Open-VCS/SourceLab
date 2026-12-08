@@ -26,6 +26,10 @@ export async function createOrganisation(name: string, slug: string) {
   return organisation.parse(await requestJson(collection, write('POST', { name, slug })));
 }
 
+export async function fetchOwnedOrganisations(signal?: AbortSignal) {
+  return z.array(organisation).parse(await requestJson(`${collection}?ownership=owned`, { cache: 'no-store', signal }));
+}
+
 export async function fetchOrganisation(id: string) {
   return organisation.parse(await requestJson(endpoint(id), { cache: 'no-store' }));
 }

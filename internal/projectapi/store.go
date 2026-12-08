@@ -16,7 +16,7 @@ var errStoreNotFound = errors.New("projectapi: not found")
 // dataStore is the persistence seam used by the HTTP handlers. Register wires a
 // GORM-backed implementation; focused tests inject an in-memory fake.
 type dataStore interface {
-	ListOrganisationsForUser(ctx context.Context, userID string) ([]organisation, error)
+	ListOrganisationsForUser(ctx context.Context, userID string, ownerOnly bool) ([]organisation, error)
 	GetOrganisation(ctx context.Context, id string) (*organisation, error)
 	CreateOrganisation(ctx context.Context, org organisation, ownerID string) error
 	UpdateOrganisation(ctx context.Context, id, slug, name string) (*organisation, error)
@@ -91,15 +91,17 @@ func newSQLStore(db *sql.DB) *sqlStore {
 	return &sqlStore{db: db, orm: orm}
 }
 
-func (s *sqlStore) ListOrganisationsForUser(ctx context.Context, userID string) ([]organisation, error) {
+func (s *sqlStore) ListOrganisationsForUser(ctx context.Context, userID string, ownerOnly bool) ([]organisation, error) {
 	var rows []organisationRow
-	err := s.orm.WithContext(ctx).
+	query := s.orm.WithContext(ctx).
 		Model(&organisationRow{}).
 		Select("organisations.id, organisations.slug, organisations.name, organisations.created_at").
 		Joins("INNER JOIN memberships ON memberships.organisation_id = organisations.id").
-		Where("memberships.user_id = ?", userID).
-		Order("organisations.slug ASC").
-		Find(&rows).Error
+		Where("memberships.user_id = ?", userID)
+	if ownerOnly {
+		query = query.Where("memberships.role = ?", roleOwner)
+	}
+	err := query.Order("organisations.slug ASC").Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}

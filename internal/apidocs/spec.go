@@ -2413,6 +2413,7 @@ const openAPISpecJSON = `{
         "tags": ["organisations"],
         "summary": "List the caller's organisations",
         "operationId": "listOrganisations",
+        "parameters": [{ "name": "ownership", "in": "query", "schema": { "type": "string", "enum": ["owned"] }, "description": "Restrict results to organisations the caller owns." }],
         "responses": {
           "200": {
             "description": "Organisations the caller belongs to.",

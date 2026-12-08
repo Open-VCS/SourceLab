@@ -3,17 +3,22 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
+  import { fetchOwnedOrganisations, type Organisation } from '$lib/api/organisations';
   import WorkIcon from '$lib/dashboard/WorkIcon.svelte';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { instanceInfo, refreshInstanceInfo } from '$lib/instance-info.svelte';
   import BrandMark from './BrandMark.svelte';
   import Icon from './Icon.svelte';
+  import OrganisationChooser from './OrganisationChooser.svelte';
   import UserMenu from './UserMenu.svelte';
 
   let menuOpen = $state(false);
   let showCreateMenu = $state(false);
   let searchTerm = $state('');
   let menuButton: HTMLButtonElement;
+  let createButton = $state<HTMLButtonElement>();
+  let ownedOrganisations = $state<Organisation[]>([]);
+  let chooser = $state<{ actor: string; choices: Organisation[] }>();
   let createDropdown = $state<HTMLDivElement>();
 
   const links = [
@@ -23,6 +28,31 @@
 
   initialiseAuth();
   onMount(() => { void refreshInstanceInfo(); });
+
+  $effect(() => {
+    if (!showCreateMenu || !authState.user?.id) return;
+    const abort = new AbortController();
+    void fetchOwnedOrganisations(abort.signal).then((organisations) => {
+      if (!abort.signal.aborted) ownedOrganisations = organisations;
+    }).catch(() => {
+      // Fail closed without a verified owner roster.
+    });
+    return () => { abort.abort(); ownedOrganisations = []; };
+  });
+
+  function openTeamComposer(id: string) {
+    const query = new URLSearchParams({ view: 'organisation', id, team: 'new' });
+    void goto(`${resolve('/dashboard/directory')}?${query}`);
+  }
+
+  function createTeam() {
+    const choices = [...ownedOrganisations];
+    const actor = authState.user?.id;
+    if (!actor || choices.length === 0) return;
+    showCreateMenu = false;
+    if (choices.length === 1 && choices[0]) openTeamComposer(choices[0].id);
+    else chooser = { actor, choices };
+  }
 
   const isCurrent = (href: string): boolean => {
     const path = href.startsWith('/') ? href : new URL(href, 'http://localhost').pathname;
@@ -50,7 +80,10 @@
       event.preventDefault();
       closeMenu(true);
     }
-    if (event.key === 'Escape' && showCreateMenu) showCreateMenu = false;
+    if (event.key === 'Escape' && showCreateMenu) {
+      showCreateMenu = false;
+      createButton?.focus();
+    }
   };
 </script>
 
@@ -100,6 +133,7 @@
       {#if authState.isAuthenticated}
         <div class="create-dropdown" bind:this={createDropdown}>
           <button
+            bind:this={createButton}
             class="create-button"
             type="button"
             aria-expanded={showCreateMenu}
@@ -127,6 +161,9 @@
                 showCreateMenu = false;
                 void goto(resolve('/dashboard/pulls/new'));
               }}><WorkIcon kind="pull" /> New pull request</button>
+              {#if ownedOrganisations.length}
+                <button type="button" role="menuitem" onclick={createTeam}><WorkIcon kind="organisations" /> New team</button>
+              {/if}
             </div>
           {/if}
         </div>
@@ -160,6 +197,13 @@
     </div>
   </div>
 </header>
+
+{#if chooser && chooser.actor === authState.user?.id}
+  <OrganisationChooser organisations={chooser.choices}
+    title="Choose an organisation" description="Create the team in an organisation you own."
+    onchoose={(id) => { chooser = undefined; openTeamComposer(id); }}
+    oncancel={() => { chooser = undefined; createButton?.focus(); }} />
+{/if}
 
 <style>
   .app-header {
