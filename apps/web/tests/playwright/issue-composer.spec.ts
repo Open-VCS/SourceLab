@@ -78,11 +78,16 @@ test('production surface opens a responsive issue modal with Markdown and metada
   await description.selectText();
   await dialog.getByRole('button', { name: 'Bold', exact: true }).click();
   await expect(description).toHaveValue('**First step**');
+  const markdown = '**First *step*** with <mark>literal tags</mark>.';
+  await description.fill(markdown);
   await dialog.getByRole('checkbox', { name: 'Bug' }).check();
   await dialog.getByRole('button', { name: 'Assign yourself' }).click();
   await dialog.getByRole('combobox', { name: 'Milestone' }).selectOption(milestoneId);
   await dialog.getByRole('button', { name: 'Preview', exact: true }).click();
-  await expect(dialog.getByRole('region', { name: 'Description preview' }).locator('strong')).toHaveText('First step');
+  const preview = dialog.getByRole('region', { name: 'Description preview' });
+  await expect(preview.locator('strong em')).toHaveText('step');
+  await expect(preview).toContainText('<mark>literal tags</mark>');
+  await expect(preview.locator('mark')).toHaveCount(0);
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
@@ -96,7 +101,7 @@ test('production surface opens a responsive issue modal with Markdown and metada
   await dialog.getByRole('button', { name: 'Create issue' }).click();
   await expect(page).toHaveURL(new RegExp(`/issues/${issueId}$`));
   expect(payloads).toEqual(Array.from({ length: 2 }, () => ({
-    title: 'Track navigation', body: '**First step**', label_ids: [labelId],
+    title: 'Track navigation', body: markdown, label_ids: [labelId],
     assignee_ids: [ownerId], milestone_id: milestoneId,
   })));
 });
