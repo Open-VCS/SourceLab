@@ -259,7 +259,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if !isMirror {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 90*time.Second)
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Minute)
 		defer cancel()
 	}
 	select {
@@ -296,7 +296,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if pull.MergeRevision == "" {
-		revision, dir, err := s.preparePullMerge(ctx, check.workspace, check.token, repo, pull, isMirror)
+		revision, dir, err := s.preparePullMerge(ctx, check.workspace, user, repo, pull, isMirror)
 		if err != nil {
 			reason := err.Error()
 			if errors.Is(err, errNativeMergeConflict) {
@@ -305,6 +305,12 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			writeJSON(w, 409, blockedMerge(reason))
+			return
+		}
+		check.token, err = s.accessToken(ctx, user)
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			fail(w, r, 503, "native Lore credential unavailable")
 			return
 		}
 		source, sourceErr := s.actualMergeBranch(ctx, check.workspace, check.token, pull.SourceBranchID)
@@ -343,6 +349,11 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 409, pendingMerge("The native branch heads changed or could not be verified. No new push was attempted.", pull.MergeRevision))
 		return
 	}
+	check.token, err = s.accessToken(ctx, user)
+	if err != nil {
+		writeJSON(w, 503, pendingMerge("Native Lore credential unavailable. No push was attempted.", pull.MergeRevision))
+		return
+	}
 	var allowed bool
 	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+
 		" FROM pull_requests WHERE id = ? AND repository_id = ? AND state = 'open' AND merge_revision = ?",
@@ -354,10 +365,11 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 
 	// Plain push lets the stock server compare-and-swap the target. The source
 	// is immutable in this prepared commit; a racing source push is never included.
-	if isMirror {
-		_ = s.runMirrorTransfer(ctx, dir, check.token, "push", pull.TargetBranchID)
-	} else {
-		_, _ = s.mergeLore(ctx, dir, check.token, false, "push")
+	_ = s.runMirrorTransfer(ctx, dir, check.token, "push", pull.TargetBranchID)
+	check.token, err = s.accessToken(ctx, user)
+	if err != nil {
+		writeJSON(w, 503, pendingMerge("Could not confirm the native result. Retry to reconcile it safely.", pull.MergeRevision))
+		return
 	}
 	target, err = s.actualMergeBranch(ctx, check.workspace, check.token, pull.TargetBranchID)
 	if err != nil || (!strings.EqualFold(target, pull.MergeRevision) &&
