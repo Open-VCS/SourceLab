@@ -22,6 +22,7 @@ type membershipResponse struct {
 	ID             string `json:"id"`
 	OrganisationID string `json:"organisation_id"`
 	UserID         string `json:"user_id"`
+	Username       string `json:"username,omitempty"`
 	Role           string `json:"role"`
 	CreatedAt      string `json:"created_at"`
 }
@@ -46,8 +47,9 @@ type updateOrganisationRequest struct {
 }
 
 type addMembershipRequest struct {
-	UserID string `json:"user_id"`
-	Role   role   `json:"role"`
+	UserID   string `json:"user_id"`
+	Username string `json:"username"`
+	Role     role   `json:"role"`
 }
 
 type updateMembershipRequest struct {
@@ -74,6 +76,7 @@ type organisation struct {
 }
 
 type membership struct {
+	Username       string
 	ID             string
 	OrganisationID string
 	UserID         string
@@ -98,6 +101,7 @@ func (m membership) response() membershipResponse {
 		ID:             m.ID,
 		OrganisationID: m.OrganisationID,
 		UserID:         m.UserID,
+		Username:       m.Username,
 		Role:           string(m.Role),
 		CreatedAt:      formatTime(m.CreatedAt),
 	}

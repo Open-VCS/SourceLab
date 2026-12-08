@@ -21,6 +21,7 @@ func newTestStore(t *testing.T) *sqlStore {
 
 	for _, statement := range []string{
 		`CREATE TABLE organisations (id TEXT PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, suspended INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 	} {

@@ -445,23 +445,26 @@ const openAPISpecJSON = `{
           "id": { "type": "string", "format": "uuid" },
           "organisation_id": { "type": "string", "format": "uuid" },
           "user_id": { "type": "string", "format": "uuid" },
+          "username": { "type": "string", "description": "Account username when available. Email addresses are not included." },
           "role": { "type": "string", "enum": ["guest", "reporter", "developer", "maintainer", "owner"] },
           "created_at": { "type": "string", "format": "date-time" }
         }
       },
       "MembershipCreate": {
         "type": "object",
-        "required": ["user_id", "role"],
+        "required": ["role"],
+        "oneOf": [{ "required": ["user_id"] }, { "required": ["username"] }],
         "properties": {
+          "username": { "type": "string", "description": "Exact username of an existing active SourceLab account." },
           "user_id": { "type": "string", "format": "uuid" },
-          "role": { "type": "string", "enum": ["guest", "reporter", "developer", "maintainer", "owner"] }
+          "role": { "type": "string", "enum": ["guest", "reporter", "developer", "maintainer"] }
         }
       },
       "MembershipUpdate": {
         "type": "object",
         "required": ["role"],
         "properties": {
-          "role": { "type": "string", "enum": ["guest", "reporter", "developer", "maintainer", "owner"] }
+          "role": { "type": "string", "enum": ["guest", "reporter", "developer", "maintainer"] }
         }
       },
       "Project": {
@@ -2405,6 +2408,7 @@ const openAPISpecJSON = `{
           "201": { "description": "Organisation created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Organisation" } } } },
           "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Organisation slug is already in use." },
           "422": { "description": "Invalid slug or name.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -2479,7 +2483,9 @@ const openAPISpecJSON = `{
           "400": { "description": "Malformed body or unknown role.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "409": { "description": "User is already a member.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "404": { "description": "No active account matches." },
+          "409": { "description": "A concurrent request already added this membership." },
+          "422": { "description": "Invalid account identifier or role, or existing membership." }
         }
       }
     },

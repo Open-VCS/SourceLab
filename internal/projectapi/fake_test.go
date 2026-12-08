@@ -119,6 +119,15 @@ func (f *fakeStore) FindMembershipByID(_ context.Context, id string) (*membershi
 	return copyMembership(*m), nil
 }
 
+func (f *fakeStore) FindActiveAccount(_ context.Context, id, username string) (string, string, error) {
+	for accountID, name := range map[string]string{userA: "alice", userB: "bob", userC: "charlie"} {
+		if (id != "" && accountID == id) || (id == "" && name == username) {
+			return accountID, name, nil
+		}
+	}
+	return "", "", errStoreNotFound
+}
+
 func (f *fakeStore) CreateMembership(_ context.Context, m membership) error {
 	f.memberships[m.ID] = copyMembership(m)
 	return nil
