@@ -31,6 +31,7 @@ const openAPISpecJSON = `{
   ],
   "components": {
     "securitySchemes": {
+      "revisionStatusBearer": { "type": "http", "scheme": "bearer", "description": "One-time-issued SourceLab credential restricted to revision-status reporting for a repository and check context." },
       "sessionCookie": {
         "type": "apiKey",
         "in": "cookie",
@@ -3954,6 +3955,27 @@ const openAPISpecJSON = `{
           "422": { "description": "Invalid repository ID, minimum approval count, or message template." }
         }
       }
+    },
+    "/api/v1/ci/revision-status": {
+      "post": { "tags": ["work"], "summary": "Report an external check for a verified Lore revision", "operationId": "postRevisionStatus",
+        "security": [{"revisionStatusBearer": []}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["branch_id","revision","state"],"properties":{"branch_id":{"type":"string","pattern":"^[a-fA-F0-9]{32}$"},"revision":{"type":"string","pattern":"^[a-fA-F0-9]{64}$"},"state":{"type":"string","enum":["pending","running","success","failure","cancelled"]},"description":{"type":"string","maxLength":512},"target_url":{"type":"string","maxLength":1024,"description":"Optional HTTPS link with no credentials, query, or fragment. Not fetched by SourceLab."}}}}}},
+        "responses":{"204":{"description":"Status accepted for the credential's repository and context."},"401":{"description":"Reporting credential not valid."},"422":{"description":"Invalid fields or unverifiable revision."},"429":{"description":"Retry according to Retry-After."},"503":{"description":"Native verification is not available."}} }
+    },
+    "/api/v1/repos/{repo_id}/revision-statuses": {
+      "get": { "tags":["work"], "summary":"Read external statuses for one exact repository revision", "operationId":"listRevisionStatuses",
+        "parameters":[{"$ref":"#/components/parameters/RepoID"},{"name":"revision","in":"query","required":true,"schema":{"type":"string","pattern":"^[a-fA-F0-9]{64}$"}}],
+        "responses":{"200":{"description":"Revision and its visible external check statuses."},"404":{"description":"Repository not visible."}} }
+    },
+    "/api/v1/repos/{repo_id}/revision-status-credentials": {
+      "get":{"tags":["work"],"summary":"List active status-report credentials without secrets","operationId":"listRevisionStatusCredentials","parameters":[{"$ref":"#/components/parameters/RepoID"}],"responses":{"200":{"description":"Active credential metadata (repository administrators only)."},"403":{"description":"Repository administration permission required."}}},
+      "post":{"tags":["work"],"summary":"Issue a dedicated revision status credential","operationId":"createRevisionStatusCredential","parameters":[{"$ref":"#/components/parameters/RepoID"},{"$ref":"#/components/parameters/CSRFToken"}],
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["context","expires_in_days"],"properties":{"context":{"type":"string","maxLength":80},"expires_in_days":{"type":"integer","minimum":1,"maximum":365}}}}}},
+        "responses":{"201":{"description":"Credential metadata and its one-time token."},"403":{"description":"Repository administration permission required."}}}
+    },
+    "/api/v1/repos/{repo_id}/revision-status-credentials/{credential_id}": {
+      "delete":{"tags":["work"],"summary":"Revoke a dedicated status-report credential","operationId":"revokeRevisionStatusCredential","parameters":[{"$ref":"#/components/parameters/RepoID"},{"$ref":"#/components/parameters/CSRFToken"},{"name":"credential_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses":{"204":{"description":"Revoked. Previously accepted statuses remain visible."},"403":{"description":"Repository administration permission required."},"404":{"description":"Credential not found."}}}
     },
     "/api/v1/repos/{repo_id}/pull-branches": {
       "get": {"tags": ["work"],"summary": "List eligible branches from the official Lore client","operationId": "listPullBranches","responses": {"200": {"description": "List eligible branches from the official Lore client","content": {"application/json": {"schema": {"type": "array","items": {"type": "object","required": ["id","name","category","latest","archived"],"properties": {"id": {"type": "string"},"name": {"type": "string"},"category": {"type": "string"},"latest": {"type": "string"},"archived": {"type": "boolean"}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"$ref": "#/components/parameters/RepoID"}]}

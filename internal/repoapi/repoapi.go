@@ -242,6 +242,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/raw", server.getRawFile)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/history", server.getHistory)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/compare", server.getCompare)
+	server.registerRevisionStatuses(mux)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pull-branches", server.listPullBranches)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls", server.createPull)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls/{id}/merge", server.pullMergeStatus)

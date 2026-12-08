@@ -960,6 +960,7 @@ func authenticationExemptPath(path string) bool {
 	switch path {
 	case "/health",
 		"/ready",
+		repoapi.RevisionStatusIngestPath,
 		"/api/v1/instance",
 		"/api/v1/instance/icon",
 		"/api/v1/auth/login",
