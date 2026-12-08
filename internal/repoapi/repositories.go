@@ -51,28 +51,32 @@ type createRepositoryRequest struct {
 }
 
 type updateRepositoryRequest struct {
-	Slug          *string `json:"slug"`
-	Description   *string `json:"description"`
-	Visibility    *string `json:"visibility"`
-	Archived      *bool   `json:"archived"`
-	IssuesEnabled *bool   `json:"issues_enabled"`
-	PullsEnabled  *bool   `json:"pulls_enabled"`
+	Slug          *string   `json:"slug"`
+	Description   *string   `json:"description"`
+	Website       *string   `json:"website"`
+	Topics        *[]string `json:"topics"`
+	Visibility    *string   `json:"visibility"`
+	Archived      *bool     `json:"archived"`
+	IssuesEnabled *bool     `json:"issues_enabled"`
+	PullsEnabled  *bool     `json:"pulls_enabled"`
 }
 
 type repositoryResponse struct {
-	ID                string  `json:"id"`
-	ProjectID         string  `json:"project_id"`
-	Slug              string  `json:"slug"`
-	Description       string  `json:"description"`
-	Visibility        string  `json:"visibility"`
-	Archived          bool    `json:"archived"`
-	IssuesEnabled     bool    `json:"issues_enabled"`
-	PullsEnabled      bool    `json:"pulls_enabled"`
-	ProvisioningState string  `json:"provisioning_state"`
-	LoreRemoteName    string  `json:"lore_remote_name"`
-	LoreRemoteURL     *string `json:"lore_remote_url"`
-	CreatedAt         string  `json:"created_at"`
-	Owner             string  `json:"owner"`
+	ID                string   `json:"id"`
+	ProjectID         string   `json:"project_id"`
+	Slug              string   `json:"slug"`
+	Description       string   `json:"description"`
+	Website           string   `json:"website"`
+	Topics            []string `json:"topics"`
+	Visibility        string   `json:"visibility"`
+	Archived          bool     `json:"archived"`
+	IssuesEnabled     bool     `json:"issues_enabled"`
+	PullsEnabled      bool     `json:"pulls_enabled"`
+	ProvisioningState string   `json:"provisioning_state"`
+	LoreRemoteName    string   `json:"lore_remote_name"`
+	LoreRemoteURL     *string  `json:"lore_remote_url"`
+	CreatedAt         string   `json:"created_at"`
+	Owner             string   `json:"owner"`
 }
 
 func (s *Server) repositoryResponseFor(repo *repository, owner string) repositoryResponse {
@@ -81,6 +85,8 @@ func (s *Server) repositoryResponseFor(repo *repository, owner string) repositor
 		ProjectID:         repo.ProjectID,
 		Slug:              repo.Slug,
 		Description:       repo.Description,
+		Website:           repo.Website,
+		Topics:            append([]string{}, repo.Topics...),
 		Visibility:        repo.Visibility,
 		Archived:          repo.Archived,
 		IssuesEnabled:     repo.IssuesEnabled,
@@ -390,6 +396,7 @@ func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	var body updateRepositoryRequest
 	if err := decodeJSON(r, &body); err != nil {
 		fail(w, r, http.StatusBadRequest, "invalid request body")
@@ -486,6 +493,20 @@ func (s *Server) repositoryUpdates(
 			return nil, &apiError{status: http.StatusUnprocessableEntity, message: "description must be at most 350 characters"}
 		}
 		updates["description"] = description
+	}
+	if body.Website != nil {
+		website, err := repositoryWebsite(*body.Website)
+		if err != nil {
+			return nil, &apiError{status: http.StatusUnprocessableEntity, message: err.Error()}
+		}
+		updates["website"] = website
+	}
+	if body.Topics != nil {
+		topics, err := repositoryTopics(*body.Topics)
+		if err != nil {
+			return nil, &apiError{status: http.StatusUnprocessableEntity, message: err.Error()}
+		}
+		updates["topics_data"] = topics
 	}
 	if body.Visibility != nil {
 		if !validVisibility(*body.Visibility) {

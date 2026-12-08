@@ -2,7 +2,6 @@ package repoapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -18,7 +17,7 @@ var errUsageTree = errors.New("unable to verify the default branch tree")
 const maxUsageGroups = 6
 
 // Keep byte totals within the exact integer range shared by Go and the browser.
-const maxUsageBytes = 1<<53 - 1
+const maxTrackedBytes = 1<<53 - 1
 
 type repositoryUsageGroup struct {
 	Kind  string `json:"kind"`
@@ -40,69 +39,28 @@ type repositoryUsageResponse struct {
 func parseRepositoryUsage(events []loreEvent, revision string) (repositoryUsageResponse, error) {
 	result := repositoryUsageResponse{Revision: revision, Groups: make([]repositoryUsageGroup, 0)}
 	groups := make(map[string]repositoryUsageGroup)
-	seen := make(map[string]bool)
-	begin, end := false, false
-	for _, event := range events {
-		switch event.TagName {
-		case "repositoryDumpBegin":
-			var row struct{ Revision string }
-			if begin || json.Unmarshal(event.Data, &row) != nil || !strings.EqualFold(row.Revision, revision) {
-				return repositoryUsageResponse{}, errUsageTree
-			}
-			begin = true
-		case "repositoryStateDumpNode":
-			var row struct {
-				Name, TypeData string
-				Size           *uint64
-				Flags, Mode    uint32
-			}
-			if !begin || end || json.Unmarshal(event.Data, &row) != nil {
-				return repositoryUsageResponse{}, errUsageTree
-			}
-			name := strings.TrimSuffix(row.Name, "/")
-			// These paths are only labels, never read or written on disk.
-			if !validRepositoryPath(name) || seen[name] {
-				return repositoryUsageResponse{}, errUsageTree
-			}
-			seen[name] = true
-			mode := row.Mode & 0o170000
-			if row.Flags&2 != 0 || mode == 0o120000 {
-				result.ExcludedEntries++
-				continue
-			}
-			if strings.HasPrefix(row.TypeData, "child ") {
-				continue
-			}
-			if !strings.HasPrefix(row.TypeData, "addr ") || mode != 0 && mode != 0o100000 || row.Size == nil {
-				// Do not present unknown Lore nodes or missing byte metadata as
-				// an exact total. Only explicitly defined link types are skipped.
-				return repositoryUsageResponse{}, errUsageTree
-			}
-			if *row.Size > maxUsageBytes-result.Bytes {
-				return repositoryUsageResponse{}, errUsageTree
-			}
-			root, _, directory := strings.Cut(name, "/")
-			kind := "directory"
-			if !directory {
-				kind, root = "root", ""
-			}
-			group := groups[root]
-			group.Name, group.Kind = root, kind
-			group.Bytes += *row.Size
-			group.Files++
-			groups[root] = group
-			result.Bytes += *row.Size
-			result.Files++
-		case "repositoryDumpEnd":
-			if !begin || end {
-				return repositoryUsageResponse{}, errUsageTree
-			}
-			end = true
+	excluded, err := walkTrackedFiles(events, revision, func(name string, size uint64) error {
+		if size > maxTrackedBytes-result.Bytes {
+			return errUsageTree
 		}
-	}
-	if !begin || !end {
+		root, _, directory := strings.Cut(name, "/")
+		kind := "directory"
+		if !directory {
+			kind, root = "root", ""
+		}
+		group := groups[root]
+		group.Name, group.Kind = root, kind
+		group.Bytes += size
+		group.Files++
+		groups[root] = group
+		result.Bytes += size
+		result.Files++
+		return nil
+	})
+	if err != nil {
 		return repositoryUsageResponse{}, errUsageTree
 	}
+	result.ExcludedEntries = excluded
 	for _, group := range groups {
 		result.Groups = append(result.Groups, group)
 	}

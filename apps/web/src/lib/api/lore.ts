@@ -11,6 +11,7 @@ export const treeEntrySchema = z.object({
 export const treeResponseSchema = z.object({
   entries: z.array(treeEntrySchema),
   revision: z.string(),
+  verified_revision: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
 
 export type TreeEntry = z.infer<typeof treeEntrySchema>;
