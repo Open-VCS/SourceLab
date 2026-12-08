@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
-import type { MirrorPeer } from '../../src/lib/api/repository-mirrors';
+import type { Mirror, MirrorPeer } from '../../src/lib/api/repository-mirrors';
 
 const repoId = '00000000-0000-4000-8000-000000000091';
 const userId = '00000000-0000-4000-8000-000000000092';
 const peerId = '00000000-0000-4000-8000-000000000093';
 const branch = 'b'.repeat(32);
+const release = 'c'.repeat(32);
 const repo = {
   id: repoId,
   project_id: '00000000-0000-4000-8000-000000000094',
@@ -51,7 +52,10 @@ test('production surface manages mirror destinations in the browser without show
     route.fulfill({ json: { can_view: true, can_write: true, can_admin: true, can_create_issue: true, archived: false, issues_enabled: true, pulls_enabled: true } }));
   await page.route(`${path}/branch-catalog*`, (route) =>
     route.fulfill({ json: {
-      branches: [{ id: branch, name: 'main', category: '', revision: 'a'.repeat(64), current: true }],
+      branches: [
+        { id: branch, name: 'main', category: '', revision: 'a'.repeat(64), current: true },
+        { id: release, name: 'release', category: '', revision: 'd'.repeat(64), current: false },
+      ],
       default_id: branch,
       can_publish: true,
     } }));
@@ -62,8 +66,28 @@ test('production surface manages mirror destinations in the browser without show
   let canManagePeers = false;
   let peer: MirrorPeer | undefined;
   let posts = 0;
-  await page.route(`${path}/mirrors`, (route) =>
-    route.fulfill({ json: { available: !!peer, can_manage_peers: canManagePeers, can_add_lore_peer: canManagePeers, peers: peer ? [peer] : [], mirrors: [] } }));
+  const mappings: Mirror[] = [];
+  await page.route(`${path}/mirrors`, (route) => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().headers()['x-csrf-token']).toBe('mirror-admin-csrf');
+      const input = route.request().postDataJSON();
+      expect(input).toEqual({
+        local_branch: mappings.length ? release : branch,
+        peer_ref: peerId, peer_branch: mappings.length ? 'stable/1.0' : 'Dev',
+        direction: 'pull', overwrite: false, interval_minutes: 60, enabled: true,
+      });
+      const mapping = { ...input, id: `mapping-${mappings.length + 1}`, running: false, status: 'pending' };
+      mappings.push(mapping);
+      return route.fulfill({ status: 201, json: mapping });
+    }
+    return route.fulfill({ json: { available: !!peer, can_manage_peers: canManagePeers, can_add_lore_peer: canManagePeers, peers: peer ? [peer] : [], mirrors: mappings } });
+  });
+  await page.route(`${path}/mirrors/mapping-*`, (route) => {
+    expect(route.request().method()).toBe('DELETE');
+    const id = route.request().url().split('/').at(-1);
+    mappings.splice(mappings.findIndex((mapping) => mapping.id === id), 1);
+    return route.fulfill({ status: 204 });
+  });
   await page.route(`${path}/mirrors/peers`, (route) => {
     expect(route.request().method()).toBe('POST');
     expect(route.request().headers()['x-csrf-token']).toBe('mirror-admin-csrf');
@@ -71,13 +95,13 @@ test('production surface manages mirror destinations in the browser without show
       label: 'Off-site test',
       kind: 'git',
       url: 'https://code.example.test/team/project.git',
-      branch: 'release',
+      branch: '',
       username: 'mirror',
       secret: 'test-fixture-not-a-secret',
       lfs_allowed_origins: ['https://storage.example.test'],
     });
     posts++;
-    peer = { id: peerId, label: 'Off-site test', kind: 'git', branch: 'release', managed: true };
+    peer = { id: peerId, label: 'Off-site test', kind: 'git', branch: '', managed: true };
     return route.fulfill({ status: 201, json: peer });
   });
   await page.route(`${path}/mirrors/peers/${peerId}`, (route) => {
@@ -104,7 +128,7 @@ test('production surface manages mirror destinations in the browser without show
   await expect(page.getByLabel('Git access token or password')).toHaveValue('');
   await page.getByLabel('Destination name').fill('Off-site test');
   await page.getByLabel('Repository URL').fill('https://mirror:unsafe@code.example.test/team/project.git');
-  await page.getByLabel('Remote branch name').fill('release');
+  await expect(page.getByLabel('Remote Git branch')).toHaveCount(0);
   await expect(save).toBeDisabled();
   await page.getByLabel('Repository URL').fill('https://code.example.test/team/project.git');
   await page.getByLabel('Git username').fill('mirror');
@@ -120,13 +144,34 @@ test('production surface manages mirror destinations in the browser without show
   await expect(page.getByText('test-fixture-not-a-secret')).toHaveCount(0);
   expect(posts).toBe(1);
 
+  const map = page.getByRole('button', { name: 'Map branch on Off-site test' });
+  await map.click();
+  await expect(page.getByLabel('Destination', { exact: true })).toHaveValue(peerId);
+  await page.getByLabel('Local Lore branch').selectOption(branch);
+  await page.getByLabel('Remote Git branch').fill('Dev');
+  await page.getByRole('button', { name: 'Create mapping' }).click();
+  await expect(page.getByRole('heading', { name: 'Dev → main' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.getByRole('button', { name: 'Add mirror', exact: true }).click();
-  await expect(page.getByLabel('Destination', { exact: true })).toContainText('Off-site test');
+  await map.click();
+  await expect(page.getByLabel('Local Lore branch').locator('option', { hasText: 'main' })).toHaveCount(0);
+  await page.getByLabel('Local Lore branch').selectOption(release);
+  await page.getByLabel('Remote Git branch').fill('stable/1.0');
+  await page.getByRole('button', { name: 'Create mapping' }).click();
+  await expect(page.getByRole('heading', { name: 'stable/1.0 → release' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Dev → main' })).toBeVisible();
+  expect(posts).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440);
+  for (const heading of ['Dev → main', 'stable/1.0 → release']) {
+    const row = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: heading }) });
+    await row.getByRole('button', { name: 'Remove', exact: true }).click();
+    await row.getByRole('button', { name: 'Confirm removal' }).click();
+    await expect(row).toHaveCount(0);
+  }
   await page.getByRole('button', { name: 'Remove destination', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm destination removal' }).click();
   await expect(page.getByText('Off-site test removed', { exact: false })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add mirror', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add branch mapping', exact: true })).toHaveCount(0);
 });

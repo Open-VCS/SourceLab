@@ -2,10 +2,19 @@
 
 ## Set up a mirror in SourceLab
 
-Open **Repository settings → Mirrors → Add destination** as a repository
-administrator or owner. Add a public Git HTTPS destination, including its branch
-and optional credential, then select **Add mirror** to choose the local branch,
-direction and schedule. Adding a destination alone does not start a transfer.
+Open **Repository settings → Mirrors → Add mirror destination** as a repository
+administrator or owner. Save the Git HTTPS clone URL and optional credential
+once, then choose **Map branch** on that destination or **Add branch mapping**.
+Enter the remote Git branch and select an existing local Lore branch.
+For example, map Git `Dev` to Lore `main`, then add another mapping from
+Git `stable/1.0` to Lore `release` using the same destination. Each pair has
+its own direction, schedule, checkpoints and conflict reviews. A destination
+alone does not start a transfer, and each local Lore branch can have only one
+mapping. Existing mirrors keep their branches and schedules after updating.
+Operator-configured destinations and Lore peers still use their pinned remote
+branch. To change an existing pair, remove its mapping and add the new one;
+this does not delete either branch or its commits.
+
 Public Git HTTPS and its Git LFS storage do not require approval. Connections
 use only public IP addresses by default, with TLS verification and no redirects.
 For a Git server on a private network, add its exact HTTPS origin once under

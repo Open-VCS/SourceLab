@@ -5,12 +5,14 @@
   } from '$lib/api/repository-mirrors';
   import SettingsSection from '../SettingsSection.svelte';
 
-  let { repositoryId, peers, referenced, canAddLorePeer, changed }: {
+  let { repositoryId, peers, referenced, canAddLorePeer, changed, canMap, addMapping }: {
     repositoryId: string;
     peers: MirrorPeer[];
     referenced: string[];
     canAddLorePeer: boolean;
     changed: () => Promise<void>;
+    canMap: boolean;
+    addMapping: (peer: MirrorPeer) => void;
   } = $props();
 
   let formOpen = $state(false);
@@ -53,7 +55,7 @@
     }
   }
 
-  const canSave = $derived(Boolean(label.trim() && branch.trim() && (
+  const canSave = $derived(Boolean(label.trim() && (
     kind === 'lore'
       ? canAddLorePeer && validLoreUrl(url.trim()) && nativeIdentifier(nativeId.trim().toLowerCase()) && nativeIdentifier(branch.trim().toLowerCase()) && secret
       : validUrl(url.trim(), 'https:') && Boolean(username.trim()) === Boolean(secret) &&
@@ -94,7 +96,7 @@
         label: label.trim(),
         kind,
         url: url.trim(),
-        branch: kind === 'lore' ? branch.trim().toLowerCase() : branch.trim(),
+        branch: kind === 'lore' ? branch.trim().toLowerCase() : '',
         ...(kind === 'lore' ? { native_id: nativeId.trim().toLowerCase() } : {}),
         ...(kind === 'git' && username.trim() ? { username: username.trim() } : {}),
         ...(secret ? { secret } : {}),
@@ -103,7 +105,7 @@
       if (!alive) return;
       clearForm();
       formOpen = false;
-      notice = `${saved.label} added. Choose it when adding a mirror below.`;
+      notice = `${saved.label} added. Add a branch mapping to start syncing.`;
       await changed();
     } catch (cause) {
       if (alive) error = cause instanceof Error ? cause.message : 'Could not add the mirror destination.';
@@ -158,11 +160,11 @@
         <p class="help">{kind === 'git' ? 'Use an HTTPS clone URL without credentials. Private origins must be listed under Server settings → Mirroring.' : 'Use the secure lores:// clone URL. The server certificate must be trusted by this instance.'}</p>
       </div>
       <div class="peer-fields">
-        <div class="field">
-          <label for="mirror-peer-branch">{kind === 'git' ? 'Remote branch name' : 'Remote Lore branch ID'}</label>
-          <input id="mirror-peer-branch" bind:value={branch} required maxlength={kind === 'git' ? 255 : 32} placeholder={kind === 'git' ? 'main' : '32-character hexadecimal ID'} autocomplete="off" spellcheck="false" disabled={busy} />
-        </div>
         {#if kind === 'lore'}
+          <div class="field">
+            <label for="mirror-peer-branch">Remote Lore branch ID</label>
+            <input id="mirror-peer-branch" bind:value={branch} required maxlength="32" placeholder="32-character hexadecimal ID" autocomplete="off" spellcheck="false" disabled={busy} />
+          </div>
           <div class="field">
             <label for="mirror-peer-native-id">Remote Lore repository ID</label>
             <input id="mirror-peer-native-id" bind:value={nativeId} required maxlength="32" placeholder="32-character hexadecimal ID" autocomplete="off" spellcheck="false" disabled={busy} />
@@ -206,8 +208,12 @@
         <li>
           <div>
             <strong>{peer.label}</strong>
-            <p class="help">{peer.kind === 'git' ? 'Git' : 'Lore'} · {peer.branch}{peer.managed ? '' : ' · Instance configuration'}{peer.unavailable ? ' · Unavailable' : ''}</p>
+            <p class="help">{peer.kind === 'git' ? 'Git' : 'Lore'}{peer.branch && (!peer.managed || peer.kind === 'lore') ? ` · ${peer.branch}` : ''}{peer.managed ? '' : ' · Instance configuration'}{peer.unavailable ? ' · Unavailable' : ''}</p>
           </div>
+          <div class="row-actions">
+            {#if canMap && !peer.unavailable}
+              <button type="button" class="button" disabled={busy} onclick={() => addMapping(peer)}>Map branch<span class="sr-only"> on {peer.label}</span></button>
+            {/if}
           {#if peer.managed}
             {#if referenced.includes(peer.id)}
               <p class="help">In use by a mirror</p>
@@ -220,6 +226,7 @@
               <button type="button" class="button" disabled={busy} onclick={() => { confirming = peer.id; formOpen = false; clearForm(); notice = ''; error = ''; }}>Remove destination</button>
             {/if}
           {/if}
+          </div>
         </li>
       {/each}
     </ul>
