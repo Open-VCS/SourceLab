@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
@@ -113,46 +112,37 @@ func (e localMirrorEndpoint) pinnedRead(ctx context.Context, repo *repository, p
 	if err != nil {
 		return mirrorbridge.Snapshot{}, errors.New("local mirror credential unavailable")
 	}
-	dir, cleanup, err := e.pinnedCloneMode(ctx, repo, token, e.branch, pin, true)
+	bare, removeBare, err := e.pinnedCloneMode(ctx, repo, token, e.branch, pin, true)
 	if err != nil {
 		return mirrorbridge.Snapshot{}, err
 	}
-	defer cleanup()
-	// Read the verified pin's regular files to generated private names.
-	// No repository-controlled path is checked out until after validation.
-	environment := localMirrorEnvironment(time.Now, func(ctx context.Context) (string, error) {
-		return e.server.accessToken(ctx, e.actor)
-	}, func(token string) []string {
-		return cli.MirrorReadEnvironment(filepath.Dir(dir), token)
-	})
-	snapshot, err := mirrorbridge.ReadRemoteLoreSnapshotWithEnvironment(ctx, e.binary, dir, pin, e.workspace, environment)
+	defer removeBare()
+	// Inspect the complete, exact manifest before asking Lore to materialize
+	// any repository-controlled path in a private checkout.
+	token, err = e.server.accessToken(ctx, e.actor)
 	if err != nil {
+		return mirrorbridge.Snapshot{}, errors.New("local mirror credential unavailable")
+	}
+	plan, err := mirrorbridge.PlanRemoteLoreCheckout(ctx, e.binary, bare, pin, cli.MirrorReadEnvironment(filepath.Dir(bare), token))
+	if err != nil {
+		return mirrorbridge.Snapshot{}, errors.Join(mirrorjob.ErrLocalManifestFailed, err)
+	}
+	token, err = e.server.accessToken(ctx, e.actor)
+	if err != nil {
+		return mirrorbridge.Snapshot{}, errors.New("local mirror credential unavailable")
+	}
+	dir, cleanup, err := e.pinnedClone(ctx, repo, token, e.branch, pin)
+	if err != nil {
+		return mirrorbridge.Snapshot{}, err
+	}
+	snapshot, err := plan.Read(ctx, e.binary, dir, e.branch, cli.MirrorReadEnvironment(filepath.Dir(dir), ""))
+	if err != nil {
+		cleanup()
 		return mirrorbridge.Snapshot{}, errors.Join(mirrorjob.ErrLocalSnapshotFailed, err)
 	}
+	// The snapshot points into this job-owned checkout. Release the checkout
+	// with the job workspace, after any digest and publication reads.
 	return snapshot, nil
-}
-
-// The server's managed credentials expire in two minutes. Refresh at half
-// that lifetime before starting another native child; a large tree can take
-// much longer than one token lifetime to stream from its pinned revision.
-func localMirrorEnvironment(now func() time.Time, access func(context.Context) (string, error), build func(string) []string) func(context.Context) ([]string, error) {
-	var renewAt time.Time
-	var env []string
-	return func(ctx context.Context) ([]string, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		at := now()
-		if !at.Before(renewAt) {
-			token, err := access(ctx)
-			if err != nil {
-				return nil, errors.New("local mirror credential unavailable")
-			}
-			env = build(token)
-			renewAt = at.Add(time.Minute)
-		}
-		return env, nil
-	}
 }
 
 func (e localMirrorEndpoint) Publish(ctx context.Context, expected string, source mirrorbridge.Snapshot) (string, error) {

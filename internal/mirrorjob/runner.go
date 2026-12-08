@@ -16,6 +16,7 @@ import (
 var (
 	ErrLocalTipUnavailable = errors.New("SourceLab mirror branch tip unavailable")
 	ErrLocalCheckoutFailed = errors.New("SourceLab mirror checkout could not be opened")
+	ErrLocalManifestFailed = errors.New("SourceLab mirror could not verify pinned tree metadata")
 	ErrLocalSnapshotFailed = errors.New("SourceLab mirror could not read pinned snapshot")
 )
 
@@ -157,6 +158,8 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		state.status = "local_tip_unavailable"
 	case errors.Is(runErr, ErrLocalCheckoutFailed):
 		state.status = "local_checkout_failed"
+	case errors.Is(runErr, ErrLocalManifestFailed):
+		state.status = "local_manifest_failed"
 	case errors.Is(runErr, ErrLocalSnapshotFailed):
 		state.status = "local_snapshot_failed"
 	}
