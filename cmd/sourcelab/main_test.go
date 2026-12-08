@@ -542,6 +542,10 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 	}
 
 	root := t.TempDir()
+	const metricsToken = "e2e_scrape_secret_only_123456789012"
+	metricsAddr := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	t.Setenv("SOURCELAB_METRICS_BIND_ADDRESS", metricsAddr)
+	t.Setenv("SOURCELAB_METRICS_TOKEN", metricsToken)
 	publicPort := freePort(t)
 	healthPort := freePort(t)
 	t.Setenv("SOURCELAB_LORE_SERVER_BINARY", loreServer)
@@ -652,6 +656,45 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 	}
 	if status != 7 && status != 16 {
 		t.Fatalf("tokenless RPC status = %d %s, want PermissionDenied/Unauthenticated", status, message)
+	}
+
+	scrape := func(target, token string, want int) string {
+		t.Helper()
+		r, err := http.NewRequest(http.MethodGet, target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		client := &http.Client{Timeout: 5 * time.Second}
+		reply, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reply.Body.Close()
+		content, err := io.ReadAll(reply.Body)
+		if err != nil || reply.StatusCode != want {
+			t.Fatalf("HTTP status = %d, want %d, read error = %v", reply.StatusCode, want, err)
+		}
+		return string(content)
+	}
+	scrape(baseURL+"/metrics", metricsToken, http.StatusNotFound)
+	scrape(baseURL+"/api/v1/admin/settings", metricsToken, http.StatusUnauthorized)
+	scrape("http://"+metricsAddr+"/metrics", "", http.StatusUnauthorized)
+	sample := scrape("http://"+metricsAddr+"/metrics", metricsToken, http.StatusOK)
+	for _, metric := range []string{
+		`sourcelab_http_requests_total{status_class="4xx"} 2`,
+		`sourcelab_readiness_checks_total{dependency="database",result="ready"}`,
+		`sourcelab_readiness_checks_total{dependency="lore",result="ready"}`,
+	} {
+		if !strings.Contains(sample, metric) {
+			t.Errorf("scrape missing %q", metric)
+		}
+	}
+	if strings.Contains(sample, metricsToken) || strings.Contains(sample, baseURL) ||
+		strings.Contains(sample, metricsAddr) || strings.Contains(serveLog.String(), metricsToken) {
+		t.Fatal("credential or deployment detail exposed")
 	}
 
 	if err := waitServe(); err != nil {
