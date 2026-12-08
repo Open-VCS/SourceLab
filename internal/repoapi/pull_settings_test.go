@@ -29,7 +29,7 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 	seed := seedBase(t, db)
 	repoID, _ := insertActiveRepository(t, db, seed, "public")
 	otherID, _ := insertActiveRepository(t, db, seed, "private")
-	for _, column := range []string{"minimum_pull_approvals", "merge_message_template"} {
+	for _, column := range []string{"minimum_pull_approvals", "merge_message_template", "invalidate_approvals_on_source_refresh"} {
 		if _, err := db.Exec("ALTER TABLE repositories DROP COLUMN " + column); err != nil {
 			t.Fatal(err)
 		}
@@ -49,7 +49,7 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 		}
 		return decode[pullSettings](t, rec)
 	}
-	if got := get(repoID); got != (pullSettings{PullsEnabled: true}) {
+	if got := get(repoID); got != (pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}) {
 		t.Fatalf("wrong defaults: %+v", got)
 	}
 	valid := pullSettings{PullsEnabled: true, MinimumApprovals: 2, MergeMessageTemplate: "%{title}\nMerge %{source_branch} into %{target_branch}"}
@@ -73,8 +73,8 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 		body any
 		want int
 	}{
-		{pullSettings{true, -1, ""}, 422}, {pullSettings{true, 21, ""}, 422}, {pullSettings{true, 2, "%{bogus}"}, 422},
-		{pullSettings{true, 2, "a\x00b"}, 422}, {pullSettings{true, 2, "%{title"}, 422}, {pullSettings{true, 2, strings.Repeat("x", 1001)}, 422},
+		{pullSettings{PullsEnabled: true, MinimumApprovals: -1, MergeMessageTemplate: ""}, 422}, {pullSettings{PullsEnabled: true, MinimumApprovals: 21, MergeMessageTemplate: ""}, 422}, {pullSettings{PullsEnabled: true, MinimumApprovals: 2, MergeMessageTemplate: "%{bogus}"}, 422},
+		{pullSettings{PullsEnabled: true, MinimumApprovals: 2, MergeMessageTemplate: "a\x00b"}, 422}, {pullSettings{PullsEnabled: true, MinimumApprovals: 2, MergeMessageTemplate: "%{title"}, 422}, {pullSettings{PullsEnabled: true, MinimumApprovals: 2, MergeMessageTemplate: strings.Repeat("x", 1001)}, 422},
 		{map[string]any{}, 422},
 		{map[string]any{"minimum_approvals": 2.5, "merge_message_template": ""}, 400},
 		{map[string]any{"minimum_approvals": 0, "merge_message_template": "", "unguarded": true}, 400},
@@ -91,7 +91,7 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 	if got := get(repoID); got != valid {
 		t.Fatalf("saved settings lost after validation/migration/restart: %+v", got)
 	}
-	if got := get(otherID); got != (pullSettings{PullsEnabled: true}) {
+	if got := get(otherID); got != (pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}) {
 		t.Fatalf("policy affected other repository: %+v", got)
 	}
 	if rec := request(t, mux, http.MethodPatch, path, seed.OwnerID, map[string]bool{"pulls_enabled": false}); rec.Code != http.StatusOK {
@@ -106,7 +106,7 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 	if perms.Code != http.StatusOK || decode[repositoryPermissionsResponse](t, perms).PullsEnabled {
 		t.Fatalf("feature toggle did not affect repository permissions: %d %s", perms.Code, perms.Body)
 	}
-	if rec := request(t, mux, http.MethodPatch, path, seed.OwnerID, pullSettings{PullsEnabled: true}); rec.Code != http.StatusOK || get(repoID) != (pullSettings{PullsEnabled: true}) {
+	if rec := request(t, mux, http.MethodPatch, path, seed.OwnerID, pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}); rec.Code != http.StatusOK || get(repoID) != (pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}) {
 		t.Fatalf("reset failed: %d %s", rec.Code, rec.Body)
 	}
 }

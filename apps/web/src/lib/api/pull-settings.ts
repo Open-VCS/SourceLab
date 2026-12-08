@@ -5,6 +5,7 @@ import { requestJson } from './request';
 
 const pullSettingsSchema = z.object({
   pulls_enabled: z.boolean(),
+  invalidate_approvals_on_source_refresh: z.boolean().default(true),
   minimum_approvals: z.number().int().min(0).max(20),
   merge_message_template: z.string(),
 });

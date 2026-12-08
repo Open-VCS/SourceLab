@@ -22,6 +22,7 @@ type pullMergeResponse struct {
 	State            string `json:"state"`
 	Reason           string `json:"reason,omitempty"`
 	Revision         string `json:"revision,omitempty"`
+	CanRefreshSource bool   `json:"can_refresh_source,omitempty"`
 	CanRefreshMirror bool   `json:"can_refresh_mirror,omitempty"`
 	HeadRevision     string `json:"head_revision,omitempty"`
 }
@@ -58,8 +59,9 @@ const mergeRelevantReviews = `
 const mergeBlockingReviews = `EXISTS (SELECT 1 ` + mergeRelevantReviews + ` AND d.verdict = 'request_changes')`
 const mergeApprovalCount = `(SELECT COUNT(DISTINCT d.author_id) ` +
 	mergeRelevantReviews + ` AND d.verdict = 'approve'
-	  AND NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id = pull_requests.id
-	    AND COALESCE(d.head_revision,'') <> COALESCE(pull_requests.head_revision,'')))`
+	  AND (COALESCE(d.head_revision,'') = COALESCE(pull_requests.head_revision,'')
+	    OR (NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id = pull_requests.id)
+	      AND (NOT pull_requests.source_refreshed OR NOT rr.invalidate_approvals_on_source_refresh))))`
 const mergeApprovalsRequired = `(SELECT minimum_pull_approvals FROM repositories WHERE id = pull_requests.repository_id)`
 const mergeReviewPolicy = `NOT ` + mergeBlockingReviews + ` AND ` + mergeApprovalCount + ` >= ` + mergeApprovalsRequired
 
@@ -193,6 +195,9 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 			if resolution {
 				check.status = blockedMerge("The mirror resolution branch has new commits. Refresh the revisions to review those changes.")
 				check.status.CanRefreshMirror = true
+			} else if !strings.EqualFold(source, target) {
+				check.status = blockedMerge("The source branch has new commits. Refresh the source revision to review them in this pull request.")
+				check.status.CanRefreshSource = true
 			}
 		}
 		return check, nil

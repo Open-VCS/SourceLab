@@ -113,6 +113,8 @@ type repositoryModel struct {
 	MinimumPullApprovals int     `gorm:"column:minimum_pull_approvals;not null;default:0"`
 	MergeMessageTemplate *string `gorm:"column:merge_message_template;type:text"`
 
+	InvalidateApprovalsOnSourceRefresh bool `gorm:"column:invalidate_approvals_on_source_refresh;type:boolean;not null;default:true"`
+
 	// Repository-defined, reader-visible metadata and its optimistic version.
 	CustomProperties         *string `gorm:"column:custom_properties;type:text"`
 	CustomPropertiesRevision *string `gorm:"column:custom_properties_revision;type:varchar(64)"`
@@ -239,6 +241,9 @@ type pullRequestModel struct {
 	MergedRevision *string `gorm:"column:merged_revision;type:varchar(64)"`
 	MergedAt       *string `gorm:"column:merged_at;type:varchar(64)"`
 	MergedBy       *string `gorm:"column:merged_by;type:varchar(36)"`
+
+	// Legacy approvals may be unpinned until the first explicit source refresh.
+	SourceRefreshed bool `gorm:"column:source_refreshed;type:boolean;not null;default:false"`
 }
 
 func (pullRequestModel) TableName() string { return "pull_requests" }
