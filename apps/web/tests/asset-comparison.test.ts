@@ -1,0 +1,35 @@
+import { expect, it } from 'vitest';
+import { rasterSides } from '../src/lib/repositories/asset-comparison';
+import type { CompareFile } from '../src/lib/api/lore';
+
+const fake = {
+  path: 'new #1.PNG', previous_path: 'old.jpeg', action: 'move',
+  binary: false, patch: '', additions: 0, deletions: 0,
+} satisfies CompareFile;
+const view = {
+  repository_id: '00000000-0000-4000-8000-000000000042',
+  base: 'a'.repeat(64), head: 'b'.repeat(64),
+};
+
+it('uses observed rename paths at the correct pins and never invents an old path', () => {
+  const sides = rasterSides(fake, view);
+  expect(sides?.before).toMatchObject({ path: 'old.jpeg', revision: view.base });
+  expect(sides?.after).toMatchObject({ path: 'new #1.PNG', revision: view.head });
+  const url = new URL(sides?.after?.src ?? '', 'https://example.test');
+  expect(url.searchParams.get('path')).toBe('new #1.PNG');
+  expect(url.searchParams.get('preview')).toBe('raster');
+  expect(rasterSides({ ...fake, previous_path: undefined }, view)?.before).toBeUndefined();
+});
+
+it('uses just the present image for adds and deletes and refuses non-raster or imprecise pins', () => {
+  const image = { ...fake, binary: true };
+  const add = rasterSides({ ...image, action: 'add' }, view);
+  const del = rasterSides({ ...image, action: 'delete' }, view);
+  expect(add?.before).toBeUndefined();
+  expect(add?.after?.revision).toBe(view.head);
+  expect(del?.after).toBeUndefined();
+  expect(del?.before?.revision).toBe(view.base);
+  expect(rasterSides({ ...image, action: 'keep', path: 'untrusted.svg' }, view)).toBeUndefined();
+  expect(rasterSides(image, { ...view, base: 'a'.repeat(12) })).toBeUndefined();
+  expect(rasterSides({ ...fake, action: 'keep' }, view)).toBeUndefined();
+});
