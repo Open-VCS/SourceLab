@@ -73,6 +73,7 @@ export type CompareResponse = z.infer<typeof compareResponseSchema>;
 export const readmeResponseSchema = z.object({
   content: z.string(),
   path: z.string(),
+  revision: z.string().optional(),
 });
 
 export type ReadmeResponse = z.infer<typeof readmeResponseSchema>;

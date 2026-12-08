@@ -19,6 +19,8 @@
     <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16m7-11-3 3 3 3" />
   {:else if kind === 'expand'}
     <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16m5-11 3 3-3 3" />
+  {:else if kind === 'notifications'}
+    <path d="M18 8a6 6 0 0 0-12 0v4c0 2.5-2 4-2 4h16s-2-1.5-2-4zM10 20a2 2 0 0 0 4 0" />
   {:else if kind === 'todo'}
     <path d="M9 4H4v16h16v-8M8 11l4 4 8-9" />
   {:else if kind === 'check'}

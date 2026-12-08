@@ -57,8 +57,9 @@ type historyResponse struct {
 }
 
 type readmeResponse struct {
-	Content string `json:"content"`
-	Path    string `json:"path"`
+	Content  string `json:"content"`
+	Path     string `json:"path"`
+	Revision string `json:"revision,omitempty"`
 }
 
 type commitRequest struct {
@@ -712,6 +713,7 @@ func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid revision")
 		return
 	}
+	revision = s.resolveRevision(r.Context(), workspace, callerID, revision)
 	candidates := []string{"README.md", "readme.md", "README.rst", "README.txt", "README"}
 	for _, candidate := range candidates {
 		tmpName, fileErr := s.fetchFileTemp(r.Context(), workspace, callerID, candidate, revision)
@@ -726,7 +728,7 @@ func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
 		if len(content) == 0 || bytes.Contains(content, []byte{0}) {
 			continue
 		}
-		writeJSON(w, http.StatusOK, readmeResponse{Content: string(content), Path: candidate})
+		writeJSON(w, http.StatusOK, readmeResponse{Content: string(content), Path: candidate, Revision: revision})
 		return
 	}
 	fail(w, r, http.StatusNotFound, "README not found")

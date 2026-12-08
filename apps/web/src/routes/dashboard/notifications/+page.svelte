@@ -1,0 +1,127 @@
+<script lang="ts">
+import { readRepositoryNotifications, markRepositoryNotificationRead, type RepositoryNotification } from '$lib/api/repository-watch';
+import WorkIcon from '$lib/dashboard/WorkIcon.svelte';
+
+const summaries: Record<RepositoryNotification['kind'], string> = {
+  issue_opened: 'opened an issue',
+  issue_commented: 'commented on an issue',
+  pull_request_opened: 'opened a pull request',
+  pull_request_merged: 'merged a pull request',
+  pull_request_commented: 'commented on a pull request',
+  pull_request_reviewed: 'reviewed a pull request',
+};
+
+let rows = $state<RepositoryNotification[]>([]);
+let next = $state<number | null>(null);
+let loading = $state(true);
+let error = $state('');
+let markError = $state('');
+let active = $state<string | null>(null);
+let reload = $state(0);
+let controller: AbortController | undefined;
+const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+$effect(() => {
+  void reload;
+  controller = new AbortController();
+  void load(0, controller.signal);
+  return () => controller?.abort();
+});
+
+async function load(offset: number, signal: AbortSignal): Promise<void> {
+  loading = true;
+  error = '';
+  try {
+    const result = await readRepositoryNotifications(offset, signal);
+    if (signal.aborted) return;
+    rows = offset === 0 ? result.items : [
+      ...rows, ...result.items.filter((item) => !rows.some((row) => row.id === item.id)),
+    ];
+    next = result.next_offset;
+  } catch {
+    if (!signal.aborted) error = 'Unable to load notifications.';
+  } finally {
+    if (!signal.aborted) loading = false;
+  }
+}
+
+async function mark(item: RepositoryNotification): Promise<void> {
+  if (active) return;
+  active = item.id;
+  markError = '';
+  try {
+    await markRepositoryNotificationRead(item);
+    rows = rows.map((row) => row.id === item.id ? { ...row, read: true } : row);
+  } catch {
+    markError = 'Could not mark this notification as read. Try refreshing the inbox.';
+  } finally {
+    active = null;
+  }
+}
+</script>
+
+<svelte:head><title>Notifications · SourceLab</title></svelte:head>
+
+<header>
+  <div>
+    <h1>Notifications</h1>
+    <p>New issues, pull requests, comments and reviews from repositories you watch on SourceLab.</p>
+  </div>
+  <button type="button" onclick={() => reload += 1} disabled={loading}>Refresh</button>
+</header>
+
+{#if error}<p class="status" role="status">{error}</p>{/if}
+{#if markError}<p class="status" role="status">{markError}</p>{/if}
+
+{#if rows.length > 0}
+  <ul>
+    {#each rows as row (row.id)}
+      <li class:unread={!row.read}>
+        <WorkIcon kind={row.kind} />
+        <div>
+          <a href={row.href}>{row.title}</a>
+          <p>{row.actor || 'A contributor'} {summaries[row.kind]} in {row.repository}</p>
+          <time datetime={row.occurred_at}>{date.format(new Date(row.occurred_at))}</time>
+        </div>
+        {#if !row.read}
+          <button type="button" disabled={active !== null} onclick={() => mark(row)} aria-label={`Mark “${row.title}” as read`}>Mark read</button>
+        {:else}
+          <span class="read-label">Read</span>
+        {/if}
+      </li>
+    {/each}
+  </ul>
+{/if}
+{#if loading}
+  <p class="status" role="status">Loading notifications…</p>
+{:else if !error && rows.length === 0}
+  <p class="status" role="status">No notifications yet. Choose Watch on a repository to follow new work.</p>
+{/if}
+{#if !loading && next !== null}
+  <button type="button" onclick={() => { if (next !== null && controller) void load(next, controller.signal); }}>Load older notifications</button>
+{/if}
+
+<style>
+  header { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); margin-block: var(--space-4); }
+  h1 { margin: 0 0 var(--space-1); font: 700 var(--type-title) var(--font-ui); }
+  p, time, .read-label { margin: 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); overflow-wrap: anywhere; }
+  time, .read-label { font: var(--type-caption) var(--font-ui); }
+  .status { padding-block: var(--space-3); }
+  ul { display: grid; gap: var(--space-1); padding: 0; margin: 0 0 var(--space-4); list-style: none; }
+  li {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-3); align-items: start; padding: var(--space-3);
+    border: 1px solid var(--color-line-1); border-radius: var(--radius-control);
+  }
+  .unread { background: var(--color-surface-selected); border-inline-start: 3px solid var(--color-signal-1); }
+  li a { color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); overflow-wrap: anywhere; }
+  button {
+    min-height: 32px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control);
+    color: var(--color-ink-1); background: var(--color-surface-2); font: 650 var(--type-caption) var(--font-ui); cursor: pointer;
+  }
+  button:disabled { cursor: wait; opacity: .75; }
+  button:hover:not(:disabled) { color: var(--color-signal-1); }
+  @media (max-width: 470px) {
+    li { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); }
+    li button, .read-label { grid-column: 2; justify-self: start; }
+  }
+</style>

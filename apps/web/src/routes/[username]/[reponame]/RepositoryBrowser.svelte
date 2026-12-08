@@ -18,6 +18,7 @@ type LatestCommit = {
 type Props = {
   readonly repoId: string;
   readonly repoSlug?: string;
+  readonly repositoryHref?: string;
   readonly commitCount?: number;
   readonly revision?: string;
   readonly branch?: string | null;
@@ -30,7 +31,7 @@ type Props = {
   readonly onFileSelection?: (selected: boolean) => void;
 };
 
-let { repoId, repoSlug = 'Repository', commitCount, commitsHref, latestCommit, onFileSelection, onVerifiedRevision, revision, branch, locationHref, reference, actions }: Props = $props();
+let { repoId, repoSlug = 'Repository', repositoryHref, commitCount, commitsHref, latestCommit, onFileSelection, onVerifiedRevision, revision, branch, locationHref, reference, actions }: Props = $props();
 let currentPath = $state('');
 let entries = $state<readonly TreeEntry[]>([]);
 let selectedFile = $state<FileResponse | null>(null);
@@ -373,7 +374,9 @@ onMount(() => {
           <p class="file-status">This file is too large to show completely. Download the full file to view the rest.</p>
         {/if}
         {#if isMarkdown && !showSource}
-          <MarkdownView source={selectedFile.content} />
+          <MarkdownView source={selectedFile.content} repository={repositoryHref ? {
+            repositoryHref, path: selectedFile.path, revision: selectedFile.revision || revision, branch,
+          } : undefined} />
         {:else}
           <form class="line-jump" onsubmit={jumpToLine}>
             <label for="source-line-jump">Go to line</label>

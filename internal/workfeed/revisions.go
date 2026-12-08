@@ -25,7 +25,9 @@ type LoreRevision struct {
 
 func (LoreRevision) TableName() string { return "work_lore_revisions" }
 
-func SchemaModels() []any { return []any{&LoreRevision{}, &nativeCursor{}} }
+func SchemaModels() []any {
+	return []any{&LoreRevision{}, &nativeCursor{}, &RepositoryWatch{}, &notificationRead{}}
+}
 
 // RecordRevision is idempotent per repository and actual Lore revision.
 // Duplicate recording preserves the first actor and occurrence time.
