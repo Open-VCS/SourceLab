@@ -75,7 +75,8 @@ configuration.
 | PostgreSQL | `pg_dump` on `PATH` | `psql` on `PATH` |
 | MySQL/MariaDB | `mysqldump` or `mariadb-dump` on `PATH` | `mysql` or `mariadb` on `PATH` |
 
-PostgreSQL tools accept the configured URL directly. Set `PGPASSWORD` or use a
+PostgreSQL tools receive the configured URL with any database password moved
+into `PGPASSWORD`. Set `PGPASSWORD` or use a
 `.pgpass` file when the URL does not contain a password; the commands pass
 `--no-password` so an interactive prompt can never hang an automation.
 MySQL-family tools receive the host, port, user, and database parsed from
@@ -190,3 +191,137 @@ above.
 - Database installation and storage-root installation are not one atomic
   transaction. Keep the pre-restore data directories as a rollback copy if a
   restore is interrupted.
+
+## Scheduled backups
+
+Scheduled backups are disabled by default. Choose the data, storage mode,
+daily time, and existing destination inside the backup mount in server
+configuration. The equivalent TOML is:
+
+```toml
+[backups]
+enabled = true
+scope = "database"   # database or full
+mode = "full"       # full or incremental
+daily_utc = "02:00"
+storage_root = "/backups"
+destination = "."
+restic_password_file = "" # operator-only; required for incremental mode
+```
+
+- **Database scope** takes a live, consistent SQL snapshot. It does not
+  include repositories, the Lore store, or generated transport certificates.
+  SourceLab checks once per minute after readiness.
+- **Full scope** adds both repository workspaces and all on-disk Lore data.
+  The server never copies a running Lore store or stops itself. An external,
+  offline runner is required. Both configured storage roots must exist,
+  be distinct and be on local storage managed by this instance.
+- **Full mode** writes a standalone, unencrypted, permission-restricted
+  `.tar.gz`, then runs the archive verifier. Encrypt it off-host or use
+  incremental mode when at-rest encryption is required.
+- **Incremental mode** writes a new independently restorable encrypted restic
+  snapshot. Unchanged content is reused from previous snapshots; these are
+  not delta tarballs. SourceLab verifies the new snapshot by fully reading it
+  back through restic. Verification still reads the entire snapshot, so plan
+  for the I/O. Neither mode automatically deletes or prunes any backup.
+- **Destination** is a mounted local directory or a filesystem mounted by the
+  operator, not a URI/ad hoc network credential. `storage_root` is configured
+  at deployment, and administrators select an existing relative directory
+  beneath it. Symlinks and storage overlap are rejected. Use a dedicated
+  directory owned by the SourceLab service user with mode `0700`. Keeping it
+  on a separate storage system helps against losing the SourceLab disk.
+- **Schedule** is UTC, at most one attempt per day after the configured time.
+  An instance starting later on the same UTC day can catch up. It does not
+  queue every missed day or retry indefinitely. Status shows the most recent
+  attempt and last verified success; a failed run does not erase a previous
+  verified recovery point.
+
+The configuration file, its state/lock siblings, and the mounted destination
+must persist across container runs. Ensure the same service and one-off
+containers use the same image, mounts and environment. An example Compose
+overlay for a host backup mount:
+
+```yaml
+services:
+  sourcelab:
+    volumes:
+      - /Services/sourcelab-backups:/backups
+```
+
+Create the host directory with the correct owner and access mode before
+mounting it. Verify disk space and keep a separately protected copy of
+`/data/sourcelab.toml`, the signing key, operator-managed secrets and
+deployment files. Backup archives and restored database dumps are sensitive.
+
+### Host runner for full data scope
+
+Copy `scripts/scheduled-backup-compose.sh` to the deployment’s administrator
+directory. Run it on the Docker host **from the Compose project directory**,
+not inside the container. It checks whether a configured full-scope backup
+is due; only then does it gracefully stop the app, check the stopped state,
+run the backup, and restart an initially running service even on failure or
+a normal interrupt. Do not give the app the Docker socket. A single instance
+must own the stores; do not use this runner with multiple applications or
+independently running Lore daemons sharing them.
+
+For example, use a host timer or a cron entry every five minutes (adjust the
+paths, and ensure the host service account can run Compose):
+
+```cron
+*/5 * * * * cd /Services/sourcelab && ./admin/scheduled-backup-compose.sh >>./admin/scheduled-backup.log 2>&1
+```
+
+You can also run the following with the same configuration and volumes when
+the SourceLab and Lore processes have been stopped cleanly:
+
+```sh
+sourcelab scheduled-backup due
+sourcelab scheduled-backup run --offline
+```
+
+The CLI's advisory service lock refuses a concurrent SourceLab process
+using the same configuration path. A hardware outage, host crash or
+`SIGKILL` can interrupt any shell trap; use normal service monitoring and
+restart the service manually if that happens during its maintenance window.
+
+### Incremental mode prerequisites and restoration
+
+Install restic on `PATH` (tested with stock restic 0.20.0) in the environment
+running the backup command. The stock SourceLab image does not install
+restic; use a derived image or a compatible native installation. For
+non-SQLite databases the usual dump tools are still required. Provision a
+strong password as a file readable only by the operator/service user and
+mount it read-only outside archived storage roots. Do not enter its value
+in a browser or pass it in shell arguments. Keep a separate protected copy;
+without the file’s password the encrypted backup cannot be recovered.
+
+Initialize the selected directory **once** using the mounted password file:
+
+```sh
+export RESTIC_PASSWORD_FILE=/run/secrets/sourcelab-backup-password
+restic --repo /backups init
+```
+
+For either incremental scope, use `restic snapshots` and restore a specific
+ID into a separate private scratch directory. The snapshot is complete
+even though data at rest is deduplicated:
+
+```sh
+restic --repo /backups snapshots --tag sourcelab
+restic --repo /backups restore <snapshot-id> --target /safe/restore-scratch --verify
+```
+
+The restored tree contains paths from the source instance. Look for
+`*.backup-status.json.restic-stage/manifest.json` and the database artifact in
+that directory. The manifest lists the database backend and the source
+repository/Lore directory locations when included. Use the restored database
+snapshot (SQLite) or import the SQL dump with the matching native database
+tool into clean destinations. For full data scope, also restore both trees to
+the configured paths while SourceLab is offline. Restore configuration and
+operator secrets separately and confirm startup and representative repos.
+Do not point restic straight at live stores using its restore target.
+
+For a database-only tar archive, use
+`sourcelab restore <archive> --confirm --database-only` after stopping the
+service. This explicit flag acknowledges that the archive cannot recover
+repositories or reconstruct a complete instance; full archives omit the flag.

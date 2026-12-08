@@ -237,7 +237,7 @@ func main() {
 	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		switch {
 		case errors.Is(err, errUsage):
-			fmt.Fprintln(os.Stderr, "Usage: sourcelab <serve|migrate|healthcheck|backup|restore|verify|config-example>")
+			fmt.Fprintln(os.Stderr, "Usage: sourcelab <serve|migrate|healthcheck|backup|restore|verify|scheduled-backup|config-example>")
 			os.Exit(1)
 		case errors.Is(err, errUnhealthy):
 			os.Exit(1)
@@ -274,7 +274,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		_, err = stdout.Write(example)
 		return err
-	case "serve", "migrate", "healthcheck", "backup", "restore":
+	case "serve", "migrate", "healthcheck", "backup", "restore", "scheduled-backup":
 	default:
 		return fmt.Errorf("%w: unknown command %q", errUsage, command)
 	}
@@ -292,6 +292,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("%w: healthcheck accepts only --ready", errUsage)
 		}
 		return cmdHealthcheck(ctx, cfg, stdout, stderr, len(args) == 2)
+	case "scheduled-backup":
+		return cmdScheduledBackup(ctx, cfg, args[1:], stdout)
 	case "backup":
 		return cmdBackup(ctx, cfg, args[1:], stdout, stderr)
 	case "restore":
@@ -318,6 +320,11 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if opts.stderr == nil {
 		opts.stderr = os.Stderr
 	}
+	unlockBackup, err := lockServingBackup(cfg)
+	if err != nil {
+		return fmt.Errorf("scheduled backup service lock: %w", err)
+	}
+	defer unlockBackup()
 	db, err := openMigratedDatabase(ctx, cfg.databaseURL)
 	if err != nil {
 		return err
@@ -468,6 +475,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	}
 	fmt.Fprintf(opts.stderr, "sourcelab: lore %s ready at %s://%s (%s), auth %s\n",
 		supervisor.Status().Version, remoteScheme, supervisor.GRPCAddress(), transport, endpoints.Auth)
+
+	stopBackupScheduler := startScheduledBackups(ctx, cfg, opts.stderr)
+	defer stopBackupScheduler()
 
 	var runErr error
 	var internalErr <-chan error
@@ -670,6 +680,7 @@ func applicationWithRepoOptions(
 	adminapi.Register(mux, db, userID, adminapi.Options{
 		Version:       version,
 		Configuration: manager,
+		BackupStatus:  backupStatus(manager),
 		LoreStatus: func(ctx context.Context) adminapi.LoreStatus {
 			message, err := cli.Version(ctx)
 			if err != nil {

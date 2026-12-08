@@ -276,3 +276,45 @@ lore_otlp_queue_size = 2048
 # Supported: 1–2147483647 milliseconds.
 # Environment: SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS.
 lore_otlp_timeout_millis = 10000
+
+[backups]
+# Make a daily backup according to the selected UTC time and scope.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_BACKUPS_ENABLED.
+enabled = false
+
+# Database runs online. Full adds repository workspaces and Lore stores, and requires the offline host runner.
+# Default: 'database'. Restart required: no (live).
+# Supported: database or full.
+# Environment: SOURCELAB_BACKUPS_SCOPE.
+scope = 'database'
+
+# Full writes a self-contained archive. Incremental writes a deduplicated snapshot to an operator-initialized encrypted restic repository.
+# Default: 'full'. Restart required: no (live).
+# Supported: full or incremental.
+# Environment: SOURCELAB_BACKUPS_MODE.
+mode = 'full'
+
+# Operator-supplied path to a protected restic password file. Required for incremental mode.
+# Default: ''. Restart required: yes.
+# Supported: An absolute mounted file path, or empty if incremental backup is not used.
+# Sensitive: prefer an environment variable or a mounted secret file.
+restic_password_file = ''
+
+# Earliest UTC time for the daily backup. A missed day is not replayed.
+# Default: '02:00'. Restart required: no (live).
+# Supported: HH:MM in 24-hour UTC.
+# Environment: SOURCELAB_BACKUPS_DAILY_UTC.
+daily_utc = '02:00'
+
+# Operator-provisioned directory for scheduled archives. Mount it into Docker before enabling backups.
+# Default: '/backups'. Restart required: yes.
+# Supported: An absolute directory path.
+# Environment: SOURCELAB_BACKUPS_STORAGE_ROOT.
+storage_root = '/backups'
+
+# Existing directory inside the operator-provisioned backup mount. Use . for the mount itself.
+# Default: '.'. Restart required: no (live).
+# Supported: A relative path with no parent references.
+# Environment: SOURCELAB_BACKUPS_DESTINATION.
+destination = '.'
