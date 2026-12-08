@@ -192,7 +192,7 @@ $effect(() => {
           <span class="compare-additions">+{comparison.additions}</span>
           <span class="compare-deletions">−{comparison.deletions}</span>
         </div>
-        <DiffView files={comparison.files} />
+        <DiffView files={comparison.files} assetComparison={comparison} />
       {/if}
     {/if}
   </div>

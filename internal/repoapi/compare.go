@@ -16,16 +16,18 @@ import (
 const maxCompareOutputBytes = 16 << 20
 
 type compareFileResponse struct {
-	Path        string           `json:"path"`
-	Action      string           `json:"action"`
-	Patch       string           `json:"patch"`
-	Binary      bool             `json:"binary"`
-	Additions   int              `json:"additions"`
-	Deletions   int              `json:"deletions"`
-	ReviewHunks []reviewHunkView `json:"review_hunks,omitempty"`
+	PreviousPath string           `json:"previous_path,omitempty"`
+	Path         string           `json:"path"`
+	Action       string           `json:"action"`
+	Patch        string           `json:"patch"`
+	Binary       bool             `json:"binary"`
+	Additions    int              `json:"additions"`
+	Deletions    int              `json:"deletions"`
+	ReviewHunks  []reviewHunkView `json:"review_hunks,omitempty"`
 }
 
 type compareResponse struct {
+	RepositoryID string                `json:"repository_id"`
 	Base         string                `json:"base"`
 	Head         string                `json:"head"`
 	Files        []compareFileResponse `json:"files"`
@@ -92,7 +94,7 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if base == head {
-		writeJSON(w, http.StatusOK, compareResponse{Base: base, Head: head, Files: []compareFileResponse{}})
+		writeJSON(w, http.StatusOK, compareResponse{RepositoryID: repoID, Base: base, Head: head, Files: []compareFileResponse{}})
 		return
 	}
 
@@ -110,6 +112,17 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 	totalAdditions, totalDeletions := 0, 0
 	includeReviewHunks := r.URL.Query().Get("review_hunks") == "true"
 	review := callerID != "" && includeReviewHunks
+	var previousPaths map[string]string
+	for _, event := range events {
+		if event.TagName != "fileDiff" {
+			continue
+		}
+		var change loreFileDiff
+		if json.Unmarshal(event.Data, &change) == nil && change.Action == "move" {
+			previousPaths = s.comparisonMovePaths(r.Context(), workspace, callerID, base, head)
+			break
+		}
+	}
 	var reviewPaths []string
 	for _, event := range events {
 		if event.TagName != "fileDiff" {
@@ -128,13 +141,14 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		files = append(files, compareFileResponse{
-			Path:        diff.Path,
-			Action:      diff.Action,
-			Patch:       diff.Patch,
-			Binary:      isBinaryPatch(diff.Patch),
-			Additions:   additions,
-			Deletions:   deletions,
-			ReviewHunks: hunks,
+			PreviousPath: previousPaths[diff.Path],
+			Path:         diff.Path,
+			Action:       diff.Action,
+			Patch:        diff.Patch,
+			Binary:       isBinaryPatch(diff.Patch),
+			Additions:    additions,
+			Deletions:    deletions,
+			ReviewHunks:  hunks,
 		})
 		totalAdditions += additions
 		totalDeletions += deletions
@@ -144,6 +158,7 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 		s.reviewFiles.add(reviewFilesKey{repoID, base, head}, reviewPaths)
 	}
 	writeJSON(w, http.StatusOK, compareResponse{
+		RepositoryID: repoID,
 		Base:         base,
 		Head:         head,
 		Files:        files,
@@ -151,6 +166,41 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 		Additions:    totalAdditions,
 		Deletions:    totalDeletions,
 	})
+}
+
+// Stock Lore fileDiff gives only a textual patch for moved files. Use
+// revisionDiffFile's structured fromPath instead of parsing patch prose.
+func (s *Server) comparisonMovePaths(ctx context.Context, workspace, user, base, head string) map[string]string {
+	args := []string{"revision", "diff", base, "--target", head}
+	events, err := s.runLoreLimited(ctx, workspace, user, true, args...)
+	if err != nil && s.remote != "" {
+		events, err = s.runLoreLimited(ctx, workspace, user, false, args...)
+	}
+	if err != nil {
+		return nil
+	}
+	paths := map[string]string{}
+	for _, event := range events {
+		if event.TagName != "revisionDiffFile" {
+			continue
+		}
+		var change struct {
+			Path, FromPath, Action string
+			OldIsFile, NewIsFile   int
+		}
+		if json.Unmarshal(event.Data, &change) != nil || change.Action != "move" ||
+			change.OldIsFile != 1 || change.NewIsFile != 1 || change.Path == change.FromPath ||
+			!validRepositoryPath(change.Path) || !validRepositoryPath(change.FromPath) ||
+			(comparisonRasterMIME(change.Path) == "" && comparisonRasterMIME(change.FromPath) == "") {
+			continue
+		}
+		if _, duplicate := paths[change.Path]; duplicate {
+			paths[change.Path] = ""
+		} else {
+			paths[change.Path] = change.FromPath
+		}
+	}
+	return paths
 }
 
 // diffEvents asks the official CLI for a two-way unified diff between two

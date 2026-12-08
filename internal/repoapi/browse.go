@@ -291,7 +291,7 @@ func (s *Server) resolveRevision(ctx context.Context, workspace, callerID, reque
 // prepareFileRead resolves permissions, path, and revision for a file read and
 // returns a temporary file holding the content. The caller must remove the
 // returned path. Shared by the JSON file view and the raw download surface.
-func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request) (tmpName, filePath, revision string, ok bool) {
+func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, rasterPreview bool) (tmpName, filePath, revision string, ok bool) {
 	callerID, ok := s.caller(w, r, false)
 	if !ok {
 		return "", "", "", false
@@ -315,14 +315,40 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request) (tmpNam
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
 		return "", "", "", false
 	}
-	s.syncForBrowse(r.Context(), workspace, callerID)
 
 	filePath = r.URL.Query().Get("path")
 	if !validRepositoryPath(filePath) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid file path")
 		return "", "", "", false
 	}
-	revision = s.resolveRevision(r.Context(), workspace, callerID, r.URL.Query().Get("revision"))
+	if rasterPreview {
+		if !fullMergeHash(r.URL.Query().Get("revision"), 64) {
+			fail(w, r, http.StatusUnprocessableEntity, "image comparisons require an exact revision")
+			return "", "", "", false
+		}
+		if comparisonRasterMIME(filePath) == "" {
+			fail(w, r, http.StatusUnsupportedMediaType, "image comparisons support PNG and JPEG")
+			return "", "", "", false
+		}
+	}
+	if rasterPreview {
+		// The request is already pinned. Do not sync the working tree (or
+		// hydrate the file) before checking native tracked size.
+		revision = r.URL.Query().Get("revision")
+		size, err := s.pinnedRasterFileSize(r.Context(), workspace, callerID, filePath, revision)
+		if err != nil {
+			api := normalizeError(err)
+			fail(w, r, api.status, api.message)
+			return "", "", "", false
+		}
+		if size > maxRasterPreviewBytes {
+			fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the comparison render limit")
+			return "", "", "", false
+		}
+	} else {
+		s.syncForBrowse(r.Context(), workspace, callerID)
+		revision = s.resolveRevision(r.Context(), workspace, callerID, r.URL.Query().Get("revision"))
+	}
 	tmpName, err = s.fetchFileTemp(r.Context(), workspace, callerID, filePath, revision)
 	if err != nil {
 		api := loreFailure(err)
@@ -333,7 +359,7 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request) (tmpNam
 }
 
 func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
-	tmpName, filePath, revision, ok := s.prepareFileRead(w, r)
+	tmpName, filePath, revision, ok := s.prepareFileRead(w, r, false)
 	if !ok {
 		return
 	}
@@ -367,7 +393,18 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
-	tmpName, filePath, _, ok := s.prepareFileRead(w, r)
+	rasterPreview := r.URL.Query().Get("preview") == "raster"
+	if rasterPreview {
+		w.Header().Set("Cache-Control", "private, no-store")
+		select {
+		case rasterPreviewSlots <- struct{}{}:
+			defer func() { <-rasterPreviewSlots }()
+		default:
+			fail(w, r, http.StatusServiceUnavailable, "image previews are busy; retry shortly")
+			return
+		}
+	}
+	tmpName, filePath, _, ok := s.prepareFileRead(w, r, rasterPreview)
 	if !ok {
 		return
 	}
@@ -382,6 +419,31 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 	info, err := file.Stat()
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "could not read file content")
+		return
+	}
+
+	if rasterPreview {
+		media := comparisonRasterMIME(filePath)
+		switch rasterPreviewStatus(file, media, info.Size()) {
+		case http.StatusRequestEntityTooLarge:
+			fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the comparison render limit")
+			return
+		case http.StatusUnsupportedMediaType:
+			fail(w, r, http.StatusUnsupportedMediaType, "invalid or unsupported comparison image")
+			return
+		}
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			fail(w, r, http.StatusInternalServerError, "could not read comparison image")
+			return
+		}
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+		w.Header().Set("Content-Type", media)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			_, _ = io.Copy(w, file)
+		}
 		return
 	}
 
