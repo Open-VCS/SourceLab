@@ -41,6 +41,11 @@ func ValidateManaged(p *Peer, secret string) error {
 	}
 	p.AllowedOrigin = u.Scheme + "://" + u.Host
 	validation := *p
+	// Browser Git destinations can leave the branch to their mappings.
+	// Operator-managed manifests still require a pinned branch.
+	if validation.Kind == "git" && validation.Branch == "" {
+		validation.Branch = "main"
+	}
 	if secret != "" {
 		validation.SecretFile = "/nonexistent-managed-credential"
 	}

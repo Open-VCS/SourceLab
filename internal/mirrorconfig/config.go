@@ -165,7 +165,7 @@ func (p Peer) invalidField() string {
 				return "lfs_url"
 			}
 		}
-		if !gitBranch(p.Branch) {
+		if !ValidGitBranch(p.Branch) {
 			return "branch"
 		}
 		if p.NativeID != "" {
@@ -268,7 +268,8 @@ func validSegments(path string, allowRoot bool) bool {
 	return true
 }
 
-func gitBranch(branch string) bool {
+// ValidGitBranch accepts a literal branch name, not a ref or revision expression.
+func ValidGitBranch(branch string) bool {
 	if branch == "" || branch == "@" || len(branch) > 200 || strings.HasPrefix(branch, "-") ||
 		strings.HasPrefix(branch, "refs/") || strings.HasSuffix(branch, ".") ||
 		strings.Contains(branch, "..") || strings.Contains(branch, "@{") || strings.ContainsAny(branch, " ~^:?*[\\") ||

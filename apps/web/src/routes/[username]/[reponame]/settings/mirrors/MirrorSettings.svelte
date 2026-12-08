@@ -1,9 +1,10 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import { tick } from 'svelte';
   import { fetchBranchCatalog, type RepositoryBranch } from '$lib/api/lore';
   import {
     createMirror, listMirrors, removeMirror, scheduleMirror, updateMirror,
-    type Mirror, type MirrorDirection, type MirrorListing, type MirrorOptions,
+    type Mirror, type MirrorDirection, type MirrorListing, type MirrorOptions, type MirrorPeer,
   } from '$lib/api/repository-mirrors';
   import MirrorPeerSettings from './MirrorPeerSettings.svelte';
   import SettingsSection from '../SettingsSection.svelte';
@@ -23,8 +24,13 @@
   let reviewLocked = $derived(Boolean(listing?.mirrors.find(({ id }) => id === editing)?.review_id));
   let deleting = $state('');
   let formOpen = $state(false);
+  let branchSelect = $state<HTMLSelectElement>();
   let branch = $state('');
   let peer = $state('');
+  let peerBranch = $state('');
+  let selectedPeer = $derived(availablePeers.find(({ id }) => id === peer));
+  let chooseGitBranch = $derived(selectedPeer?.kind === 'git' && selectedPeer.managed);
+  let unmappedBranches = $derived(branches.filter(({ id }) => !listing?.mirrors.some((entry) => entry.local_branch === id)));
   let direction = $state<MirrorDirection>('pull');
   let overwrite = $state(false);
   let interval = $state<number | undefined>(60);
@@ -141,10 +147,11 @@
     };
   });
 
-  function edit(mirror?: Mirror) {
+  function edit(mirror?: Mirror, destination?: MirrorPeer) {
     editing = mirror?.id ?? '';
     branch = mirror?.local_branch ?? '';
-    peer = mirror?.peer_ref ?? '';
+    peer = mirror?.peer_ref ?? destination?.id ?? '';
+    peerBranch = mirror?.peer_branch ?? destination?.branch ?? '';
     direction = mirror?.direction ?? 'pull';
     overwrite = mirror?.overwrite ?? false;
     interval = mirror?.interval_minutes ?? 60;
@@ -153,6 +160,7 @@
     deleting = '';
     error = '';
     message = '';
+    if (!mirror) void tick().then(() => branchSelect?.focus());
   }
 
   async function perform(run: () => Promise<void>, success: string) {
@@ -189,7 +197,12 @@
     } else if (branch && peer) {
       const localBranch = branch;
       const peerRef = peer;
-      await perform(() => createMirror(repositoryId, { ...options, local_branch: localBranch, peer_ref: peerRef }), 'Mirror created.');
+      const remoteBranch = peerBranch.trim();
+      if (chooseGitBranch && !remoteBranch) return;
+      await perform(() => createMirror(repositoryId, {
+        ...options, local_branch: localBranch, peer_ref: peerRef,
+        ...(chooseGitBranch ? { peer_branch: remoteBranch } : {}),
+      }), 'Branch mapping created.');
     }
   }
 </script>
@@ -208,19 +221,21 @@
     canAddLorePeer={listing.can_add_lore_peer}
     referenced={listing.mirrors.map(({ peer_ref }) => peer_ref)}
     changed={() => scope ? refresh(repositoryId, scope) : Promise.resolve()}
+    canMap={Boolean(!busy && unmappedBranches.length)}
+    addMapping={(destination) => edit(undefined, destination)}
   />
 {/if}
 
-<SettingsSection id="repository-mirrors" title="Repository mirrors">
-  <p class="section-intro">Mirrors copy the files at the tip of each selected branch into a new commit. Commit history is not copied. Pull and two-way mirrors open a SourceLab pull request when incoming changes would overwrite local work.</p>
+<SettingsSection id="repository-mirrors" title="Branch mappings">
+  <p class="section-intro">Map one remote branch to one local Lore branch per row. Reuse the same Git destination for more branches without entering the URL or credential again. Mirrors copy the selected files into a new commit, not the commit history. Pull and two-way mirrors open a SourceLab pull request when incoming changes would overwrite local work.</p>
 
   {#if loading}
     <p role="status" class="section-intro">Loading mirrors…</p>
   {:else}
     <div class="toolbar">
       <button type="button" class="button" disabled={busy} onclick={() => { if (scope) { void refresh(repositoryId, scope); void readBranches(repositoryId, scope); } }}>Refresh status</button>
-      {#if !archived && listing?.available && availablePeers.length && branches.length}
-        <button type="button" class="button button--primary" disabled={busy} onclick={() => edit()}>Add mirror</button>
+      {#if !archived && listing?.available && availablePeers.length && unmappedBranches.length}
+        <button type="button" class="button button--primary" disabled={busy} onclick={() => edit()}>Add branch mapping</button>
       {/if}
     </div>
     {#if archived}
@@ -237,32 +252,45 @@
       <p class="section-intro" role="status">Loading local branches…</p>
     {:else if listing && branches.length === 0}
       <p class="section-intro">Publish a commit to a Lore branch before adding a mirror.</p>
+    {:else if !unmappedBranches.length}
+      <p class="section-intro">All local branches are mapped. A local branch can have one mirror.</p>
     {/if}
 
     {#if listing && formOpen && !archived}
       <form class="settings-form edit-panel mirror-form" onsubmit={save}>
-        <h3>{editing ? 'Edit mirror' : 'Add mirror'}</h3>
+        <h3>{editing ? 'Edit mirror' : 'Add branch mapping'}</h3>
         {#if !editing}
           <div class="mirror-fields">
             <div class="field">
               <label for="mirror-branch">Local Lore branch</label>
-              <select id="mirror-branch" bind:value={branch} required disabled={busy}>
+              <select id="mirror-branch" bind:this={branchSelect} bind:value={branch} required disabled={busy}>
                 <option value="">Select a branch</option>
-                {#each branches as candidate (candidate.id)}
+                {#each unmappedBranches as candidate (candidate.id)}
                   <option value={candidate.id}>{branchName(candidate)}</option>
                 {/each}
               </select>
             </div>
             <div class="field">
               <label for="mirror-peer">Destination</label>
-              <select id="mirror-peer" bind:value={peer} required disabled={busy}>
+              <select id="mirror-peer" bind:value={peer} onchange={(event) => { peerBranch = availablePeers.find(({ id }) => id === event.currentTarget.value)?.branch ?? ''; }} required disabled={busy}>
                 <option value="">Select a destination</option>
                 {#each availablePeers as candidate (candidate.id)}
-                  <option value={candidate.id}>{candidate.label} ({candidate.kind === 'git' ? 'Git' : 'Lore'} · {candidate.branch})</option>
+                  <option value={candidate.id}>{candidate.label} ({candidate.kind === 'git' ? 'Git' : 'Lore'}{!candidate.managed || candidate.kind === 'lore' ? ` · ${candidate.branch}` : ''})</option>
                 {/each}
               </select>
             </div>
           </div>
+          {#if chooseGitBranch}
+            <div class="field">
+              <label for="mirror-git-branch">Remote Git branch</label>
+              <input id="mirror-git-branch" bind:value={peerBranch} required maxlength="200" placeholder="e.g. Dev or release/1.0" autocomplete="off" spellcheck="false" disabled={busy} />
+              <p class="help">Enter the branch name on the Git remote, not a full ref. Names are case-sensitive.</p>
+            </div>
+          {:else if selectedPeer}
+            <p class="help">This destination is pinned to the remote branch <code>{selectedPeer.branch}</code>.</p>
+          {/if}
+        {:else}
+          <p class="help">Local Lore: <code>{localName(branch)}</code> · Remote: <code>{peerBranch}</code></p>
         {/if}
         <div class="mirror-fields">
           <div class="field">
@@ -295,7 +323,7 @@
         {/if}
         <div class="row-actions">
           <button type="button" class="button" disabled={busy} onclick={() => { formOpen = false; }}>Cancel</button>
-          <button type="submit" class="button button--primary" disabled={busy}>{editing ? 'Save mirror' : 'Create mirror'}</button>
+          <button type="submit" class="button button--primary" disabled={busy}>{editing ? 'Save mirror' : 'Create mapping'}</button>
         </div>
       </form>
     {/if}
@@ -306,10 +334,16 @@
           {@const remote = listing.peers.find(({ id }) => id === mirror.peer_ref)}
           <li>
             <div class="mirror-title">
-              <h3>{localName(mirror.local_branch)} <span>·</span> {remote?.label ?? mirror.peer_ref}</h3>
+              <h3>
+                {#if mirror.direction === 'push'}
+                  {localName(mirror.local_branch)} <span>→</span> {mirror.peer_branch}
+                {:else}
+                  {mirror.peer_branch} <span>{mirror.direction === 'two_way' ? '↔' : '→'}</span> {localName(mirror.local_branch)}
+                {/if}
+              </h3>
               <span class="mirror-status">{statusFor(mirror)}</span>
             </div>
-            <p class="help">{directionLabels[mirror.direction]} · Remote branch: {mirror.peer_branch} · Every {mirror.interval_minutes} min{mirror.overwrite ? ' · Overwrite enabled' : ''}</p>
+            <p class="help">{remote?.label ?? mirror.peer_ref} · {directionLabels[mirror.direction]} · Every {mirror.interval_minutes} min{mirror.overwrite ? ' · Overwrite enabled' : ''}</p>
             <p class="help">Last run: {date(mirror.last_run)} · Next run: {mirror.enabled ? date(mirror.next_due) : '—'}</p>
             {#if mirror.review_id}
               <a class="text-link review-link" href={resolve('/dashboard/pulls/[id]', { id: mirror.review_id })}>Review sync conflict</a>
