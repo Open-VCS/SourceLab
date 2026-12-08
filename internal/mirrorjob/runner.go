@@ -58,8 +58,9 @@ type Runner struct {
 	Wake <-chan struct{}
 	// Open must resolve a configured peer and recheck current repo/branch
 	// permissions. The returned cleanup removes job-private workspaces.
-	Open  func(context.Context, Job) (session Session, cleanup func(), err error)
-	clock func() time.Time
+	Open      func(context.Context, Job) (session Session, cleanup func(), err error)
+	clock     func() time.Time
+	heartbeat time.Duration
 }
 
 type checkpoint struct {
@@ -86,7 +87,31 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 	if err != nil || job == nil {
 		return false, err
 	}
-	work, cancel := context.WithTimeout(ctx, max(0, workTime-r.now().Sub(started)))
+	work, cancel := context.WithCancelCause(ctx)
+	leaseDone := make(chan struct{})
+	go func() {
+		defer close(leaseDone)
+		interval := r.heartbeat
+		if interval <= 0 {
+			interval = time.Minute
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-work.Done():
+				return
+			case <-ticker.C:
+				renewCtx, stop := context.WithTimeout(work, 5*time.Second)
+				err := renewLease(renewCtx, r.DB, *job, r.now())
+				stop()
+				if err != nil && work.Err() == nil {
+					cancel(ErrLeaseLost)
+					return
+				}
+			}
+		}
+	}()
 	state := checkpoint{
 		status: "sync_failed", commonSnapshot: job.CommonSnapshot, commonLocal: job.CommonLocalRevision,
 		reviewID: job.ReviewID, reviewedPeer: job.ReviewedPeerRevision,
@@ -97,9 +122,23 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 	if runErr == nil {
 		state, runErr = execute(work, *job, session, state, mark)
 	}
-	cancel()
+	switch {
+	case errors.Is(runErr, mirrorbridge.ErrLFSOrigin):
+		state.status = "lfs_origin_required"
+	case errors.Is(runErr, mirrorbridge.ErrLFSTrackingRemoved):
+		state.status = "lfs_tracking_removed"
+	case errors.Is(runErr, mirrorbridge.ErrLFSPointer), errors.Is(runErr, mirrorbridge.ErrLFSMismatch), errors.Is(runErr, mirrorbridge.ErrLFSIntegrity):
+		state.status = "lfs_object_invalid"
+	case errors.Is(runErr, mirrorbridge.ErrLFSRemote):
+		state.status = "lfs_transfer_failed"
+	}
 	if cleanup != nil {
 		cleanup()
+	}
+	cancel(nil)
+	<-leaseDone
+	if errors.Is(context.Cause(work), ErrLeaseLost) {
+		return true, ErrLeaseLost
 	}
 	// A service cancellation still releases the lease if the database is
 	// reachable. If the process crashed, lease expiry makes the job recoverable.
@@ -116,7 +155,7 @@ func read(ctx context.Context, endpoint Endpoint) (*mirrorbridge.Snapshot, mirro
 	if snap.Revision == "" || len(snap.Revision) > 128 {
 		return nil, mirrorpolicy.Tip{}, errors.New("invalid mirror revision")
 	}
-	digest, err := snap.Digest()
+	digest, err := snap.DigestContext(ctx)
 	return snap, mirrorpolicy.Tip{Revision: snap.Revision, Snapshot: digest}, err
 }
 

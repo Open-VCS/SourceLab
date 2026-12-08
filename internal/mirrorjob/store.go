@@ -16,7 +16,6 @@ const (
 	MinInterval = time.Minute
 	MaxInterval = 30 * 24 * time.Hour
 	leaseTime   = 10 * time.Minute
-	workTime    = 8 * time.Minute
 )
 
 var ErrLeaseLost = errors.New("mirror job lease no longer held")
@@ -95,6 +94,19 @@ func claim(ctx context.Context, db *gorm.DB, now time.Time) (*Job, error) {
 		return nil, err
 	}
 	return &job, nil
+}
+
+func renewLease(ctx context.Context, db *gorm.DB, job Job, now time.Time) error {
+	r := db.WithContext(ctx).Model(&Job{}).
+		Where("id=? AND lease_token=? AND lease_until>?", job.ID, job.LeaseToken, now.Unix()).
+		Update("lease_until", now.Add(leaseTime).Unix())
+	if r.Error != nil {
+		return r.Error
+	}
+	if r.RowsAffected != 1 {
+		return ErrLeaseLost
+	}
+	return nil
 }
 
 func finish(ctx context.Context, db *gorm.DB, job Job, state checkpoint, now time.Time, failed bool) error {

@@ -1,7 +1,6 @@
 package mirrorjob
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -15,14 +14,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/pelletier/go-toml/v2"
 )
 
 const loreZero = "0000000000000000000000000000000000000000000000000000000000000000"
-const loreOutputLimit = 4 << 20
 
 var ErrLoreRemoteConflict = errors.New("Lore branch changed before mirror publication")
 var ErrLoreRemoteNeedsSeed = errors.New("initialize the destination Lore branch with a native revision before mirroring")
@@ -171,55 +168,63 @@ type loreEvent struct {
 	Data json.RawMessage `json:"data"`
 }
 
-type loreOutput struct{ bytes.Buffer }
-
-func (w *loreOutput) Write(p []byte) (int, error) {
-	if len(p) > loreOutputLimit-w.Len() {
-		return 0, errLoreRemoteCommand
-	}
-	return w.Buffer.Write(p)
-}
-
 func (e *loreEndpoint) run(ctx context.Context, dir string, auth bool, args ...string) ([]loreEvent, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	flags := []string{"--json", "--non-interactive", "--no-pager"}
+	flags := []string{"--json", "--non-interactive", "--no-pager", "--no-gc"}
 	cmd := exec.CommandContext(ctx, e.binary, append(flags, args...)...)
 	cmd.Dir, cmd.Env = dir, e.env
 	if auth {
 		cmd.Env = e.tokenEnv
 	}
-	var stdout loreOutput
-	cmd.Stdout = &stdout
-	cmd.Stderr = io.Discard
-	// Never include the child output in errors; native event text is not
-	// trusted to avoid tokens and content provided by the remote.
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
 		return nil, errLoreRemoteCommand
 	}
-	var events []loreEvent
+	if err := cmd.Start(); err != nil {
+		return nil, errLoreRemoteCommand
+	}
+	// Never include child output in errors. Keep only a fixed set of
+	// protocol events, not cumulative native transfer logs or progress.
+	decoder := json.NewDecoder(stdout)
+	events := make([]loreEvent, 0, 5)
+	tags := map[string]bool{}
 	completed := false
-	for raw := range bytes.SplitSeq(stdout.Bytes(), []byte("\n")) {
-		if len(raw) == 0 {
-			continue
-		}
+	for {
 		var ev loreEvent
-		if json.Unmarshal(raw, &ev) != nil || ev.Tag == "" || len(events) >= 8192 || completed {
+		err := decoder.Decode(&ev)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil || ev.Tag == "" || completed {
+			cancel()
+			_ = cmd.Wait()
 			return nil, errLoreRemoteCommand
 		}
 		if ev.Tag == "complete" {
 			var outcome struct{ Status *int }
-			if json.Unmarshal(ev.Data, &outcome) != nil || outcome.Status == nil || *outcome.Status != 0 {
+			completed = json.Unmarshal(ev.Data, &outcome) == nil && outcome.Status != nil && *outcome.Status == 0
+			if !completed {
+				cancel()
+				_ = cmd.Wait()
 				return nil, errLoreRemoteCommand
 			}
-			completed = true
 		}
-		events = append(events, ev)
+		switch ev.Tag {
+		case "repositoryData", "branchInfo", "repositoryCloneBegin", "repositoryCloneEnd", "repositoryStatusRevision":
+			if tags[ev.Tag] {
+				cancel()
+				_ = cmd.Wait()
+				return nil, errLoreRemoteCommand
+			}
+			tags[ev.Tag] = true
+			events = append(events, ev)
+		}
 	}
-	if !completed {
+	if err := cmd.Wait(); err != nil || !completed {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errLoreRemoteCommand
 	}
 	return events, nil
@@ -255,7 +260,7 @@ func (e *loreEndpoint) verifyRepo(ctx context.Context, dir string) error {
 }
 
 func (e *loreEndpoint) clone(ctx context.Context, dest, pin string, bare bool) error {
-	args := []string{"clone", "--max-size=268435456", e.url, dest}
+	args := []string{"clone", e.url, dest}
 	if bare {
 		args = append(args, "--bare")
 	} else {
@@ -339,7 +344,7 @@ func (e *loreEndpoint) Publish(ctx context.Context, expected string, source mirr
 	if expected != "" && !loreHash(expected, 64) {
 		return "", ErrLoreRemoteConflict
 	}
-	if _, err := source.Digest(); err != nil {
+	if _, err := source.DigestContext(ctx); err != nil {
 		return "", err
 	}
 	current, err := e.tip(ctx, e.probe)

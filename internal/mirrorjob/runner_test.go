@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -235,6 +236,47 @@ func TestConfirmedReviewSyncsAndClearsCheckpoint(t *testing.T) {
 	run(t, r, true)
 	got := row(t, db, j.ID)
 	if got.Status != "synced" || got.ReviewID != "" || got.CommonLocalRevision != "L2" || peer.writes != 1 {
+		t.Fatal(got)
+	}
+}
+
+func TestLongMirrorRenewsLeaseWhileTransferring(t *testing.T) {
+	db := openDB(t, filepath.Join(t.TempDir(), "long-job.db"))
+	var seconds atomic.Int64
+	seconds.Store(1000)
+	now := func() time.Time { return time.Unix(seconds.Load(), 0) }
+	job := add(t, db, now(), mirrorpolicy.Push, false)
+	begun, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	r := Runner{DB: db, clock: now, heartbeat: 10 * time.Millisecond, Open: func(ctx context.Context, _ Job) (Session, func(), error) {
+		close(begun)
+		select {
+		case <-release:
+			return Session{Local: &endpoint{tip: snap("local", "same")}, Peer: &endpoint{tip: snap("peer", "same")}}, nil, nil
+		case <-ctx.Done():
+			return Session{}, nil, ctx.Err()
+		}
+	}}
+	go func() { _, err := r.ProcessDue(t.Context()); done <- err }()
+	<-begun
+	original := row(t, db, job.ID).LeaseUntil
+	seconds.Store(original - 10)
+	until := time.Now().Add(2 * time.Second)
+	for row(t, db, job.ID).LeaseUntil == original {
+		if time.Now().After(until) {
+			t.Fatal("mirror lease was not renewed")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	seconds.Store(original + 1)
+	if other, err := claim(t.Context(), db, now()); err != nil || other != nil {
+		t.Fatalf("active large mirror could be reclaimed: %v %v", other, err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := row(t, db, job.ID); got.Status != "synced" || got.LeaseUntil != 0 {
 		t.Fatal(got)
 	}
 }

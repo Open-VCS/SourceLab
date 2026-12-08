@@ -32,6 +32,8 @@ var (
 type GitHTTPSRemote struct {
 	URL, AllowedOrigin, Branch string
 	Username, Password, CAFile string
+	LFSURL                     string
+	LFSAllowedOrigins          []string
 }
 
 type gitEndpoint struct{ url, ref string }
@@ -165,7 +167,7 @@ func (r GitHTTPSRemote) run(ctx context.Context, dir string, ep gitEndpoint, arg
 	}
 	// No shell, external credentials helper, inherited Git/HTTP config, or
 	// remote-controlled stderr. Do not include arguments or output in errors.
-	b, err := command(ctx, "git", dir, 2*time.Minute, maxMetadata, nil, env, append([]string{"--no-pager"}, args...)...)
+	b, err := command(ctx, "git", dir, 0, maxMetadata, nil, env, append([]string{"--no-pager"}, args...)...)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -210,34 +212,77 @@ func (r GitHTTPSRemote) tip(ctx context.Context, dir string, ep gitEndpoint) (st
 	return result, nil
 }
 
-// Read fetches a depth-one snapshot of only one explicitly configured branch.
-// If the ref changed between the initial advertisement and fetch, fail so the
-// caller can make a new plan rather than returning unobserved content.
-func (r GitHTTPSRemote) Read(ctx context.Context, dir string) (Snapshot, error) {
-	ep, err := r.endpoint(ctx, dir)
+// ReadTo hydrates Git LFS objects to job scratch at a still-pinned revision.
+func (r GitHTTPSRemote) ReadTo(ctx context.Context, dir, scratch string) (Snapshot, error) {
+	tip, ep, err := r.fetchPin(ctx, dir)
 	if err != nil {
 		return Snapshot{}, err
+	}
+	lfs, err := newLFSHTTP(r, ep)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer lfs.close()
+	return GitSnapshotWithLFS(ctx, dir, tip, scratch, lfs.download)
+}
+
+// UploadLFS stages content on the approved LFS server before changing the
+// advertised Git ref. A failed upload or failed CAS leaves no dangling pointer
+// reachable from the destination branch.
+func (r GitHTTPSRemote) UploadLFS(ctx context.Context, dir string, uploads []LFSUpload) error {
+	if len(uploads) == 0 {
+		return nil
+	}
+	ep, err := r.endpoint(ctx, dir)
+	if err != nil {
+		return err
+	}
+	lfs, err := newLFSHTTP(r, ep)
+	if err != nil {
+		return err
+	}
+	defer lfs.close()
+	seen := map[string]int64{}
+	for _, object := range uploads {
+		if sz, ok := seen[object.Pointer.OID]; ok {
+			if sz != object.Pointer.Size {
+				return ErrLFSIntegrity
+			}
+			continue
+		}
+		if err := lfs.upload(ctx, object.Pointer, object.File); err != nil {
+			return err
+		}
+		seen[object.Pointer.OID] = object.Pointer.Size
+	}
+	return nil
+}
+
+func (r GitHTTPSRemote) fetchPin(ctx context.Context, dir string) (string, gitEndpoint, error) {
+	ep, err := r.endpoint(ctx, dir)
+	if err != nil {
+		return "", ep, err
 	}
 	tip, err := r.tip(ctx, dir, ep)
 	if err != nil {
-		return Snapshot{}, err
+		return "", ep, err
 	}
 	if tip == "" {
-		return Snapshot{}, ErrGitBranchMissing
+		return "", ep, ErrGitBranchMissing
 	}
 	const localRef = "refs/sourcelab/mirror-read"
 	_, err = r.run(ctx, dir, ep, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance", "--", ep.url, "+"+ep.ref+":"+localRef)
 	if err != nil {
-		return Snapshot{}, err
+		return "", ep, err
 	}
 	actual, err := git(ctx, dir, "", 128, nil, "rev-parse", "--verify", localRef)
 	if err != nil {
-		return Snapshot{}, ErrGitRemoteTransfer
+		return "", ep, ErrGitRemoteTransfer
 	}
 	if strings.TrimSpace(string(actual)) != tip {
-		return Snapshot{}, ErrGitRemoteConflict
+		return "", ep, ErrGitRemoteConflict
 	}
-	return GitSnapshot(ctx, dir, tip)
+	return tip, ep, nil
 }
 
 func directGitChild(ctx context.Context, dir, expected, candidate string) bool {

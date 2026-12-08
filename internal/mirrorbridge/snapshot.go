@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -24,14 +25,16 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-const MaxFiles = 4096
-const MaxBytes = 64 << 20
 const maxMetadata = 4 << 20
 
 type File struct {
 	Path       string
 	Executable bool
 	Data       []byte
+	// DiskPath is a job-private immutable scratch file. Size is its verified
+	// byte count. Inline Data remains useful for tests and small LFS pointers.
+	DiskPath string
+	Size     int64
 }
 type Snapshot struct {
 	VCS      string
@@ -47,7 +50,69 @@ type Result struct {
 	Changed  bool
 }
 
-func (s Snapshot) Digest() (string, error) {
+func (f File) ByteSize() int64 {
+	if f.DiskPath != "" {
+		return f.Size
+	}
+	return int64(len(f.Data))
+}
+
+func (f File) Open() (io.ReadCloser, error) {
+	if f.DiskPath == "" {
+		return io.NopCloser(bytes.NewReader(f.Data)), nil
+	}
+	if !filepath.IsAbs(f.DiskPath) || f.Size < 0 || f.Data != nil {
+		return nil, errors.New("invalid mirror scratch file")
+	}
+	meta, err := os.Lstat(f.DiskPath)
+	if err != nil || !meta.Mode().IsRegular() || meta.Size() != f.Size {
+		return nil, errors.New("mirror scratch file changed")
+	}
+	in, err := os.Open(f.DiskPath)
+	if err != nil {
+		return nil, errors.New("mirror scratch file unavailable")
+	}
+	stat, err := in.Stat()
+	if err != nil || !os.SameFile(meta, stat) || stat.Size() != f.Size {
+		_ = in.Close()
+		return nil, errors.New("mirror scratch file changed")
+	}
+	return in, nil
+}
+
+type cancelReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r cancelReader) Read(b []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(b)
+}
+
+// CopyFile streams one exact-length payload and checks for extra bytes.
+func CopyFile(ctx context.Context, dst io.Writer, f File) error {
+	in, err := f.Open()
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	reader := cancelReader{ctx, in}
+	if _, err := io.CopyN(dst, reader, f.ByteSize()); err != nil {
+		return err
+	}
+	var extra [1]byte
+	if n, err := reader.Read(extra[:]); n != 0 || err != io.EOF {
+		return errors.New("mirror scratch file size changed")
+	}
+	return nil
+}
+
+func (s Snapshot) Digest() (string, error) { return s.DigestContext(context.Background()) }
+
+func (s Snapshot) DigestContext(ctx context.Context) (string, error) {
 	files, err := s.validated()
 	if err != nil {
 		return "", err
@@ -62,25 +127,22 @@ func (s Snapshot) Digest() (string, error) {
 		} else {
 			h.Write([]byte{0})
 		}
-		_ = binary.Write(h, binary.BigEndian, uint64(len(f.Data)))
-		h.Write(f.Data)
+		_ = binary.Write(h, binary.BigEndian, uint64(f.ByteSize()))
+		if err := CopyFile(ctx, h, f); err != nil {
+			return "", err
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func (s Snapshot) validated() ([]File, error) {
-	if len(s.Files) > MaxFiles {
-		return nil, errors.New("mirror snapshot has too many files")
-	}
-	var total int
 	for _, f := range s.Files {
-		if lfsPointer(f.Data) {
+		if f.DiskPath == "" && lfsPointer(f.Data) {
 			return nil, errors.New("Git LFS pointer needs object hydration before mirroring")
 		}
-		if len(f.Data) > MaxBytes-total {
-			return nil, errors.New("mirror snapshot exceeds byte limit")
+		if f.DiskPath != "" && (!filepath.IsAbs(f.DiskPath) || f.Data != nil || f.Size < 0) {
+			return nil, errors.New("invalid mirror scratch file")
 		}
-		total += len(f.Data)
 	}
 	names := make([]string, 0, len(s.Files))
 	for _, f := range s.Files {
@@ -170,8 +232,11 @@ func (l *limited) Write(p []byte) (int, error) {
 	return l.Buffer.Write(p)
 }
 func command(ctx context.Context, binary, dir string, timeout time.Duration, limit int, input io.Reader, env []string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	if timeout > 0 {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return command(ctx, binary, dir, 0, limit, input, env, args...)
+	}
 	proc := exec.CommandContext(ctx, binary, args...)
 	proc.Dir = dir
 	proc.Stdin = input
@@ -201,5 +266,5 @@ func git(ctx context.Context, dir, index string, limit int, input io.Reader, arg
 		env = append(env, "GIT_INDEX_FILE="+index)
 	}
 	fixed := []string{"--no-pager", "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "user.name=SourceLab Mirror", "-c", "user.email=mirror@sourcelab.invalid", "-c", "commit.gpgSign=false"}
-	return command(ctx, "git", dir, 30*time.Second, limit, input, env, append(fixed, args...)...)
+	return command(ctx, "git", dir, 0, limit, input, env, append(fixed, args...)...)
 }

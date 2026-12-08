@@ -1,10 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"io"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/exec"
@@ -13,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 )
 
@@ -32,12 +35,50 @@ func TestProductionLoreRemoteAdapter(t *testing.T) {
 	local := t.TempDir()
 	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
 	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	src, dst := startMirrorInstance(t, binary, server), startMirrorInstance(t, binary, server)
 	from, to := src.create(t, "mirror-adapter-source"), dst.create(t, "mirror-adapter-target")
-	want := []byte("native\x00source\xffbytes")
-	pin := src.seed(t, from, "payload.dat", want)
+	// Incompressible, above the previous 64 MiB ceiling, and generated
+	// directly into the native checkout without allocating a giant slice.
+	const wantSize = 72 << 20
+	sourceCheckout := workspaceFor(t, src.dbPath, src.workspaces, from.ID)
+	payload, err := os.Create(filepath.Join(sourceCheckout, "payload.dat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.New()
+	if _, err := io.CopyN(io.MultiWriter(payload, hash), rand.NewChaCha8([32]byte{1}), wantSize); err != nil {
+		_ = payload.Close()
+		t.Fatal(err)
+	}
+	if err := payload.Close(); err != nil {
+		t.Fatal(err)
+	}
+	wantHash := string(hash.Sum(nil))
+	code, body := src.owner.request(t, http.MethodPost, "/api/v1/repos/"+from.ID+"/commit",
+		map[string]any{"message": "Stream a large native payload", "files": []string{"payload.dat"}})
+	var seed struct{ Revision string }
+	if code != http.StatusOK || json.Unmarshal(body, &seed) != nil || len(seed.Revision) != 64 {
+		t.Fatalf("seed large native payload: HTTP %d", code)
+	}
+	pin := seed.Revision
+	fileMatches := func(s *mirrorbridge.Snapshot) bool {
+		if s == nil || len(s.Files) != 1 {
+			return false
+		}
+		f := s.Files[0]
+		if f.Path != "payload.dat" || f.ByteSize() != wantSize || f.DiskPath == "" || f.Data != nil {
+			return false
+		}
+		r, err := f.Open()
+		if err != nil {
+			return false
+		}
+		h := sha256.New()
+		_, err = io.Copy(h, r)
+		return errors.Join(err, r.Close()) == nil && string(h.Sum(nil)) == wantHash
+	}
 
 	config := func(d mirrorInstance, repo mirrorRepo, token, home string) mirrorjob.LoreRemote {
 		t.Helper()
@@ -51,7 +92,7 @@ func TestProductionLoreRemoteAdapter(t *testing.T) {
 		}
 	}
 	srcConfig := config(src, from, src.scoped(t, from, ""), filepath.Join(local, "source-setup-home"))
-	code, body := dst.owner.request(t, http.MethodPost, "/api/v1/repos/"+to.ID+"/access-tokens",
+	code, body = dst.owner.request(t, http.MethodPost, "/api/v1/repos/"+to.ID+"/access-tokens",
 		map[string]any{"name": "mirror adapter scoped write", "expires_in_days": 1, "mode": "mirror_write"})
 	var writer struct{ ID, Token string }
 	if code != http.StatusCreated || json.Unmarshal(body, &writer) != nil || writer.ID == "" || writer.Token == "" {
@@ -77,8 +118,7 @@ func TestProductionLoreRemoteAdapter(t *testing.T) {
 	}
 	defer cleanupB()
 	source, err := a.Read(ctx)
-	if err != nil || source == nil || source.Revision != pin || len(source.Files) != 1 ||
-		source.Files[0].Path != "payload.dat" || !bytes.Equal(source.Files[0].Data, want) {
+	if err != nil || !fileMatches(source) || source.Revision != pin {
 		t.Fatalf("source did not return the exact native revision and bytes: %v", err)
 	}
 	blank, err := b.Read(ctx)
@@ -94,8 +134,7 @@ func TestProductionLoreRemoteAdapter(t *testing.T) {
 		t.Fatalf("native pin publication failed: %v", err)
 	}
 	got, err := b.Read(ctx)
-	if err != nil || got == nil || got.Revision != published || len(got.Files) != 1 ||
-		got.Files[0].Path != "payload.dat" || !bytes.Equal(got.Files[0].Data, want) {
+	if err != nil || !fileMatches(got) || got.Revision != published {
 		t.Fatalf("target did not preserve pinned content and deletion: %v", err)
 	}
 	if _, err := b.Publish(ctx, base, *source); !errors.Is(err, mirrorjob.ErrLoreRemoteConflict) {
