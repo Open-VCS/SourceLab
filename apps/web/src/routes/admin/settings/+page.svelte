@@ -10,6 +10,7 @@
     type InstanceConfiguration,
   } from '$lib/api/instance-configuration';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { refreshPreviewPlugins } from '$lib/preview-plugins.svelte';
   import { instanceInfo, refreshInstanceInfo } from '$lib/instance-info.svelte';
 
   initialiseAuth();
@@ -68,6 +69,7 @@
   }
 
   function title(text: string): string {
+    if (text === 'preview_plugins') return 'Plugins';
     return text.split(/[_-]/g)
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
       .join(' ');
@@ -171,6 +173,7 @@
     try {
       const response = await updateInstanceConfiguration(configuration.revision, changes);
       void refreshInstanceInfo();
+      refreshPreviewPlugins();
       const pending = response.settings.some((setting) => setting.restart_pending);
       applyResponse(response);
       notice = pending

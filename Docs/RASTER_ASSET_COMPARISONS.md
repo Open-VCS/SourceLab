@@ -1,5 +1,8 @@
 # Pinned raster asset comparisons
 
+Enable the corresponding [preview plugin](PREVIEW_PLUGINS.md) in Server settings first; previews are off by default.
+
+
 In a pull request’s **Changes** tab or the repository **Compare** page, choose
 **Compare image** beside a changed PNG or JPEG. Previews load only when
 opened. View both immutable revisions side by side, or choose **Overlay

@@ -9,6 +9,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 )
 
 const maxMediaPreviewBytes = 32 << 20
@@ -90,7 +92,9 @@ func ebmlPreviewSize(data []byte) (uint64, int) {
 }
 
 func (s *Server) getMediaPreview(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
+	if !s.requirePreviewPlugin(w, r, previewplugins.MediaPlayback) {
+		return
+	}
 	callerID, ok := s.caller(w, r, false)
 	if !ok {
 		return
@@ -146,13 +150,13 @@ func (s *Server) getMediaPreview(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusRequestEntityTooLarge, "media preview exceeds 32 MiB")
 		return
 	}
-	tmpName, err := s.fetchFileTemp(ctx, workspace, callerID, name, revision)
+	temp, err := s.fetchFileTemp(ctx, workspace, callerID, name, revision)
 	if err != nil {
 		failMediaPreview(w, r, err)
 		return
 	}
-	defer os.Remove(tmpName)
-	file, err := os.Open(tmpName)
+	defer temp.cleanup()
+	file, err := os.Open(temp.path)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "could not read pinned media")
 		return

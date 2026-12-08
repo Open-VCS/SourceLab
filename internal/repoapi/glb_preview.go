@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 )
 
 const maxGLBPreviewBytes = 8 << 20
@@ -17,7 +19,9 @@ const maxGLBPreviewBytes = 8 << 20
 var glbPreviewSlots = make(chan struct{}, 2)
 
 func (s *Server) getGLBPreview(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
+	if !s.requirePreviewPlugin(w, r, previewplugins.GLBGeometry) {
+		return
+	}
 	caller, ok := s.caller(w, r, false)
 	if !ok {
 		return
@@ -64,13 +68,13 @@ func (s *Server) getGLBPreview(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusRequestEntityTooLarge, "3D preview exceeds 8 MiB")
 		return
 	}
-	tmp, err := s.fetchFileTemp(ctx, workspace, caller, name, revision)
+	temp, err := s.fetchFileTemp(ctx, workspace, caller, name, revision)
 	if err != nil {
 		failMediaPreview(w, r, err)
 		return
 	}
-	defer os.Remove(tmp)
-	f, err := os.Open(tmp)
+	defer temp.cleanup()
+	f, err := os.Open(temp.path)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "could not read the pinned model")
 		return

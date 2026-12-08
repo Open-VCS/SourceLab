@@ -34,20 +34,25 @@ try {
       const element = document.querySelector(tag);
       return element?.readyState >= 1 && element.duration > 20;
     }, type);
-    const seconds = await media.evaluate(async (element) => {
-      // Disable autoplay requirements via the real click above; programmatically
-      // access media APIs so the check is independent of the host's control theme.
+    await media.evaluate(async (element) => {
+      // Use the real click above and check the media API, not a control theme.
       element.muted = true;
       await element.play();
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      if (element.paused || !element.currentTime) throw Error('media did not play');
+    });
+    await page.waitForFunction((tag) => {
+      const element = document.querySelector(tag);
+      return element && !element.paused && element.currentTime > 0.04;
+    }, type, { timeout: 10000 });
+    await media.evaluate((element) => {
       element.pause();
       if (!element.paused) throw Error('media did not pause');
-      const seek = new Promise((resolve) => element.addEventListener('seeked', resolve, { once: true }));
       element.currentTime = 24;
-      await seek;
-      return element.currentTime;
     });
+    await page.waitForFunction((tag) => {
+      const element = document.querySelector(tag);
+      return element && !element.seeking && Math.abs(element.currentTime - 24) < 0.25;
+    }, type, { timeout: 10000 });
+    const seconds = await media.evaluate((element) => element.currentTime);
     assert.ok(Math.abs(seconds - 24) < 0.25, `media did not seek: ${seconds}`);
     assert.ok(responses.some((item) => item.status === 206 && item.contentRange?.startsWith('bytes ')));
     assert.ok(responses.every((item) => item.path === `asset.${extension}`));

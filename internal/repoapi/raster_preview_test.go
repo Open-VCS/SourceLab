@@ -4,18 +4,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 )
@@ -74,8 +78,9 @@ func TestOfficialRemotePinnedRasterComparison(t *testing.T) {
 	}
 	seed := seedBase(t, db)
 	mux := http.NewServeMux()
+	manager := testPreviewManager(t, previewplugins.Raster)
 	RegisterWithOptions(mux, db, testUserID, cli, Options{
-		Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
+		Configuration: manager, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
 	})
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
@@ -116,6 +121,22 @@ func TestOfficialRemotePinnedRasterComparison(t *testing.T) {
 			t.Fatalf("incorrect preview for %s: %d %s", c.rev, view.Code, view.Header())
 		}
 	}
+	fileView := strings.Replace(rasterURL("texture.PNG", head.Latest), "preview=raster", "preview=image", 1)
+	if got := request(t, mux, http.MethodGet, fileView, seed.OwnerID, nil); got.Code != 200 || !bytes.Equal(got.Body.Bytes(), newImage) {
+		t.Fatalf("file viewer raster could not read the pinned image: %d", got.Code)
+	}
+	setTestPlugin(t, manager, previewplugins.Raster, false)
+	for _, endpoint := range []string{fileView, rasterURL("texture.PNG", head.Latest)} {
+		if got := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); got.Code != 404 {
+			t.Fatalf("disabled raster endpoint: %d", got.Code)
+		}
+	}
+	original := strings.Replace(fileView, "preview=image", "download=1", 1)
+	if got := request(t, mux, http.MethodGet, original, seed.OwnerID, nil); got.Code != 200 ||
+		!bytes.Equal(got.Body.Bytes(), newImage) || !strings.HasPrefix(got.Header().Get("Content-Disposition"), "attachment") {
+		t.Fatalf("disabled plugin changed the original download: %d %v", got.Code, got.Header())
+	}
+	setTestPlugin(t, manager, previewplugins.Raster, true)
 	diffURL := prefix + "/compare?base=" + base.Latest + "&head=" + head.Latest
 	res := request(t, mux, http.MethodGet, diffURL, seed.OwnerID, nil)
 	if res.Code != 200 {
@@ -125,6 +146,50 @@ func TestOfficialRemotePinnedRasterComparison(t *testing.T) {
 	if comparison.RepositoryID != repoID || comparison.Base != base.Latest || comparison.Head != head.Latest ||
 		len(comparison.Files) != 1 || comparison.Files[0].Path != "texture.PNG" || !comparison.Files[0].Binary {
 		t.Fatalf("native image diff missing exact pins or binary metadata: %+v", comparison)
+	}
+	if script := os.Getenv("SOURCELAB_TEST_RASTER_BROWSER"); script != "" {
+		root := os.Getenv("SOURCELAB_TEST_RASTER_WEB_ROOT")
+		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{
+				"id": seed.OwnerID, "username": "owner", "email": "owner@example.com",
+			}})
+		})
+		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"name": "SourceLab", "allow_public_registration": true, "default_repository_visibility": "private",
+			})
+		})
+		mux.HandleFunc("POST /fixture/raster", func(w http.ResponseWriter, r *http.Request) {
+			on := r.URL.Query().Get("enabled")
+			if on != "true" && on != "false" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{
+				"preview_plugins.raster": json.RawMessage(on),
+			}); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+		mux.HandleFunc("GET /_app/", http.FileServer(http.Dir(root)).ServeHTTP)
+		mux.HandleFunc("GET /owner/native-merge", func(w http.ResponseWriter, r *http.Request) {
+			http.ServeFile(w, r, filepath.Join(root, "index.html"))
+		})
+		mux.HandleFunc("GET /owner/native-merge/compare", func(w http.ResponseWriter, r *http.Request) {
+			http.ServeFile(w, r, filepath.Join(root, "index.html"))
+		})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Header.Set("X-Test-User", seed.OwnerID)
+			mux.ServeHTTP(w, r)
+		}))
+		defer server.Close()
+		cmd := exec.CommandContext(t.Context(), "node", script, server.URL, base.Latest, head.Latest)
+		cmd.Stderr, cmd.Stdout = os.Stderr, os.Stdout
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, c := range []struct {
 		path, rev, actor string
@@ -206,7 +271,7 @@ func TestOversizedRasterIsNotHydrated(t *testing.T) {
 {"tagName":"complete","data":{"status":0}}`, nil
 	}}
 	mux := http.NewServeMux()
-	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: root})
+	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: root, Configuration: testPreviewManager(t, previewplugins.Raster)})
 	path := "/api/v1/repos/" + repoID + "/raw?preview=raster&path=huge.png&revision=" + revision
 	r := request(t, mux, http.MethodGet, path, seed.OwnerID, nil)
 	if r.Code != 413 {

@@ -12,9 +12,9 @@ afterEach(() => {
 
 describe('application layout', () => {
   it('renders the shared header, skip link, main content, and footer', async () => {
-    vi.doMock('$app/navigation', () => ({ goto: vi.fn() }));
+    vi.doMock('$app/navigation', () => ({ goto: vi.fn(), afterNavigate: vi.fn() }));
     vi.doMock('$app/paths', () => ({ resolve: (path: string) => path }));
-    vi.doMock('$app/state', () => ({ page: { url: { pathname: '/' } } }));
+    vi.doMock('$app/state', () => ({ page: { route: { id: '/' }, url: { pathname: '/' } } }));
     vi.doMock('$lib/auth.svelte', () => ({
       authState: { status: 'anonymous', isAuthenticated: false },
       initialiseAuth: vi.fn(),
