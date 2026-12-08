@@ -50,3 +50,25 @@ export async function downloadBranchZip(repositoryId: string, branch: Repository
   }
   return response.blob();
 }
+
+export async function setNativeBranchProtection(
+  repositoryId: string,
+  branch: RepositoryBranch,
+  current: boolean,
+  protectedState: boolean,
+): Promise<boolean> {
+  const result = z.object({ protected: z.boolean() }).parse(await requestJson(
+    `${route(repositoryId, branch.id)}/protection`, {
+      method: 'PUT',
+      headers: mutationHeaders(),
+      cache: 'no-store',
+      body: JSON.stringify({
+        revision: branch.revision,
+        expected_protected: current,
+        protected: protectedState,
+        confirm_unprotect: !protectedState,
+      }),
+    },
+  ));
+  return result.protected;
+}

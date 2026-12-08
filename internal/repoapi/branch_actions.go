@@ -168,7 +168,11 @@ func (s *Server) branchProtection(ctx context.Context, dir, user, id string) *bo
 	if err != nil {
 		return nil
 	}
-	var verified bool
+	return verifiedBranchProtection(events, id)
+}
+
+func verifiedBranchProtection(events []loreEvent, id string) *bool {
+	var seenID, seenProtection bool
 	var protected *bool
 	for _, event := range events {
 		var row loreMetadata
@@ -178,16 +182,18 @@ func (s *Server) branchProtection(ctx context.Context, dir, user, id string) *bo
 		switch row.Key {
 		case "id":
 			var raw []byte
-			if row.Value.TagName == "binary" && json.Unmarshal(row.Value.Data, &raw) == nil {
-				verified = strings.EqualFold(hex.EncodeToString(raw), id)
+			if seenID || row.Value.TagName != "binary" || json.Unmarshal(row.Value.Data, &raw) != nil || !strings.EqualFold(hex.EncodeToString(raw), id) {
+				return nil
 			}
+			seenID = true
 		case "protect":
-			if row.Value.TagName == "boolean" {
-				_ = json.Unmarshal(row.Value.Data, &protected)
+			if seenProtection || row.Value.TagName != "boolean" || json.Unmarshal(row.Value.Data, &protected) != nil || protected == nil {
+				return nil
 			}
+			seenProtection = true
 		}
 	}
-	if !verified {
+	if !seenID || !seenProtection {
 		return nil
 	}
 	return protected
