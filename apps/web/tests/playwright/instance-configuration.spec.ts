@@ -560,7 +560,7 @@ test('the instance Mirroring section saves and clears a live catalogue selection
   ]);
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto('/admin/settings');
-  await page.getByLabel('Configuration section').selectOption('mirroring');
+  await page.getByLabel('Configuration section', { exact: true }).selectOption('mirroring');
   const field = page.getByRole('textbox', { name: 'Repository mirror peer manifest' });
   await expect(field).toBeEditable();
   await expect(page.getByText('Applies immediately', { exact: true })).toBeVisible();
