@@ -1,12 +1,18 @@
 package repoapi
 
 import (
+	"context"
 	"encoding/hex"
+	"encoding/pem"
 	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
@@ -139,4 +145,124 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	if err != nil || digest != peerDigest || verified.Revision != published {
 		t.Fatal(digest, verified, err)
 	}
+	checkScheduledGitLoreMirror(t, f, endpoint, reviews, mux)
+
+}
+
+func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMirrorEndpoint, reviews localMirrorReviews, mux http.Handler) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("Git not installed")
+	}
+	ctx := t.Context()
+	root := t.TempDir()
+	bare := filepath.Join(root, "mirror.git")
+	if err := os.Mkdir(bare, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := mirrorbridge.InitGitWorkspace(ctx, bare); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.CommandContext(ctx, git, "--exec-path").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := filepath.Join(strings.TrimSpace(string(out)), "git-http-backend")
+	if _, err := os.Stat(backend); err != nil {
+		t.Fatal(err)
+	}
+	delegate := &cgi.Handler{Path: backend, Root: "/", Dir: root, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.receivepack", "GIT_CONFIG_VALUE_0=true"}}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, token, ok := r.BasicAuth()
+		if !ok || user != "mirror" || token != "disposable-test-credential" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="mirror fixture"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		delegate.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	ca := filepath.Join(root, "trusted.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := mirrorbridge.GitHTTPSRemote{URL: srv.URL + "/mirror.git", AllowedOrigin: srv.URL, Branch: "main", Username: "mirror", Password: "disposable-test-credential", CAFile: ca}
+	db := local.server.orm
+	job, err := mirrorjob.Create(ctx, db, mirrorjob.Job{
+		RepositoryID: local.repositoryID, LocalBranch: local.branch, PeerRef: "fixture", PeerBranch: "main",
+		Direction: mirrorpolicy.TwoWay, IntervalSeconds: 3600, Enabled: true,
+	}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := mirrorjob.Runner{DB: db, Open: func(ctx context.Context, job mirrorjob.Job) (mirrorjob.Session, func(), error) {
+		peer, close, err := mirrorjob.OpenGitEndpoint(ctx, root, cfg)
+		return mirrorjob.Session{Local: local, Peer: peer, Reviews: reviews}, close, err
+	}}
+	run := func(status string) mirrorjob.Job {
+		t.Helper()
+		if _, err := mirrorjob.ScheduleNow(ctx, db, job.RepositoryID, job.ID, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		done, err := runner.ProcessDue(ctx)
+		if err != nil || !done {
+			t.Fatal(done, err)
+		}
+		var got mirrorjob.Job
+		if err := db.First(&got, "id=?", job.ID).Error; err != nil || got.Status != status {
+			t.Fatalf("want %s, job=%+v error=%v", status, got, err)
+		}
+		return got
+	}
+	run("synced") // existing Lore branch to previously absent Git branch
+	gitSide := func(newName string) {
+		t.Helper()
+		ep, close, err := mirrorjob.OpenGitEndpoint(ctx, root, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer close()
+		val, err := ep.Read(ctx)
+		if err != nil || val == nil {
+			t.Fatal(val, err)
+		}
+		if newName != "" {
+			val.Files = append(val.Files, mirrorbridge.File{Path: newName, Data: []byte(newName)})
+			if _, err := ep.Publish(ctx, val.Revision, *val); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			got := map[string]string{}
+			for _, file := range val.Files {
+				got[file.Path] = string(file.Data)
+			}
+			for _, name := range []string{"git-incoming.txt", "local-second.txt", "git-second.txt"} {
+				if got[name] != name {
+					t.Fatalf("missing resolved change %s in Git: %v", name, got)
+				}
+			}
+		}
+	}
+	gitSide("git-incoming.txt")
+	pulled := run("synced") // authenticated Git back into native Lore
+	fresh := f.clone("scheduled-local-writer", "main")
+	f.commit(fresh, "local-second.txt", "local-second.txt")
+	gitSide("git-second.txt")
+	pending := run("awaiting_resolution")
+	if pending.ReviewID == "" || pending.CommonLocalRevision != pulled.CommonLocalRevision {
+		t.Fatal(pending)
+	}
+	if retry := run("awaiting_resolution"); retry.ReviewID != pending.ReviewID {
+		t.Fatal(retry)
+	}
+	rec := request(t, mux, http.MethodPost, "/api/v1/repos/"+job.RepositoryID+"/pulls/"+pending.ReviewID+"/merge", local.actor, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("scheduled conflict merge: %d %s", rec.Code, rec.Body)
+	}
+	synced := run("synced") // only the verified resolution may go back to Git
+	if synced.ReviewID != "" || synced.CommonLocalRevision == pulled.CommonLocalRevision {
+		t.Fatal(synced)
+	}
+	gitSide("")
 }
