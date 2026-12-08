@@ -47,3 +47,34 @@ export async function createReviewReply(pull: string, id: string, body: string) 
 export async function setReviewThreadResolved(pull: string, id: string, resolved: boolean) {
   return resolution.parse(await requestJson(path(pull, id), write('PATCH', { resolved })));
 }
+
+const draft = z.object({
+  id: z.string(), version: z.string(), body: z.string(),
+  anchor: reviewAnchorSchema, base_revision: z.string(), head_revision: z.string(),
+});
+const draftPage = z.object({ items: z.array(draft), can_save: z.boolean() });
+const publishedDrafts = z.object({ items: z.array(thread) });
+export type ReviewDraft = z.infer<typeof draft>;
+const draftsPath = (pull: string) => `/api/v1/user/work/pulls/${encodeURIComponent(pull)}/review-drafts`;
+
+export async function fetchReviewDrafts(pull: string) {
+  return draftPage.parse(await requestJson(draftsPath(pull), { cache: 'no-store' }));
+}
+
+export async function createReviewDraft(pull: string, input: Omit<ReviewDraft, 'id' | 'version'>) {
+  return draft.parse(await requestJson(draftsPath(pull), write('POST', input)));
+}
+
+export async function editReviewDraft(pull: string, item: ReviewDraft, body: string) {
+  return draft.parse(await requestJson(`${draftsPath(pull)}/${encodeURIComponent(item.id)}`, write('PATCH', { body, version: item.version })));
+}
+
+export async function discardReviewDraft(pull: string, id: string) {
+  await requestJson(`${draftsPath(pull)}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: mutationHeaders() });
+}
+
+export async function publishReviewDrafts(pull: string, items: ReviewDraft[]) {
+  return publishedDrafts.parse(await requestJson(`${draftsPath(pull)}/publish`, write('POST', {
+    drafts: items.map(({ id, version }) => ({ id, version })),
+  })));
+}
