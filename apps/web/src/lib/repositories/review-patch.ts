@@ -42,3 +42,36 @@ export function reviewPatchLines(file: CompareFile, limit = MAX_RENDERED_DIFF_LI
   }
   return { lines, total: input.length };
 }
+
+export type SplitReviewRow =
+  | { readonly kind: 'shared'; readonly line: PatchLine }
+  | { readonly kind: 'paired'; readonly base?: PatchLine; readonly head?: PatchLine };
+
+/** Pair removals and additions by position within a contiguous change block.
+ * This is visual alignment only; the original pinned coordinates never change. */
+export function splitReviewRows(lines: readonly PatchLine[]): SplitReviewRow[] {
+  const rows: SplitReviewRow[] = [];
+  let before: PatchLine[] = [];
+  let after: PatchLine[] = [];
+  const flush = () => {
+    for (let index = 0; index < Math.max(before.length, after.length); index++) {
+      rows.push({ kind: 'paired', base: before[index], head: after[index] });
+    }
+    before = [];
+    after = [];
+  };
+  for (const line of lines) {
+    if (line.kind === 'delete') before.push(line);
+    else if (line.kind === 'add') after.push(line);
+    else {
+      flush();
+      if (line.kind === 'context') rows.push({ kind: 'paired', base: line, head: line });
+      else rows.push({ kind: 'shared', line });
+    }
+  }
+  flush();
+  return rows;
+}
+
+export const reviewFileId = (path: string) => `review-file-${encodeURIComponent(path)}`;
+export const reviewFileHref = (path: string) => `#${encodeURIComponent(reviewFileId(path))}`;
