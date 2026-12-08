@@ -283,8 +283,7 @@ func (s *Server) writeRelease(ctx context.Context, actor string, repo *repositor
 			current.LoreRepositoryID == nil || repo.LoreRepositoryID == nil || *current.LoreRepositoryID != *repo.LoreRepositoryID {
 			return &apiError{http.StatusConflict, "repository changed; reload before saving the release"}
 		}
-		authorized := *s
-		authorized.orm = tx
+		authorized := &Server{orm: tx}
 		currentRepo := repositoryFromRow(current)
 		allowed, err := authorized.canAdmin(ctx, &currentRepo, actor)
 		if err != nil {
