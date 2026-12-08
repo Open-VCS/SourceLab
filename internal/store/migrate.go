@@ -39,6 +39,7 @@ var applicationTables = []string{
 	"work_lore_native_cursors",
 	"repository_collaborators",
 	"lore_tokens",
+	"repository_lore_tokens",
 	"lore_device_codes",
 }
 

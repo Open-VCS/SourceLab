@@ -1,0 +1,45 @@
+# Repository administration
+
+Expand **Settings** in the repository sidebar. Each item is a separate page in
+the shared repository layout and affects only the selected repository:
+
+- **General:** repository description.
+- **Repository:** visibility, enabled features, branch management and the Danger zone.
+- **Collaborators:** repository access roles.
+- **Access tokens:** repository-scoped, read-only native Lore credentials. See
+  [Repository access tokens](repository-access-tokens.md) for scope and revocation.
+- **Pull requests:** merge rules and commit message templates.
+- **Labels:** repository issue labels.
+
+**Milestones** lives under **Plan**, not in Settings. Administrators can manage
+milestones there, and issues can still be attached to a milestone. **Usage** is
+its own repository page.
+
+## Pull requests
+
+Open **Pull request rules** from Settings to enable pull requests, require
+independent reviewer approvals, or configure the default merge-commit message.
+A requirement of zero preserves the existing policy. Only the latest decision
+from each eligible person counts, self-approval does not count, and unresolved
+change requests still block. These settings are enforced by SourceLab’s web
+merge. They are not branch protection for a push performed directly in Lore.
+
+Leave the message template blank to keep SourceLab’s default. Supported
+placeholders are `%{title}`, `%{id}`, `%{source_branch}` and
+`%{target_branch}`. SourceLab passes the resulting plain text as the
+message for the stock Lore merge.
+
+## Usage
+
+Open **Usage** in the same repository sidebar. SourceLab measures the tracked
+files at the native default branch’s displayed immutable revision. The
+breakdown groups file sizes by top-level folder or root files. The page
+shows file counts, logical bytes, excluded entries and when the measurement
+was taken. **Recalculate** resolves the current default branch and measures
+it again without writing repository data.
+
+Logical bytes are not a quota or attribution of the shared physical Lore store.
+Deduplicated objects, other branches and revisions, linked repositories, and
+GitLab-only storage such as LFS, job artifacts and container registries are
+not part of this figure. Incomplete scans and unavailable native storage are
+reported as unavailable, not misleading zero values.

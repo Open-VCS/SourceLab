@@ -53,7 +53,7 @@ test('production surface keeps one repository layout through Issues, Branches an
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(repositoryPath);
   const nav = page.getByRole('navigation', { name: 'Repository navigation' });
-  await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible();
+  await expect(nav.getByRole('button', { name: 'Settings' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Issues' })).toHaveAccessibleDescription('19 open issues');
   await expect(nav.getByRole('link', { name: 'Pull requests' })).toHaveAccessibleDescription('1 open pull request');
   const workspace = page.locator('.repository-workspace');

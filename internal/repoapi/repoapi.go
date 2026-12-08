@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
@@ -66,7 +67,8 @@ type Options struct {
 	// A loopback daemon without authentication may leave it nil; production
 	// deployments must supply it so Lore enforces the same permissions as the
 	// web API.
-	Tokens TokenProvider
+	Tokens               TokenProvider
+	IssueRepositoryToken func(userID, username, jti string, expiresAt time.Time) (string, error)
 	// PublicRemoteBaseURL is the externally reachable native Lore endpoint
 	// advertised in repository responses, for example
 	// "lore://lore.example.com:41337" or "lores://lore.example.com:41337".
@@ -79,15 +81,16 @@ type Options struct {
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
-	orm           *gorm.DB
-	userID        func(*http.Request) (string, error)
-	lore          LoreCLI
-	root          string
-	remote        string
-	publicRemote  string
-	tokens        TokenProvider
-	configuration *instanceconfig.Manager
-	browseSyncs   browseSyncs
+	orm                  *gorm.DB
+	userID               func(*http.Request) (string, error)
+	lore                 LoreCLI
+	root                 string
+	remote               string
+	publicRemote         string
+	tokens               TokenProvider
+	configuration        *instanceconfig.Manager
+	issueRepositoryToken func(userID, username, jti string, expiresAt time.Time) (string, error)
+	browseSyncs          browseSyncs
 }
 
 // Register attaches repository, collaborator, and Lore browse/commit routes to
@@ -134,13 +137,14 @@ func RegisterWithOptions(
 	opts Options,
 ) {
 	server := &Server{
-		userID:        userID,
-		lore:          cli,
-		root:          opts.Root,
-		remote:        strings.TrimRight(strings.TrimSpace(opts.RemoteBaseURL), "/"),
-		publicRemote:  strings.TrimRight(strings.TrimSpace(opts.PublicRemoteBaseURL), "/"),
-		tokens:        opts.Tokens,
-		configuration: opts.Configuration,
+		userID:               userID,
+		lore:                 cli,
+		root:                 opts.Root,
+		remote:               strings.TrimRight(strings.TrimSpace(opts.RemoteBaseURL), "/"),
+		publicRemote:         strings.TrimRight(strings.TrimSpace(opts.PublicRemoteBaseURL), "/"),
+		tokens:               opts.Tokens,
+		configuration:        opts.Configuration,
+		issueRepositoryToken: opts.IssueRepositoryToken,
 	}
 	if db != nil {
 		orm, err := store.OpenGORMFromDB(db)
@@ -159,6 +163,12 @@ func RegisterWithOptions(
 	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}", server.deleteRepository)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/permissions", server.getRepositoryPermissions)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/settings", server.getRepositorySettings)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/usage", server.getRepositoryUsage)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pull-settings", server.getPullSettings)
+	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/pull-settings", server.patchPullSettings)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/access-tokens", server.listRepositoryTokens)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/access-tokens", server.createRepositoryToken)
+	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/access-tokens/{token_id}", server.revokeRepositoryToken)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/archive", server.archiveRepository)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/unarchive", server.unarchiveRepository)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/transfer", server.transferRepository)

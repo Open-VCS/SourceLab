@@ -67,3 +67,39 @@ No official Lore binaries are changed.
 ## Browser verification
 
 Browser verification covered the dashboard in both themes at mobile, desktop, and ultrawide sizes; milestones and linked issues; pull request review and merge; and native revision activity.
+
+## Per-repository pull request settings
+
+Repository administrators can open **Settings → Pull request settings** to
+enable or disable new pull requests and web merges for a repository, set the
+minimum number of independent approvals (0–20), and customize the default
+message for new web merge commits. Disabling the feature does not delete
+existing pull requests or reviews.
+
+A participant can contribute at most one approval. The author, suspended
+users, and users without current repository participation do not count.
+SourceLab uses the latest approval or request for changes from each
+participant; an ordinary comment does not replace a verdict. Active requests
+for changes still block merging even when the minimum is zero. The same rule
+is applied at readiness, when reserving a candidate, and again just before
+the native push. Recovery can still record a merge already accepted by Lore
+even if an administrator subsequently changes the policy.
+
+A blank commit template keeps the built-in message. For example:
+
+```text
+Merge %{source_branch} into %{target_branch}: %{title}
+
+SourceLab pull request %{id}
+```
+
+The four variables shown above are the only supported names. The expanded
+message is passed as literal text to the official Lore client; it is not
+a shell command or a script. The saved template applies when SourceLab
+prepares a new candidate; retrying an already prepared candidate retains its
+original commit hash and message.
+
+These rules apply to **SourceLab web merges**, not direct native Lore pushes.
+An existing repository upgrades additively: the approval minimum defaults
+to zero and the message stays unchanged until a repository administrator
+configures a template. No repository content or review history is rewritten.
