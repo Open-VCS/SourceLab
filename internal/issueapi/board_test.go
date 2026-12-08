@@ -21,7 +21,6 @@ func TestIssueBoardOrderingIsolationAndWriteFences(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("ALTER TABLE users ADD COLUMN suspended BOOLEAN NOT NULL DEFAULT FALSE")
 	for _, id := range []string{"boardwriter", "boardreader", "boardoutsider"} {
 		exec("INSERT INTO users(id,username,email,created_at) VALUES(?,?,?,?)", id, id, id+"@example.test", stamp)
 	}

@@ -7,6 +7,7 @@
   } from '$lib/api/organisations';
   import { authState } from '$lib/auth.svelte';
   import DashboardSubpage from './DashboardSubpage.svelte';
+  import OrganisationTeams from './OrganisationTeams.svelte';
 
   let { id, children }: { id: string; children: Snippet } = $props();
   let org = $state<Organisation>();
@@ -16,7 +17,7 @@
   let actionError = $state('');
   let message = $state('');
   let busy = $state(false);
-  let section = $state<'repositories' | 'members'>('repositories');
+  let section = $state<'repositories' | 'members' | 'teams'>('repositories');
   let username = $state('');
   let role = $state<EditableOrganisationRole>('guest');
   let edits = $state<Record<string, EditableOrganisationRole>>({});
@@ -135,9 +136,14 @@
     <fieldset class="sections" aria-label="Organisation sections">
       <button type="button" aria-pressed={section === 'repositories'} onclick={() => { section = 'repositories'; }}>Repositories</button>
       <button type="button" aria-pressed={section === 'members'} onclick={() => { section = 'members'; }}>Members</button>
+      {#if canManage}
+        <button type="button" aria-pressed={section === 'teams'} onclick={() => { section = 'teams'; }}>Teams</button>
+      {/if}
     </fieldset>
     {#if section === 'repositories'}
       {@render children()}
+    {:else if section === 'teams' && canManage}
+      <OrganisationTeams {id} {members} />
     {:else}
       <section class="members" aria-labelledby="members-heading">
         <h2 id="members-heading">Organisation members</h2>

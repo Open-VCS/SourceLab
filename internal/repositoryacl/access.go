@@ -1,7 +1,7 @@
 // Package repositoryacl describes existing owner, collaborator and project
 // membership grants shared by repository web ACL and native authorization.
 // Visibility, archive caps, account state and credential boundaries remain
-// the caller's responsibility. This package does not enable team grants.
+// the caller's responsibility. Teams grant repository Write only.
 package repositoryacl
 
 import (

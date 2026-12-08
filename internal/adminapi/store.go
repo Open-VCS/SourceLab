@@ -211,6 +211,7 @@ func (s *server) removeUser(ctx context.Context, id string) error {
 			"DELETE FROM lore_tokens WHERE user_id = ?",
 			"DELETE FROM repository_lore_tokens WHERE user_id = ?",
 			"DELETE FROM repository_collaborators WHERE user_id = ?",
+			"DELETE FROM organisation_team_members WHERE membership_id IN (SELECT id FROM memberships WHERE user_id = ?)",
 			"DELETE FROM memberships WHERE user_id = ?",
 			"DELETE FROM users WHERE id = ?",
 		}

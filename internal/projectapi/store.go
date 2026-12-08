@@ -159,14 +159,25 @@ func (s *sqlStore) UpdateOrganisation(ctx context.Context, id, slug, name string
 }
 
 func (s *sqlStore) DeleteOrganisation(ctx context.Context, id string) error {
-	res := s.orm.WithContext(ctx).Where("id = ?", id).Delete(&organisationRow{})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return errStoreNotFound
-	}
-	return nil
+	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("id = ?", id).Delete(&organisationRow{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return errStoreNotFound
+		}
+		if err := tx.Exec("DELETE FROM organisation_team_members WHERE team_id IN (SELECT id FROM organisation_teams WHERE organisation_id=?)", id).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM organisation_team_repositories WHERE team_id IN (SELECT id FROM organisation_teams WHERE organisation_id=?)", id).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM organisation_teams WHERE organisation_id=?", id).Error; err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 func (s *sqlStore) ListMembershipsForOrganisation(ctx context.Context, orgID string) ([]membership, error) {
@@ -269,14 +280,19 @@ func (s *sqlStore) UpdateMembershipRole(ctx context.Context, id string, r role) 
 }
 
 func (s *sqlStore) DeleteMembership(ctx context.Context, id string) error {
-	res := s.orm.WithContext(ctx).Where("id = ?", id).Delete(&membershipRow{})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return errStoreNotFound
-	}
-	return nil
+	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("id = ?", id).Delete(&membershipRow{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return errStoreNotFound
+		}
+		if err := tx.Exec("DELETE FROM organisation_team_members WHERE membership_id=?", id).Error; err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 func (s *sqlStore) GetProject(ctx context.Context, id string) (*project, error) {
@@ -332,14 +348,19 @@ func (s *sqlStore) UpdateProject(ctx context.Context, id, slug, name string) (*p
 }
 
 func (s *sqlStore) DeleteProject(ctx context.Context, id string) error {
-	res := s.orm.WithContext(ctx).Where("id = ?", id).Delete(&projectRow{})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return errStoreNotFound
-	}
-	return nil
+	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("id = ?", id).Delete(&projectRow{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return errStoreNotFound
+		}
+		if err := tx.Exec("DELETE FROM organisation_team_repositories WHERE repository_id IN (SELECT id FROM repositories WHERE project_id=?)", id).Error; err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 func organisationFromRow(row organisationRow) organisation {

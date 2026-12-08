@@ -60,14 +60,18 @@ func (p Policy) SQL(permission, repo, actor string) string {
 		// project management. An unsupported permission is denied.
 		return "(1 = 0)"
 	}
-	return grantSQL(repo, actor, quoted(direct), quoted(membership))
+	return grantSQL(repo, actor, quoted(direct), quoted(membership), TeamAllows(permission))
 }
 
-func grantSQL(repo, actor, direct, membership string) string {
+func grantSQL(repo, actor, direct, membership string, team bool) string {
+	orgGrant := "acl_member.role IN " + membership
+	if team {
+		orgGrant = "(" + orgGrant + " OR (acl_member.role IN ('guest','reporter','developer','maintainer','owner') AND " + teamRepositorySQL(repo, "acl_member") + "))"
+	}
 	return "(" + repo + ".owner_id = " + actor + `
  OR EXISTS (SELECT 1 FROM repository_collaborators acl_collaborator
    WHERE acl_collaborator.repository_id = ` + repo + `.id AND acl_collaborator.user_id = ` + actor + ` AND acl_collaborator.role IN ` + direct + `)
  OR EXISTS (SELECT 1 FROM projects acl_project JOIN memberships acl_member
    ON acl_member.organisation_id = acl_project.organisation_id
-   WHERE acl_project.id = ` + repo + `.project_id AND acl_member.user_id = ` + actor + ` AND acl_member.role IN ` + membership + `))`
+   WHERE acl_project.id = ` + repo + `.project_id AND acl_member.user_id = ` + actor + ` AND ` + orgGrant + `))`
 }
