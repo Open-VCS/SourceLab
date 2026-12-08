@@ -101,6 +101,17 @@ func (s *Server) syncFromRemote(ctx context.Context, workspace, callerID string)
 	_, _ = s.runLore(ctx, workspace, false, args...)
 }
 
+func (s *Server) syncForBrowse(ctx context.Context, workspace, callerID string) {
+	if s.remote == "" || s.lore == nil {
+		return
+	}
+	// All callers must first authorize the repository read. A SourceLab
+	// user ID is also the identity used when minting the native credential.
+	s.browseSyncs.wait(ctx, browseSyncKey{workspace: workspace, callerID: callerID}, func(shared context.Context) {
+		s.syncFromRemote(shared, workspace, callerID)
+	})
+}
+
 // pushToRemote publishes a web commit to the native Lore remote. A failed push
 // leaves the commit in the workspace and is reported to the caller so the
 // operation is not silently local-only.
@@ -147,7 +158,7 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
 		return
 	}
-	s.syncFromRemote(r.Context(), workspace, callerID)
+	s.syncForBrowse(r.Context(), workspace, callerID)
 
 	path := r.URL.Query().Get("path")
 	if path != "" && !validRepositoryPath(path) {
@@ -287,7 +298,7 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request) (tmpNam
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
 		return "", "", "", false
 	}
-	s.syncFromRemote(r.Context(), workspace, callerID)
+	s.syncForBrowse(r.Context(), workspace, callerID)
 
 	filePath = r.URL.Query().Get("path")
 	if !validRepositoryPath(filePath) {
@@ -545,7 +556,7 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
 		return
 	}
-	s.syncFromRemote(r.Context(), workspace, callerID)
+	s.syncForBrowse(r.Context(), workspace, callerID)
 
 	limit := 50
 	if value := r.URL.Query().Get("limit"); value != "" {
@@ -678,7 +689,7 @@ func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
 		return
 	}
-	s.syncFromRemote(r.Context(), workspace, callerID)
+	s.syncForBrowse(r.Context(), workspace, callerID)
 
 	revision := r.URL.Query().Get("revision")
 	if !validWorkbenchRevision(revision) {

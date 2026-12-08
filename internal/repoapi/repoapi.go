@@ -90,6 +90,7 @@ type Server struct {
 	tokens               TokenProvider
 	configuration        *instanceconfig.Manager
 	issueRepositoryToken func(userID, username, jti string, expiresAt time.Time) (string, error)
+	browseSyncs          browseSyncs
 }
 
 // Register attaches repository, collaborator, and Lore browse/commit routes to
