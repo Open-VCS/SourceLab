@@ -57,6 +57,9 @@ func (f TokenProviderFunc) LoreAccessToken(ctx context.Context, userID string) (
 type Options struct {
 	Mirrors         *mirrorconfig.Config
 	MirrorBinary    string
+	MirrorManifest  func() *mirrorconfig.Config
+	MirrorWorkspace string
+	MirrorSecretKey []byte
 	SetMirrorRunner func(mirrorjob.Runner)
 	Configuration   *instanceconfig.Manager
 	// Root is the directory holding per-repository workspaces. Each workspace is
@@ -86,6 +89,9 @@ type Options struct {
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
+	mirrorManifest       func() *mirrorconfig.Config
+	mirrorWorkspace      string
+	mirrorKey            []byte
 	mirrorWake           chan struct{}
 	mirrors              *mirrorconfig.Config
 	mirrorBinary         string
@@ -147,7 +153,10 @@ func RegisterWithOptions(
 	opts Options,
 ) {
 	server := &Server{
-		mirrors: opts.Mirrors, mirrorBinary: opts.MirrorBinary,
+		mirrorManifest:  opts.MirrorManifest,
+		mirrorWorkspace: opts.MirrorWorkspace,
+		mirrorKey:       deriveMirrorKey(opts.MirrorSecretKey),
+		mirrors:         opts.Mirrors, mirrorBinary: opts.MirrorBinary,
 		userID:               userID,
 		lore:                 cli,
 		root:                 opts.Root,
@@ -165,7 +174,7 @@ func RegisterWithOptions(
 		server.orm = orm
 	}
 
-	if opts.Mirrors != nil && opts.SetMirrorRunner != nil {
+	if (opts.Mirrors != nil || opts.MirrorWorkspace != "") && opts.SetMirrorRunner != nil {
 		server.mirrorWake = make(chan struct{}, 1)
 		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake})
 	}

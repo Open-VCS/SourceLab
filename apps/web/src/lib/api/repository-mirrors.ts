@@ -3,11 +3,13 @@ import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
 
 const directionSchema = z.enum(['pull', 'push', 'two_way']);
+const peerKind = z.enum(['git', 'lore']);
 const peerSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
-  kind: z.enum(['git', 'lore']),
+  kind: peerKind,
   branch: z.string().min(1),
+  managed: z.boolean().optional(),
 });
 const timestamp = z.union([z.number().int(), z.string()]).nullish();
 const mirrorSchema = z.object({
@@ -27,6 +29,7 @@ const mirrorSchema = z.object({
 });
 const listingSchema = z.object({
   available: z.boolean().default(true),
+  can_manage_peers: z.boolean().default(false),
   peers: z.array(peerSchema),
   mirrors: z.array(mirrorSchema),
 });
@@ -62,4 +65,26 @@ export async function removeMirror(repository: string, mirror: string) {
 
 export async function scheduleMirror(repository: string, mirror: string) {
   await requestJson(`${path(repository, mirror)}/run`, { method: 'POST', headers: mutationHeaders() });
+}
+
+export type MirrorPeer = z.infer<typeof peerSchema>;
+export type MirrorPeerKind = z.infer<typeof peerKind>;
+type MirrorPeerCreate = Pick<MirrorPeer, 'label' | 'kind' | 'branch'> & {
+  url: string;
+  native_id?: string;
+  username?: string;
+  secret?: string;
+  lfs_allowed_origins?: string[];
+};
+
+export async function createMirrorPeer(repository: string, input: MirrorPeerCreate) {
+  return peerSchema.parse(await requestJson(`${path(repository)}/peers`, {
+    method: 'POST', headers: mutationHeaders(), body: JSON.stringify(input),
+  }));
+}
+
+export async function removeMirrorPeer(repository: string, peer: string) {
+  await requestJson(`${path(repository)}/peers/${encodeURIComponent(peer)}`, {
+    method: 'DELETE', headers: mutationHeaders(),
+  });
 }

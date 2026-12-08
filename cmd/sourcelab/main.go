@@ -311,6 +311,107 @@ type serveOptions struct {
 	listener net.Listener
 }
 
+// watchMirrorManifest stores an immutable generation. Unreadable or invalid
+// operator files revoke all manifest-managed peers until corrected, without
+// touching separately stored browser-managed mirrors.
+func watchMirrorManifest(ctx context.Context, path func() string, stderr io.Writer, interval time.Duration) (func() *mirrorconfig.Config, func()) {
+	var active atomic.Pointer[mirrorconfig.Config]
+	var previousWarning string
+	refresh := func() {
+		file := path()
+		var next *mirrorconfig.Config
+		var warning string
+		if file != "" {
+			var err error
+			next, err = mirrorconfig.Load(file)
+			if err != nil {
+				warning = err.Error() // mirrorconfig errors omit raw input and paths.
+			}
+		}
+		active.Store(next)
+		if warning != "" && warning != previousWarning {
+			fmt.Fprintln(stderr, "sourcelab: WARNING: operator repository mirror peers unavailable:", warning)
+		}
+		previousWarning = warning
+	}
+	refresh()
+	watchCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-watchCtx.Done():
+				return
+			case <-ticker.C:
+				refresh()
+			}
+		}
+	}()
+	return active.Load, func() {
+		cancel()
+		<-done
+	}
+}
+
+// prepareMirrorWorkspace prefers the repository volume, but outside both
+// backup roots. A private per-process directory avoids sharing workspaces with
+// other instances and can be removed after the worker has drained.
+func prepareMirrorWorkspace(repoRoot, loreRoot string) string {
+	var roots []string
+	for _, raw := range []string{repoRoot, loreRoot} {
+		if raw == "" {
+			continue
+		}
+		absolute, err := filepath.Abs(raw)
+		if err != nil {
+			return ""
+		}
+		roots = append(roots, canonicalMirrorPath(absolute))
+	}
+	var candidates []string
+	if repoRoot != "" && len(roots) > 0 {
+		candidates = append(candidates, filepath.Dir(roots[0]))
+	}
+	candidates = append(candidates, os.TempDir())
+	for _, parent := range candidates {
+		absolute, err := filepath.Abs(parent)
+		if err != nil {
+			continue
+		}
+		parent = canonicalMirrorPath(absolute)
+		// Construct/create only a single private directory inside the
+		// pre-existing parent. Never create any root or placeholder files.
+		collision := false
+		for _, root := range roots {
+			rel, err := filepath.Rel(root, parent)
+			if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				collision = true
+				break
+			}
+		}
+		if !collision {
+			if path, err := os.MkdirTemp(parent, ".sourcelab-mirror-"); err == nil {
+				return path
+			}
+		}
+	}
+	return ""
+}
+
+func canonicalMirrorPath(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path
+	}
+	return filepath.Join(canonicalMirrorPath(parent), filepath.Base(path))
+}
+
 func cmdServe(ctx context.Context, cfg config) error {
 	return serve(ctx, cfg, serveOptions{stdout: os.Stdout, stderr: os.Stderr})
 }
@@ -347,16 +448,17 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return err
 	}
 
-	var mirrors *mirrorconfig.Config
-	var mirrorRunner mirrorjob.Runner
-	var mirrorBinary string
-	if path := lookupRuntimeSetting(cfg.configuration, "mirroring.peer_manifest", "", "SOURCELAB_MIRROR_PEER_MANIFEST"); path != "" {
-		mirrors, err = mirrorconfig.Load(path)
-		if err != nil {
-			return fmt.Errorf("configure repository mirrors: %w", err)
-		}
-		mirrorBinary = cli.BinaryPath()
+	mirrorManifest, stopMirrorManifest := watchMirrorManifest(ctx, func() string {
+		return lookupRuntimeSetting(cfg.configuration, "mirroring.peer_manifest", "", "SOURCELAB_MIRROR_PEER_MANIFEST")
+	}, opts.stderr, 5*time.Second)
+	defer stopMirrorManifest()
+	mirrorWorkspace := prepareMirrorWorkspace(cfg.repoRoot, cfg.loreDataRoot)
+	if mirrorWorkspace == "" {
+		fmt.Fprintln(opts.stderr, "sourcelab: WARNING: unable to prepare private repository mirror scratch storage")
+	} else {
+		defer os.RemoveAll(mirrorWorkspace)
 	}
+	var mirrorRunner mirrorjob.Runner
 
 	listener := opts.listener
 	if listener == nil {
@@ -444,8 +546,12 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		remoteScheme = "lores"
 	}
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
-		Root:    cfg.repoRoot,
-		Mirrors: mirrors, MirrorBinary: mirrorBinary, SetMirrorRunner: func(r mirrorjob.Runner) { mirrorRunner = r },
+		Root:                 cfg.repoRoot,
+		MirrorManifest:       mirrorManifest,
+		MirrorWorkspace:      mirrorWorkspace,
+		MirrorSecretKey:      signingKeyPEM,
+		MirrorBinary:         cli.BinaryPath(),
+		SetMirrorRunner:      func(r mirrorjob.Runner) { mirrorRunner = r },
 		RemoteBaseURL:        remoteScheme + "://" + supervisor.GRPCAddress(),
 		PublicRemoteBaseURL:  cfg.lorePublicURL,
 		Tokens:               credentials,
