@@ -48,6 +48,7 @@ func startScheduledBackups(ctx context.Context, cfg config, stderr io.Writer) fu
 	if cfg.configuration == nil {
 		return func() {}
 	}
+	events := newOperationalLog(cfg, stderr)
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -59,10 +60,8 @@ func startScheduledBackups(ctx context.Context, cfg config, stderr io.Writer) fu
 			schedule := scheduledBackup(cfg)
 			ran, err := schedule.Try(op, time.Now(), backup.ScopeDatabase)
 			cancel()
-			if err != nil && ctx.Err() == nil {
-				fmt.Fprintln(stderr, "sourcelab: scheduled backup:", store.RedactDatabaseError(cfg.databaseURL, err))
-			} else if ran && err == nil {
-				fmt.Fprintln(stderr, "sourcelab: scheduled database backup verified")
+			if ctx.Err() == nil {
+				events.databaseBackup(false, ran, err)
 			}
 			select {
 			case <-ctx.Done():

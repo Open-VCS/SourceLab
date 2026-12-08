@@ -438,6 +438,10 @@ browser sign-in through OIDC is not part of this build. The OIDC device flow is
 being added separately; until it lands, the discovery document exists for
 issuer advertisement and token validation, not browser login.
 
+## SourceLab operational logs
+
+See [SourceLab operational logs](OPERATIONAL_LOGS.md) to opt into JSON events and configure log collection.
+
 ## Lore telemetry
 
 Lore 0.15.0 creates OpenTelemetry `ObservableGauge` instruments for server, IO

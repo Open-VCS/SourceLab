@@ -650,6 +650,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		serveErr <- err
 	}()
 
+	events := newOperationalLog(cfg, opts.stderr)
 	if err := supervisor.Start(ctx); err != nil {
 		state.shuttingDown.Store(true)
 		_ = shutdownHTTP(server)
@@ -660,17 +661,11 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		if errors.Is(err, context.Canceled) {
 			return nil
 		}
+		events.loreStartFailed(err)
 		return err
 	}
-	// In-process lore CLI calls use lores:// when TLS is active. The generated
-	// CA was scoped to child processes by OnTransportTLS during Start; an
-	// operator-supplied certificate relies on the system trust store.
-	transport := "plaintext"
-	if supervisor.TLSEnabled() {
-		transport = "tls"
-	}
-	fmt.Fprintf(opts.stderr, "sourcelab: lore %s ready at %s://%s (%s), auth %s\n",
-		supervisor.Status().Version, remoteScheme, supervisor.GRPCAddress(), transport, endpoints.Auth)
+	events.loreReady(supervisor.TLSEnabled())
+	defer func() { events.stopped(retErr) }()
 
 	stopPackageCleanup := startPackageCleanup(ctx, cleanPackages, opts.stderr)
 	defer stopPackageCleanup()
@@ -682,13 +677,13 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	mirrorCtx, cancelMirror := context.WithCancel(ctx)
 	mirrorDone := make(chan struct{})
 	if mirrorRunner.DB != nil {
-		mirrorRunner.ReportFailure = func(id, status string) {
-			fmt.Fprintf(opts.stderr, "sourcelab: mirror run failed job=%q status=%s\n", id, status)
+		mirrorRunner.ReportFailure = func(_, status string) {
+			events.mirrorFailed(status)
 		}
 		go func() {
 			defer close(mirrorDone)
 			mirrorRunner.Run(mirrorCtx, func(error) {
-				fmt.Fprintln(opts.stderr, "sourcelab: mirror scheduler could not access persistent job state")
+				events.workerUnavailable(true)
 			})
 		}()
 	} else {
@@ -701,7 +696,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	go func() {
 		defer close(webhookDone)
 		hookWorker.Run(webhookCtx, func() {
-			fmt.Fprintln(opts.stderr, "sourcelab: repository webhook worker could not access persistent state")
+			events.workerUnavailable(false)
 		})
 	}()
 	defer func() { cancelWebhook(); <-webhookDone }()

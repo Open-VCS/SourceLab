@@ -314,6 +314,12 @@ bearer_token_file = ''
 # Environment: SOURCELAB_LORE_OTLP_ENDPOINT.
 lore_otlp_endpoint = ''
 
+# Output SourceLab lifecycle, backup, and mirror worker events as human-readable text or structured JSON. Lore and other command output are unchanged.
+# Default: 'text'. Restart required: no (live).
+# Supported: text or json.
+# Environment: SOURCELAB_LOG_FORMAT.
+format = 'text'
+
 # Number of records allowed in the Lore telemetry export queue.
 # Default: 2048. Restart required: yes.
 # Supported: 1–2147483647 records.
