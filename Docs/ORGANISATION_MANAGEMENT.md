@@ -31,6 +31,10 @@ organisation members, and assign write access to selected active repositories
 in that organisation. Edit a team to rename it, add or remove people, or change
 its repository assignments. Deleting a team removes all its grants.
 
+The top-bar **Create → New team** shortcut is available when you own an
+organisation. If you own multiple organisations, choose where to create it.
+It opens the same team form and does not change who can manage teams.
+
 Team access is additive. Organisation-wide read access remains unchanged and
 a separate direct or organisation role is never weakened by team membership.
 A team writer can contribute to issues, reviews, pull requests, and ordinary

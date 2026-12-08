@@ -85,7 +85,7 @@ func (s *server) listOrganisations(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orgs, err := s.store.ListOrganisationsForUser(r.Context(), callerID)
+	orgs, err := s.store.ListOrganisationsForUser(r.Context(), callerID, r.URL.Query().Get("ownership") == "owned")
 	if err != nil {
 		writeInternal(w, err)
 		return

@@ -23,10 +23,10 @@ func copyOrganisation(o organisation) *organisation { return &o }
 func copyMembership(m membership) *membership       { return &m }
 func copyProject(p project) *project                { return &p }
 
-func (f *fakeStore) ListOrganisationsForUser(_ context.Context, userID string) ([]organisation, error) {
+func (f *fakeStore) ListOrganisationsForUser(_ context.Context, userID string, ownerOnly bool) ([]organisation, error) {
 	var out []organisation
 	for _, m := range f.memberships {
-		if m.UserID != userID {
+		if m.UserID != userID || ownerOnly && m.Role != roleOwner {
 			continue
 		}
 		if org, ok := f.orgs[m.OrganisationID]; ok {
