@@ -91,6 +91,20 @@ var Schema = append(append([]Setting{
 			return mirrorconfig.ValidateWebSelection(configPath, v.(string))
 		}},
 
+	{Key: mirrorconfig.TrustedLoreOriginsKey, Label: "Trusted Lore mirror origins",
+		Description: "Allow repository administrators to add Lore mirror destinations on these instances without separate approval. Only list instances whose advertised Lore services and network routes you trust. Removing an origin pauses self-service mirrors using it. Public Git HTTPS mirrors do not use this list.",
+		Constraints: "One lores://host:port origin per entry, with no repository path or credentials.",
+		Default:     []string{}, Editable: true, Validate: func(v any) error {
+			return mirrorconfig.ValidateTrustedLoreOrigins(v.([]string))
+		}},
+
+	{Key: mirrorconfig.TrustedGitOriginsKey, Label: "Trusted private Git mirror origins",
+		Description: "Allow repository administrators to use these exact Git or Git LFS HTTPS origins when they resolve to private network addresses. Enter only instances you trust. Changes apply immediately. Public destinations do not need to be listed.",
+		Constraints: "One https://host or https://host:port origin per entry, with no repository path or credentials.",
+		Default:     []string{}, Editable: true, Validate: func(v any) error {
+			return mirrorconfig.ValidateTrustedGitOrigins(v.([]string))
+		}},
+
 	{Key: "logging.lore_otlp_endpoint", Label: "Lore telemetry collector", Description: "Optional OTLP endpoint for exporting Lore telemetry. Empty disables exporting; use a trusted collector.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_OTLP_ENDPOINT"}, Restart: true, DeploymentReason: "This forwards Lore telemetry to an external collector. Configure and verify the destination as part of the deployment.", Validate: validateHTTPURL},
 	{Key: "logging.lore_otlp_queue_size", Label: "Lore telemetry queue size", Description: "Number of records allowed in the Lore telemetry export queue.", Constraints: "1–2147483647 records.", Default: int64(2048), Env: []string{"SOURCELAB_LORE_OTLP_QUEUE_SIZE"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
 	{Key: "logging.lore_otlp_timeout_millis", Label: "Lore telemetry timeout", Description: "Maximum wait for a single telemetry export attempt.", Constraints: "1–2147483647 milliseconds.", Default: int64(10000), Env: []string{"SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},

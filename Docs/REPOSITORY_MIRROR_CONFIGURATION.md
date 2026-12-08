@@ -2,12 +2,25 @@
 
 ## Set up a mirror in SourceLab
 
-Open **Repository settings → Mirrors → Add destination**. An instance
-administrator who also administers that repository can save a Git or Lore
-destination, including its branch and optional credential. Then use **Add
-mirror** to choose the local branch, direction and schedule. Existing
-repository administrators can use destinations approved for their repository.
-Adding a destination alone does not start a transfer.
+Open **Repository settings → Mirrors → Add destination** as a repository
+administrator or owner. Add a public Git HTTPS destination, including its branch
+and optional credential, then select **Add mirror** to choose the local branch,
+direction and schedule. Adding a destination alone does not start a transfer.
+Public Git HTTPS and its Git LFS storage do not require approval. Connections
+use only public IP addresses by default, with TLS verification and no redirects.
+For a Git server on a private network, add its exact HTTPS origin once under
+**Server settings → Mirroring → Trusted private Git mirror origins**. Add a
+private LFS storage origin separately if it differs. Trust is checked at each
+new connection; other origins remain public-only, and loopback, link-local
+and platform metadata services are never allowed.
+
+For Lore, an instance administrator lists exact `lores://host:port` origins once
+under **Server settings → Mirroring → Trusted Lore mirror origins**. Repository
+administrators can then add destinations on those instances without separate
+approval. This setting takes effect without a restart. Lore uses native service
+discovery, so only list instances whose advertised services and network routes
+you trust. Removing a trusted origin pauses self-service mirrors that use it.
+Previously configured managed destinations and host-managed peers remain valid.
 
 No TOML edits or service restart are required. SourceLab stores credentials
 encrypted under a key derived from the instance's persistent signing key.

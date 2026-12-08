@@ -271,6 +271,16 @@ default_visibility = 'private'
 # Environment: SOURCELAB_MIRROR_PEER_MANIFEST.
 peer_manifest = ''
 
+# Allow repository administrators to add Lore mirror destinations on these instances without separate approval. Only list instances whose advertised Lore services and network routes you trust. Removing an origin pauses self-service mirrors using it. Public Git HTTPS mirrors do not use this list.
+# Default: []. Restart required: no (live).
+# Supported: One lores://host:port origin per entry, with no repository path or credentials.
+trusted_lore_origins = []
+
+# Allow repository administrators to use these exact Git or Git LFS HTTPS origins when they resolve to private network addresses. Enter only instances you trust. Changes apply immediately. Public destinations do not need to be listed.
+# Default: []. Restart required: no (live).
+# Supported: One https://host or https://host:port origin per entry, with no repository path or credentials.
+trusted_private_git_origins = []
+
 [logging]
 # Optional OTLP endpoint for exporting Lore telemetry. Empty disables exporting; use a trusted collector.
 # Default: ''. Restart required: yes.
