@@ -1,4 +1,5 @@
 <script lang="ts">
+import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 import { onMount, type Snippet, tick } from 'svelte';
 import type { FileResponse, TreeEntry } from '$lib/api/lore';
 import { fetchFile, fetchTree, findRepositoryFiles, rawFileUrl } from '$lib/api/lore';
@@ -300,7 +301,7 @@ onMount(() => {
   </div>
 {/if}
 
-<dialog class="file-finder overlay-glass" bind:this={finder} onclose={() => { finderActive = false; }} aria-labelledby="file-finder-title">
+<dialog use:dismissOnBackdrop class="file-finder overlay-glass" bind:this={finder} onclose={() => { finderActive = false; }} aria-labelledby="file-finder-title">
   <div class="finder-heading">
     <h2 id="file-finder-title">Find file</h2>
     <button class="browse-button" type="button" aria-label="Close file search" onclick={() => finder?.close()}><Icon name="close" /></button>

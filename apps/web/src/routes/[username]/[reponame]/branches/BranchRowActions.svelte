@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { archiveRepositoryBranch, downloadBranchZip, type BranchActions } from '$lib/api/branch-actions';
   import type { RepositoryBranch } from '$lib/api/lore';
   import Icon from '$lib/components/Icon.svelte';
@@ -121,7 +122,7 @@
 </div>
 
 {#if canArchive}
-  <dialog bind:this={confirm} aria-labelledby={`archive-${branch.id}`}
+  <dialog use:dismissOnBackdrop bind:this={confirm} aria-labelledby={`archive-${branch.id}`}
     oncancel={(event) => { if (busy) event.preventDefault(); }}>
     <h2 id={`archive-${branch.id}`}>Archive branch?</h2>
     <p><strong>{name}</strong> will be removed from the active branch list. Lore retains the revision history. Pull requests using this branch may no longer be mergeable.</p>
