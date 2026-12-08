@@ -1,7 +1,7 @@
 <script lang="ts">
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
-  import { onDestroy, tick } from 'svelte';
-  import { checkPullMerge, mergeWorkPull, refreshMirrorResolution, refreshPullSource, type WorkPullDetail, type WorkPullMergeStatus } from '$lib/api/work';
+  import { onDestroy, tick, untrack } from 'svelte';
+  import { checkPullMerge, mergeWorkPull, pullMergeJob, refreshMirrorResolution, refreshPullSource, type WorkPullDetail, type WorkPullMergeJob, type WorkPullMergeStatus } from '$lib/api/work';
   import WorkIcon from './WorkIcon.svelte';
   import PullMergeChecklist from './PullMergeChecklist.svelte';
 
@@ -13,33 +13,54 @@
   } = $props();
 
   let result = $state<WorkPullMergeStatus>();
-  type Operation = 'check' | 'merge' | 'refresh' | 'refresh-source';
+  type Operation = 'check' | 'merge' | 'refresh' | 'refresh-source' | 'queue' | 'cancel-job';
   let operation = $state<Operation>();
   let warning = $state('');
   let checkFailure = $state(false);
   let detailWarning = $state('');
   let refreshSuccess = $state('');
   let postedMerge = $state(false);
+  let jobMergeRevision = $state<string>();
   let checkedFacts = $state('');
   let confirmation = $state<HTMLDialogElement>();
   let cancelFocus = $state<HTMLButtonElement>();
   let attempt = 0;
 
+  let jobStatus = $state<WorkPullMergeJob>();
+  let jobError = $state('');
+  let jobChecking = $state(false);
+  let jobSession: AbortController | undefined;
+  let jobTimer: ReturnType<typeof setTimeout> | undefined;
+  const job = $derived(jobStatus?.job);
+  const jobActive = $derived(job?.state === 'queued' || job?.state === 'preparing' || job?.state === 'publishing');
+  const jobLocked = $derived(jobActive || job?.state === 'indeterminate');
+  const jobAvailable = $derived(Boolean(jobStatus && !jobError && !jobLocked));
+  const queueReady = $derived(jobStatus?.enabled === true && result?.state === 'ready');
+  const jobCopy = {
+    queued: 'Merge queued. You can leave this page while SourceLab works.',
+    preparing: 'SourceLab is preparing the merge and checking the pinned Lore revisions.',
+    publishing: 'SourceLab is publishing or confirming the merge in Lore. It can no longer be cancelled.',
+    merged: 'Background merge completed.',
+    cancelled: 'Background merge cancelled.',
+    failed: 'Background merge failed. Check merge status before starting another attempt.',
+    indeterminate: 'SourceLab could not confirm the outcome. Do not retry. Inspect the target branch in Lore before taking further action.',
+  } as const;
+
   const merged = $derived(pull.state === 'merged' || postedMerge);
   const canCheck = $derived(Boolean(pull.can_merge && !merged));
   const facts = $derived(JSON.stringify([pull.id, pull.state, pull.draft, pull.source_branch, pull.target_branch, pull.head_revision, pull.base_revision]));
   const canProceed = $derived(Boolean(
-    canCheck && !pull.draft && checkedFacts === facts && result && result.state !== 'blocked'
+    canCheck && jobAvailable && !pull.draft && checkedFacts === facts && result && result.state !== 'blocked'
       && (result.state !== 'ready' || (pull.state === 'open' && pull.base_revision && pull.head_revision))
       && !(operation || externalBusy || detailWarning),
   ));
   const canRefreshMirror = $derived(Boolean(
-    canCheck && pull.state === 'open' && checkedFacts === facts && result?.can_refresh_mirror && !detailWarning,
+    canCheck && jobAvailable && pull.state === 'open' && checkedFacts === facts && result?.can_refresh_mirror && !detailWarning,
   ));
   const canRefreshSource = $derived(Boolean(
-    canCheck && pull.state === 'open' && pull.head_revision && checkedFacts === facts && result?.can_refresh_source && !detailWarning,
+    canCheck && jobAvailable && pull.state === 'open' && pull.head_revision && checkedFacts === facts && result?.can_refresh_source && !detailWarning,
   ));
-  const revision = $derived(pull.merged_revision ?? result?.revision);
+  const revision = $derived(pull.merged_revision ?? jobMergeRevision ?? job?.revision ?? result?.revision);
   const recording = $derived(!merged && result?.state === 'merged');
 
   $effect(() => {
@@ -48,6 +69,82 @@
       checkFailure = false;
     }
   });
+
+  $effect(() => {
+    const repositoryID = pull.repository_id;
+    const pullID = pull.id;
+    const eligible = canCheck;
+    const session = new AbortController();
+    jobSession = session;
+    jobStatus = undefined;
+    jobError = '';
+    jobChecking = false;
+    if (eligible) untrack(() => void loadJob(session, repositoryID, pullID));
+    return () => {
+      session.abort();
+      clearTimeout(jobTimer);
+    };
+  });
+
+  function observeJob(next: WorkPullMergeJob, session: AbortController, repositoryID: string, pullID: string): void {
+    clearTimeout(jobTimer);
+    jobStatus = next;
+    jobError = '';
+    const state = next.job?.state;
+    if (state === 'queued' || state === 'preparing' || state === 'publishing') {
+      result = undefined;
+      confirmation?.close();
+      jobTimer = setTimeout(() => void loadJob(session, repositoryID, pullID), 1500);
+    } else if (state === 'merged') {
+      jobMergeRevision = next.job?.revision;
+      postedMerge = true;
+      void syncDetail();
+    } else if (state === 'indeterminate') {
+      result = undefined;
+      confirmation?.close();
+    }
+  }
+
+  async function loadJob(session: AbortController, repositoryID: string, pullID: string): Promise<void> {
+    if (session.signal.aborted || jobChecking) return;
+    jobChecking = true;
+    try {
+      const next = await pullMergeJob(repositoryID, pullID, { method: 'GET' }, session.signal);
+      if (!session.signal.aborted) observeJob(next, session, repositoryID, pullID);
+    } catch {
+      if (!session.signal.aborted) jobError = 'Could not check background merge status. Recheck before taking action.';
+    } finally {
+      if (!session.signal.aborted) jobChecking = false;
+    }
+  }
+
+  async function changeJob(method: 'POST' | 'DELETE'): Promise<void> {
+    const session = jobSession;
+    if (!session || session.signal.aborted || jobChecking) return;
+    const command = method === 'DELETE'
+      ? job?.can_cancel && { method, job_id: job.id }
+      : pull.head_revision && pull.base_revision && {
+          method, head_revision: pull.head_revision, base_revision: pull.base_revision,
+        };
+    if (!command) return;
+    clearTimeout(jobTimer);
+    const repositoryID = pull.repository_id;
+    const pullID = pull.id;
+    setOperation(method === 'POST' ? 'queue' : 'cancel-job');
+    warning = '';
+    confirmation?.close();
+    result = undefined;
+    try {
+      const next = await pullMergeJob(repositoryID, pullID, command, session.signal);
+      if (!session.signal.aborted) observeJob(next, session, repositoryID, pullID);
+    } catch {
+      if (session.signal.aborted) return;
+      warning = method === 'POST' ? 'The server did not confirm queueing the merge.' : 'The server did not confirm cancellation.';
+      await loadJob(session, repositoryID, pullID);
+    } finally {
+      setOperation();
+    }
+  }
 
   onDestroy(() => { attempt++; });
 
@@ -68,7 +165,7 @@
   }
 
   async function runCheck(): Promise<void> {
-    if (!canCheck || operation || externalBusy) return;
+    if (!canCheck || operation || externalBusy || jobLocked || jobChecking) return;
     const request = ++attempt;
     const currentFacts = facts;
     warning = '';
@@ -77,6 +174,8 @@
     checkFailure = false;
     setOperation('check');
     try {
+      if (jobSession) await loadJob(jobSession, pull.repository_id, pull.id);
+      if (request !== attempt || currentFacts !== facts || jobLocked || merged) return;
       const next = await checkPullMerge(pull.repository_id, pull.id);
       if (request !== attempt || currentFacts !== facts) return;
       checkedFacts = currentFacts;
@@ -151,6 +250,10 @@
 
   async function confirm(): Promise<void> {
     if (!canProceed) return;
+    if (queueReady) {
+      await changeJob('POST');
+      return;
+    }
     const request = ++attempt;
     warning = '';
     detailWarning = '';
@@ -180,12 +283,15 @@
   <div class="heading">
     <h2 id="pull-merge-title"><WorkIcon kind="pull" /> Merge</h2>
     {#if merged}<span class="pill success">Merged</span>
+    {:else if jobLocked}<span class="pill blocked">Background merge</span>
     {:else if result?.state === 'ready'}<span class="pill success">Checks passed</span>
     {:else if result?.state === 'blocked'}<span class="pill blocked">Blocked</span>
     {:else if result?.state === 'pending' || recording}<span class="pill blocked">Pending confirmation</span>{/if}
   </div>
   {#if merged}
     <p>This pull request was merged into <code>{pull.target_branch}</code>.</p>
+  {:else if jobLocked}
+    {#if job}<p role="status">{jobCopy[job.state]}</p>{/if}
   {:else if recording}
     <p>Lore reports the merge revision on the remote. Finish recording the merge in SourceLab.</p>
   {:else if result?.state === 'ready'}
@@ -197,7 +303,16 @@
   {:else if !result && !operation}
     <p>Check the pinned Lore revisions, review rules, and previous merge attempts.</p>
   {/if}
-  {#if !merged && canCheck}
+  {#if job && !merged && !jobLocked}<p role="status">{jobCopy[job.state]}</p>{/if}
+  {#if job?.reason && !merged}<p class="reason">{job.reason}</p>{/if}
+  {#if jobError && !merged}
+    <p class="warning" role="alert">{jobError}</p>
+    <button type="button" disabled={jobChecking || Boolean(operation)} onclick={() => { if (jobSession) void loadJob(jobSession, pull.repository_id, pull.id); }}>Recheck background status</button>
+  {/if}
+  {#if jobActive && job?.can_cancel && !jobError}
+    <button type="button" disabled={Boolean(operation) || jobChecking} onclick={() => void changeJob('DELETE')}>Cancel queued merge</button>
+  {/if}
+  {#if !merged && canCheck && !jobLocked}
     <PullMergeChecklist checks={result?.checks} failed={checkFailure} checking={operation === 'check'} />
   {/if}
   {#if result?.reason}<p class="reason">{result.reason}</p>{/if}
@@ -211,10 +326,10 @@
   {#if canRefreshMirror}
     <p>Push the resolved changes to the Lore branch <code>{pull.source_branch}</code> before refreshing it here. Refreshing pins the new revision and requires new approvals.</p>
   {/if}
-  {#if operation}<p role="status">{operation === 'check' ? 'Checking merge status…' : operation === 'refresh' ? 'Refreshing the resolution branch…' : operation === 'refresh-source' ? 'Refreshing the source revision…' : 'Verifying and merging…'}</p>{/if}
-  {#if canCheck}
+  {#if operation}<p role="status">{operation === 'check' ? 'Checking merge status…' : operation === 'refresh' ? 'Refreshing the resolution branch…' : operation === 'refresh-source' ? 'Refreshing the source revision…' : operation === 'queue' ? 'Queueing merge…' : operation === 'cancel-job' ? 'Cancelling merge…' : 'Verifying and merging…'}</p>{/if}
+  {#if canCheck && !jobLocked}
     <div class="actions">
-      <button type="button" disabled={Boolean(operation) || externalBusy} onclick={() => void runCheck()}>
+      <button type="button" disabled={Boolean(operation) || externalBusy || jobChecking} onclick={() => void runCheck()}>
         {result || warning ? 'Check merge status' : 'Check merge'}
       </button>
       {#if canRefreshMirror}
@@ -229,7 +344,7 @@
       {/if}
       {#if !pull.draft && result && result.state !== 'blocked'}
         <button type="button" class="primary" disabled={!canProceed} onclick={() => void openConfirmation()}>
-          {recording ? 'Finish recording merge' : result.state === 'pending' ? 'Resume merge' : 'Merge pull request'}
+          {recording ? 'Finish recording merge' : result.state === 'pending' ? 'Resume merge' : queueReady ? 'Queue merge' : 'Merge pull request'}
         </button>
       {/if}
     </div>
@@ -239,8 +354,9 @@
 
 <dialog use:dismissOnBackdrop bind:this={confirmation} aria-labelledby="merge-confirmation-title" aria-describedby="merge-confirmation-copy">
   <div class="confirm-content">
-    <h2 id="merge-confirmation-title">{recording ? 'Finish recording merge?' : result?.state === 'pending' ? 'Resume merge?' : 'Merge this pull request?'}</h2>
+    <h2 id="merge-confirmation-title">{recording ? 'Finish recording merge?' : result?.state === 'pending' ? 'Resume merge?' : queueReady ? 'Queue this merge?' : 'Merge this pull request?'}</h2>
     <p id="merge-confirmation-copy">{recording ? 'SourceLab will verify the remote result before recording it.'
+      : queueReady ? 'SourceLab will verify the pinned Lore revisions and merge in the background. You can leave this page.'
       : 'SourceLab will verify the pinned Lore revisions before updating the target.'}</p>
     <dl>
       <dt>Source</dt><dd><strong>{pull.source_branch}</strong><code>{pull.head_revision || 'Not available'}</code></dd>
@@ -249,7 +365,7 @@
     <div class="actions">
       <button bind:this={cancelFocus} type="button" onclick={() => confirmation?.close()}>Cancel</button>
       <button type="button" class="primary" disabled={!canProceed} onclick={() => void confirm()}>
-        {recording ? 'Confirm recording' : result?.state === 'pending' ? 'Confirm resume' : 'Confirm merge'}
+        {recording ? 'Confirm recording' : result?.state === 'pending' ? 'Confirm resume' : queueReady ? 'Confirm queue' : 'Confirm merge'}
       </button>
     </div>
   </div>

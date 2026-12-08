@@ -1,6 +1,7 @@
 package store
 
 import (
+	"github.com/Open-VCS/SourceLab/internal/mergejob"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
@@ -411,6 +412,7 @@ func schemaModels() []any {
 		&repositoryReleaseModel{},
 		&repositoryhook.Endpoint{},
 		&repositoryhook.BranchSubscription{},
+		&mergejob.Job{},
 		&repositoryhook.Delivery{},
 		&repositoryPackageModel{},
 		&repositoryPackageBlobModel{},

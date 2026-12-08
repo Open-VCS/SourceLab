@@ -32,6 +32,9 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       can_comment: true, can_review: false, items: [], next_offset: null, summary: { approved: 0, changes_requested: 1 },
     } }));
     let reads = 0;
+    await page.route(`**/api/v1/repos/${repo}/pulls/${pull}/merge-job`, (route) =>
+      route.fulfill({ json: { enabled: false, job: null } }),
+    );
     await page.route(`**/api/v1/repos/${repo}/pulls/${pull}/merge`, (route) => {
       expect(route.request().method()).toBe('GET');
       expect(route.request().headers()['x-sourcelab-merge-checklist']).toBe('1');
