@@ -3372,6 +3372,45 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/code-search": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Read the requester’s pinned code index status or search it",
+        "operationId": "searchRepositoryCode",
+        "description": "Does not build an index. Requires sign-in and current repository read access on the exact live Lore branch tip. If q is supplied, search is literal and case-sensitive, limited to 50 indexed files with the first matching source line per file.",
+        "parameters": [
+          {"$ref":"#/components/parameters/RepoID"},
+          {"name":"branch_id","in":"query","required":true,"schema":{"type":"string","pattern":"^[0-9a-fA-F]{32}$"}},
+          {"name":"revision","in":"query","required":true,"schema":{"type":"string","pattern":"^[0-9a-fA-F]{64}$"}},
+          {"name":"q","in":"query","description":"Optional single-line literal. Omit to check index status without searching.","schema":{"type":"string","minLength":3,"maxLength":128}}
+        ],
+        "responses": {
+          "200":{"description":"Private index status and coverage; with q, also bounded matching files and a truncation flag.","content":{"application/json":{"schema":{"type":"object","required":["stage","revision","coverage"],"properties":{
+            "stage":{"type":"string","enum":["missing","building","ready","failed"]},"revision":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+            "coverage":{"type":"object","required":["indexed","source_bytes","excluded","limited"],"properties":{"indexed":{"type":"integer","minimum":0},"source_bytes":{"type":"integer","minimum":0},"excluded":{"type":"integer","minimum":0},"limited":{"type":"integer","minimum":0}}},
+            "items":{"type":"array","maxItems":50,"items":{"type":"object","required":["path","line","text"],"properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"text":{"type":"string","description":"Plain source snippet, not HTML."}}}},
+            "truncated":{"type":"boolean"}
+          }}}}},
+          "401":{"description":"Sign-in required."},"404":{"description":"Repository or native read scope unavailable."},"409":{"description":"The tip moved, or a search was requested before its index was ready."},"422":{"description":"Invalid pin, query, or unsupported repository."},"429":{"description":"Search has reached its request budget; retry shortly."},"503":{"description":"Code search is unavailable."}
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/code-search/build": {
+      "post": {
+        "tags":["repositories"],
+        "summary":"Start an asynchronous per-requester index for a verified Lore branch tip",
+        "operationId":"buildRepositoryCodeSearch",
+        "description":"Indexes ordinary UTF-8 repository text only: at most 300 files and 4 MiB of source, with a 128 KiB per-file limit. Linked and unsupported content is excluded. Indexes expire after 15 minutes. Repeated requests for the same live pin reuse its build or ready index.",
+        "parameters":[{"$ref":"#/components/parameters/RepoID"},{"$ref":"#/components/parameters/CSRFToken"}],
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["branch_id","revision"],"additionalProperties":false,"properties":{
+          "branch_id":{"type":"string","pattern":"^[0-9a-fA-F]{32}$"},"revision":{"type":"string","pattern":"^[0-9a-fA-F]{64}$"}
+        }}}}},
+        "responses":{
+          "202":{"description":"Index status for the admitted revision; poll GET code-search without q for coverage or progress."},
+          "400":{"description":"Malformed request."},"401":{"description":"Sign-in required."},"404":{"description":"Repository or native read scope unavailable."},"409":{"description":"The active branch no longer has this exact revision."},"422":{"description":"Invalid pin or unsupported repository."},"429":{"description":"The worker or native request budget is busy."},"503":{"description":"Code search is unavailable."}
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/find-files": {
       "get": {"tags": ["work"],"summary": "Find paths in the tracked Lore tree","operationId": "findRepositoryFiles","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "q","in": "query","schema": {"type": "string"}},{"name": "revision","in": "query","schema": {"type": "string"}}],"responses": {"200": {"description": "Find paths in the tracked Lore tree","content": {"application/json": {"schema": {"type": "object","required": ["items","truncated"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["path","kind"],"properties": {"path": {"type": "string"},"kind": {"type": "string"}}}},"truncated": {"type": "boolean"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}}
     },
