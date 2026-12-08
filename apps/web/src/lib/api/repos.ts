@@ -9,6 +9,8 @@ export const repositoryResponseSchema = z.object({
   owner: z.string().min(1),
   slug: z.string().min(1),
   description: z.string(),
+  website: z.string().optional(),
+  topics: z.array(z.string()).optional(),
   visibility: z.string().min(1),
   archived: z.boolean(),
   issues_enabled: z.boolean(),

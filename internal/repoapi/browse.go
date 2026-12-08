@@ -27,8 +27,9 @@ type treeEntryResponse struct {
 }
 
 type treeResponse struct {
-	Entries  []treeEntryResponse `json:"entries"`
-	Revision string              `json:"revision"`
+	Entries          []treeEntryResponse `json:"entries"`
+	Revision         string              `json:"revision"`
+	VerifiedRevision string              `json:"verified_revision,omitempty"`
 }
 
 type fileResponse struct {
@@ -196,7 +197,15 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 	}
 
 	entries := make([]treeEntryResponse, 0)
+	verifiedRevision := ""
 	for _, event := range events {
+		if event.TagName == "repositoryDumpBegin" {
+			var dump struct{ Revision string }
+			if json.Unmarshal(event.Data, &dump) == nil && fullMergeHash(dump.Revision, 64) &&
+				(revision == "" || strings.HasPrefix(strings.ToLower(dump.Revision), strings.ToLower(revision))) {
+				verifiedRevision = strings.ToLower(dump.Revision)
+			}
+		}
 		if event.TagName != "repositoryStateDumpNode" {
 			continue
 		}
@@ -219,7 +228,7 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 	if revision == "" {
 		revision = "HEAD"
 	}
-	writeJSON(w, http.StatusOK, treeResponse{Entries: entries, Revision: revision})
+	writeJSON(w, http.StatusOK, treeResponse{Entries: entries, Revision: revision, VerifiedRevision: verifiedRevision})
 }
 
 // A dump scoped to dir/subdir can emit paths relative to dir (beginning

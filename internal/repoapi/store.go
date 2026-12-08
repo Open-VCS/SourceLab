@@ -18,6 +18,8 @@ type repository struct {
 	OwnerID           string
 	Slug              string
 	Description       string
+	Website           string
+	Topics            []string
 	Visibility        string
 	Archived          bool
 	IssuesEnabled     bool
@@ -55,6 +57,8 @@ type repositoryRow struct {
 	OwnerID           string  `gorm:"column:owner_id"`
 	Slug              string  `gorm:"column:slug"`
 	Description       string  `gorm:"column:description"`
+	Website           string  `gorm:"column:website"`
+	TopicsData        string  `gorm:"column:topics_data"`
 	Visibility        string  `gorm:"column:visibility"`
 	Archived          bool    `gorm:"column:archived"`
 	IssuesEnabled     bool    `gorm:"column:issues_enabled"`
@@ -456,6 +460,7 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 			`DELETE FROM user_work_todos WHERE repository_id = ?`,
 			`DELETE FROM work_lore_revisions WHERE repository_id = ?`,
 			`DELETE FROM work_lore_native_cursors WHERE repository_id = ?`,
+			`DELETE FROM repository_releases WHERE repository_id = ?`,
 			`DELETE FROM repository_collaborators WHERE repository_id = ?`,
 			`DELETE FROM repository_lore_tokens WHERE repository_id = ?`,
 			`DELETE FROM repositories WHERE id = ?`,
@@ -500,6 +505,8 @@ func repositoryFromRow(row repositoryRow) repository {
 		OwnerID:           row.OwnerID,
 		Slug:              row.Slug,
 		Description:       row.Description,
+		Website:           row.Website,
+		Topics:            storedRepositoryTopics(row.TopicsData),
 		Visibility:        row.Visibility,
 		Archived:          row.Archived,
 		IssuesEnabled:     row.IssuesEnabled,

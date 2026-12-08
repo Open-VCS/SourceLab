@@ -48,7 +48,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repositories (
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, storage_id TEXT NOT NULL UNIQUE,
-			owner_id TEXT NOT NULL, slug TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+			owner_id TEXT NOT NULL, slug TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', website TEXT NOT NULL DEFAULT '', topics_data TEXT NOT NULL DEFAULT '',
 			visibility TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
 			issues_enabled INTEGER NOT NULL DEFAULT 1, pulls_enabled INTEGER NOT NULL DEFAULT 1,
 			lore_repository_id TEXT NULL, lore_remote_name TEXT NOT NULL UNIQUE,
@@ -58,6 +58,11 @@ func newTestDB(t *testing.T) *sql.DB {
 			repository_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, owner_id TEXT NOT NULL,
 			storage_id TEXT NOT NULL, lore_id TEXT NOT NULL, remote_name TEXT NOT NULL UNIQUE, lease_id TEXT NOT NULL,
 			lease_until INTEGER NOT NULL, UNIQUE(project_id, slug))`,
+		`CREATE TABLE repository_releases (
+			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, version TEXT NOT NULL, version_key TEXT NOT NULL,
+			title TEXT NOT NULL, notes TEXT NOT NULL, branch_id TEXT NOT NULL, branch_name TEXT NOT NULL,
+			revision TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+			UNIQUE(repository_id, version_key))`,
 		`CREATE TABLE repository_collaborators (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, user_id TEXT NOT NULL,
 			role TEXT NOT NULL, created_at TEXT NOT NULL,

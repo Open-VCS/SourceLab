@@ -176,6 +176,13 @@
           href={resolve('/admin/settings')}
           onclick={() => closeMenu()}
         >Server settings</a>
+        <a
+          class="user-menu__item"
+          role="menuitem"
+          tabindex="-1"
+          href={resolve('/admin/repository-reports')}
+          onclick={() => closeMenu()}
+        >Repository reports</a>
       {/if}
 
       <hr class="user-menu__divider" />
