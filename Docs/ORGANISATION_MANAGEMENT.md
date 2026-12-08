@@ -24,10 +24,37 @@ Removing an organisation membership does not remove separately granted
 repository access. Branch rules and repository features still apply within
 the permissions listed above.
 
-Ownership transfer, email invitations, and separate teams with per-project or
-per-repository grants are not implemented by this workflow.
+## Teams
 
-A separate team feature would need organisation-scoped team records and
-memberships plus explicit grants to projects or repositories. Those grants
-would need a common resolver for web and native Lore authorisation so adding,
-moving, or removing a team member has the same effect in both.
+Organisation owners can open **Teams**, create a named team, select existing
+organisation members, and assign write access to selected active repositories
+in that organisation. Edit a team to rename it, add or remove people, or change
+its repository assignments. Deleting a team removes all its grants.
+
+Team access is additive. Organisation-wide read access remains unchanged and
+a separate direct or organisation role is never weakened by team membership.
+A team writer can contribute to issues, reviews, pull requests, and ordinary
+branches in the assigned repositories, including through the unmodified Lore
+client. Teams do not grant administration, protected-branch bypass, or
+repository-scoped mirror token issuance. They are not a way to hide projects
+from other members of the organisation.
+
+Removing or deleting an account's organisation membership invalidates its
+team assignments. Reinviting that account starts with a new membership ID.
+Archiving, transferring, or deleting a repository removes its team grants;
+unarchiving or transferring it back does not restore them. Deleting an
+organisation removes its teams. A suspended account cannot use its team
+access. Other forms of access, such as direct collaborator permissions or
+public visibility, have their own lifecycle.
+
+Teams use three additive database tables and an assignment generation on each
+repository. A grant must match the current member, current repository
+generation, and repository's current organisation. There is no conversion
+of existing memberships or credentials. Owner mutations use session/CSRF
+checks and optimistic revisions; a stale team or repository selection is
+rejected without partially applying an edit. Native callbacks and guarded web
+writes evaluate current access, not a role snapshot stored in a token.
+
+No email invitations, organisation ownership transfer, nested teams,
+project-wide team grants, or restrictions on baseline organisation read are
+provided by this workflow.

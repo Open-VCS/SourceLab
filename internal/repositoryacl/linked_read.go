@@ -10,5 +10,5 @@ package repositoryacl
 // provisioning state, and ensures actorID is the current authenticated user.
 func LinkedRead(actorID string) (string, []any) {
 	direct, membership := Canonical.roles(ViewRepository)
-	return grantSQL("r", "?", "?", "?"), []any{actorID, actorID, direct, actorID, membership}
+	return grantSQL("r", "?", "?", "?", false), []any{actorID, actorID, direct, actorID, membership}
 }

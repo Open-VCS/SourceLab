@@ -46,7 +46,16 @@ func (s *Server) hasRepositoryPermission(
 	if err != nil {
 		return false, err
 	}
-	return found && repositoryacl.MembershipAllows(role, permission), nil
+	if !found {
+		return false, nil
+	}
+	if repositoryacl.MembershipAllows(role, permission) {
+		return true, nil
+	}
+	if repositoryacl.TeamAllows(permission) {
+		return repositoryacl.TeamWrite(ctx, s.readACLRow, repo.ID, userID)
+	}
+	return false, nil
 }
 
 func (s *Server) canView(ctx context.Context, repo *repository, userID string) (bool, error) {

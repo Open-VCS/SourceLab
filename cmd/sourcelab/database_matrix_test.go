@@ -161,6 +161,63 @@ func TestDatabaseMatrix(t *testing.T) {
 	request(http.MethodGet, privatePath, "", member, http.StatusOK)
 	request(http.MethodPatch, boardPath, fmt.Sprintf(`{"revision":1,"operation":"remove","issue_id":%q}`, boardIssueID), member, http.StatusForbidden)
 
+	// Team grants must work both in the Go ACL preflight and in an atomic
+	// correlated write on this actual database engine.
+	const teamOrgID = "00000000-0000-4000-8000-00000000b001"
+	orgPath := "/api/v1/organisations/" + teamOrgID
+	teamsPath := orgPath + "/teams"
+	if _, err := db.Exec("INSERT INTO memberships (id,organisation_id,user_id,role,created_at) VALUES (?,?,?,'owner',?)",
+		"07be8ba4-65b5-46b8-ae26-91abcb61c4f0", teamOrgID, ownerID, aclTime); err != nil {
+		t.Fatal(err)
+	}
+	var membership struct {
+		ID string `json:"id"`
+	}
+	roster := request(http.MethodPost, orgPath+"/members", `{"username":"matrix-member","role":"guest"}`, admin, http.StatusCreated)
+	if err := json.Unmarshal(roster.Body.Bytes(), &membership); err != nil || membership.ID == "" {
+		t.Fatalf("team membership fixture: %v %s", err, roster.Body.String())
+	}
+	const (
+		otherOrg     = "00000000-0000-4000-8000-00000000b005"
+		otherProject = "00000000-0000-4000-8000-00000000b006"
+		otherOrgRepo = "00000000-0000-4000-8000-00000000b007"
+	)
+	for _, stmt := range []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO organisations (id,slug,name,created_at) VALUES (?,'other-matrix','Other',?)`, []any{otherOrg, aclTime}},
+		{`INSERT INTO projects (id,organisation_id,slug,name,created_at) VALUES (?,?,'outside','Outside',?)`, []any{otherProject, otherOrg, aclTime}},
+		{`INSERT INTO repositories (id,project_id,storage_id,owner_id,slug,visibility,lore_remote_name,provisioning_state,created_at)
+		    VALUES (?,?,?,?,'other-repo','private','matrix-admin/other-repo','active',?)`,
+			[]any{otherOrgRepo, otherProject, "00000000-0000-4000-8000-00000000b008", ownerID, aclTime}},
+	} {
+		if _, err := db.Exec(stmt.query, stmt.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	grant := fmt.Sprintf(`{"name":"Matrix Team","membership_ids":[%q],"repositories":[{"id":%q,"generation":0}]}`, membership.ID, repositoryID)
+	request(http.MethodGet, teamsPath, "", member, http.StatusForbidden)
+	request(http.MethodPost, teamsPath, grant, nil, http.StatusUnauthorized)
+	badGrant := strings.Replace(grant, repositoryID, otherOrgRepo, 1)
+	request(http.MethodPost, teamsPath, badGrant, admin, http.StatusConflict)
+	created := request(http.MethodPost, teamsPath, grant, admin, http.StatusCreated)
+	var team teamFixtureResponse
+	if err := json.Unmarshal(created.Body.Bytes(), &team); err != nil || team.ID == "" || len(team.Repositories) != 1 {
+		t.Fatalf("create team: %v %s", err, created.Body.String())
+	}
+	list := request(http.MethodGet, teamsPath, "", admin, http.StatusOK)
+	for _, value := range []string{team.ID, repositoryID, membership.ID} {
+		if !strings.Contains(list.Body.String(), value) {
+			t.Fatalf("missing %s in persisted team list: %s", value, list.Body.String())
+		}
+	}
+	request(http.MethodPost, teamsPath, grant, admin, http.StatusConflict)
+	request(http.MethodPatch, boardPath, fmt.Sprintf(`{"revision":1,"operation":"remove","issue_id":%q}`, boardIssueID), member, http.StatusOK)
+	request(http.MethodPost, "/api/v1/repos/"+repositoryID+"/access-tokens", `{"name":"must not mint","mode":"mirror_write","expires_in_days":1}`, member, http.StatusForbidden)
+	request(http.MethodPut, teamsPath+"/"+team.ID, fmt.Sprintf(`{"name":"Renamed","revision":%q,"membership_ids":[%q],"repositories":[]}`, team.Revision, membership.ID), admin, http.StatusOK)
+	request(http.MethodPatch, boardPath, fmt.Sprintf(`{"revision":2,"operation":"add","issue_id":%q,"lane":"todo"}`, boardIssueID), member, http.StatusForbidden)
+
 	// A fresh login after the restart must still find and validate the stored
 	// password. The old session checks above cover stored sessions separately.
 	signIn := request(http.MethodPost, "/api/v1/auth/login",

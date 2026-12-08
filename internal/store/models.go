@@ -93,15 +93,16 @@ type projectModel struct {
 func (projectModel) TableName() string { return "projects" }
 
 type repositoryModel struct {
-	ID                string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	ProjectID         string  `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repositories_project_slug,priority:1"`
-	StorageID         string  `gorm:"column:storage_id;type:varchar(36);not null;uniqueIndex:idx_repositories_storage_id"`
-	OwnerID           string  `gorm:"column:owner_id;type:varchar(36);not null"`
-	Slug              string  `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repositories_project_slug,priority:2"`
-	Description       string  `gorm:"column:description;type:varchar(350);not null;default:''"`
-	Website           string  `gorm:"column:website;type:varchar(2048);not null;default:''"`
-	TopicsData        string  `gorm:"column:topics_data;type:varchar(700);not null;default:''"`
-	Visibility        string  `gorm:"column:visibility;type:varchar(32);not null"`
+	ID          string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	ProjectID   string `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repositories_project_slug,priority:1"`
+	StorageID   string `gorm:"column:storage_id;type:varchar(36);not null;uniqueIndex:idx_repositories_storage_id"`
+	OwnerID     string `gorm:"column:owner_id;type:varchar(36);not null"`
+	Slug        string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repositories_project_slug,priority:2"`
+	Description string `gorm:"column:description;type:varchar(350);not null;default:''"`
+	Website     string `gorm:"column:website;type:varchar(2048);not null;default:''"`
+	TopicsData  string `gorm:"column:topics_data;type:varchar(700);not null;default:''"`
+	Visibility  string `gorm:"column:visibility;type:varchar(32);not null"`
+
 	Archived          bool    `gorm:"column:archived;type:boolean;not null;default:false"`
 	IssuesEnabled     bool    `gorm:"column:issues_enabled;type:boolean;not null;default:true"`
 	PullsEnabled      bool    `gorm:"column:pulls_enabled;type:boolean;not null;default:true"`
@@ -110,6 +111,9 @@ type repositoryModel struct {
 	ProvisioningState string  `gorm:"column:provisioning_state;type:text;not null"`
 	IconVersion       string  `gorm:"column:icon_version;type:varchar(64);not null;default:''"`
 	CreatedAt         string  `gorm:"column:created_at;type:varchar(64);not null"`
+
+	// Bumped by repository archival and ownership transfer.
+	TeamGrantGeneration int64 `gorm:"column:team_grant_generation;not null;default:0"`
 
 	// Web merge policy is optional and applies to this repository only.
 	MinimumPullApprovals int     `gorm:"column:minimum_pull_approvals;not null;default:0"`
@@ -377,6 +381,9 @@ func schemaModels() []any {
 		&WebTOTP{},
 		&organisationModel{},
 		&membershipModel{},
+		&OrganisationTeam{},
+		&OrganisationTeamMember{},
+		&OrganisationTeamRepository{},
 		&projectModel{},
 		&repositoryModel{},
 		&RepositoryReport{},
