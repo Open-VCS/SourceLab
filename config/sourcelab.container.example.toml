@@ -284,7 +284,7 @@ lore_otlp_queue_size = 2048
 lore_otlp_timeout_millis = 10000
 
 [backups]
-# Make a daily backup according to the selected UTC time and scope.
+# Run this schedule separately from the automatic database backups.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_BACKUPS_ENABLED.
 enabled = false
@@ -295,11 +295,29 @@ enabled = false
 # Environment: SOURCELAB_BACKUPS_SCOPE.
 scope = 'database'
 
-# Full writes a self-contained archive. Incremental writes a deduplicated snapshot to an operator-initialized encrypted restic repository.
+# Full writes a self-contained compressed tar archive. Incremental writes a deduplicated snapshot to an operator-initialized encrypted restic repository.
 # Default: 'full'. Restart required: no (live).
 # Supported: full or incremental.
 # Environment: SOURCELAB_BACKUPS_MODE.
 mode = 'full'
+
+# Choose gzip (.tar.gz) for faster backups and broad compatibility, or XZ (.tar.xz) for denser compression at the cost of CPU and time. Only used in full archive mode.
+# Default: 'gzip'. Restart required: no (live).
+# Supported: gzip or xz.
+# Environment: SOURCELAB_BACKUPS_FULL_COMPRESSION.
+full_compression = 'gzip'
+
+# Fast favours backup speed, Balanced trades speed for size, and Maximum favours smaller archives. Only used in full archive mode.
+# Default: 'balanced'. Restart required: no (live).
+# Supported: fast, balanced or maximum.
+# Environment: SOURCELAB_BACKUPS_FULL_COMPRESSION_LEVEL.
+full_compression_level = 'balanced'
+
+# Keep the newest verified scheduled full archives for this destination and backup scope. Older managed archives are removed only after a new archive verifies. Has no effect on incremental snapshots or manually created archives.
+# Default: 0. Restart required: no (live).
+# Supported: 0 keeps all; otherwise 1–10000 archives.
+# Environment: SOURCELAB_BACKUPS_FULL_KEEP.
+full_keep = 0
 
 # Operator-supplied path to a protected restic password file. Required for incremental mode.
 # Default: ''. Restart required: yes.
@@ -307,7 +325,25 @@ mode = 'full'
 # Sensitive: prefer an environment variable or a mounted secret file.
 restic_password_file = ''
 
-# Earliest UTC time for the daily backup. A missed day is not replayed.
+# Choose how often to run the backup. A missed scheduled UTC date is not replayed.
+# Default: 'daily'. Restart required: no (live).
+# Supported: daily, weekly or monthly.
+# Environment: SOURCELAB_BACKUPS_FREQUENCY.
+frequency = 'daily'
+
+# Day of the week for weekly backups (UTC). Not used for daily or monthly schedules.
+# Default: 'sunday'. Restart required: no (live).
+# Supported: Monday through Sunday.
+# Environment: SOURCELAB_BACKUPS_WEEKDAY.
+weekday = 'sunday'
+
+# Day of the month for monthly backups (UTC). Shorter months use their last day.
+# Default: 1. Restart required: no (live).
+# Supported: 1–31.
+# Environment: SOURCELAB_BACKUPS_MONTH_DAY.
+month_day = 1
+
+# Earliest UTC time to run on the scheduled day, regardless of frequency.
 # Default: '02:00'. Restart required: no (live).
 # Supported: HH:MM in 24-hour UTC.
 # Environment: SOURCELAB_BACKUPS_DAILY_UTC.
@@ -323,4 +359,64 @@ storage_root = '/backups'
 # Default: '.'. Restart required: no (live).
 # Supported: A relative path with no parent references.
 # Environment: SOURCELAB_BACKUPS_DESTINATION.
+destination = '.'
+
+[database_backups]
+# Verify a separate database-only backup on the selected schedule while SourceLab runs. Does not include Lore repository data or replace an off-host backup.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_DATABASE_BACKUPS_ENABLED.
+enabled = true
+
+# Choose how often the separate database snapshot is made. Missed schedules are not replayed.
+# Default: 'daily'. Restart required: no (live).
+# Supported: daily, weekly, or monthly.
+# Environment: SOURCELAB_DATABASE_BACKUPS_FREQUENCY.
+frequency = 'daily'
+
+# Day of the week used for weekly database backups.
+# Default: 'monday'. Restart required: no (live).
+# Supported: A lowercase day of the week.
+# Environment: SOURCELAB_DATABASE_BACKUPS_WEEKDAY.
+weekday = 'monday'
+
+# Day of the month used for monthly database backups. The last day is used in shorter months.
+# Default: 1. Restart required: no (live).
+# Supported: 1–31.
+# Environment: SOURCELAB_DATABASE_BACKUPS_MONTH_DAY.
+month_day = 1
+
+# Earliest UTC time to take a database snapshot on a scheduled day.
+# Default: '02:00'. Restart required: no (live).
+# Supported: HH:MM in 24-hour UTC.
+# Environment: SOURCELAB_DATABASE_BACKUPS_DAILY_UTC.
+daily_utc = '02:00'
+
+# Keep only the newest verified archives made by this schedule. Older managed archives are removed only after a newer backup verifies.
+# Default: 7. Restart required: no (live).
+# Supported: 0 keeps all; otherwise 1–10000 archives.
+# Environment: SOURCELAB_DATABASE_BACKUPS_FULL_KEEP.
+full_keep = 7
+
+# Compression used by the separate database archives.
+# Default: 'gzip'. Restart required: no (live).
+# Supported: gzip or xz.
+# Environment: SOURCELAB_DATABASE_BACKUPS_FULL_COMPRESSION.
+full_compression = 'gzip'
+
+# Choose between lower CPU usage and smaller archives.
+# Default: 'balanced'. Restart required: no (live).
+# Supported: fast, balanced, or maximum.
+# Environment: SOURCELAB_DATABASE_BACKUPS_FULL_COMPRESSION_LEVEL.
+full_compression_level = 'balanced'
+
+# Empty uses a private database-backups directory beside the configuration. To place backups on another mounted filesystem, configure its absolute path here.
+# Default: ''. Restart required: yes.
+# Supported: Empty or a canonical absolute directory.
+# Environment: SOURCELAB_DATABASE_BACKUPS_STORAGE_ROOT.
+storage_root = ''
+
+# Existing directory inside an external backup mount. Use . for the mount itself or with the default local folder.
+# Default: '.'. Restart required: no (live).
+# Supported: A relative directory without parent references.
+# Environment: SOURCELAB_DATABASE_BACKUPS_DESTINATION.
 destination = '.'

@@ -29,7 +29,7 @@ var repositoryVisibilityChoices = []string{"private", "public"}
 // this schema, and are generated, reconciled, validated, and surfaced to
 // administrators by the manager. Defaults specific to the official container
 // are still built-in defaults, not environment overrides.
-var Schema = append([]Setting{
+var Schema = append(append([]Setting{
 	{Key: "instance.name", Label: "Instance name", Description: "Display name for the SourceLab instance.", Constraints: "1–120 UTF-8 bytes", Default: "SourceLab", Env: []string{"SOURCELAB_INSTANCE_NAME"}, Editable: true, Validate: validateInstanceName},
 	{Key: IconKey, Label: "Instance icon", Description: "Custom icon for the site, browser tab, and installed web app. Empty restores the SourceLab icon.", Constraints: "PNG or JPEG base64 data URI; at most 64 KiB and 512 × 512 pixels.", Default: "", Env: []string{"SOURCELAB_INSTANCE_ICON"}, Editable: true, Validate: validateIcon},
 	{Key: "server.bind_address", Label: "HTTP listen address", Description: "IP address or hostname and TCP port for SourceLab's web and API server.", Constraints: "Host and port; use [address]:port for IPv6. Port 0 selects an available port.", Default: DefaultBindAddress, ContainerDefault: "0.0.0.0:8080", Env: []string{"SOURCELAB_GO_ADDR", "SOURCELAB_API_BIND"}, Restart: true, Editable: true, Validate: validateBind},
@@ -84,7 +84,7 @@ var Schema = append([]Setting{
 	{Key: "logging.lore_otlp_endpoint", Label: "Lore telemetry collector", Description: "Optional OTLP endpoint for exporting Lore telemetry. Empty disables exporting; use a trusted collector.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_OTLP_ENDPOINT"}, Restart: true, DeploymentReason: "This forwards Lore telemetry to an external collector. Configure and verify the destination as part of the deployment.", Validate: validateHTTPURL},
 	{Key: "logging.lore_otlp_queue_size", Label: "Lore telemetry queue size", Description: "Number of records allowed in the Lore telemetry export queue.", Constraints: "1–2147483647 records.", Default: int64(2048), Env: []string{"SOURCELAB_LORE_OTLP_QUEUE_SIZE"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
 	{Key: "logging.lore_otlp_timeout_millis", Label: "Lore telemetry timeout", Description: "Maximum wait for a single telemetry export attempt.", Constraints: "1–2147483647 milliseconds.", Default: int64(10000), Env: []string{"SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
-}, backupSettings...)
+}, backupSettings...), databaseBackupSettings...)
 
 var dnsHost = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
@@ -299,5 +299,5 @@ func ValidateRuntime(values map[string]any) error {
 			str("security.internal_tls_ca_file") == "") {
 		return errors.New("manual internal TLS requires its certificate, private key and CA files")
 	}
-	return nil
+	return validateDatabaseBackupSettings(values)
 }

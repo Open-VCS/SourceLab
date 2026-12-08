@@ -3,7 +3,6 @@ package backup
 import (
 	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -29,15 +28,17 @@ type Root struct {
 // CreateOptions describes a backup run. Roots are the configured repository
 // and Lore data directories. OutputPath is the archive to create.
 type CreateOptions struct {
-	Scope            Scope
-	DatabaseURL      string
-	Roots            []Root
-	OutputPath       string
-	SourceLabVersion string
-	LoreVersion      string
-	Overwrite        bool
-	DryRun           bool
-	Runner           CommandRunner
+	CompressionFormat CompressionFormat
+	CompressionLevel  CompressionLevel
+	Scope             Scope
+	DatabaseURL       string
+	Roots             []Root
+	OutputPath        string
+	SourceLabVersion  string
+	LoreVersion       string
+	Overwrite         bool
+	DryRun            bool
+	Runner            CommandRunner
 }
 
 // RestoreOptions describes a restore run. Restore always verifies the archive
@@ -99,6 +100,10 @@ type preparedRoot struct {
 func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 	if strings.TrimSpace(opts.OutputPath) == "" {
 		return nil, errors.New("backup: output path is required")
+	}
+	format, level, err := archiveCompression(opts.OutputPath, opts.CompressionFormat, opts.CompressionLevel)
+	if err != nil {
+		return nil, err
 	}
 	runner := opts.Runner
 	if runner == nil {
@@ -230,8 +235,11 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 		_ = os.Remove(tmpName)
 	}()
 
-	gz := gzip.NewWriter(tmpFile)
-	tw := tar.NewWriter(gz)
+	compressed, err := compressionWriter(tmpFile, format, level)
+	if err != nil {
+		return nil, fmt.Errorf("backup: start compression: %w", err)
+	}
+	tw := tar.NewWriter(compressed)
 	writer := &archiveWriter{tw: tw, manifest: manifest}
 
 	dbEntry, err := writer.addFile(ctx, "database/"+filepath.Base(dbArtifact.Path), dbArtifact.Path, 0o600)
@@ -288,7 +296,7 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 	if err := tw.Close(); err != nil {
 		return nil, fmt.Errorf("backup: finish archive: %w", err)
 	}
-	if err := gz.Close(); err != nil {
+	if err := compressed.Close(); err != nil {
 		return nil, fmt.Errorf("backup: finish compression: %w", err)
 	}
 	if err := tmpFile.Sync(); err != nil {
@@ -322,12 +330,12 @@ func Verify(ctx context.Context, archivePath string) (*Manifest, error) {
 	}
 	defer func() { _ = file.Close() }()
 
-	gz, err := gzip.NewReader(contextReader{ctx, file})
+	compressed, err := compressionReader(contextReader{ctx, file})
 	if err != nil {
 		return nil, fmt.Errorf("backup: read archive header: %w", err)
 	}
-	defer func() { _ = gz.Close() }()
-	tr := tar.NewReader(gz)
+	defer func() { _ = compressed.Close() }()
+	tr := tar.NewReader(compressed)
 
 	observed := make(map[string]observedEntry)
 	var manifest *Manifest
@@ -374,6 +382,9 @@ func Verify(ctx context.Context, archivePath string) (*Manifest, error) {
 			return nil, fmt.Errorf("backup: entry %q: %w", clean, err)
 		}
 		observed[clean] = entry
+	}
+	if err := finishCompressedArchive(compressed); err != nil {
+		return nil, err
 	}
 	if manifest == nil {
 		return nil, errors.New("backup: archive has no manifest")
@@ -1103,19 +1114,19 @@ func extractArchive(ctx context.Context, archivePath, destination string) error 
 		return fmt.Errorf("backup: open archive: %w", err)
 	}
 	defer func() { _ = file.Close() }()
-	gz, err := gzip.NewReader(contextReader{ctx, file})
+	compressed, err := compressionReader(contextReader{ctx, file})
 	if err != nil {
 		return fmt.Errorf("backup: read archive header: %w", err)
 	}
-	defer func() { _ = gz.Close() }()
-	tr := tar.NewReader(gz)
+	defer func() { _ = compressed.Close() }()
+	tr := tar.NewReader(compressed)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		header, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return nil
+			return finishCompressedArchive(compressed)
 		}
 		if err != nil {
 			return fmt.Errorf("backup: read archive entry: %w", err)

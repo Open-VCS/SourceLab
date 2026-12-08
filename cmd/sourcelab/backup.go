@@ -14,9 +14,12 @@ import (
 const defaultLoreDataRoot = ".data/lore"
 
 const backupUsage = `Usage:
-  sourcelab backup <archive.tar.gz> [--overwrite] [--dry-run]
-  sourcelab restore <archive.tar.gz> --confirm [--overwrite] [--dry-run] [--database-only]
-  sourcelab verify <archive.tar.gz>
+  sourcelab backup <archive.tar.gz|archive.tar.xz> [--compression-level fast|balanced|maximum] [--overwrite] [--dry-run]
+  sourcelab restore <archive.tar.gz|archive.tar.xz> --confirm [--overwrite] [--dry-run] [--database-only]
+  sourcelab verify <archive.tar.gz|archive.tar.xz>
+
+The archive suffix selects the format. Balanced is the default preset.
+Verification and restore identify compression by content, not the filename.
 
 Backups include the SourceLab database snapshot and the configured repository
 and Lore data roots. Stop SourceLab before taking a backup for a fully
@@ -67,8 +70,41 @@ func backupRoots(cfg config) []backup.Root {
 	}
 }
 
+// extractBackupCompressionLevel accepts both --compression-level=value and
+// --compression-level value, preserving the existing interspersed flags.
+func extractBackupCompressionLevel(args []string) ([]string, backup.CompressionLevel, error) {
+	rest := make([]string, 0, len(args))
+	var level backup.CompressionLevel
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		name, value, assigned := strings.Cut(arg, "=")
+		if name != "--compression-level" {
+			rest = append(rest, arg)
+			continue
+		}
+		if level != "" {
+			return nil, "", fmt.Errorf("%w: --compression-level is specified more than once", errUsage)
+		}
+		if !assigned && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			i++
+			value = args[i]
+		}
+		switch backup.CompressionLevel(value) {
+		case backup.CompressionFast, backup.CompressionBalanced, backup.CompressionMaximum:
+			level = backup.CompressionLevel(value)
+		default:
+			return nil, "", fmt.Errorf("%w: --compression-level requires fast, balanced, or maximum", errUsage)
+		}
+	}
+	return rest, level, nil
+}
+
 func cmdBackup(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
 	var overwrite, dryRun bool
+	args, level, err := extractBackupCompressionLevel(args)
+	if err != nil {
+		return err
+	}
 	positional, help, err := parseCommandFlags(args, map[string]*bool{
 		"overwrite": &overwrite,
 		"dry-run":   &dryRun,
@@ -84,6 +120,7 @@ func cmdBackup(ctx context.Context, cfg config, args []string, stdout, stderr io
 		return fmt.Errorf("%w: backup requires exactly one archive path", errUsage)
 	}
 	manifest, err := backup.Create(ctx, backup.CreateOptions{
+		CompressionLevel: level,
 		DatabaseURL:      cfg.databaseURL,
 		Roots:            backupRoots(cfg),
 		OutputPath:       positional[0],
