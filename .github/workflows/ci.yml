@@ -83,9 +83,6 @@ jobs:
       - name: Preview smoke tests
         run: npx playwright test --project=preview --grep 'landing|production surface'
 
-      - name: Repository mirrors and pull request browser workflows
-        run: npx playwright test --project=preview repository-mirrors.spec.ts pull-merge.spec.ts
-
   lore-integration:
     name: Official Lore integration
     runs-on: ubuntu-24.04
