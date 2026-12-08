@@ -157,3 +157,44 @@ var (
 type managedTokenError struct{ message string }
 
 func (e *managedTokenError) Error() string { return e.message }
+
+// LoreBranchReadToken is process-local, read-only, and pinned to exactly one
+// SourceLab and one native repository. The normal Lore ACL still applies.
+func (s *managedTokenStore) LoreBranchReadToken(ctx context.Context, actor, repo, native string) (string, func(), error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
+	if strings.TrimSpace(actor) == "" || len(repo) != 36 || len(native) != 32 {
+		return "", nil, errNoCaller
+	}
+	if _, err := hex.DecodeString(native); err != nil {
+		return "", nil, errNoCaller
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.signer == nil {
+		return "", nil, errNoSigner
+	}
+	now := s.now().UTC()
+	s.sweep(now)
+	id, err := randomID()
+	if err != nil {
+		return "", nil, err
+	}
+	jti := loreauth.RepositoryTokenJTI(id)
+	expires := now.Add(20 * time.Second)
+	claims := loreauth.Claims{Subject: actor, Audience: append([]string(nil), s.audience...),
+		Issuer: s.issuer, IssuedAt: now.Unix(), ExpiresAt: expires.Unix(), JTI: jti,
+		Scope: loreauth.ScopeRead, RootDomains: append([]string(nil), s.rootDomains...)}
+	raw, err := json.Marshal(claims)
+	if err != nil {
+		return "", nil, err
+	}
+	token, err := s.signer.SignPayload(raw)
+	if err != nil {
+		return "", nil, err
+	}
+	s.entries[jti] = managedToken{record: loreauth.PersistedToken{UserID: actor, JTI: jti, Scopes: loreauth.ScopeRead,
+		ExpiresAt: expires, ResourceID: "urc-" + native, RepositoryID: repo}}
+	return token, func() { s.mu.Lock(); delete(s.entries, jti); s.mu.Unlock() }, nil
+}

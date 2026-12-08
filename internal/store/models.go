@@ -410,6 +410,7 @@ func schemaModels() []any {
 		&repositoryCollaboratorModel{},
 		&repositoryReleaseModel{},
 		&repositoryhook.Endpoint{},
+		&repositoryhook.BranchSubscription{},
 		&repositoryhook.Delivery{},
 		&repositoryPackageModel{},
 		&repositoryPackageBlobModel{},
