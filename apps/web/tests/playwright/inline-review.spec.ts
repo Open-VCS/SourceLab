@@ -143,6 +143,25 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       return route.fulfill({ json: { can_comment: true, items: [...(thread ? [original, thread] : [original]), ...published], next_offset: null } });
     });
 
+    let suggestion = { exists: false, replacement: '', can_suggest: true, can_apply: false, applied_revision: '' };
+    let tryApply = false;
+    await page.route(`${path}/review-threads/thread/suggestion**`, (route) => {
+      const request = route.request();
+      if (request.method() === 'GET') return route.fulfill({ json: suggestion });
+      expect(request.headers()['x-csrf-token']).toBe('fixture-csrf');
+      if (new URL(request.url()).pathname.endsWith('/apply')) {
+        if (!tryApply) {
+          tryApply = true;
+          return route.fulfill({ status: 409, json: { error: 'The source branch changed' } });
+        }
+        suggestion = { ...suggestion, can_apply: false, applied_revision: 'd'.repeat(64) };
+        return route.fulfill({ json: suggestion });
+      }
+      expect(request.postDataJSON()).toEqual({ replacement: '  use_renderer();\n  notify();' });
+      suggestion = { ...suggestion, exists: true, can_suggest: false, can_apply: true, replacement: request.postDataJSON().replacement };
+      return route.fulfill({ status: 201, json: suggestion });
+    });
+
     await page.goto(`/dashboard/pulls/${pull}`);
     await page.getByRole('button', { name: 'Changes', exact: true }).click();
     const changed = page.getByRole('navigation', { name: 'Changed files' });
@@ -186,6 +205,17 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Post inline comment' }).click();
     const item = page.getByRole('article', { name: 'Review thread on src/game.cpp, lines 7–8' });
     await expect(item.locator('strong', { hasText: 'Check the new branch' })).toBeVisible();
+    await item.getByRole('button', { name: 'Code suggestion' }).click();
+    await item.getByLabel('Replacement for the selected lines').fill('  use_renderer();\n  notify();');
+    await item.getByRole('button', { name: 'Post suggestion' }).click();
+    await expect(item.getByText('Suggested replacement', { exact: true })).toBeVisible();
+    await expect(item.locator('pre')).toHaveText('  use_renderer();\n  notify();', { useInnerText: false });
+    await item.getByRole('button', { name: 'Apply suggestion' }).click();
+    await item.getByRole('button', { name: 'Confirm apply' }).click();
+    await expect(item.getByRole('alert')).toHaveText('The source branch changed');
+    await item.getByRole('button', { name: 'Confirm apply' }).click();
+    await expect(item.getByText('Refresh the pull request', { exact: false })).toBeVisible();
+    await item.getByRole('button', { name: 'Hide suggestion' }).click();
     await item.getByRole('button', { name: 'Show replies' }).click();
     await item.getByLabel('Reply').fill('Adjusted on the branch.');
     await unified.click();
