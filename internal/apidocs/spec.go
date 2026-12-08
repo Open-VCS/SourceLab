@@ -3354,6 +3354,27 @@ const openAPISpecJSON = `{
         "responses": {"200": {"description": "ZIP snapshot", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}, "404": {"description": "Repository not available."}, "409": {"description": "Snapshot has an unsupported tree or is not available."}, "413": {"description": "Snapshot exceeds ZIP preparation bounds."}, "503": {"description": "Snapshot could not be read or staged."}}
       }
     },
+    "/api/v1/repos/{repo_id}/glb-preview": {
+      "get": {
+        "tags": ["browse"],
+        "summary": "Load a size-bounded pinned GLB for isolated geometry preview",
+        "operationId": "getGLBPreview",
+        "security": [],
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "path", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "revision", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" } }
+        ],
+        "responses": {
+          "200": { "description": "Model bytes for browser admission in the isolated viewer." },
+          "404": { "description": "Repository or tracked file unavailable, including linked paths." },
+          "413": { "description": "Model exceeds the 8 MiB preview limit." },
+          "415": { "description": "GLB container is not supported." },
+          "422": { "description": "Invalid repository, path or full revision." },
+          "503": { "description": "Preview temporarily unavailable." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/media-preview": {
       "get": {
         "tags": ["browse"],
