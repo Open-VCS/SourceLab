@@ -97,6 +97,7 @@ func RegisterReviewThreads(mux *http.ServeMux, db *sql.DB, userID func(*http.Req
 	mux.HandleFunc("PATCH "+path+"/{thread}", h.resolveThread)
 	mux.HandleFunc("GET "+path+"/{thread}/replies", h.listReplies)
 	mux.HandleFunc("POST "+path+"/{thread}/replies", h.createReply)
+	h.registerDrafts(mux)
 }
 
 func (h threadHandler) threadAccess(w http.ResponseWriter, r *http.Request) (string, reviewThreadAccess, bool) {
