@@ -78,6 +78,10 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE user_work_todos (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE work_lore_revisions (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE work_lore_native_cursors (repository_id TEXT NOT NULL)`,
+		`CREATE TABLE repository_lore_tokens (
+			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, lore_id TEXT NOT NULL,
+			user_id TEXT NOT NULL, name TEXT NOT NULL, jti TEXT NOT NULL UNIQUE,
+			created_at TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT NULL)`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
 			t.Fatal(err)

@@ -110,8 +110,19 @@ func (s *Server) preparePullMerge(ctx context.Context, workspace, token string, 
 	if err != nil || !hasMergeBranch(before, pull.TargetBranchID, pull.BaseRevision) {
 		return "", "", errors.New("the pinned target is no longer the isolated clone's head")
 	}
+	settings, err := s.readPullSettings(ctx, repo.ID)
+	if err != nil {
+		return "", "", errors.New("could not read repository merge settings")
+	}
+	message, err := renderMergeMessage(settings.MergeMessageTemplate, pull)
+	if err != nil {
+		return "", "", errors.New("could not render the merge message; check the repository template")
+	}
+	if strings.TrimSpace(message) == "" {
+		return "", "", errors.New("the merge message rendered blank; check the repository template")
+	}
 	events, err := s.mergeLore(ctx, dir, token, false, "--cache", "branch", "merge", "start", "--ignore-links", pull.SourceBranchID,
-		"--message", "Merge SourceLab pull request "+pull.ID)
+		"--message="+message)
 	if err != nil {
 		return "", "", errors.New("native Lore could not prepare a clean merge")
 	}

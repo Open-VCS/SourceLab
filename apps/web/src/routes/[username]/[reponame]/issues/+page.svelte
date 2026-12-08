@@ -1,22 +1,22 @@
 <script lang="ts">
-import { page } from '$app/state';
 import { tick } from 'svelte';
+import { page } from '$app/state';
 
 import {
-  listRepositoryIssues,
   type Issue,
   type IssueListOptions,
   type IssueOrder,
   type IssueSort,
   type IssueState,
+  listRepositoryIssues,
 } from '$lib/api/issues';
 import {
-  listRepositoryLabels,
-  listRepositoryMilestones,
-  searchAssigneeCandidates,
   type AssigneeCandidate,
   type Label,
+  listRepositoryLabels,
+  listRepositoryMilestones,
   type Milestone,
+  searchAssigneeCandidates,
 } from '$lib/api/labels';
 import type { Repository } from '$lib/api/repos';
 import type { RepositoryPermissions } from '$lib/api/settings';
@@ -58,7 +58,10 @@ let repository = $state<Repository | null>(null);
 let permissions = $state<RepositoryPermissions | null>(null);
 let issues = $state<Issue[]>([]);
 let total = $state(0);
-let stateFilter = $state<StateFilter>('open');
+function initialState(value: string | null): StateFilter {
+  return value === 'all' || value === 'closed' ? value : 'open';
+}
+let stateFilter = $state(initialState(page.url.searchParams.get('state')));
 
 let labels = $state<Label[]>([]);
 let milestones = $state<Milestone[]>([]);
@@ -70,6 +73,13 @@ function initialMilestone(value: string | null): string {
 }
 
 let milestoneFilter = $state(initialMilestone(page.url.searchParams.get('milestone')));
+
+$effect(() => {
+  const query = page.url.searchParams;
+  stateFilter = initialState(query.get('state'));
+  milestoneFilter = initialMilestone(query.get('milestone'));
+});
+
 let assigneeFilter = $state<AssigneeCandidate | null>(null);
 let sortMode = $state<SortMode>('created-desc');
 let assigneeQuery = $state('');
