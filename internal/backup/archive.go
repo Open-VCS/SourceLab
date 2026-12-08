@@ -29,6 +29,7 @@ type Root struct {
 // CreateOptions describes a backup run. Roots are the configured repository
 // and Lore data directories. OutputPath is the archive to create.
 type CreateOptions struct {
+	Scope            Scope
 	DatabaseURL      string
 	Roots            []Root
 	OutputPath       string
@@ -42,13 +43,14 @@ type CreateOptions struct {
 // RestoreOptions describes a restore run. Restore always verifies the archive
 // before changing anything.
 type RestoreOptions struct {
-	ArchivePath string
-	DatabaseURL string
-	Roots       []Root
-	Confirm     bool
-	Overwrite   bool
-	DryRun      bool
-	Runner      CommandRunner
+	DatabaseOnly bool
+	ArchivePath  string
+	DatabaseURL  string
+	Roots        []Root
+	Confirm      bool
+	Overwrite    bool
+	DryRun       bool
+	Runner       CommandRunner
 }
 
 // CommandRunner is the small command boundary used for logical database
@@ -69,6 +71,20 @@ func (execRunner) Run(ctx context.Context, name string, args, env []string, stdi
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	return cmd.Run()
+}
+
+// Check cancellation inside large single-file copies, not just at entry
+// boundaries. This keeps the scheduled worker responsive during shutdown.
+type contextReader struct {
+	context.Context
+	io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
 }
 
 type preparedRoot struct {
@@ -156,6 +172,21 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 		},
 		Notes: notes,
 	}
+	if opts.Scope != "" {
+		manifest.Scope, manifest.FormatVersion = opts.Scope, ScopedFormatVersion
+		switch opts.Scope {
+		case ScopeDatabase:
+			if len(roots) != 0 {
+				return nil, errors.New("backup: database-only scope cannot archive storage roots")
+			}
+		case ScopeFull:
+			if len(roots) != 2 || !roots[0].exists || !roots[1].exists {
+				return nil, errors.New("backup: full scope requires both repository and Lore storage directories")
+			}
+		default:
+			return nil, errors.New("backup: unknown archive scope")
+		}
+	}
 	for _, root := range roots {
 		if !root.exists {
 			continue
@@ -203,7 +234,7 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 	tw := tar.NewWriter(gz)
 	writer := &archiveWriter{tw: tw, manifest: manifest}
 
-	dbEntry, err := writer.addFile("database/"+filepath.Base(dbArtifact.Path), dbArtifact.Path, 0o600)
+	dbEntry, err := writer.addFile(ctx, "database/"+filepath.Base(dbArtifact.Path), dbArtifact.Path, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +322,7 @@ func Verify(ctx context.Context, archivePath string) (*Manifest, error) {
 	}
 	defer func() { _ = file.Close() }()
 
-	gz, err := gzip.NewReader(file)
+	gz, err := gzip.NewReader(contextReader{ctx, file})
 	if err != nil {
 		return nil, fmt.Errorf("backup: read archive header: %w", err)
 	}
@@ -436,6 +467,12 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 	if opts.DryRun {
 		return manifest, nil
 	}
+	if manifest.Scope == ScopeDatabase && !opts.DatabaseOnly {
+		return nil, errors.New("backup: this archive contains only the database; pass --database-only to confirm repositories will not be restored")
+	}
+	if opts.DatabaseOnly && manifest.Scope != ScopeDatabase {
+		return nil, errors.New("backup: --database-only requires a database-only archive")
+	}
 	if !opts.Confirm {
 		return nil, errors.New("backup: restore requires explicit confirmation")
 	}
@@ -453,7 +490,11 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 			manifest.Database.Backend, dialect,
 		)
 	}
-	roots, _, err := prepareRoots(opts.Roots)
+	restoreRoots := opts.Roots
+	if opts.DatabaseOnly {
+		restoreRoots = nil
+	}
+	roots, _, err := prepareRoots(restoreRoots)
 	if err != nil {
 		return nil, err
 	}
@@ -568,7 +609,7 @@ func (w *archiveWriter) addTree(ctx context.Context, root, prefix string) (files
 				manifestEntry, err = w.addSymlink(name, target, info)
 			}
 		case info.Mode().IsRegular():
-			manifestEntry, err = w.addFile(name, current, info.Mode().Perm())
+			manifestEntry, err = w.addFile(ctx, name, current, info.Mode().Perm())
 		default:
 			err = fmt.Errorf("backup: unsupported file type at %q", current)
 		}
@@ -591,7 +632,7 @@ func (w *archiveWriter) addTree(ctx context.Context, root, prefix string) (files
 	return files, bytes, nil
 }
 
-func (w *archiveWriter) addFile(name, source string, mode fs.FileMode) (EntryManifest, error) {
+func (w *archiveWriter) addFile(ctx context.Context, name, source string, mode fs.FileMode) (EntryManifest, error) {
 	file, err := os.Open(source)
 	if err != nil {
 		return EntryManifest{}, fmt.Errorf("backup: open %q: %w", source, err)
@@ -615,7 +656,7 @@ func (w *archiveWriter) addFile(name, source string, mode fs.FileMode) (EntryMan
 	if err := w.tw.WriteHeader(header); err != nil {
 		return EntryManifest{}, fmt.Errorf("backup: write header for %q: %w", name, err)
 	}
-	checksum, n, err := hashReader(io.TeeReader(file, w.tw))
+	checksum, n, err := hashReader(io.TeeReader(contextReader{ctx, file}, w.tw))
 	if err != nil {
 		return EntryManifest{}, fmt.Errorf("backup: archive %q: %w", source, err)
 	}
@@ -808,9 +849,44 @@ func dumpSQLite(ctx context.Context, databaseURL, dir string) (DatabaseManifest,
 	return DatabaseManifest{Backend: BackendSQLite, Method: "sqlite-vacuum-into", Path: artifact}, nil
 }
 
+// PostgreSQL libpq accepts the connection URI as --dbname, but passing
+// passwords in that URI exposes them in the child process arguments.
+func postgresCommandConnection(databaseURL string) (string, []string, error) {
+	parsed, err := url.Parse(databaseURL)
+	if err != nil {
+		return "", nil, errors.New("backup: invalid PostgreSQL connection URL")
+	}
+	query, err := url.ParseQuery(parsed.RawQuery)
+	if err != nil {
+		return "", nil, errors.New("backup: invalid PostgreSQL connection parameters")
+	}
+	pass, hasPassword := "", false
+	if parsed.User != nil {
+		pass, hasPassword = parsed.User.Password()
+		parsed.User = url.User(parsed.User.Username())
+	}
+	if values, ok := query["password"]; ok {
+		pass, hasPassword = values[len(values)-1], true
+		query.Del("password")
+	}
+	if _, ok := query["sslpassword"]; ok {
+		return "", nil, errors.New("backup: provide a PostgreSQL sslpassword via a protected libpq service file, not the URL")
+	}
+	parsed.RawQuery = query.Encode()
+	var env []string
+	if hasPassword {
+		env = []string{"PGPASSWORD=" + pass}
+	}
+	return parsed.String(), env, nil
+}
+
 func dumpPostgres(ctx context.Context, databaseURL, dir string, runner CommandRunner) (DatabaseManifest, error) {
 	if _, err := runner.LookPath("pg_dump"); err != nil {
 		return DatabaseManifest{}, fmt.Errorf("backup: PostgreSQL backups require pg_dump on PATH: %w", err)
+	}
+	dsn, env, err := postgresCommandConnection(databaseURL)
+	if err != nil {
+		return DatabaseManifest{}, err
 	}
 	artifact := filepath.Join(dir, "postgres.sql")
 	file, err := os.OpenFile(artifact, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
@@ -823,9 +899,9 @@ func dumpPostgres(ctx context.Context, databaseURL, dir string, runner CommandRu
 		"--no-owner",
 		"--no-privileges",
 		"--no-password",
-		"--dbname=" + databaseURL,
+		"--dbname=" + dsn,
 	}
-	runErr := runner.Run(ctx, "pg_dump", args, nil, nil, file, &stderr)
+	runErr := runner.Run(ctx, "pg_dump", args, env, nil, file, &stderr)
 	closeErr := file.Close()
 	if runErr != nil {
 		return DatabaseManifest{}, commandError("pg_dump", runErr, &stderr)
@@ -893,6 +969,10 @@ func restoreLogicalDatabase(ctx context.Context, dialect store.Dialect, database
 		if _, err := runner.LookPath("psql"); err != nil {
 			return fmt.Errorf("backup: PostgreSQL restores require psql on PATH: %w", err)
 		}
+		dsn, env, err := postgresCommandConnection(databaseURL)
+		if err != nil {
+			return err
+		}
 		file, err := os.Open(dumpPath)
 		if err != nil {
 			return fmt.Errorf("backup: open PostgreSQL dump: %w", err)
@@ -903,9 +983,9 @@ func restoreLogicalDatabase(ctx context.Context, dialect store.Dialect, database
 			"--no-password",
 			"--set=ON_ERROR_STOP=1",
 			"--single-transaction",
-			"--dbname=" + databaseURL,
+			"--dbname=" + dsn,
 		}
-		if err := runner.Run(ctx, "psql", args, nil, file, io.Discard, &stderr); err != nil {
+		if err := runner.Run(ctx, "psql", args, env, file, io.Discard, &stderr); err != nil {
 			return commandError("psql", err, &stderr)
 		}
 		return nil
@@ -1021,7 +1101,7 @@ func extractArchive(ctx context.Context, archivePath, destination string) error 
 		return fmt.Errorf("backup: open archive: %w", err)
 	}
 	defer func() { _ = file.Close() }()
-	gz, err := gzip.NewReader(file)
+	gz, err := gzip.NewReader(contextReader{ctx, file})
 	if err != nil {
 		return fmt.Errorf("backup: read archive header: %w", err)
 	}
