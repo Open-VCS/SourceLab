@@ -524,3 +524,5 @@ SQLite mode is single-instance only.
 PostgreSQL is required for the first supported multi-replica SourceLab release. MySQL-family multi-replica support may be added after locking and concurrency behaviour is tested.
 
 Lore's native transport is served by the supervised daemon; a multi-replica deployment must not give independent writable copies of the same repository. Dedicated workers, external object storage, and other services are later operational optimisations and must not turn the initial application into unnecessary microservices.
+
+See [Prometheus metrics](PROMETHEUS.md) for opt-in application monitoring.
