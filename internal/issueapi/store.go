@@ -6,12 +6,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
-	"time"
-
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"strings"
+	"time"
 )
 
 var (
@@ -745,58 +745,32 @@ func (s *sqlStore) queryOneComment(ctx context.Context, commentID string) (comme
 	return commentDTOFromRow(rows[0])
 }
 
-func roleAllows(role string, required permission) bool {
+// Map issue capabilities to the shared policy without teaching the native
+// or canonical repository APIs the issue module's legacy role aliases.
+func issueACLPermission(required permission) string {
 	switch required {
 	case permViewRepository:
-		return validRole(role)
-	case permCreateIssue, permCommentOnIssue:
-		return validRole(role) && role != "guest"
+		return repositoryacl.ViewRepository
+	case permCreateIssue:
+		return repositoryacl.CreateIssue
+	case permCommentOnIssue:
+		return repositoryacl.CommentOnIssue
 	case permWriteRepository:
-		return role == "developer" || role == "maintainer" || role == "owner"
+		return repositoryacl.PushRepository
 	case permAdministerRepository:
-		return role == "maintainer" || role == "owner"
+		return repositoryacl.AdministerRepository
 	default:
-		return false
+		return ""
 	}
 }
 
-// collaboratorAllows maps repository collaborator roles to issue permissions.
-// read/viewer may view; write/developer may also create issues and comment;
-// admin/maintainer may additionally administer the repository.
+func roleAllows(role string, required permission) bool {
+	permission := issueACLPermission(required)
+	return permission != "" && repositoryacl.MembershipAllows(role, permission)
+}
+
 func collaboratorAllows(role string, required permission) bool {
-	rank := collaboratorRank(role)
-	switch required {
-	case permViewRepository:
-		return rank >= 1
-	case permCreateIssue, permCommentOnIssue, permWriteRepository:
-		return rank >= 2
-	case permAdministerRepository:
-		return rank >= 3
-	default:
-		return false
-	}
-}
-
-func collaboratorRank(role string) int {
-	switch role {
-	case "read", "viewer":
-		return 1
-	case "write", "developer":
-		return 2
-	case "admin", "maintainer", "owner":
-		return 3
-	default:
-		return 0
-	}
-}
-
-func validRole(role string) bool {
-	switch role {
-	case "guest", "reporter", "developer", "maintainer", "owner":
-		return true
-	default:
-		return false
-	}
+	return repositoryacl.IssueCompatibility.DirectAllows(role, issueACLPermission(required))
 }
 
 func newUUID() (string, error) {

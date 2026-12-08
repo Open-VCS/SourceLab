@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
-
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"io"
+	"net/http"
 )
 
 const issueBoardLimit = 100
@@ -38,28 +38,11 @@ type boardChange struct {
 	Lane      string `json:"lane"`
 }
 
-// The tables, aliases and authorization predicates are fixed. Values and
-// role sets are bound through GORM. Use the issue package's existing role
-// map, including its compatible legacy collaborator aliases.
-const boardActorAllows = `EXISTS (SELECT 1 FROM users actor WHERE actor.id = ? AND actor.suspended = FALSE
- AND (r.owner_id = actor.id OR EXISTS (
- SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id AND c.user_id = actor.id AND c.role IN ?
- ) OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
- WHERE p.id = r.project_id AND m.user_id = actor.id AND m.role IN ?)))`
-
-func boardRoleArgs(actor string, need permission) []any {
-	var direct, membership []string
-	for _, role := range []string{"read", "viewer", "write", "developer", "admin", "maintainer", "owner"} {
-		if collaboratorAllows(role, need) {
-			direct = append(direct, role)
-		}
-	}
-	for _, role := range []string{"guest", "reporter", "developer", "maintainer", "owner"} {
-		if roleAllows(role, need) {
-			membership = append(membership, role)
-		}
-	}
-	return []any{actor, direct, membership}
+// The query retains the issue-only historical collaborator aliases. Keep
+// account activity and repository feature/write checks around the grant.
+func boardGrant(need permission) string {
+	return `EXISTS (SELECT 1 FROM users actor WHERE actor.id = ? AND actor.suspended = FALSE AND ` +
+		repositoryacl.IssueCompatibility.SQL(issueACLPermission(need), "r", "actor.id") + ")"
 }
 
 func (s *sqlStore) readBoard(ctx context.Context, repoID, actor string) (boardStatus, error) {
@@ -68,19 +51,17 @@ func (s *sqlStore) readBoard(ctx context.Context, repoID, actor string) (boardSt
 		Enabled, Archived, CanEdit bool
 		Card                       boardCard `gorm:"embedded"`
 	}
-	args := boardRoleArgs(actor, permWriteRepository)
-	args = append(args, repoID)
-	args = append(args, boardRoleArgs(actor, permViewRepository)...)
+	args := []any{actor, repoID, actor}
 	var rows []row
 	err := s.orm.WithContext(ctx).Raw(`SELECT COALESCE(b.revision,0) AS revision, r.issues_enabled AS enabled, r.archived,
- (r.issues_enabled=TRUE AND r.archived=FALSE AND `+boardActorAllows+`) AS can_edit,
+ (r.issues_enabled=TRUE AND r.archived=FALSE AND `+boardGrant(permWriteRepository)+`) AS can_edit,
  COALESCE(i.id,'') AS issue_id, COALESCE(i.title,'') AS title, COALESCE(i.state,'') AS state,
  COALESCE(c.lane,'') AS lane, COALESCE(c.position,0) AS position
  FROM repositories r
  LEFT JOIN issue_boards b ON b.repository_id=r.id
  LEFT JOIN issue_board_cards c ON c.repository_id=r.id AND r.issues_enabled=TRUE
  LEFT JOIN issues i ON i.repository_id=r.id AND i.id=c.issue_id
- WHERE r.id=? AND r.provisioning_state='active' AND (r.visibility='public' OR `+boardActorAllows+`)
+ WHERE r.id=? AND r.provisioning_state='active' AND (r.visibility='public' OR `+boardGrant(permViewRepository)+`)
  ORDER BY c.lane, c.position, c.issue_id`, args...).Scan(&rows).Error
 	if err != nil {
 		return boardStatus{}, err
@@ -128,11 +109,11 @@ func (s *sqlStore) changeBoard(ctx context.Context, repoID, actor string, change
 			return err
 		}
 		binds := []any{repoID, *change.Revision, change.IssueID}
-		binds = append(binds, boardRoleArgs(actor, permWriteRepository)...)
+		binds = append(binds, actor)
 		res := tx.Exec(`UPDATE issue_boards SET revision=revision+1 WHERE repository_id=? AND revision=?
 		 AND EXISTS (SELECT 1 FROM repositories r JOIN issues i ON i.repository_id=r.id AND i.id=?
 		  WHERE r.id=issue_boards.repository_id AND r.provisioning_state='active'
-		    AND r.issues_enabled=TRUE AND r.archived=FALSE AND `+boardActorAllows+`)`, binds...)
+		    AND r.issues_enabled=TRUE AND r.archived=FALSE AND `+boardGrant(permWriteRepository)+`)`, binds...)
 		if res.Error != nil {
 			return res.Error
 		}

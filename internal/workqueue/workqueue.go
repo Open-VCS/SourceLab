@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 )
 
 const (
@@ -22,24 +24,9 @@ const repositoryJoins = `
 	JOIN users owner ON owner.id = r.owner_id
 `
 
-const repositoryVisibility = `
-	WHERE r.provisioning_state = 'active'
-		AND (
-			r.visibility = 'public' OR r.owner_id = ?
-			OR EXISTS (
-				SELECT 1 FROM repository_collaborators c
-				WHERE c.repository_id = r.id AND c.user_id = ?
-					AND c.role IN ('read', 'write', 'admin')
-			)
-			OR EXISTS (
-				SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
-				WHERE p.id = r.project_id AND m.user_id = ?
-					AND m.role IN ('guest', 'reporter', 'developer', 'maintainer', 'owner')
-			)
-		)
-`
+var repositoryVisibility = ` WHERE r.provisioning_state = 'active' AND (r.visibility = 'public' OR ` + repositoryacl.Canonical.SQL(repositoryacl.ViewRepository, "r", "?") + `)`
 
-const (
+var (
 	issueScope = " FROM issues work " + repositoryJoins + repositoryVisibility + " AND r.issues_enabled = TRUE"
 	pullScope  = " FROM pull_requests work " + repositoryJoins + repositoryVisibility + " AND r.pulls_enabled = TRUE"
 	assignee   = "EXISTS (SELECT 1 FROM issue_assignees a WHERE a.issue_id = work.id AND a.user_id = ?)"
@@ -268,14 +255,14 @@ func (h handler) list(r *http.Request, selections []selection, offset int) ([]it
 func (h handler) counts(r *http.Request, id string) (map[string]int, error) {
 	// Scan each accessible work table once. Each relationship join matches at
 	// most one row; the last sum counts a pull once when both relations exist.
-	const issueCounts = `
+	issueCounts := `
 		SELECT COUNT(*) AS total,
 			COALESCE(SUM(CASE WHEN work.state = 'open' AND a.user_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS assigned
 		FROM issues work
 	` + repositoryJoins + `
 		LEFT JOIN issue_assignees a ON a.issue_id = work.id AND a.user_id = ?
 	` + repositoryVisibility + " AND r.issues_enabled = TRUE"
-	const pullCounts = `
+	pullCounts := `
 		SELECT COUNT(*) AS total,
 			COALESCE(SUM(CASE WHEN work.state = 'open' AND work.author_id = ? THEN 1 ELSE 0 END), 0) AS created,
 			COALESCE(SUM(CASE WHEN work.state = 'open' AND a.user_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS assigned,

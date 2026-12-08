@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 )
 
 // pullRequestPerson records an actionable person-to-pull relationship, not a
@@ -38,7 +40,7 @@ type requestedReviewer struct {
 // pendingReviewCheck is used wherever pending review requests appear. Neutral
 // review submissions fulfill a request, but ordinary comments do not. The
 // alias pp identifies the current relationship (not a historical request).
-const pendingReviewCheck = `pp.user_id <> work.author_id AND EXISTS (
+var pendingReviewCheck = `pp.user_id <> work.author_id AND EXISTS (
 	SELECT 1 FROM users u
 	WHERE u.id = pp.user_id AND u.suspended = FALSE AND ` + discussionParticipant + `
 ) AND NOT EXISTS (
@@ -57,25 +59,15 @@ func (h handler) canManagePeople(ctx context.Context, q queryer, repositoryID, u
 	err := q.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM repositories r WHERE r.id = ? AND r.pulls_enabled = TRUE
 			AND r.provisioning_state = 'active' AND (
-			r.owner_id = ?
-			OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id
-				AND c.user_id = ? AND c.role IN ('write', 'admin'))
-			OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
-				WHERE p.id = r.project_id AND m.user_id = ? AND m.role IN ('developer', 'maintainer', 'owner'))
+			`+repositoryacl.Canonical.SQL(repositoryacl.PushRepository, "r", "?")+`
 		))`, repositoryID, userID, userID, userID).Scan(&exists)
 	return exists, err
 }
 
-const eligiblePeople = `
+var eligiblePeople = `
 	FROM users u JOIN repositories r ON r.id = ?
 	WHERE u.suspended = FALSE AND (
-		u.id = r.owner_id OR
-		(u.id = ? AND r.visibility = 'public') OR
-		EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id
-			AND c.user_id = u.id AND c.role IN ('read', 'write', 'admin')) OR
-		EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
-			WHERE p.id = r.project_id AND m.user_id = u.id
-				AND m.role IN ('guest', 'reporter', 'developer', 'maintainer', 'owner'))
+		(u.id = ? AND r.visibility = 'public') OR ` + repositoryacl.Canonical.SQL(repositoryacl.ViewRepository, "r", "u.id") + `
 	)`
 
 func (h handler) pullPeople(r *http.Request, pullID string) ([]person, []requestedReviewer, error) {

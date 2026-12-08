@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const pullStateGrant = discussionWriteGrant + " OR (u.id = work.author_id AND " + discussionParticipant + ")"
+var pullStateGrant = discussionWriteGrant + " OR (u.id = work.author_id AND " + discussionParticipant + ")"
 
 func (h handler) changePullState(w http.ResponseWriter, r *http.Request) {
 	userID := h.signedIn(w, r)

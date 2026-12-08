@@ -6,14 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/google/uuid"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 // A fixed-width RFC 3339 timestamp retains chronological order in text
@@ -63,31 +63,17 @@ type discussionAccess struct {
 
 // These predicates share aliases with discussionGrant and discussionSummary.
 // Public read access alone does not grant participation.
-const discussionParticipant = `(
-	r.owner_id = u.id
-	OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id
-		AND c.user_id = u.id AND c.role IN ('read', 'write', 'admin'))
-	OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
-		WHERE p.id = r.project_id AND m.user_id = u.id
-			AND m.role IN ('guest', 'reporter', 'developer', 'maintainer', 'owner'))
-)`
+var discussionParticipant = repositoryacl.Canonical.SQL(repositoryacl.ViewRepository, "r", "u.id")
+var discussionWriteGrant = repositoryacl.Canonical.SQL(repositoryacl.PushRepository, "r", "u.id")
 
-const discussionWriteGrant = `(
-	r.owner_id = u.id
-	OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id
-		AND c.user_id = u.id AND c.role IN ('write', 'admin'))
-	OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
-		WHERE p.id = r.project_id AND m.user_id = u.id AND m.role IN ('developer', 'maintainer', 'owner'))
-)`
-
-const discussionReviewGrant = `(` + discussionWriteGrant + `
+var discussionReviewGrant = `(` + discussionWriteGrant + `
 	OR (` + discussionParticipant + ` AND EXISTS (
 		SELECT 1 FROM pull_request_people pp
 		WHERE pp.pull_request_id = work.id AND pp.user_id = u.id AND pp.kind = 'reviewer'
 	))
 )`
 
-const pullViewerScope = " FROM pull_requests work " + repositoryJoins +
+var pullViewerScope = " FROM pull_requests work " + repositoryJoins +
 	" JOIN users u ON u.id = ? " + repositoryVisibility + " AND r.pulls_enabled = TRUE AND u.suspended = FALSE"
 
 func discussionGrant(ctx context.Context, q queryer, userID, pullID string) (discussionAccess, error) {

@@ -3,15 +3,15 @@ package repoapi
 import (
 	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
-	"strings"
-	"unicode/utf8"
-
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"io"
+	"net/http"
+	"strings"
+	"unicode/utf8"
 )
 
 type pullBranch struct {
@@ -204,10 +204,7 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 			SELECT ?, r.id, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?
 			FROM repositories r JOIN users actor ON actor.id=? AND actor.suspended=FALSE
 			WHERE r.id = ? AND r.archived = FALSE AND r.pulls_enabled = TRUE AND r.provisioning_state = 'active'
-				AND (r.owner_id = actor.id
-				  OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id AND c.user_id=actor.id AND c.role IN ('write','admin'))
-				  OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
-				             WHERE p.id = r.project_id AND m.user_id=actor.id AND m.role IN ('developer','maintainer','owner')))
+				AND `+repositoryacl.Canonical.SQL(repositoryacl.PushRepository, "r", "actor.id")+`
 		`, pullID, id, request.Title, request.Description, source.label(), target.label(), now, now, target.Latest, source.Latest, source.ID, target.ID, request.Draft, id, repo.ID)
 		if result.Error != nil {
 			return result.Error
