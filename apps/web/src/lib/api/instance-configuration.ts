@@ -25,6 +25,7 @@ const configurationSettingSchema = z
     source: z.enum(['default', 'toml', 'environment']),
     environment: z.string().optional(),
     editable: z.boolean(),
+    read_only_reason: z.string().min(1).optional(),
     sensitive: z.boolean(),
     restart_required: z.boolean(),
     restart_pending: z.boolean(),

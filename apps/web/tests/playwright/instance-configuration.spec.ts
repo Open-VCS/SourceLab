@@ -52,6 +52,7 @@ const exampleSettings: ConfigurationSetting[] = [
     default: '0.0.0.0:8080',
     source: 'environment',
     environment: 'SOURCELAB_GO_ADDR',
+    read_only_reason: 'SOURCELAB_GO_ADDR overrides the TOML value. Remove the override and recreate the container or restart the service to edit it here.',
     restart_required: true,
     editable: false,
   },
@@ -77,6 +78,7 @@ const exampleSettings: ConfigurationSetting[] = [
       'Directory containing the compiled web application. Empty runs the API without static frontend assets.',
     type: 'string',
     value: '/opt/sourcelab/web',
+    read_only_reason: 'SourceLab loads its web assets from this directory at startup. A wrong path can take the web interface offline. Edit it in the server’s TOML file.',
     default: '/opt/sourcelab/web',
     editable: false,
     restart_required: true,
@@ -88,6 +90,7 @@ const exampleSettings: ConfigurationSetting[] = [
     label: 'Database URL',
     type: 'string',
     description: 'SourceLab database connection string.',
+    read_only_reason: 'This is a credential or secret-file setting. SourceLab keeps its value out of the browser; manage it on the server.',
     editable: false,
     sensitive: true,
     restart_required: true,
@@ -111,6 +114,7 @@ const exampleSettings: ConfigurationSetting[] = [
     label: 'Allowed web origins',
     type: 'list',
     description: 'Extra origins trusted by the HTTP server.',
+    read_only_reason: 'A wrong list can block sign-in and saves. Edit it in the server’s TOML file.',
     value: ['https://forge.example.test'],
     default: [],
     restart_required: true,
@@ -271,7 +275,10 @@ for (const colorScheme of ['dark', 'light'] as const) {
           2,
         );
         await expect(
-          page.getByText('To manage it here,', { exact: false }),
+          page.getByText('SOURCELAB_GO_ADDR overrides the TOML value.', { exact: false }),
+        ).toBeVisible();
+        await expect(
+          page.getByText('A wrong path can take the web interface offline.', { exact: false }),
         ).toBeVisible();
         await expect(
           page.getByText('0.0.0.0:8080', { exact: true }),
@@ -469,4 +476,16 @@ test('production surface respects public instance branding, registration policy,
   await expect(
     anonymousPage.getByRole('button', { name: 'Create account' }),
   ).toHaveCount(0);
+});
+
+test('production surface explains locked security settings without revealing secrets', async ({ page }) => {
+  await mockSignedInInstance(page);
+  await page.goto('/admin/settings');
+  await page.getByRole('button', { name: /^security\b/i }).click();
+  await expect(page.getByText('A wrong list can block sign-in and saves.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Allowed web origins' })).toHaveCount(0);
+  await page.getByRole('button', { name: /^database\b/i }).click();
+  await expect(page.getByText('SourceLab keeps its value out of the browser', { exact: false })).toBeVisible();
+  await expect(page.getByText('Hidden', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Database URL' })).toHaveCount(0);
 });

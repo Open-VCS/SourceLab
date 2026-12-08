@@ -74,3 +74,54 @@ func TestNativeLoreDataRootStillAliasesRepositoryRoot(t *testing.T) {
 		t.Fatal("native legacy data root alias was not honored")
 	}
 }
+
+func TestSnapshotExplainsEveryReadOnlySettingWithoutRevealingSecrets(t *testing.T) {
+	for _, setting := range Schema {
+		if !setting.Editable && !setting.Sensitive && setting.DeploymentReason == "" {
+			t.Errorf("deployment-managed setting %s needs an operator explanation", setting.Key)
+		}
+	}
+
+	const secret = "redact-this-fixture-value"
+	env := func(key string) (string, bool) {
+		switch key {
+		case "SOURCELAB_GO_ADDR":
+			return "0.0.0.0:8080", true
+		case "SOURCELAB_ALLOWED_ORIGINS":
+			return "https://forge.example.test", true
+		case "SOURCELAB_LORE_JWT_SECRET":
+			return secret, true
+		default:
+			return "", false
+		}
+	}
+	cfg, err := Open(filepath.Join(t.TempDir(), "sourcelab.toml"), Options{Getenv: env})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, setting := range cfg.Snapshot().Settings {
+		if setting.Editable == (setting.ReadOnlyReason != "") {
+			t.Errorf("%s: editable=%v, explanation=%q", setting.Key, setting.Editable, setting.ReadOnlyReason)
+		}
+		if setting.Sensitive && (setting.Value != nil || setting.Default != nil || strings.Contains(setting.ReadOnlyReason, secret)) {
+			t.Errorf("%s did not redact its secret", setting.Key)
+		}
+		switch setting.Key {
+		case "security.allowed_origins":
+			if !strings.Contains(setting.ReadOnlyReason, "SOURCELAB_ALLOWED_ORIGINS overrides the TOML value") ||
+				!strings.Contains(setting.ReadOnlyReason, "can block sign-in and saves") ||
+				strings.Contains(setting.ReadOnlyReason, "edit it here") {
+				t.Errorf("unexpected reason for an overridden deployment-only setting: %q", setting.ReadOnlyReason)
+			}
+		case "server.bind_address":
+			if !strings.Contains(setting.ReadOnlyReason, "SOURCELAB_GO_ADDR overrides the TOML value") ||
+				!strings.Contains(setting.ReadOnlyReason, "edit it here") {
+				t.Errorf("unexpected reason for overridden editable setting: %q", setting.ReadOnlyReason)
+			}
+		case "server.web_directory":
+			if !strings.Contains(setting.ReadOnlyReason, "can take the web interface offline") {
+				t.Errorf("unexpected TOML-only explanation: %q", setting.ReadOnlyReason)
+			}
+		}
+	}
+}
