@@ -188,7 +188,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	}
 	endpoint := "/api/v1/repos/" + repoID + "/pulls/" + id + "/merge"
 	settingsPath := "/api/v1/repos/" + repoID + "/pull-settings"
-	template := pullSettings{PullsEnabled: true, MinimumApprovals: 1, MergeMessageTemplate: "-Merge %{title} [%{source_branch} → %{target_branch}]\n\nSourceLab pull %{id}"}
+	template := pullSettings{PullsEnabled: true, MinimumApprovals: 1, InvalidateApprovalsOnSourceRefresh: true, MergeMessageTemplate: "-Merge %{title} [%{source_branch} → %{target_branch}]\n\nSourceLab pull %{id}"}
 	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, template); rec.Code != http.StatusOK {
 		t.Fatalf("configure repository merge policy: %d %s", rec.Code, rec.Body)
 	}
@@ -229,6 +229,50 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	if check := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); check.Code != http.StatusOK || decode[pullMergeResponse](t, check).State != "ready" {
 		t.Fatalf("approved readiness: %d %s", check.Code, check.Body)
 	}
+	// An ordinary native push can be reviewed on the existing PR. Refresh
+	// updates only the source pin, and default policy drops stale approvals.
+	refresh := strings.TrimSuffix(endpoint, "/merge") + "/refresh-source"
+	prior := source.Latest
+	body := map[string]string{"head_revision": prior}
+	f.run(workspace, "branch", "switch", "feature")
+	f.commit(workspace, "source-followup.txt", "new source content")
+	source = f.get(workspace, "feature", false)
+	if rec := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); rec.Code != http.StatusOK ||
+		!decode[pullMergeResponse](t, rec).CanRefreshSource || decode[pullMergeResponse](t, rec).CanRefreshMirror {
+		t.Fatalf("ordinary refresh not offered: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodPost, refresh, seed.OutsiderID, body); rec.Code != http.StatusForbidden {
+		t.Fatalf("reader unexpectedly refreshed source: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodPost, refresh, seed.OwnerID, body); rec.Code != http.StatusOK ||
+		decode[map[string]string](t, rec)["head_revision"] != source.Latest {
+		t.Fatalf("ordinary refresh failed: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodPost, refresh, seed.OwnerID, body); rec.Code != http.StatusConflict {
+		t.Fatalf("stale refresh was accepted: %d %s", rec.Code, rec.Body)
+	}
+	if rev := f.get(workspace, "main", true).Latest; rev != target.Latest {
+		t.Fatal("refresh unexpectedly advanced the native target")
+	}
+	if rec := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); rec.Code != http.StatusOK ||
+		decode[pullMergeResponse](t, rec).Reason != "Independent approvals required: 0 of 1 received." {
+		t.Fatalf("old approval counted: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]bool{"invalidate_approvals_on_source_refresh": false}); rec.Code != http.StatusOK {
+		t.Fatalf("configure retained approvals: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); rec.Code != http.StatusOK ||
+		decode[pullMergeResponse](t, rec).State != "ready" {
+		t.Fatalf("opt-out did not keep older approval: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]bool{"invalidate_approvals_on_source_refresh": true}); rec.Code != http.StatusOK {
+		t.Fatalf("restore fresh approvals: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := db.Exec(`INSERT INTO pull_request_discussion (id,pull_request_id,author_id,body,kind,verdict,occurred_at,head_revision)
+		VALUES (?,?,?,'Approved updated source','review','approve',?,?)`, uuid.NewString(), id, seed.OutsiderID, nowTimestamp(), source.Latest); err != nil {
+		t.Fatal(err)
+	}
+
 	for _, test := range []struct {
 		method, user string
 		code         int
@@ -287,7 +331,8 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		t.Fatal("recovery rewrote the newer native target")
 	}
 
-	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, pullSettings{PullsEnabled: true}); rec.Code != http.StatusOK {
+	f.run(workspace, "branch", "switch", target.Name)
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}); rec.Code != http.StatusOK {
 		t.Fatalf("reset merge policy: %d %s", rec.Code, rec.Body)
 	}
 

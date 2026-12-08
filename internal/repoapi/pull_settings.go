@@ -18,14 +18,15 @@ const (
 )
 
 type pullSettings struct {
-	PullsEnabled         bool   `json:"pulls_enabled"`
-	MinimumApprovals     int    `json:"minimum_approvals" gorm:"column:minimum_pull_approvals"`
-	MergeMessageTemplate string `json:"merge_message_template" gorm:"column:merge_message_template"`
+	PullsEnabled                       bool   `json:"pulls_enabled"`
+	InvalidateApprovalsOnSourceRefresh bool   `json:"invalidate_approvals_on_source_refresh"`
+	MinimumApprovals                   int    `json:"minimum_approvals" gorm:"column:minimum_pull_approvals"`
+	MergeMessageTemplate               string `json:"merge_message_template" gorm:"column:merge_message_template"`
 }
 
 func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSettings, error) {
 	var settings pullSettings
-	res := s.orm.WithContext(ctx).Raw(`SELECT pulls_enabled, minimum_pull_approvals, COALESCE(merge_message_template, '') AS merge_message_template
+	res := s.orm.WithContext(ctx).Raw(`SELECT pulls_enabled, invalidate_approvals_on_source_refresh, minimum_pull_approvals, COALESCE(merge_message_template, '') AS merge_message_template
 		FROM repositories WHERE id = ?`, repoID).Scan(&settings)
 	return settings, res.Error
 }
@@ -51,9 +52,10 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		PullsEnabled         *bool   `json:"pulls_enabled"`
-		MinimumApprovals     *int    `json:"minimum_approvals"`
-		MergeMessageTemplate *string `json:"merge_message_template"`
+		PullsEnabled                       *bool   `json:"pulls_enabled"`
+		InvalidateApprovalsOnSourceRefresh *bool   `json:"invalidate_approvals_on_source_refresh"`
+		MinimumApprovals                   *int    `json:"minimum_approvals"`
+		MergeMessageTemplate               *string `json:"merge_message_template"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	decoder.DisallowUnknownFields()
@@ -64,6 +66,9 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 	updates := make(map[string]any)
 	if body.PullsEnabled != nil {
 		updates["pulls_enabled"] = *body.PullsEnabled
+	}
+	if body.InvalidateApprovalsOnSourceRefresh != nil {
+		updates["invalidate_approvals_on_source_refresh"] = *body.InvalidateApprovalsOnSourceRefresh
 	}
 	if body.MinimumApprovals != nil {
 		if *body.MinimumApprovals < 0 || *body.MinimumApprovals > maxRequiredPullApprovals {
