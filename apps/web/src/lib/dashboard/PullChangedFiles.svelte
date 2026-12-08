@@ -1,10 +1,12 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { CompareFile } from '$lib/api/lore';
   import Icon from '$lib/components/Icon.svelte';
 
   type Props = {
     files: readonly CompareFile[];
     fileHref: (path: string) => string;
+    reviewControl?: Snippet<[string]>;
   };
 
   type Directory = {
@@ -12,7 +14,7 @@
     files: { file: CompareFile; name: string }[];
   };
 
-  let { files, fileHref }: Props = $props();
+  let { files, fileHref, reviewControl }: Props = $props();
   const statuses = { add: 'Added', delete: 'Deleted', keep: 'Modified', move: 'Moved' } as const;
   const directory = (): Directory => ({ directories: new Map(), files: [] });
 
@@ -80,7 +82,7 @@
       </li>
     {/each}
     {#each node.files as { file, name } (file.path)}
-      <li>
+      <li class="file-entry">
         <a href={fileHref(file.path)} title={file.path}>
           <span class="file-status" data-action={file.action} title={statuses[file.action]}>
             <span aria-hidden="true">{file.action === 'move' ? '↪' : statuses[file.action][0]}</span>
@@ -96,6 +98,7 @@
             </span>
           {/if}
         </a>
+        {#if reviewControl}{@render reviewControl(file.path)}{/if}
       </li>
     {/each}
   </ul>
@@ -112,7 +115,8 @@
   summary::-webkit-details-marker { display: none; }
   summary :global(.icon) { width: 1rem; height: 1rem; flex: none; color: var(--color-ink-2); }
   details:not([open]) > summary :global(.icon:first-child) { transform: rotate(-90deg); }
-  a { text-decoration: none; }
+  .file-entry { display: flex; align-items: center; gap: var(--space-1); }
+  a { flex: 1; min-width: 0; text-decoration: none; }
   a:hover, summary:hover { background: var(--color-surface-3); }
   .entry-name { min-width: 0; overflow-wrap: anywhere; }
   .sr-only { position: absolute; inline-size: 1px; block-size: 1px; white-space: nowrap; clip-path: inset(50%); overflow: hidden; }
