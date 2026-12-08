@@ -8,7 +8,7 @@ const peerSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   kind: peerKind,
-  branch: z.string().min(1),
+  branch: z.string(),
   managed: z.boolean().optional(),
   unavailable: z.boolean().optional(),
 });
@@ -40,7 +40,7 @@ export type Mirror = z.infer<typeof mirrorSchema>;
 export type MirrorDirection = z.infer<typeof directionSchema>;
 export type MirrorListing = z.infer<typeof listingSchema>;
 export type MirrorOptions = Pick<Mirror, 'direction' | 'overwrite' | 'interval_minutes' | 'enabled'>;
-type MirrorCreate = MirrorOptions & Pick<Mirror, 'local_branch' | 'peer_ref'>;
+type MirrorCreate = MirrorOptions & Pick<Mirror, 'local_branch' | 'peer_ref'> & { peer_branch?: string };
 
 const path = (repository: string, mirror?: string) =>
   `/api/v1/repos/${encodeURIComponent(repository)}/mirrors${mirror ? `/${encodeURIComponent(mirror)}` : ''}`;

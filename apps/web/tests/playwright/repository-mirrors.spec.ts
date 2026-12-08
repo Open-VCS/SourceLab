@@ -82,15 +82,15 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
 
     await page.goto('/river/renderer/settings/mirrors');
     await expect(page.getByText('No configured mirror destinations are available', { exact: false })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Add mirror' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add branch mapping' })).toHaveCount(0);
     destinationConfigured = true;
     await page.getByRole('button', { name: 'Refresh status' }).click();
-    await page.getByRole('button', { name: 'Add mirror' }).click();
+    await page.getByRole('button', { name: 'Add branch mapping' }).click();
     await page.getByLabel('Local Lore branch').selectOption(localBranch);
     await page.getByLabel('Destination', { exact: true }).selectOption('staging');
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).not.toBeChecked();
     await expect(page.getByText('This mirror never writes back to the remote.', { exact: false })).toBeVisible();
-    await page.getByRole('button', { name: 'Create mirror' }).click();
+    await page.getByRole('button', { name: 'Create mapping' }).click();
     await expect(page.getByText('Waiting for first sync')).toBeVisible();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Overwrite destination changes' }).check();
