@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -195,14 +196,11 @@ func accessibleRepository(w http.ResponseWriter, query *gorm.DB) string {
 // when a caller can read a repository through several grants.
 func visibleRepositories(db *gorm.DB, user string, includePublic bool) *gorm.DB {
 	query := db.Table("repositories AS r").Where("r.provisioning_state = ?", "active")
-	grants := `r.owner_id = ? OR
-		EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id AND c.user_id = ? AND c.role IN ('read', 'write', 'admin')) OR
-		EXISTS (SELECT 1 FROM projects pr JOIN memberships m ON m.organisation_id = pr.organisation_id
-			WHERE pr.id = r.project_id AND m.user_id = ? AND m.role IN ('guest', 'reporter', 'developer', 'maintainer', 'owner'))`
+	grants, args := repositoryacl.LinkedRead(user)
 	if includePublic {
-		grants = "r.visibility = 'public' OR " + grants
+		grants = "(r.visibility = 'public' OR " + grants + ")"
 	}
-	return query.Where("("+grants+")", user, user, user)
+	return query.Where(grants, args...)
 }
 
 type row struct {

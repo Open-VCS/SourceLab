@@ -214,6 +214,33 @@ func TestPrivateAccessAndRevocation(t *testing.T) {
 	hit(t, f.mux, http.MethodGet, "/access?offset=2401", guest, "", http.StatusBadRequest, false)
 }
 
+func TestPublicReadDoesNotLinkDashboardRepository(t *testing.T) {
+	f := newFixture(t)
+	id := repository(t, f.db, "public-only", "public", "active")
+	record(t, f.mux, guest, "repository", id, http.StatusNoContent)
+	hit(t, f.mux, http.MethodPut, "/stars/"+id, guest, "", http.StatusNoContent, true)
+	for _, filter := range []string{"recent", "starred"} {
+		got := list(t, f.mux, guest, "filter="+filter)
+		if len(got.Items) != 1 || got.Items[0].RepositoryID != id {
+			t.Fatalf("public %s: %+v", filter, got)
+		}
+	}
+	if got := list(t, f.mux, guest, "filter=repositories"); len(got.Items) != 0 {
+		t.Fatalf("public-only repository became linked: %+v", got)
+	}
+	exec(t, f.db, `INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?, ?, ?, 'read', ?)`, uuid.NewString(), id, guest, epoch)
+	if got := list(t, f.mux, guest, "filter=repositories"); len(got.Items) != 1 || got.Items[0].RepositoryID != id {
+		t.Fatalf("directly linked public repository hidden: %+v", got)
+	}
+	exec(t, f.db, "DELETE FROM repository_collaborators WHERE repository_id=?", id)
+	if got := list(t, f.mux, guest, "filter=repositories"); len(got.Items) != 0 {
+		t.Fatalf("linked listing survived removal: %+v", got)
+	}
+	if got := list(t, f.mux, guest, "filter=starred"); len(got.Items) != 1 {
+		t.Fatalf("public access was inadvertently revoked: %+v", got)
+	}
+}
+
 func TestAccessPagination(t *testing.T) {
 	f := newFixture(t)
 	seen := make(map[string]bool)

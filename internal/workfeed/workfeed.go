@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"gorm.io/gorm"
 )
 
@@ -133,18 +134,6 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-// Existing repository pages allow the owner, known repository collaborators,
-// valid organisation members, and readers of public repositories. The
-// repositories tab intentionally excludes public repos without a caller grant.
-// EXISTS avoids multiplying events when the caller has more than one grant.
-const linkedRepository = `(r.owner_id = ? OR
- EXISTS (SELECT 1 FROM repository_collaborators rc
-   WHERE rc.repository_id = r.id AND rc.user_id = ?
-     AND rc.role IN ('read','write','admin')) OR
- EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
-   WHERE p.id = r.project_id AND m.user_id = ?
-     AND m.role IN ('guest','reporter','developer','maintainer','owner')))`
-
 type eventSource struct {
 	kind, group, table, join, eventID, repositoryID, actorID, title, occurredAt, subjectID, condition string
 }
@@ -201,11 +190,10 @@ var createdRepositories = eventSource{
 
 func load(ctx context.Context, db *gorm.DB, caller string, query activityQuery) (page, error) {
 	scope, offset := query.scope, query.offset
-	predicate := linkedRepository
+	predicate, args := repositoryacl.LinkedRead(caller)
 	if scope != "repositories" {
 		predicate = "(r.visibility = 'public' OR " + predicate + ")"
 	}
-	args := []any{caller, caller, caller}
 	if scope == "starred" {
 		// A star selects from repositories the caller can read now; it does not
 		// retain a grant when a private repository's membership changes.
