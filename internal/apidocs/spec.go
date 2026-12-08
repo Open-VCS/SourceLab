@@ -3200,6 +3200,42 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/last-changes": {
+      "get": {
+        "tags": ["browse"],
+        "summary": "Read verified per-path last changes for a pinned Lore directory",
+        "operationId": "getLastChanges",
+        "security": [],
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "$ref": "#/components/parameters/BrowsePath" },
+          { "name": "revision", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" } },
+          { "name": "cursor", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Opaque token to resume the same directory and revision." },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 4096 }, "description": "Number of entries already received; used with a cursor." }
+        ],
+        "responses": {
+          "200": { "description": "A verified batch of last changes. Keep requesting while a cursor is present. If complete is false without a cursor, remaining rows could not be verified.", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["revision", "changes", "complete"],
+            "properties": {
+              "revision": { "type": "string" },
+              "complete": { "type": "boolean" },
+              "cursor": { "type": "string", "format": "uuid" },
+              "changes": { "type": "array", "maxItems": 4096, "items": { "type": "object",
+                "required": ["path", "revision", "summary"], "properties": {
+                  "path": { "type": "string" }, "revision": { "type": "string" },
+                  "summary": { "type": "string" }, "committed_at": { "type": "string", "format": "date-time" }
+                }
+              } }
+            }
+          } } } },
+          "404": { "description": "Repository not found or private." },
+          "409": { "description": "Repository is not provisioned." },
+          "410": { "description": "Continuation expired." },
+          "422": { "description": "Invalid repository ID, path or revision." },
+          "503": { "description": "Native history unavailable or scan busy." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/tree": {
       "get": {
         "tags": ["browse"],

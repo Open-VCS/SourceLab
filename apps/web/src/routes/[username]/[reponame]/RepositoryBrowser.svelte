@@ -2,6 +2,8 @@
 import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 import { onMount, type Snippet, tick } from 'svelte';
 import type { FileResponse, TreeEntry } from '$lib/api/lore';
+import { fetchLastChanges, type LastChange } from '$lib/api/last-changes';
+import { formatRelativeTime } from '$lib/dashboard/format';
 import { fetchFile, fetchTree, findRepositoryFiles, rawFileUrl } from '$lib/api/lore';
 import CodeLines from '$lib/components/CodeLines.svelte';
 import Icon from '$lib/components/Icon.svelte';
@@ -33,6 +35,67 @@ type Props = {
 
 let { repoId, repoSlug = 'Repository', repositoryHref, commitCount, commitsHref, latestCommit, onFileSelection, onVerifiedRevision, revision, branch, locationHref, reference, actions }: Props = $props();
 let currentPath = $state('');
+let lastChangeSource = $state<{ path: string; revision: string } | null>(null);
+let lastChanges = $state.raw<ReadonlyMap<string, LastChange>>(new Map());
+let lastChangeStatus = $state<'idle' | 'loading' | 'partial' | 'ready' | 'error'>('idle');
+
+$effect(() => {
+  if (!lastChangeSource) return;
+  const { path, revision: pin } = lastChangeSource;
+  const controller = new AbortController();
+  lastChangeStatus = 'loading';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  async function load() {
+    const merged = new Map<string, LastChange>();
+    let cursor: string | undefined;
+    let retries = 0;
+    let batches = 0;
+    do {
+      if (controller.signal.aborted) return;
+      const resultSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(7_000)]);
+      try {
+        const result = await fetchLastChanges(repoId, pin, path, resultSignal, cursor, merged.size);
+        if (controller.signal.aborted) return;
+        for (const change of result.changes) merged.set(change.path, change);
+        lastChanges = new Map(merged);
+        cursor = result.cursor;
+        retries = 0;
+        if (!cursor || ++batches >= 128) {
+          lastChangeStatus = result.complete ? 'ready' : 'partial';
+          return;
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+        if (++retries >= 3) {
+          lastChangeStatus = merged.size ? 'partial' : 'error';
+          return;
+        }
+      }
+      await new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, retries ? 350 * retries : 100);
+      });
+    } while (!controller.signal.aborted);
+  }
+  void load();
+  return () => {
+    clearTimeout(timer);
+    controller.abort();
+  };
+});
+
+function lastChangeHref(commitRevision: string): string {
+  const [path, query] = commitsHref.split('?', 2);
+  const params = new URLSearchParams(query);
+  params.set('revision', commitRevision);
+  return `${path}?${params}`;
+}
+
+function clearLastChanges(): void {
+  lastChangeSource = null;
+  lastChanges = new Map();
+  lastChangeStatus = 'idle';
+}
+
 let entries = $state<readonly TreeEntry[]>([]);
 let selectedFile = $state<FileResponse | null>(null);
 let status = $state<'loading' | 'ready' | 'error'>('loading');
@@ -78,6 +141,7 @@ const setLocation = (path: string, file?: string): void => {
 
 const loadTree = async (path: string): Promise<void> => {
   const request = ++requestNumber;
+  clearLastChanges();
   currentPath = path;
   selectedFile = null;
   onFileSelection?.(false);
@@ -91,6 +155,9 @@ const loadTree = async (path: string): Promise<void> => {
     if (request !== requestNumber) return;
     entries = response.entries;
     onVerifiedRevision?.(response.verified_revision ?? null);
+    if (response.verified_revision && response.entries.length > 0) {
+      lastChangeSource = { path, revision: response.verified_revision };
+    }
     status = 'ready';
   } catch {
     if (request !== requestNumber) return;
@@ -101,6 +168,7 @@ const loadTree = async (path: string): Promise<void> => {
 
 const loadFile = async (path: string): Promise<void> => {
   const request = ++requestNumber;
+  clearLastChanges();
   selectedFile = null;
   error = null;
   selectedLines = null;
@@ -395,15 +463,16 @@ onMount(() => {
     <div class="file-empty"><p>This managed Lore directory contains no files.</p></div>
   {:else}
     <table class="file-list" aria-label="Files and directories">
-      <thead><tr><th scope="col">Name</th><th scope="col">Type</th></tr></thead>
+      <thead><tr><th scope="col">Name</th><th scope="col">Last commit</th><th scope="col">Updated</th></tr></thead>
       <tbody>
         {#if currentPath}
           <tr>
             <td><button class="file-row" type="button" aria-label="Parent directory" onclick={(event) => openDirectory(currentPath.split('/').slice(0, -1).join('/'), event)}><Icon name="arrow-left" /> ..</button></td>
-            <td></td>
+            <td></td><td></td>
           </tr>
         {/if}
         {#each orderedEntries as entry (entry.path)}
+          {@const change = lastChanges.get(entry.path)}
           <tr>
             <td>
               <button class="file-row" type="button" onclick={(event) => entry.kind === 'dir' ? openDirectory(entry.path, event) : openFile(entry.path, event)}>
@@ -411,11 +480,27 @@ onMount(() => {
                 <span class="file-name">{fileName(entry.path)}</span>
               </button>
             </td>
-            <td>{entry.kind === 'dir' ? 'Directory' : 'File'}</td>
+            <td class="last-change-summary">
+              {#if change}
+                <a href={lastChangeHref(change.revision)} title={`${change.summary} (${change.revision.slice(0, 8)})`}>{change.summary}</a>
+              {/if}
+            </td>
+            <td class="last-change-date">
+              {#if change?.committed_at}
+                <time datetime={change.committed_at} title={new Date(change.committed_at).toLocaleString()}>{formatRelativeTime(change.committed_at)}</time>
+              {/if}
+            </td>
           </tr>
         {/each}
       </tbody>
     </table>
+    {#if lastChangeStatus === 'loading'}
+      <p class="last-change-status" role="status">Loading last changes…</p>
+    {:else if lastChangeStatus === 'partial'}
+      <p class="last-change-status" role="status">Last changes are shown where recent history could verify them.</p>
+    {:else if lastChangeStatus === 'error'}
+      <p class="last-change-status" role="status">Last changes are unavailable.</p>
+    {/if}
   {/if}
 </section>
 
@@ -445,7 +530,18 @@ onMount(() => {
   .file-list th, .file-list td { padding: 0; border-bottom: 1px solid var(--color-line-1); }
   .file-list th { padding: var(--space-2) var(--space-3); }
   .file-list td:last-child { padding-inline: var(--space-3); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+  .file-list th:first-child { width: 36%; }
   .file-list th:last-child { width: 23%; }
+  .file-list td.last-change-summary { padding-inline: var(--space-3); }
+  .last-change-summary a { display: block; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .last-change-summary a:hover { color: var(--color-signal-1); }
+  .last-change-date { overflow-wrap: anywhere; }
+  .last-change-status { margin: 0; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--color-line-1); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  @media (max-width: 600px) {
+    .file-list th:first-child { width: 39%; }
+    .file-list th:last-child { width: 24%; }
+    .file-list th, .file-list td:last-child, .file-list td.last-change-summary { padding-inline: var(--space-2); }
+  }
   .file-list th:last-child, .file-list td:last-child { text-align: right; }
   .file-list tbody tr:last-child td { border-bottom: 0; }
   .file-list tbody tr:hover { background: var(--color-surface-1); }
