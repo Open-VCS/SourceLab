@@ -304,11 +304,15 @@ func (s *Server) updateMirror(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next.NextDue = now
+	changes := map[string]any{"direction": next.Direction, "overwrite": next.Overwrite, "interval_seconds": next.IntervalSeconds,
+		"enabled": next.Enabled, "next_due": next.NextDue}
+	if job.Direction != next.Direction || job.Overwrite != next.Overwrite {
+		changes["accepted_pull_peer_snapshot"] = ""
+	}
 	result := s.orm.WithContext(r.Context()).Model(&mirrorjob.Job{}).
 		Where("id=? AND repository_id=? AND lease_until<=? AND intent_key=? AND direction=? AND overwrite=? AND interval_seconds=? AND enabled=?",
 			job.ID, repo.ID, now, job.IntentKey, job.Direction, job.Overwrite, job.IntervalSeconds, job.Enabled).
-		Updates(map[string]any{"direction": next.Direction, "overwrite": next.Overwrite, "interval_seconds": next.IntervalSeconds,
-			"enabled": next.Enabled, "next_due": next.NextDue})
+		Updates(changes)
 	if result.Error != nil {
 		fail(w, r, http.StatusInternalServerError, "could not save mirror")
 		return

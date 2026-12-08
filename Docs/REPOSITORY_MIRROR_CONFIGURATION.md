@@ -138,14 +138,25 @@ forward. Jobs are bound to the creator's repository administration; removing
 that account's permission stops its jobs from accessing the endpoints. After
 an administrator changes, remove and recreate the schedule with the new actor.
 
-One-way schedules leave destination changes alone unless you explicitly check
-**Overwrite destination changes**. Even then, SourceLab publishes a new child
-commit and does not bypass branch protection. Two-way schedules open one
-resolution pull request rather than overwriting either side. If both sides
-changed the same file, resolve it on the temporary branch with stock Lore,
-push, and refresh the pin on the existing PR before approving and merging.
-When the local or peer tip has moved past the review, mirroring pauses rather
-than applying a stale resolution. Review any newer work before reconfiguring.
+**Overwrite destination changes** is off by default. With it on, a one-way
+mirror publishes a new child commit without bypassing branch protection.
+With it off, push-only mirrors pause if the remote destination changed.
+Pull-only mirrors open one SourceLab pull request when incoming changes would
+overwrite the local branch, including on the first run if the trees differ.
+Without pull requests enabled, clean pulls still work and conflicts pause.
+Two-way mirrors open a resolution PR rather than overwriting either side.
+
+Resolve conflicting files on the temporary branch with stock Lore, then push
+and refresh the pin on the PR before approving and merging. A sync also closes
+an open mirror PR if both tracked file snapshots already match after a direct
+push. Pull-only jobs can also recognise a native merge of the reviewed Lore
+branch. A native merge
+does not use SourceLab's web review policy. Neither resolution writes back to
+the pull mirror's remote. When a reviewer intentionally keeps local
+differences, SourceLab does not re-open a PR for the same incoming contents;
+any newer incoming snapshot goes to review, not straight to the
+local branch. Two-way propagation of different contents still requires a
+verified website merge and unchanged reviewed tips.
 
 
 ## Git LFS

@@ -38,6 +38,7 @@
   const statuses: Record<string, string> = {
     pending: 'Waiting for first sync',
     synced: 'In sync',
+    reviewed: 'Reviewed · local differences kept',
     sync_failed: 'Sync failed; will retry',
     network_policy_blocked: 'Sync blocked by destination network policy',
     mirror_setup_failed: 'Could not start the mirror; check destination availability and storage',
@@ -211,7 +212,7 @@
 {/if}
 
 <SettingsSection id="repository-mirrors" title="Repository mirrors">
-  <p class="section-intro">Mirrors copy the files at the tip of each selected branch into a new commit. Commit history is not copied. A two-way conflict pauses the mirror and opens a SourceLab pull request for resolution.</p>
+  <p class="section-intro">Mirrors copy the files at the tip of each selected branch into a new commit. Commit history is not copied. Pull and two-way mirrors open a SourceLab pull request when incoming changes would overwrite local work.</p>
 
   {#if loading}
     <p role="status" class="section-intro">Loading mirrors…</p>
@@ -282,6 +283,9 @@
           {#if direction !== 'two_way'}
             <label class="check"><input type="checkbox" bind:checked={overwrite} disabled={busy || reviewLocked} /> Overwrite destination changes</label>
             <p class="help">Off by default. When enabled, SourceLab replaces the destination files in a new commit without rewriting history or bypassing branch protection.</p>
+            {#if direction === 'pull' && !overwrite}
+              <p class="help">If the local branch would be overwritten, open a pull request instead. This mirror never writes back to the remote.</p>
+            {/if}
           {:else}
             <p class="help">Neither side is overwritten automatically if both have changed. A contributor must resolve the conflict.</p>
           {/if}

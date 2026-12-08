@@ -165,6 +165,8 @@ func TestSingleLeaseAndStaleWorkerCannotFinish(t *testing.T) {
 type fakeReview struct {
 	key, seenPeer, merged string
 	calls, created        int
+	disabled, nativeMerge bool
+	settled               int
 }
 
 func (r *fakeReview) Ensure(_ context.Context, c Conflict) (Review, error) {
@@ -184,6 +186,14 @@ func (r *fakeReview) Find(_ context.Context, key string) (Review, error) {
 		return Review{}, nil
 	}
 	return Review{ID: "pr-1", PeerRevision: r.seenPeer}, nil
+}
+func (r *fakeReview) CanCreate(context.Context) (bool, error) { return !r.disabled, nil }
+func (r *fakeReview) SettleNative(_ context.Context, _, _ string, match, allowNativeMerge bool) (bool, error) {
+	if match || (allowNativeMerge && r.nativeMerge) {
+		r.settled++
+		return true, nil
+	}
+	return false, nil
 }
 func (r *fakeReview) MergedRevision(context.Context, string) (string, error) { return r.merged, nil }
 
@@ -325,6 +335,67 @@ func TestMirrorFailureReportsSafeStage(t *testing.T) {
 			got := row(t, db, job.ID)
 			if got.Status != tc.want || got.Failures != 1 {
 				t.Fatalf("status = %q failures = %d", got.Status, got.Failures)
+			}
+		})
+	}
+}
+
+func TestPullReviewSettlesWithoutPeerWrite(t *testing.T) {
+	for _, how := range []string{"matching native push", "native merge", "website merge", "upstream advanced before merge"} {
+		t.Run(how, func(t *testing.T) {
+			db := openDB(t, filepath.Join(t.TempDir(), "jobs.db"))
+			now := time.Unix(1000, 0)
+			j := add(t, db, now, mirrorpolicy.Pull, false)
+			local, peer := &endpoint{tip: snap("L1", "local")}, &endpoint{tip: snap("P1", "incoming")}
+			review := &fakeReview{calls: 1, disabled: true}
+			r := Runner{DB: db, clock: func() time.Time { return now }, Open: func(context.Context, Job) (Session, func(), error) {
+				return Session{Local: local, Peer: peer, Reviews: review}, nil, nil
+			}}
+			step := func(want string) Job {
+				t.Helper()
+				run(t, r, true)
+				j := row(t, db, j.ID)
+				if j.Status != want || peer.writes != 0 || local.writes != 0 {
+					t.Fatalf("job=%+v, want %s, wrote local=%d peer=%d", j, want, local.writes, peer.writes)
+				}
+				now = now.Add(time.Hour)
+				return j
+			}
+			if got := step("review_disabled"); got.IntentKey != "" {
+				t.Fatal(got)
+			}
+			review.disabled = false
+			step("awaiting_resolution")
+			if got := step("awaiting_resolution"); got.ReviewID == "" || review.created != 1 {
+				t.Fatal(got)
+			}
+			local.tip = snap("L2", "renamed or independently resolved")
+			step("awaiting_resolution")
+			switch how {
+			case "matching native push":
+				peer.tip = snap("P2", "renamed or independently resolved")
+				if got := step("synced"); got.ReviewID != "" || got.CommonSnapshot == "" || review.settled != 1 {
+					t.Fatal(got)
+				}
+			case "native merge", "website merge", "upstream advanced before merge":
+				if how == "native merge" {
+					review.nativeMerge = true
+				} else {
+					review.merged = "L2"
+				}
+				if how == "upstream advanced before merge" {
+					peer.tip = snap("P2", "later upstream work")
+				}
+				if got := step("reviewed"); got.ReviewID != "" || got.AcceptedPullPeerSnapshot == "" || got.CommonSnapshot != "" {
+					t.Fatal(got)
+				}
+				if how != "upstream advanced before merge" {
+					step("reviewed")
+					peer.tip = snap("P2", "later upstream work")
+				}
+				if got := step("awaiting_resolution"); got.ReviewedPeerRevision != "P2" || review.created != 2 {
+					t.Fatal(got)
+				}
 			}
 		})
 	}

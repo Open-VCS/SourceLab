@@ -476,4 +476,72 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		t.Fatal(rec.Code)
 	}
 	gitSide("") // removing a configuration never alters either branch
+
+	// A pull-only job can review changes even though it never publishes to Git.
+	in["direction"] = "pull"
+	rec = request(t, mux, http.MethodPost, path, local.actor, in)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create pull mirror: %d %s", rec.Code, rec.Body)
+	}
+	job, last = decode[mirrorView](t, rec), 0
+	finish("synced", false)
+	gitTip := func() string {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, git, "--git-dir", bare, "rev-parse", "refs/heads/main").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	pullState := func(id, want string) {
+		t.Helper()
+		var state string
+		if err := sqlDB.QueryRow("SELECT state FROM pull_requests WHERE id=?", id).Scan(&state); err != nil || state != want {
+			t.Fatalf("review %s has state %q, want %q: %v", id, state, want, err)
+		}
+	}
+	writer := f.clone("pull-mirror-native-writer", "main")
+	f.commit(writer, "independent.txt", "local draft")
+	gitSide("independent.txt")
+	before := f.get(writer, "main", true).Latest
+	incoming := gitTip()
+	pending = run("awaiting_resolution")
+	if pending.ReviewID == "" || f.get(writer, "main", true).Latest != before || gitTip() != incoming {
+		t.Fatalf("pull conflict changed either branch or failed to open a PR: %+v", pending)
+	}
+	pullState(pending.ReviewID, "open")
+	if retry := run("awaiting_resolution"); retry.ReviewID != pending.ReviewID {
+		t.Fatal(retry)
+	}
+	f.commit(writer, "independent.txt", "independent.txt")
+	resolved := f.get(writer, "main", true).Latest
+	if done := run("synced"); done.ReviewID != "" || f.get(writer, "main", true).Latest != resolved || gitTip() != incoming {
+		t.Fatal(done)
+	}
+	pullState(pending.ReviewID, "closed")
+
+	writer = f.clone("pull-mirror-native-merge-target", "main")
+	f.commit(writer, "keep-on-lore.txt", "keep-on-lore.txt")
+	gitSide("next-incoming.txt")
+	incoming = gitTip()
+	pending = run("awaiting_resolution")
+	var sourceID string
+	if err := sqlDB.QueryRow("SELECT source_branch_id FROM pull_requests WHERE id=?", pending.ReviewID).Scan(&sourceID); err != nil {
+		t.Fatal(err)
+	}
+	merger := f.clone("pull-mirror-native-merge", "main")
+	f.run(merger, "--cache", "branch", "merge", "start", "--ignore-links", sourceID, "--message", "Resolve pull mirror natively")
+	f.run(merger, "push")
+	proven := f.get(merger, "main", true).Latest
+	if done := run("reviewed"); done.ReviewID != "" || done.AcceptedPullPeerSnapshot == "" || gitTip() != incoming {
+		t.Fatal(done)
+	}
+	pullState(pending.ReviewID, "merged")
+	run("reviewed")
+	gitSide("later-upstream.txt")
+	later := run("awaiting_resolution")
+	if later.ReviewID == "" || later.ReviewID == pending.ReviewID || f.get(merger, "main", true).Latest != proven {
+		t.Fatal(later)
+	}
+
 }
