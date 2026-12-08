@@ -1,10 +1,16 @@
 <script lang="ts">
   import { addWebhook, listWebhookDeliveries, listWebhooks, pingWebhook, removeWebhook,
-    type Webhook, type WebhookDelivery } from '$lib/api/webhooks';
+    updateWebhookEvents, type Webhook, type WebhookDelivery } from '$lib/api/webhooks';
 
   let { repoId, archived }: { repoId: string; archived: boolean } = $props();
+  import WebhookEventPicker from './WebhookEventPicker.svelte';
+
   let hooks = $state<Webhook[]>([]);
   let deliveries = $state<WebhookDelivery[]>([]);
+  let allowedEvents = $state<string[]>([]);
+  let events = $state(['release.published']);
+  let editingId = $state('');
+  let editedEvents = $state<string[]>([]);
   let ready = $state(false);
   let selected = $state('');
   let deleteId = $state('');
@@ -24,7 +30,9 @@
   }
 
   async function load() {
-    hooks = (await listWebhooks(repoId)).items;
+    const result = await listWebhooks(repoId);
+    hooks = result.items;
+    allowedEvents = result.events;
     ready = true;
   }
 
@@ -33,12 +41,20 @@
   async function create(event: SubmitEvent) {
     event.preventDefault();
     await run(async () => {
-      await addWebhook(repoId, url, secret);
+      await addWebhook(repoId, url, secret, events);
+      events = ['release.published'];
       url = '';
       secret = '';
       await load();
       message = 'Webhook created.';
     });
+  }
+
+  async function saveSubscriptions(id: string) {
+    const result = await updateWebhookEvents(repoId, id, editedEvents);
+    hooks = hooks.map((hook) => hook.id === id ? result : hook);
+    editingId = '';
+    message = 'Webhook events saved.';
   }
 
   async function showDeliveries(id: string) {
@@ -72,7 +88,7 @@
 </script>
 
 <section aria-label="Repository webhooks">
-  <p>Publishing a release queues a <code>release.published</code> event with its pinned Lore revision. Test delivery sends a <code>ping</code>. Pull request updates and native pushes do not send events yet.</p>
+  <p>Choose which SourceLab events each endpoint receives. Pull request events include the exact Lore source and target revisions. Direct native pushes do not send these events. Test delivery sends a <code>ping</code>.</p>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if message}<p role="status">{message}</p>{/if}
   {#if !ready}
@@ -85,17 +101,29 @@
         <label>Public HTTPS endpoint <input bind:value={url} type="url" required placeholder="https://ci.example.com/sourcelab" /></label>
         <label>Signing secret <input bind:value={secret} type="password" minlength="32" maxlength="256" autocomplete="new-password" required /></label>
         <small>Use the same strong random secret on your receiver. SourceLab will not display it again.</small>
-        <button type="submit" disabled={busy}>Add webhook</button>
+        <WebhookEventPicker options={allowedEvents} bind:selected={events} disabled={busy} />
+        <button type="submit" disabled={busy || !events.length}>Add webhook</button>
       </form>
     {/if}
     {#if !hooks.length}<p>No webhooks configured.</p>{/if}
     {#each hooks as hook (hook.id)}
       <article>
         <strong>{hook.url}</strong>
+        <p class="subscriptions">Events: <code>{hook.events.join(', ')}</code></p>
+        {#if editingId === hook.id}
+          <WebhookEventPicker options={allowedEvents} bind:selected={editedEvents} disabled={busy} />
+          <div class="actions">
+            <button type="button" disabled={busy || !editedEvents.length} onclick={() => run(() => saveSubscriptions(hook.id))}>Save events</button>
+            <button type="button" disabled={busy} onclick={() => { editingId = ''; }}>Cancel editing events</button>
+          </div>
+        {/if}
         {#if hook.dropped}<p>{hook.dropped} events could not be queued because delivery capacity was full.</p>{/if}
         <div class="actions">
           <button type="button" disabled={busy} onclick={() => run(() => showDeliveries(hook.id))}>{selected === hook.id ? 'Refresh deliveries' : 'View deliveries'}</button>
           {#if !archived}
+            {#if editingId !== hook.id}
+              <button type="button" disabled={busy} onclick={() => { editingId = hook.id; editedEvents = [...hook.events]; }}>Edit events</button>
+            {/if}
             <button type="button" disabled={busy} onclick={() => run(() => testDelivery(hook.id))}>Send test delivery</button>
             {#if deleteId === hook.id}
               <button type="button" disabled={busy} onclick={() => run(() => remove(hook.id))}>Confirm remove webhook</button>
@@ -124,6 +152,7 @@
 </section>
 
 <style>
+  .subscriptions { overflow-wrap: anywhere; }
   section, form, label, article { display: grid; gap: var(--space-2); min-width: 0; }
   form, article { padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); overflow-wrap: anywhere; }
   input, button { padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); }

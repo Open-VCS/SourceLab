@@ -29,7 +29,8 @@ test('production surface configures repository webhooks with owner-only settings
   await page.route(`${path}/open-counts`, (route) => route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
   await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
   const secret = 'public-fixture-string-not-a-real-signing-secret';
-  const endpoint = { id: 'fixture-hook', url: 'https://ci.example.com/webhook', dropped: 0 };
+  const events = ['release.published', 'pull_request.opened', 'pull_request.source_updated'];
+  const endpoint = { id: 'fixture-hook', url: 'https://ci.example.com/webhook', dropped: 0, events: [events[0]] };
   let exists = false;
   let sent = false;
   let ping = false;
@@ -50,11 +51,16 @@ test('production surface configures repository webhooks with owner-only settings
       return route.fulfill({ status: 204 });
     }
     if (req.method() === 'POST') {
-      expect(req.postDataJSON()).toEqual({ url: endpoint.url, secret });
+      expect(req.postDataJSON()).toEqual({ url: endpoint.url, secret, events: [events[0]] });
       exists = true;
       return route.fulfill({ status: 201, json: endpoint });
     }
-    return route.fulfill({ json: { items: exists ? [endpoint] : [], events: ['release.published'] } });
+    if (req.method() === 'PATCH') {
+      expect(req.postDataJSON()).toEqual({ events: [events[0], events[1], events[2]] });
+      endpoint.events = req.postDataJSON().events;
+      return route.fulfill({ json: endpoint });
+    }
+    return route.fulfill({ json: { items: exists ? [endpoint] : [], events } });
   });
 
   await page.goto('/river/renderer/settings/webhooks');
@@ -64,6 +70,15 @@ test('production surface configures repository webhooks with owner-only settings
   await page.getByRole('button', { name: 'Add webhook' }).click();
   await expect(page.getByText(endpoint.url)).toBeVisible();
   await expect(page.getByLabel('Signing secret')).toHaveValue('');
+  await page.getByRole('button', { name: 'Edit events' }).click();
+  const editor = page.getByRole('article');
+  await expect(editor.getByLabel('Pull request opened')).not.toBeChecked();
+  await editor.getByLabel('Pull request opened').check();
+  await editor.getByLabel('Pull request source refreshed').check();
+  await editor.getByRole('button', { name: 'Save events' }).click();
+  await expect(editor.getByText(/pull_request.source_updated/)).toBeVisible();
+  await page.reload();
+  await expect(editor.getByText(/pull_request.source_updated/)).toBeVisible();
   await page.getByRole('button', { name: 'Send test delivery' }).click();
   await expect(page.getByText('Test delivery queued.', { exact: false })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Recent webhook deliveries' })).toContainText('queued');

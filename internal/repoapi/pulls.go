@@ -8,7 +8,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type pullBranch struct {
@@ -44,37 +47,41 @@ func pullBranches(events []loreEvent) []pullBranch {
 	return branches
 }
 
-func (s *Server) branchesForPull(w http.ResponseWriter, r *http.Request) (string, *repository, []pullBranch, bool) {
+func (s *Server) pullAuthorRepository(w http.ResponseWriter, r *http.Request) (string, *repository, bool) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	id, ok := s.caller(w, r, true)
 	if !ok {
-		return "", nil, nil, false
+		return "", nil, false
 	}
 	if repoID := r.PathValue("repo_id"); !isUUID(repoID) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
-		return "", nil, nil, false
+		return "", nil, false
 	}
 	repo, err := s.repositoryForView(r.Context(), r.PathValue("repo_id"), id)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
-		return "", nil, nil, false
+		return "", nil, false
 	}
 	canPush, err := s.hasRepositoryPermission(r.Context(), repo, id, permPushRepository)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "unable to check repository permissions")
-		return "", nil, nil, false
+		return "", nil, false
 	}
 	if !canPush || !repo.PullsEnabled || repo.Archived || repo.ProvisioningState != "active" {
 		fail(w, r, http.StatusForbidden, "pull requests cannot be created for this repository by this account")
-		return "", nil, nil, false
+		return "", nil, false
 	}
+	return id, repo, true
+}
+
+func (s *Server) readPullBranches(w http.ResponseWriter, r *http.Request, id string, repo *repository) ([]pullBranch, bool) {
 	path, err := s.repositoryWorkspace(r.Context(), repo)
 	if err != nil || !s.requireLore(w, r) {
 		if err != nil {
 			fail(w, r, http.StatusInternalServerError, "unable to open repository storage")
 		}
-		return "", nil, nil, false
+		return nil, false
 	}
 	args := []string{"branch", "list"}
 	offline := s.remote == ""
@@ -82,7 +89,7 @@ func (s *Server) branchesForPull(w http.ResponseWriter, r *http.Request) (string
 		token, err := s.accessToken(r.Context(), id)
 		if err != nil {
 			fail(w, r, http.StatusServiceUnavailable, "native Lore credential unavailable")
-			return "", nil, nil, false
+			return nil, false
 		}
 		args = []string{"--remote", "branch", "list"}
 		if token != "" {
@@ -92,13 +99,17 @@ func (s *Server) branchesForPull(w http.ResponseWriter, r *http.Request) (string
 	events, err := s.runLore(r.Context(), path, offline, args...)
 	if err != nil {
 		fail(w, r, http.StatusServiceUnavailable, "unable to read the repository's Lore branches")
-		return "", nil, nil, false
+		return nil, false
 	}
-	return id, repo, pullBranches(events), true
+	return pullBranches(events), true
 }
 
 func (s *Server) listPullBranches(w http.ResponseWriter, r *http.Request) {
-	_, _, branches, ok := s.branchesForPull(w, r)
+	id, repo, ok := s.pullAuthorRepository(w, r)
+	if !ok {
+		return
+	}
+	branches, ok := s.readPullBranches(w, r, id, repo)
 	if ok {
 		writeJSON(w, http.StatusOK, branches)
 	}
@@ -111,6 +122,7 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 		Source      string `json:"source"`
 		Target      string `json:"target"`
 		Draft       bool   `json:"draft"`
+		RequestID   string `json:"request_id"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 80<<10))
 	dec.DisallowUnknownFields()
@@ -119,50 +131,111 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.Title = strings.TrimSpace(request.Title)
+	if request.RequestID != "" && !isUUID(request.RequestID) {
+		fail(w, r, http.StatusUnprocessableEntity, "request_id must be a UUID")
+		return
+	}
 	if request.Title == "" || utf8.RuneCountInString(request.Title) > 255 ||
 		len(request.Description) > 32000 || request.Source == "" || request.Target == "" || request.Source == request.Target {
 		fail(w, r, http.StatusUnprocessableEntity, "provide a title and two different Lore branches")
 		return
 	}
-	id, repo, branches, ok := s.branchesForPull(w, r)
+	id, repo, ok := s.pullAuthorRepository(w, r)
 	if !ok {
 		return
 	}
-	var source, target pullBranch
-	for _, branch := range branches {
-		if branch.ID == request.Source {
-			source = branch
-		}
-		if branch.ID == request.Target {
-			target = branch
-		}
-	}
-	if source.ID == "" || target.ID == "" || strings.EqualFold(source.Latest, target.Latest) {
-		fail(w, r, http.StatusUnprocessableEntity, "pick two available Lore branches with different revisions")
-		return
-	}
+
 	pullID, now := uuid.NewString(), nowTimestamp()
-	// Recheck current permission and repository state inside the insert.
-	// Lore branch enumeration may have taken time; its result cannot authorize
-	// a write after archive, deletion, or a collaborator revocation.
-	result := s.orm.WithContext(r.Context()).Exec(`
-		INSERT INTO pull_requests
-			(id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id, draft)
-		SELECT ?, r.id, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?
-		FROM repositories r
-		WHERE r.id = ? AND r.archived = FALSE AND r.pulls_enabled = TRUE AND r.provisioning_state = 'active'
-			AND (r.owner_id = ?
-			  OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id AND c.user_id = ? AND c.role IN ('write','admin'))
-			  OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
-			             WHERE p.id = r.project_id AND m.user_id = ? AND m.role IN ('developer','maintainer','owner')))
-	`, pullID, id, request.Title, request.Description, source.label(), target.label(), now, now, target.Latest, source.Latest, source.ID, target.ID, request.Draft, repo.ID, id, id, id)
-	if result.Error != nil {
-		fail(w, r, http.StatusInternalServerError, "unable to create the pull request")
+	// These fields are immutable for a retry and scoped to the authenticated
+	// actor and repository. The exact first committed request owns this ID.
+	if request.RequestID != "" {
+		pullID = uuid.NewSHA1(uuid.NameSpaceOID, []byte("sourcelab-web-pull:"+repo.ID+":"+id+":"+strings.ToLower(request.RequestID))).String()
+		// A completed retry does not need to re-resolve current branch tips.
+		var count int64
+		if err := s.orm.WithContext(r.Context()).Table("pull_requests").Where("id=? AND repository_id=? AND author_id=?", pullID, repo.ID, id).Count(&count).Error; err != nil {
+			fail(w, r, http.StatusInternalServerError, "unable to check the pull request")
+			return
+		}
+		if count == 1 {
+			writeJSON(w, http.StatusOK, map[string]string{"id": pullID})
+			return
+		}
+	}
+
+	branches, ok := s.readPullBranches(w, r, id, repo)
+	if !ok {
 		return
 	}
-	if result.RowsAffected != 1 {
-		fail(w, r, http.StatusForbidden, "repository permissions or settings changed")
+	sendWebhook := s.nativePullHooks(r.Context(), repo)
+	created := false
+	err := s.orm.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		// Serialize keyed retries on DBs offering row locks. SQLite's
+		// single writer also prevents a second commit.
+		if request.RequestID != "" {
+			var row repositoryRow
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", repo.ID).Take(&row).Error; err != nil {
+				return err
+			}
+			var count int64
+			if err := tx.Table("pull_requests").Where("id=? AND repository_id=? AND author_id=?", pullID, repo.ID, id).Count(&count).Error; err != nil {
+				return err
+			}
+			if count == 1 {
+				return nil
+			}
+		}
+		var source, target pullBranch
+		for _, branch := range branches {
+			if branch.ID == request.Source {
+				source = branch
+			}
+			if branch.ID == request.Target {
+				target = branch
+			}
+		}
+		if source.ID == "" || target.ID == "" || strings.EqualFold(source.Latest, target.Latest) {
+			return &apiError{http.StatusUnprocessableEntity, "pick two available Lore branches with different revisions"}
+		}
+		// Recheck permission after native verification; observations do not
+		// authorize writes after archive, deletion, or collaborator revocation.
+		result := tx.Exec(`
+			INSERT INTO pull_requests
+				(id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id, draft)
+			SELECT ?, r.id, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?
+			FROM repositories r JOIN users actor ON actor.id=? AND actor.suspended=FALSE
+			WHERE r.id = ? AND r.archived = FALSE AND r.pulls_enabled = TRUE AND r.provisioning_state = 'active'
+				AND (r.owner_id = actor.id
+				  OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id AND c.user_id=actor.id AND c.role IN ('write','admin'))
+				  OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
+				             WHERE p.id = r.project_id AND m.user_id=actor.id AND m.role IN ('developer','maintainer','owner')))
+		`, pullID, id, request.Title, request.Description, source.label(), target.label(), now, now, target.Latest, source.Latest, source.ID, target.ID, request.Draft, id, repo.ID)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return &apiError{http.StatusForbidden, "repository permissions or settings changed"}
+		}
+		created = true
+		if !sendWebhook {
+			return nil
+		}
+		return s.enqueuePullWebhook(tx, repo, repositoryhook.PullOpened, repositoryhook.Pull{
+			ID: pullID, Draft: request.Draft, SourceBranchID: source.ID, SourceRevision: source.Latest,
+			TargetBranchID: target.ID, TargetRevision: target.Latest,
+		})
+	})
+	if err != nil {
+		var response *apiError
+		if errors.As(err, &response) {
+			fail(w, r, response.status, response.message)
+		} else {
+			fail(w, r, http.StatusInternalServerError, "unable to create the pull request")
+		}
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]string{"id": pullID})
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, map[string]string{"id": pullID})
 }
