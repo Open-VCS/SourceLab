@@ -387,6 +387,8 @@ func schemaModels() []any {
 		&repositoryIconModel{},
 		&repositoryCreationModel{},
 		&issueModel{},
+		&IssueBoard{},
+		&IssueBoardCard{},
 		&issueCommentModel{},
 		&labelModel{},
 		&milestoneModel{},

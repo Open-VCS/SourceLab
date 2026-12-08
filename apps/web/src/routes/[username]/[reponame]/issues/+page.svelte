@@ -281,6 +281,7 @@ const clearAssignee = (): void => {
       </div>
       {#if repository.issues_enabled}
         <div class="issues-header__actions">
+          <a class="button" href={`/${username}/${reponame}/issues/board`}>Issue board</a>
           {#if canCreateIssue}
             <a class="button button--primary" href={newIssueHref} aria-haspopup="dialog" onclick={(event) => { void openComposer(event); }}>
               <Icon name="plus" /> New issue
