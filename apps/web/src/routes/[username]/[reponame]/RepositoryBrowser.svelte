@@ -357,6 +357,7 @@ onMount(() => {
   </div>
   <div class="browse-actions">
     <button class="browse-button" type="button" onclick={showFinder}><Icon name="search" /> Find file</button>
+    {#if repositoryHref}<a class="browse-button" href={`${repositoryHref}/code-search`}>Code search</a>{/if}
     {#if actions}{@render actions()}{/if}
   </div>
 </div>
