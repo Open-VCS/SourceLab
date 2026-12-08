@@ -75,7 +75,8 @@
 
   function choiceLabel(key: string, choice: string): string {
     if (key === 'backups.scope') return choice === 'database' ? 'Database only' : 'Database and Lore repositories';
-    if (key === 'backups.mode') return choice === 'incremental' ? 'Incremental (restic)' : 'Full archive';
+    if (key === 'backups.mode') return choice === 'incremental' ? 'Incremental (restic)' : 'Full archive (compressed tar)';
+    if (key === 'backups.full_compression' || key === 'database_backups.full_compression') return choice === 'xz' ? 'XZ (.tar.xz)' : 'Gzip (.tar.gz)';
     return title(choice);
   }
 
@@ -120,6 +121,13 @@
   ) ?? []);
 
   function matches(setting: ConfigurationSetting): boolean {
+    const dayKey = setting.key === `${setting.section}.weekday` ? 'weekly'
+      : setting.key === `${setting.section}.month_day` ? 'monthly' : null;
+    if (dayKey && (setting.section === 'backups' || setting.section === 'database_backups') && !filter.trim()) {
+      const key = `${setting.section}.frequency`;
+      const frequency = drafts[key] ?? configuration?.settings.find((entry) => entry.key === key)?.value ?? 'daily';
+      if (frequency !== dayKey) return false;
+    }
     const query = filter.trim().toLowerCase();
     return !query || [setting.label, setting.key, setting.description, setting.environment ?? '']
       .some((candidate) => candidate.toLowerCase().includes(query));
@@ -258,6 +266,8 @@
         <form class="configuration-form" onsubmit={saveConfiguration} aria-busy={busy}>
           {#if activeSection === 'backups' && !filter.trim()}
             <BackupStatusPanel revision={configuration.revision} />
+          {:else if activeSection === 'database_backups' && !filter.trim()}
+            <BackupStatusPanel revision={configuration.revision} schedule="database" />
           {/if}
           {#each visibleSections as section (section)}
             {@const settings = configuration.settings.filter((setting) => setting.section === section && matches(setting))}
@@ -336,7 +346,7 @@
                           <option value={choice}>{choiceLabel(setting.key, choice)}</option>
                         {/each}
                       </select>
-                    {:else if setting.key === 'backups.daily_utc'}
+                    {:else if setting.key === 'backups.daily_utc' || setting.key === 'database_backups.daily_utc'}
                       <input id={inputId} type="time" aria-describedby={helpIds} required
                         value={String(drafts[setting.key] ?? '')}
                         oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy} />

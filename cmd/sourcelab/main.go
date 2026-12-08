@@ -478,6 +478,8 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 
 	stopBackupScheduler := startScheduledBackups(ctx, cfg, opts.stderr)
 	defer stopBackupScheduler()
+	stopDatabaseBackupScheduler := startIndependentDatabaseBackups(ctx, cfg, opts.stderr)
+	defer stopDatabaseBackupScheduler()
 
 	var runErr error
 	var internalErr <-chan error
@@ -678,9 +680,10 @@ func applicationWithRepoOptions(
 	mux.HandleFunc("GET /api/v1/diagnostics", diagnostics(db, cli))
 	authapi.Register(mux, db, manager)
 	adminapi.Register(mux, db, userID, adminapi.Options{
-		Version:       version,
-		Configuration: manager,
-		BackupStatus:  backupStatus(manager),
+		Version:              version,
+		Configuration:        manager,
+		BackupStatus:         backupStatus(manager),
+		DatabaseBackupStatus: independentDatabaseBackupStatus(manager),
 		LoreStatus: func(ctx context.Context) adminapi.LoreStatus {
 			message, err := cli.Version(ctx)
 			if err != nil {

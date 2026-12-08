@@ -51,10 +51,11 @@ type LoreStatus struct {
 // Options configures the admin surface. LoreStatus is optional; when nil the
 // stats endpoint reports Lore as not configured.
 type Options struct {
-	Configuration *instanceconfig.Manager
-	Version       string
-	LoreStatus    func(context.Context) LoreStatus
-	BackupStatus  func(context.Context) (backup.ScheduleStatus, error)
+	Configuration        *instanceconfig.Manager
+	Version              string
+	LoreStatus           func(context.Context) LoreStatus
+	BackupStatus         func(context.Context) (backup.ScheduleStatus, error)
+	DatabaseBackupStatus func(context.Context) (backup.ScheduleStatus, error)
 }
 
 type server struct {
@@ -99,6 +100,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/admin/configuration", s.updateConfiguration)
 	mux.HandleFunc("GET /api/v1/admin/settings", s.getSettings)
 	mux.HandleFunc("GET /api/v1/admin/backups", s.getBackupStatus)
+	mux.HandleFunc("GET /api/v1/admin/backups/database", s.getDatabaseBackupStatus)
 	mux.HandleFunc("PATCH /api/v1/admin/settings", s.updateSettings)
 	mux.HandleFunc("GET /api/v1/admin/users", s.listUsers)
 	mux.HandleFunc("POST /api/v1/admin/users", s.createUser)
@@ -589,15 +591,23 @@ func writeInternal(w http.ResponseWriter, err error) {
 }
 
 func (s *server) getBackupStatus(w http.ResponseWriter, r *http.Request) {
+	s.serveBackupStatus(w, r, s.opts.BackupStatus)
+}
+
+func (s *server) getDatabaseBackupStatus(w http.ResponseWriter, r *http.Request) {
+	s.serveBackupStatus(w, r, s.opts.DatabaseBackupStatus)
+}
+
+func (s *server) serveBackupStatus(w http.ResponseWriter, r *http.Request, read func(context.Context) (backup.ScheduleStatus, error)) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
-	if s.opts.BackupStatus == nil {
+	if read == nil {
 		writeError(w, http.StatusServiceUnavailable, "backup status unavailable")
 		return
 	}
-	status, err := s.opts.BackupStatus(r.Context())
+	status, err := read(r.Context())
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "backup status unavailable")
 		return
