@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
@@ -74,7 +75,7 @@ func (e localMirrorEndpoint) pinnedCloneMode(ctx context.Context, repo *reposito
 	}
 	if err := s.runMirrorTransfer(ctx, scratch, token, args...); err != nil || !mergeCloneMatches(dir, repo) {
 		cleanup()
-		return "", nil, errors.New("cannot clone pinned Lore mirror tree")
+		return "", nil, mirrorjob.ErrLocalCheckoutFailed
 	}
 	return dir, cleanup, nil
 }
@@ -89,16 +90,16 @@ func (e localMirrorEndpoint) Read(ctx context.Context) (*mirrorbridge.Snapshot, 
 		// Missing/configured wrong branch, denied requests, and unreachable
 		// remotes must not be conflated. This endpoint requires an existing
 		// Lore branch; it never auto-creates or recreates the mirror target.
-		return nil, errors.New("configured local mirror branch unavailable")
+		return nil, mirrorjob.ErrLocalTipUnavailable
 	}
-	snap, err := e.pinnedRead(ctx, repo, token, tip)
+	snap, err := e.pinnedRead(ctx, repo, tip)
 	if err != nil {
 		return nil, err
 	}
 	return &snap, nil
 }
 
-func (e localMirrorEndpoint) pinnedRead(ctx context.Context, repo *repository, token, pin string) (mirrorbridge.Snapshot, error) {
+func (e localMirrorEndpoint) pinnedRead(ctx context.Context, repo *repository, pin string) (mirrorbridge.Snapshot, error) {
 	if !filepath.IsAbs(e.workspace) {
 		return mirrorbridge.Snapshot{}, errors.New("local mirror has no job-private snapshot spool")
 	}
@@ -108,6 +109,10 @@ func (e localMirrorEndpoint) pinnedRead(ctx context.Context, repo *repository, t
 	if !ok {
 		return mirrorbridge.Snapshot{}, errors.New("native mirror streaming reads unavailable")
 	}
+	token, err := e.server.accessToken(ctx, e.actor)
+	if err != nil {
+		return mirrorbridge.Snapshot{}, errors.New("local mirror credential unavailable")
+	}
 	dir, cleanup, err := e.pinnedCloneMode(ctx, repo, token, e.branch, pin, true)
 	if err != nil {
 		return mirrorbridge.Snapshot{}, err
@@ -115,7 +120,39 @@ func (e localMirrorEndpoint) pinnedRead(ctx context.Context, repo *repository, t
 	defer cleanup()
 	// Read the verified pin's regular files to generated private names.
 	// No repository-controlled path is checked out until after validation.
-	return mirrorbridge.ReadRemoteLoreSnapshot(ctx, e.binary, dir, pin, e.workspace, cli.MirrorReadEnvironment(filepath.Dir(dir), token))
+	environment := localMirrorEnvironment(time.Now, func(ctx context.Context) (string, error) {
+		return e.server.accessToken(ctx, e.actor)
+	}, func(token string) []string {
+		return cli.MirrorReadEnvironment(filepath.Dir(dir), token)
+	})
+	snapshot, err := mirrorbridge.ReadRemoteLoreSnapshotWithEnvironment(ctx, e.binary, dir, pin, e.workspace, environment)
+	if err != nil {
+		return mirrorbridge.Snapshot{}, errors.Join(mirrorjob.ErrLocalSnapshotFailed, err)
+	}
+	return snapshot, nil
+}
+
+// The server's managed credentials expire in two minutes. Refresh at half
+// that lifetime before starting another native child; a large tree can take
+// much longer than one token lifetime to stream from its pinned revision.
+func localMirrorEnvironment(now func() time.Time, access func(context.Context) (string, error), build func(string) []string) func(context.Context) ([]string, error) {
+	var renewAt time.Time
+	var env []string
+	return func(ctx context.Context) ([]string, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		at := now()
+		if !at.Before(renewAt) {
+			token, err := access(ctx)
+			if err != nil {
+				return nil, errors.New("local mirror credential unavailable")
+			}
+			env = build(token)
+			renewAt = at.Add(time.Minute)
+		}
+		return env, nil
+	}
 }
 
 func (e localMirrorEndpoint) Publish(ctx context.Context, expected string, source mirrorbridge.Snapshot) (string, error) {
@@ -130,9 +167,13 @@ func (e localMirrorEndpoint) Publish(ctx context.Context, expected string, sourc
 	if err != nil || tip != expected {
 		return "", errors.New("local mirror destination moved")
 	}
-	old, err := e.pinnedRead(ctx, repo, token, expected)
+	old, err := e.pinnedRead(ctx, repo, expected)
 	if err != nil {
 		return "", err
+	}
+	token, err = e.server.accessToken(ctx, e.actor)
+	if err != nil {
+		return "", errors.New("local mirror credential unavailable")
 	}
 	dir, cleanup, err := e.pinnedClone(ctx, repo, token, e.branch, expected)
 	if err != nil {
@@ -147,6 +188,10 @@ func (e localMirrorEndpoint) Publish(ctx context.Context, expected string, sourc
 	if err != nil {
 		return "", err
 	}
+	token, err = e.server.accessToken(ctx, e.actor)
+	if err != nil {
+		return "", errors.New("local mirror credential unavailable")
+	}
 	tip, err = e.server.mirrorBranchTip(ctx, base, token, e.branch)
 	if err != nil || tip != expected {
 		return "", errors.New("local mirror destination moved")
@@ -157,6 +202,10 @@ func (e localMirrorEndpoint) Publish(ctx context.Context, expected string, sourc
 		if err := e.server.runMirrorTransfer(ctx, dir, token, "push", e.branch); err != nil {
 			return "", errors.New("local mirror push was rejected")
 		}
+	}
+	token, err = e.server.accessToken(ctx, e.actor)
+	if err != nil {
+		return "", errors.New("local mirror credential unavailable")
 	}
 	tip, err = e.server.mirrorBranchTip(ctx, base, token, e.branch)
 	if err != nil || tip != candidate.Revision {
@@ -188,7 +237,10 @@ func (s *Server) runMirrorLore(ctx context.Context, dir, token string, offline b
 	if !ok {
 		return nil, errors.New("private mirror credentials unavailable")
 	}
-	raw, err := cli.RunWithAccessToken(ctx, dir, token, append([]string{"--json", "--no-block"}, args...)...)
+	// A Code/Branches refresh can briefly hold the shared native workspace.
+	// Let the CLI wait within its context deadline instead of dropping a sync
+	// immediately for an ordinary concurrent read.
+	raw, err := cli.RunWithAccessToken(ctx, dir, token, append([]string{"--json"}, args...)...)
 	if err != nil {
 		return nil, errors.New("native mirror operation failed")
 	}
