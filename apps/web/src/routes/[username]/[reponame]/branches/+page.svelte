@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { fetchBranchActions, type BranchActions } from '$lib/api/branch-actions';
   import BranchRowActions from './BranchRowActions.svelte';
   import { goto } from '$app/navigation';
@@ -279,7 +280,7 @@
       {/if}
       {#if notice}<p class="notice" role="status">{notice}</p>{/if}
   </section>
-  <dialog bind:this={createDialog} aria-labelledby="new-branch-title" oncancel={(event) => { if (creating) event.preventDefault(); }}>
+  <dialog use:dismissOnBackdrop bind:this={createDialog} aria-labelledby="new-branch-title" oncancel={(event) => { if (creating) event.preventDefault(); }}>
     <form class="create" onsubmit={create}>
       <header><h2 id="new-branch-title">New branch</h2><button class="button" type="button" aria-label="Close" disabled={creating} onclick={() => createDialog?.close()}><Icon name="close" /></button></header>
       <label>Branch name<input bind:value={newName} placeholder="Feature/my-branch" maxlength="128" required disabled={creating} /></label>
