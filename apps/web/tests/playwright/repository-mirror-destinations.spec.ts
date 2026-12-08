@@ -32,7 +32,7 @@ test('production surface manages mirror destinations in the browser without show
   await page.emulateMedia({ colorScheme: 'dark' });
   const path = `**/api/v1/repos/${repoId}`;
   await page.route('**/api/v1/auth/me', (route) =>
-    route.fulfill({ json: { user: { id: userId, username: 'river', email: 'river@example.test' } } }));
+    route.fulfill({ json: { user: { id: userId, username: 'river', email: 'river@example.test', is_admin: false } } }));
   await page.route('**/api/v1/instance', (route) =>
     route.fulfill({ json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
   await page.route('**/api/v1/repos/by-path/river/renderer', (route) =>
@@ -63,7 +63,7 @@ test('production surface manages mirror destinations in the browser without show
   let peer: MirrorPeer | undefined;
   let posts = 0;
   await page.route(`${path}/mirrors`, (route) =>
-    route.fulfill({ json: { available: !!peer, can_manage_peers: canManagePeers, peers: peer ? [peer] : [], mirrors: [] } }));
+    route.fulfill({ json: { available: !!peer, can_manage_peers: canManagePeers, can_add_lore_peer: canManagePeers, peers: peer ? [peer] : [], mirrors: [] } }));
   await page.route(`${path}/mirrors/peers`, (route) => {
     expect(route.request().method()).toBe('POST');
     expect(route.request().headers()['x-csrf-token']).toBe('mirror-admin-csrf');
@@ -111,7 +111,7 @@ test('production surface manages mirror destinations in the browser without show
   await expect(save).toBeDisabled();
   await page.getByLabel('Git access token or password').fill('test-fixture-not-a-secret');
   await page.getByText('Advanced: Git LFS storage').click();
-  await page.getByLabel('Additional approved HTTPS origins').fill('https://storage.example.test');
+  await page.getByLabel('Additional Git LFS HTTPS origins').fill('https://storage.example.test');
   await expect(save).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await save.click();
@@ -123,7 +123,7 @@ test('production surface manages mirror destinations in the browser without show
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.emulateMedia({ colorScheme: 'light' });
   await page.getByRole('button', { name: 'Add mirror', exact: true }).click();
-  await expect(page.getByLabel('Approved peer')).toContainText('Off-site test');
+  await expect(page.getByLabel('Destination', { exact: true })).toContainText('Off-site test');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440);
   await page.getByRole('button', { name: 'Remove destination', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm destination removal' }).click();

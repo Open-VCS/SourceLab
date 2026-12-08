@@ -71,7 +71,13 @@ func newLFSHTTP(r GitHTTPSRemote, ep gitEndpoint) (*lfsHTTP, error) {
 	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			conn, err := dialer.DialContext(ctx, network, address)
+			var conn net.Conn
+			var err error
+			if r.GuardOutbound {
+				conn, err = dialManagedMirror(ctx, network, address, net.DefaultResolver.LookupNetIP, r.TrustPrivate, dialer.DialContext)
+			} else {
+				conn, err = dialer.DialContext(ctx, network, address)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -123,6 +129,9 @@ func (h *lfsHTTP) do(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		if req.Context().Err() != nil {
 			return nil, req.Context().Err()
+		}
+		if errors.Is(err, ErrPublicMirror) {
+			return nil, ErrPublicMirror
 		}
 		return nil, ErrLFSRemote
 	}
