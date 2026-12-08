@@ -2,7 +2,6 @@ package repoapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -12,10 +11,7 @@ import (
 	"time"
 )
 
-const (
-	maxMediaPreviewBytes = 32 << 20
-	maxMediaPreviewDepth = 16
-)
+const maxMediaPreviewBytes = 32 << 20
 
 var mediaPreviewSlots = make(chan struct{}, 2)
 
@@ -101,7 +97,7 @@ func (s *Server) getMediaPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	repoID := r.PathValue("repo_id")
 	name, revision := r.URL.Query().Get("path"), r.URL.Query().Get("revision")
-	if !isUUID(repoID) || !validRepositoryPath(name) || strings.Count(name, "/") >= maxMediaPreviewDepth || !fullMergeHash(revision, 64) {
+	if !isUUID(repoID) || !validRepositoryPath(name) || strings.Count(name, "/") >= maxPinnedPreviewDepth || !fullMergeHash(revision, 64) {
 		fail(w, r, http.StatusUnprocessableEntity, "media previews require an exact repository revision and file path")
 		return
 	}
@@ -141,11 +137,7 @@ func (s *Server) getMediaPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	if repo.LoreRepositoryID == nil || !validLoreRepositoryID(*repo.LoreRepositoryID) {
-		fail(w, r, http.StatusNotFound, "pinned media repository could not be verified")
-		return
-	}
-	size, err := s.pinnedMediaSize(ctx, workspace, callerID, *repo.LoreRepositoryID, name, revision)
+	size, err := s.pinnedOwnTreeFileSize(ctx, workspace, callerID, repo, name, revision)
 	if err != nil {
 		failMediaPreview(w, r, err)
 		return
@@ -189,93 +181,6 @@ func (s *Server) getMediaPreview(w http.ResponseWriter, r *http.Request) {
 		defer func() { _ = controller.SetWriteDeadline(time.Time{}) }()
 	}
 	http.ServeContent(w, r, path.Base(name), time.Time{}, file)
-}
-
-// Scoped dumps identify exact immutable tree nodes. Lore can resolve a
-// filename under a link without mentioning that link in the leaf dump. Verify
-// every parent from the outside in before requesting the file's leaf metadata.
-func (s *Server) pinnedMediaSize(ctx context.Context, dir, user, repoID, name, revision string) (int64, error) {
-	parts := strings.Split(name, "/")
-	for i := 1; i < len(parts); i++ {
-		prefix := strings.Join(parts[:i], "/")
-		if _, err := s.pinnedMediaNode(ctx, dir, user, repoID, prefix, revision, true); err != nil {
-			return 0, err
-		}
-	}
-	return s.pinnedMediaNode(ctx, dir, user, repoID, name, revision, false)
-}
-
-func (s *Server) pinnedMediaNode(ctx context.Context, dir, user, repoID, name, revision string, directory bool) (int64, error) {
-	args := []string{"repository", "dump", "--revision", revision, "--path=" + name, "--max-depth=1"}
-	events, err := s.runLoreLimited(ctx, dir, user, true, args...)
-	if err != nil && s.remote != "" && ctx.Err() == nil {
-		events, err = s.runLoreLimited(ctx, dir, user, false, args...)
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return 0, ctx.Err()
-		}
-		return 0, err
-	}
-	return mediaSizeFromDump(events, repoID, name, revision, directory)
-}
-
-func mediaSizeFromDump(events []loreEvent, repoID, name, revision string, directory bool) (int64, error) {
-	invalid := &apiError{http.StatusUnsupportedMediaType, "unable to verify the pinned media file"}
-	var began, ended, success bool
-	var size *int64
-	for _, event := range events {
-		switch event.TagName {
-		case "repositoryDumpBegin":
-			var pin struct{ Repository, Revision string }
-			if began || ended || json.Unmarshal(event.Data, &pin) != nil ||
-				!strings.EqualFold(pin.Repository, repoID) || !strings.EqualFold(pin.Revision, revision) {
-				return 0, invalid
-			}
-			began = true
-		case "repositoryStateDumpNode":
-			var node struct {
-				Name, TypeData string
-				Mode, Flags    uint32
-				Size           *int64
-			}
-			if !began || ended || (!directory && size != nil) {
-				return 0, invalid
-			}
-			if size != nil {
-				// For a directory only the scoped starting node is relevant.
-				continue
-			}
-			if json.Unmarshal(event.Data, &node) != nil || node.Size == nil || *node.Size < 0 || node.Mode > 0x1fff {
-				return 0, invalid
-			}
-			shortName := path.Base(name)
-			if directory {
-				if node.Name != shortName+"/" || node.Flags != 0 || !strings.HasPrefix(node.TypeData, "child ") {
-					return 0, &apiError{http.StatusNotFound, "pinned media must be in the repository's own tree"}
-				}
-			} else if node.Name != shortName || node.Flags&^uint32(0x5) != 0 || !strings.HasPrefix(node.TypeData, "addr ") {
-				return 0, invalid
-			}
-			size = node.Size
-		case "repositoryDumpEnd":
-			if !began || ended {
-				return 0, invalid
-			}
-			ended = true
-		case "complete":
-			var complete struct{ Status *int }
-			if success || !ended || json.Unmarshal(event.Data, &complete) != nil ||
-				complete.Status == nil || *complete.Status != 0 {
-				return 0, invalid
-			}
-			success = true
-		}
-	}
-	if !success || size == nil {
-		return 0, invalid
-	}
-	return *size, nil
 }
 
 func failMediaPreview(w http.ResponseWriter, r *http.Request, err error) {
