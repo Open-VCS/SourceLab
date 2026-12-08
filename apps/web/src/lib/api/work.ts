@@ -106,8 +106,16 @@ export async function fetchWorkPull(id: string): Promise<WorkPullDetail> {
   );
 }
 
+const pullMergeChecklistItem = z.object({
+  key: z.enum(['pull_state', 'source_revision', 'target_revision', 'approvals', 'change_requests', 'previous_attempt', 'native_conflicts']),
+  status: z.enum(['passed', 'failed', 'unavailable', 'not_checked', 'pending']),
+  detail: z.string().min(1),
+});
+export type WorkPullMergeChecklistItem = z.infer<typeof pullMergeChecklistItem>;
+
 const pullMergeStatus = z.object({
   state: z.enum(['ready', 'blocked', 'merged', 'pending']),
+  checks: z.array(pullMergeChecklistItem).optional(),
   reason: z.string().optional(),
   revision: z.string().min(1).optional(),
   can_refresh_mirror: z.boolean().optional(),
@@ -127,6 +135,7 @@ export async function checkPullMerge(
     await requestJson(pullMergePath(repositoryId, pullId), {
       cache: 'no-store',
       errorLabel: 'Pull merge check',
+      headers: { 'X-SourceLab-Merge-Checklist': '1' },
     }),
   );
 }

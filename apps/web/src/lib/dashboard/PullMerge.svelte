@@ -3,6 +3,7 @@
   import { onDestroy, tick } from 'svelte';
   import { checkPullMerge, mergeWorkPull, refreshMirrorResolution, refreshPullSource, type WorkPullDetail, type WorkPullMergeStatus } from '$lib/api/work';
   import WorkIcon from './WorkIcon.svelte';
+  import PullMergeChecklist from './PullMergeChecklist.svelte';
 
   let { pull, refresh, busyChanged, externalBusy = false }: {
     pull: WorkPullDetail;
@@ -15,6 +16,7 @@
   type Operation = 'check' | 'merge' | 'refresh' | 'refresh-source';
   let operation = $state<Operation>();
   let warning = $state('');
+  let checkFailure = $state(false);
   let detailWarning = $state('');
   let refreshSuccess = $state('');
   let postedMerge = $state(false);
@@ -41,7 +43,10 @@
   const recording = $derived(!merged && result?.state === 'merged');
 
   $effect(() => {
-    if (checkedFacts && checkedFacts !== facts && !merged) result = undefined;
+    if (checkedFacts && checkedFacts !== facts && !merged) {
+      result = undefined;
+      checkFailure = false;
+    }
   });
 
   onDestroy(() => { attempt++; });
@@ -69,6 +74,7 @@
     warning = '';
     refreshSuccess = '';
     result = undefined;
+    checkFailure = false;
     setOperation('check');
     try {
       const next = await checkPullMerge(pull.repository_id, pull.id);
@@ -77,7 +83,10 @@
       result = next;
       if (next.state === 'merged') await syncDetail();
     } catch (cause) {
-      if (request === attempt) warning = cause instanceof Error ? cause.message : 'Could not verify merge status.';
+      if (request === attempt) {
+        checkFailure = true;
+        warning = cause instanceof Error ? cause.message : 'Could not verify merge status.';
+      }
     } finally {
       if (request === attempt) setOperation();
     }
@@ -171,7 +180,7 @@
   <div class="heading">
     <h2 id="pull-merge-title"><WorkIcon kind="pull" /> Merge</h2>
     {#if merged}<span class="pill success">Merged</span>
-    {:else if result?.state === 'ready'}<span class="pill success">Ready</span>
+    {:else if result?.state === 'ready'}<span class="pill success">Checks passed</span>
     {:else if result?.state === 'blocked'}<span class="pill blocked">Blocked</span>
     {:else if result?.state === 'pending' || recording}<span class="pill blocked">Pending confirmation</span>{/if}
   </div>
@@ -180,13 +189,16 @@
   {:else if recording}
     <p>Lore reports the merge revision on the remote. Finish recording the merge in SourceLab.</p>
   {:else if result?.state === 'ready'}
-    <p>The pinned revisions are ready to merge. The server checks them again before pushing.</p>
+    <p>The pre-merge checks passed. Lore still checks for file conflicts while preparing the merge.</p>
   {:else if result?.state === 'pending'}
     <p>An earlier merge is not yet confirmed. Resuming checks the previous attempt before doing any further work.</p>
   {:else if result?.state === 'blocked' && !result.reason}
     <p>This pull request cannot be merged in its current state.</p>
   {:else if !result && !operation}
-    <p>Check that the pinned source and target revisions can still be merged on the Lore remote.</p>
+    <p>Check the pinned Lore revisions, review rules, and previous merge attempts.</p>
+  {/if}
+  {#if !merged && canCheck}
+    <PullMergeChecklist checks={result?.checks} failed={checkFailure} checking={operation === 'check'} />
   {/if}
   {#if result?.reason}<p class="reason">{result.reason}</p>{/if}
   {#if revision}<p class="revision">Merge revision <code>{revision}</code></p>{/if}
