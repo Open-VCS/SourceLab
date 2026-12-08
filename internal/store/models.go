@@ -3,6 +3,7 @@ package store
 import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/workaccess"
 	"github.com/Open-VCS/SourceLab/internal/workfeed"
 	"github.com/Open-VCS/SourceLab/internal/workqueue"
@@ -390,6 +391,8 @@ func schemaModels() []any {
 		&pullRequestModel{},
 		&repositoryCollaboratorModel{},
 		&repositoryReleaseModel{},
+		&repositoryhook.Endpoint{},
+		&repositoryhook.Delivery{},
 		&repositoryPackageModel{},
 		&repositoryPackageBlobModel{},
 		&loreTokenModel{},

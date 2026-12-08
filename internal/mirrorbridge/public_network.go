@@ -138,3 +138,9 @@ func dialManagedMirror(ctx context.Context, network, addr string, resolve mirror
 	}
 	return nil, ErrGitRemoteTransfer
 }
+
+// PublicHTTPSDialContext resolves and pins a public destination per connection.
+// It never enables the mirror-specific optional private destination policy.
+func PublicHTTPSDialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	return dialManagedMirror(ctx, network, address, net.DefaultResolver.LookupNetIP, nil, (&net.Dialer{}).DialContext)
+}
