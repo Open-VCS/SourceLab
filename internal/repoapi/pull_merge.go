@@ -19,12 +19,13 @@ type mergePullRecord struct {
 }
 
 type pullMergeResponse struct {
-	State            string `json:"state"`
-	Reason           string `json:"reason,omitempty"`
-	Revision         string `json:"revision,omitempty"`
-	CanRefreshSource bool   `json:"can_refresh_source,omitempty"`
-	CanRefreshMirror bool   `json:"can_refresh_mirror,omitempty"`
-	HeadRevision     string `json:"head_revision,omitempty"`
+	Checks           []mergeChecklistItem `json:"checks,omitempty"`
+	State            string               `json:"state"`
+	Reason           string               `json:"reason,omitempty"`
+	Revision         string               `json:"revision,omitempty"`
+	CanRefreshSource bool                 `json:"can_refresh_source,omitempty"`
+	CanRefreshMirror bool                 `json:"can_refresh_mirror,omitempty"`
+	HeadRevision     string               `json:"head_revision,omitempty"`
 }
 
 func blockedMerge(reason string) pullMergeResponse {
@@ -125,9 +126,11 @@ func (s *Server) pullForMerge(w http.ResponseWriter, r *http.Request) (string, *
 }
 
 type mergeInspection struct {
-	status           pullMergeResponse
-	token, workspace string
-	confirmed        bool
+	source, target                   string
+	sourceAttempted, targetAttempted bool
+	status                           pullMergeResponse
+	token, workspace                 string
+	confirmed                        bool
 }
 
 func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *repository, pull mergePullRecord) (mergeInspection, error) {
@@ -164,6 +167,7 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 		return check, err
 	}
 	target, err := s.actualMergeBranch(ctx, check.workspace, check.token, pull.TargetBranchID)
+	check.target, check.targetAttempted = target, true
 	if err != nil {
 		return check, err
 	}
@@ -182,6 +186,7 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 		return check, nil
 	}
 	source, err := s.actualMergeBranch(ctx, check.workspace, check.token, pull.SourceBranchID)
+	check.source, check.sourceAttempted = source, true
 	if err != nil {
 		return check, err
 	}
@@ -227,6 +232,10 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 func (s *Server) pullMergeStatus(w http.ResponseWriter, r *http.Request) {
 	user, repo, pull, ok := s.pullForMerge(w, r)
 	if !ok {
+		return
+	}
+	if r.Header.Get("X-SourceLab-Merge-Checklist") == "1" {
+		writeJSON(w, http.StatusOK, s.inspectMergeChecklist(r.Context(), user, repo, pull))
 		return
 	}
 	check, err := s.inspectPullMerge(r.Context(), user, repo, pull)
