@@ -5,7 +5,7 @@ import { requestJson } from './request';
 const packageSchema = z.object({
   id: z.uuid(), name: z.string(), version: z.string(), filename: z.string(),
   sha256: z.string().regex(/^[a-f\d]{64}$/), size_bytes: z.int().positive(),
-  created_at: z.string(), download_url: z.string().startsWith('/api/v1/repos/'),
+  created_at: z.string(),
 });
 const packageListSchema = z.object({
   packages: z.array(packageSchema), total: z.int().nonnegative(),
@@ -47,15 +47,7 @@ export async function removeRepositoryPackage(repoId: string, id: string): Promi
   await requestJson(`${route(repoId)}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: mutationHeaders() });
 }
 
-export async function fetchRepositoryPackageFile(entry: RepositoryPackage): Promise<Blob> {
-  const response = z.instanceof(Response).parse(await requestJson(entry.download_url, { cache: 'no-store', rawResponse: true }));
-  if (!response.ok) {
-    const error = z.object({ error: z.string() }).safeParse(await response.json().catch(() => null));
-    throw new Error(error.success ? error.data.error : `Package download failed (${response.status}).`);
-  }
-  if (response.headers.get('Content-Type') !== 'application/octet-stream' ||
-      !response.headers.get('Content-Disposition')?.startsWith('attachment')) {
-    throw new Error('SourceLab did not return a package attachment.');
-  }
-  return response.blob();
+// Build the exact same-origin attachment route instead of trusting an API-supplied URL.
+export function repositoryPackageDownloadHref(repoId: string, packageId: string): string {
+  return `/api/v1/repos/${z.uuid().parse(repoId)}/package-download?${new URLSearchParams({ id: z.uuid().parse(packageId) })}`;
 }

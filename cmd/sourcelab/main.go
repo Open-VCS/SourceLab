@@ -76,11 +76,15 @@ type config struct {
 	configuration     *instanceconfig.Manager
 	configurationPath string
 
-	bindAddress string
-	databaseURL string
-	webDir      string
-	repoRoot    string
-	loreBinary  string
+	bindAddress    string
+	databaseURL    string
+	webDir         string
+	repoRoot       string
+	packageRoot    string
+	packageMaxFile int64
+	packageMaxRepo int64
+	packageTimeout time.Duration
+	loreBinary     string
 
 	publicURL          string
 	loreServerBinary   string
@@ -460,6 +464,18 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
+	var cleanPackages func(context.Context) error
+	packages, err := openPackageStore(ctx, db, cfg)
+	if err != nil {
+		return err
+	}
+	if packages != nil {
+		defer func() {
+			if closeErr := packages.Close(); retErr == nil && closeErr != nil {
+				retErr = closeErr
+			}
+		}()
+	}
 	stopReload := listenConfigurationReload(ctx, cfg.configuration, opts.stderr)
 	defer stopReload()
 	cli, err := lore.Open(cfg.loreBinary)
@@ -571,6 +587,11 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	var hookWorker *repositoryhook.Service
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
 		Root:                 cfg.repoRoot,
+		PackageBlobs:         packages,
+		PackageMaxFile:       cfg.packageMaxFile,
+		PackageMaxRepo:       cfg.packageMaxRepo,
+		PackageTimeout:       cfg.packageTimeout,
+		SetPackageCleanup:    func(clean func(context.Context) error) { cleanPackages = clean },
 		MirrorManifest:       mirrorManifest,
 		MirrorWorkspace:      mirrorWorkspace,
 		MirrorSecretKey:      signingKeyPEM,
@@ -621,6 +642,8 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	fmt.Fprintf(opts.stderr, "sourcelab: lore %s ready at %s://%s (%s), auth %s\n",
 		supervisor.Status().Version, remoteScheme, supervisor.GRPCAddress(), transport, endpoints.Auth)
 
+	stopPackageCleanup := startPackageCleanup(ctx, cleanPackages, opts.stderr)
+	defer stopPackageCleanup()
 	stopBackupScheduler := startScheduledBackups(ctx, cfg, opts.stderr)
 	defer stopBackupScheduler()
 	stopDatabaseBackupScheduler := startIndependentDatabaseBackups(ctx, cfg, opts.stderr)

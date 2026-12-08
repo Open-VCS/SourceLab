@@ -374,3 +374,92 @@ For a database-only tar archive, use
 `sourcelab restore <archive> --confirm --database-only` after stopping the
 service. This explicit flag acknowledges that the archive cannot recover
 repositories or reconstruct a complete instance; full archives omit the flag.
+
+
+## Filesystem package storage
+
+When the optional package store is enabled, full gzip and xz archives include
+every live filesystem-backed package alongside the database, repository
+workspace and Lore data. Package bytes and their SHA-256 values must match the
+database snapshot or the backup fails. Unpublished uploads and orphaned objects
+are not included. Package publication and cleanup may pause during the database
+snapshot and package copy. Stop the service for a quiescent full host snapshot.
+
+Full-scope incremental backups include the same live filesystem package
+objects and paired database snapshot. Restic captures only those verified
+objects, not staging, orphans, or upload leases. SourceLab checks the database
+and every package digest again from the Restic snapshot before recording
+success. A database-only incremental snapshot cannot be used for deployments
+with filesystem package storage. The separate daily, database-only tar schedule
+still runs and clearly marks external package references.
+
+Recover a package-aware incremental snapshot into clean destinations with the
+service stopped. First create a private extraction directory (mode 0700), restore
+the exact snapshot ID with Restic's verification, then pass the **relative** path
+to the v2 SourceLab manifest from that extraction to SourceLab:
+
+```sh
+mkdir -m 700 /safe/restore-scratch
+restic --repo /backups restore <snapshot-id> --target /safe/restore-scratch --verify
+sourcelab restore --restic-extracted --dry-run /safe/restore-scratch data/source.backup-status.json.restic-stage/manifest.json
+sourcelab restore --restic-extracted --confirm /safe/restore-scratch data/source.backup-status.json.restic-stage/manifest.json
+```
+
+The manifest's location depends on your original instance path. Supply the
+path shown inside the extracted tree, without a leading slash. Use your
+restored instance configuration to identify the intended package, repository,
+Lore and database destinations; those must be outside the extraction directory.
+SourceLab verifies the paired database and package files again before copying
+anything, then installs the package objects before making the referencing
+database visible. It refuses missing/corrupt objects, differing database
+backends, overwrite, or unpaired database-only restore. Keep the extracted
+snapshot until the restored instance has been checked. Dry run does not write,
+test destination capacity or prove that an external SQL server will accept a
+dump. After a confirmed import starts, disk or filesystem errors can leave
+published package objects and partially copied repository/Lore trees without
+a new database. Retry with clean targets. PostgreSQL applies its dump in a
+transaction; MySQL/MariaDB may leave partially imported SQL state, in which
+case use a newly emptied destination as well.
+
+SQLite snapshots are opened read-only to check that the captured references
+exactly match the package manifest. For PostgreSQL/MySQL/MariaDB, SourceLab
+captures live reference metadata under the same package write fence and checks
+the exact dump byte count and digest, but does not parse the dump or compare
+its embedded rows independently. Paired full/Restic and fresh standalone restore were also exercised on
+PostgreSQL 17.12, Oracle MySQL Community 8.4.13, and MariaDB 11.8.9 with their own stock clients.
+The procedure for previous v1 incremental backups is unchanged.
+
+An independent database-only tar can be used after separately recovering the
+original initialized private package volume. With SourceLab stopped, point
+`packages.storage_root` at that volume and run
+`sourcelab restore <archive> --confirm --database-only`. SourceLab verifies the
+archive and takes the package operation lock. It checks every referenced
+object for exact size and SHA-256 before running SQL or installing a database,
+and holds the lock through the import and verification. It does not reconstruct
+absent payloads. Missing or damaged files refuse the restore without changing
+the destination database. `--dry-run` verifies the archive and existing volume
+without initializing storage or writing to the target database; it does not
+test the dump on an external engine.
+
+For PostgreSQL/MySQL/MariaDB, create a dedicated empty database with matching
+engine and tools. Use an account that owns or can fully inspect this database
+and cannot change other databases or server-wide settings. SourceLab
+disables Oracle MySQL GTID export for backups referencing external packages. Do not connect any SourceLab service or other writers to it
+until restore reports success. SourceLab refuses `--overwrite` for database-only
+archives that contain external objects, checks that the destination has no
+existing user tables/objects before importing, and compares the restored
+database’s package inventory to the verified manifest before declaring success.
+It does not parse or authenticate SQL dump contents: use only trusted SourceLab
+backups. SHA-256 detects corruption and binds bytes to the supplied manifest; it
+is not a signature for unsigned tar archives. An import failure or inventory
+mismatch can leave state in the newly created dedicated database. Do not use it;
+discard or recreate it before retrying. SourceLab does not replace, promote, or
+change any existing database automatically.
+
+Before restoring a filesystem package archive, stop SourceLab and configure a
+dedicated private package store via `packages.storage_root` (or
+`SOURCELAB_PACKAGE_STORAGE_ROOT`) on the destination. Restore installs verified,
+immutable package objects before installing the referencing database. An
+already present object with the correct digest is reused. If an object at the
+destination is damaged, restore into an empty package store; restore never
+overwrites an existing package object, even with `--overwrite`.
