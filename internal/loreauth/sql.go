@@ -268,6 +268,15 @@ func (a SQLRepositoryAccess) levelFor(ctx context.Context, repo sqlRepository, u
 	}
 	if found {
 		level = max(level, repositoryacl.MembershipLevel(role))
+		if level < levelWrite && !repo.Archived {
+			teamWrite, err := repositoryacl.TeamWrite(ctx, a.DB.QueryRowContext, repo.ID, userID)
+			if err != nil {
+				return 0, err
+			}
+			if teamWrite {
+				level = levelWrite
+			}
+		}
 	}
 	return capArchivedLevel(repo, level), nil
 }

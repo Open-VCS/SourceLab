@@ -9,9 +9,6 @@ import (
 func TestRepositoryTokenStateAndAuthorization(t *testing.T) {
 	ctx := t.Context()
 	db := newSQLTestDB(t)
-	if _, err := db.Exec(`ALTER TABLE users ADD COLUMN suspended BOOLEAN NOT NULL DEFAULT false`); err != nil {
-		t.Fatal(err)
-	}
 	now := time.Unix(1800000000, 0).UTC()
 	expiry := now.Add(time.Hour)
 	jti := RepositoryTokenJTI("scoped")
@@ -19,7 +16,7 @@ func TestRepositoryTokenStateAndAuthorization(t *testing.T) {
 		`CREATE TABLE repository_lore_tokens (
 			user_id TEXT, repository_id TEXT, lore_id TEXT, expires_at TEXT, revoked_at TEXT, jti TEXT PRIMARY KEY)`,
 		`INSERT INTO users VALUES ('alice', 'Alice', false), ('bob', 'Bob', false)`,
-		`INSERT INTO repositories VALUES
+		`INSERT INTO repositories (id,project_id,owner_id,visibility,archived,lore_repository_id,provisioning_state) VALUES
 			('repo', 'p', 'bob', 'public', 0, 'native-a', 'active'),
 			('second', 'p', 'alice', 'private', 0, 'native-b', 'active')`,
 		`INSERT INTO repository_collaborators VALUES ('repo', 'alice', 'admin')`,

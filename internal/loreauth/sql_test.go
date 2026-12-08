@@ -19,17 +19,21 @@ func newSQLTestDB(t *testing.T) *sql.DB {
 	t.Cleanup(func() { _ = db.Close() })
 
 	statements := []string{
-		`CREATE TABLE users (id text NOT NULL PRIMARY KEY, username text NOT NULL)`,
+		`CREATE TABLE users (id text NOT NULL PRIMARY KEY, username text NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
+		`CREATE TABLE organisations (id TEXT PRIMARY KEY)`,
 		`CREATE TABLE lore_tokens (
 			user_id text NOT NULL, scopes text NOT NULL, expires_at text NOT NULL,
 			revoked_at text, jti text NOT NULL PRIMARY KEY)`,
+		`CREATE TABLE organisation_teams (id TEXT PRIMARY KEY, organisation_id TEXT)`,
+		`CREATE TABLE organisation_team_members (team_id TEXT, membership_id TEXT)`,
+		`CREATE TABLE organisation_team_repositories (team_id TEXT, repository_id TEXT, generation INTEGER)`,
 		`CREATE TABLE projects (id text NOT NULL PRIMARY KEY, organisation_id text NOT NULL)`,
 		`CREATE TABLE repositories (
 			id text NOT NULL PRIMARY KEY, project_id text NOT NULL, owner_id text NOT NULL,
-			visibility text NOT NULL, archived integer NOT NULL DEFAULT 0,
+			visibility text NOT NULL, archived integer NOT NULL DEFAULT 0, team_grant_generation integer NOT NULL DEFAULT 0,
 			lore_repository_id text, provisioning_state text NOT NULL)`,
 		`CREATE TABLE repository_collaborators (repository_id text NOT NULL, user_id text NOT NULL, role text NOT NULL)`,
-		`CREATE TABLE memberships (organisation_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at text NOT NULL)`,
+		`CREATE TABLE memberships (id text PRIMARY KEY, organisation_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at text NOT NULL)`,
 	}
 	for _, statement := range statements {
 		if _, err := db.Exec(statement); err != nil {

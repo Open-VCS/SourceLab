@@ -45,3 +45,32 @@ export async function changeOrganisationMemberRole(id: string, membershipId: str
 export async function removeOrganisationMember(id: string, membershipId: string) {
   await requestJson(member(id, membershipId), { method: 'DELETE', cache: 'no-store', headers: mutationHeaders() });
 }
+
+const team = z.object({
+  id: z.uuid(), name: z.string(), revision: z.uuid(),
+  membership_ids: z.array(z.uuid()), repository_ids: z.array(z.uuid()),
+});
+const teamRepository = z.object({
+  id: z.uuid(), slug: z.string(), project: z.string(), generation: z.number().int().nonnegative(),
+});
+const teamsIndex = z.object({ teams: z.array(team), repositories: z.array(teamRepository) });
+export type OrganisationTeam = z.infer<typeof team>;
+export type OrganisationTeamRepository = z.infer<typeof teamRepository>;
+const teamsEndpoint = (id: string) => `${endpoint(id)}/teams`;
+
+export async function fetchOrganisationTeams(id: string) {
+  return teamsIndex.parse(await requestJson(teamsEndpoint(id), { cache: 'no-store' }));
+}
+export async function saveOrganisationTeam(
+  id: string, name: string, membershipIds: string[], repositories: OrganisationTeamRepository[], existing?: OrganisationTeam,
+) {
+  const url = existing ? `${teamsEndpoint(id)}/${encodeURIComponent(existing.id)}` : teamsEndpoint(id);
+  return team.parse(await requestJson(url, write(existing ? 'PUT' : 'POST', {
+    name, membership_ids: membershipIds, repositories: repositories.map(({ id, generation }) => ({ id, generation })),
+    ...(existing && { revision: existing.revision }),
+  })));
+}
+export async function deleteOrganisationTeam(id: string, team: OrganisationTeam) {
+  const url = `${teamsEndpoint(id)}/${encodeURIComponent(team.id)}?revision=${encodeURIComponent(team.revision)}`;
+  await requestJson(url, { method: 'DELETE', cache: 'no-store', headers: mutationHeaders() });
+}
