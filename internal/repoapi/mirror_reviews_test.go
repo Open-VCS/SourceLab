@@ -1,0 +1,467 @@
+package repoapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"io"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
+	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/workqueue"
+	"github.com/google/uuid"
+)
+
+func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
+	f := newNativeMergeTrial(t)
+	t.Setenv("HOME", f.home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite:"+filepath.Join(t.TempDir(), "mirror.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := store.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	seed := seedBase(t, db)
+	cli, err := lore.Open(f.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	orm, err := store.OpenGORMFromDB(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := strings.TrimSuffix(f.remoteURL, "/owner/native-merge")
+	server := &Server{orm: orm, lore: &cli, root: f.root, remote: remote}
+	mux := http.NewServeMux()
+	RegisterWithOptions(mux, db, testUserID, &cli, Options{Root: f.root, RemoteBaseURL: remote})
+	repoID, storageID := uuid.NewString(), uuid.NewString()
+	workspace := filepath.Join(f.root, storageID)
+	if err := os.Mkdir(workspace, 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.run(workspace, "repository", "create", f.remoteURL)
+	identity, err := os.ReadFile(filepath.Join(workspace, ".lore", "id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO repositories (id,project_id,storage_id,owner_id,slug,visibility,lore_repository_id,
+		lore_remote_name,provisioning_state,created_at) VALUES (?,?,?,?,'native-merge','private',?,'owner/native-merge','active',?)`,
+		repoID, seed.ProjectID, storageID, seed.OwnerID, hex.EncodeToString(identity), nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	f.commit(workspace, "common.txt", "common")
+	shared := f.get(workspace, "main", true)
+	endpoint := localMirrorEndpoint{server: server, repositoryID: repoID, branch: shared.ID, actor: seed.OwnerID, binary: f.bin, workspace: t.TempDir()}
+	f.commit(workspace, "local.txt", "local only")
+	local, err := endpoint.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	localDigest, err := local.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := mirrorbridge.Snapshot{VCS: "git", Revision: strings.Repeat("a", 40), Files: []mirrorbridge.File{
+		{Path: "common.txt", Data: []byte("common")}, {Path: "peer.txt", Data: []byte("peer only")},
+	}}
+	peerDigest, err := peer.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflict := mirrorjob.Conflict{
+		Key: strings.Repeat("b", 64), CommonLocal: shared.Latest,
+		Local: mirrorpolicy.Tip{Revision: local.Revision, Snapshot: localDigest},
+		Peer:  mirrorpolicy.Tip{Revision: peer.Revision, Snapshot: peerDigest}, Incoming: peer,
+	}
+	reviews := localMirrorReviews{endpoint}
+	denied := reviews
+	denied.actor = seed.OutsiderID
+	if _, err := denied.Ensure(ctx, conflict); err == nil {
+		t.Fatal("unauthorized review succeeded")
+	}
+	first, err := reviews.Ensure(ctx, conflict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := reviews.Ensure(ctx, conflict)
+	if err != nil || first != again || first.ID == "" || first.PeerRevision != peer.Revision {
+		t.Fatal(first, again, err)
+	}
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM pull_requests WHERE repository_id=?", repoID).Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+	if rev, err := reviews.MergedRevision(ctx, first.ID); rev != "" || err != nil {
+		t.Fatal(rev, err)
+	}
+	rec := request(t, mux, http.MethodPost, "/api/v1/repos/"+repoID+"/pulls/"+first.ID+"/merge", seed.OwnerID, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("merge code %d: %s", rec.Code, rec.Body)
+	}
+	merged, err := reviews.MergedRevision(ctx, first.ID)
+	if err != nil || merged == "" {
+		t.Fatal(merged, err)
+	}
+	actual, err := endpoint.Read(ctx)
+	if err != nil || actual.Revision != merged {
+		t.Fatal(actual, err)
+	}
+	files := map[string]string{}
+	for _, f := range actual.Files {
+		blob, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(blob)
+		_ = blob.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[f.Path] = string(data)
+	}
+	if len(files) != 3 || files["local.txt"] != "local only" || files["peer.txt"] != "peer only" || files["common.txt"] != "common" {
+		t.Fatalf("changes not preserved: %v", files)
+	}
+	// A prior expected tip has become stale. Even a caller enabling
+	// overwrite at the policy layer cannot clobber the new merge.
+	if _, err := endpoint.Publish(ctx, local.Revision, peer); err == nil {
+		t.Fatal("stale Lore update published")
+	}
+	published, err := endpoint.Publish(ctx, merged, peer)
+	if err != nil || published == merged {
+		t.Fatal(published, err)
+	}
+	verified, err := endpoint.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := verified.Digest()
+	if err != nil || digest != peerDigest || verified.Revision != published {
+		t.Fatal(digest, verified, err)
+	}
+	checkScheduledGitLoreMirror(t, f, endpoint, db, seed.OutsiderID)
+
+}
+
+func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMirrorEndpoint, sqlDB *sql.DB, outsider string) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("Git not installed")
+	}
+	ctx := t.Context()
+	root := t.TempDir()
+	bare := filepath.Join(root, "mirror.git")
+	if err := os.Mkdir(bare, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := mirrorbridge.InitGitWorkspace(ctx, bare); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.CommandContext(ctx, git, "--exec-path").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := filepath.Join(strings.TrimSpace(string(out)), "git-http-backend")
+	if _, err := os.Stat(backend); err != nil {
+		t.Fatal(err)
+	}
+	delegate := &cgi.Handler{Path: backend, Root: "/", Dir: root, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.receivepack", "GIT_CONFIG_VALUE_0=true"}}
+	var srv *httptest.Server
+	var objects sync.Map
+	const lfsPrefix = "/mirror.git/info/lfs"
+
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, token, ok := r.BasicAuth()
+		if !ok || user != "mirror" || token != "disposable-test-credential" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="mirror fixture"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == lfsPrefix+"/objects/batch" {
+			var in struct {
+				Operation string
+				Objects   []struct {
+					OID  string
+					Size int64
+				}
+			}
+			if json.NewDecoder(r.Body).Decode(&in) != nil || len(in.Objects) != 1 {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			p := in.Objects[0]
+			_, exists := objects.Load(p.OID)
+			actions := map[string]any{}
+			switch in.Operation {
+			case "download":
+				if !exists {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				actions["download"] = map[string]string{"href": srv.URL + lfsPrefix + "/data/" + p.OID}
+			case "upload":
+				if !exists {
+					actions["upload"] = map[string]string{"href": srv.URL + lfsPrefix + "/data/" + p.OID}
+				}
+			default:
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"objects": []any{
+				map[string]any{"oid": p.OID, "size": p.Size, "actions": actions},
+			}})
+			return
+		}
+		if oid, ok := strings.CutPrefix(r.URL.Path, lfsPrefix+"/data/"); ok {
+			if r.Method == http.MethodPut {
+				data, err := io.ReadAll(io.LimitReader(r.Body, 65536)) // fixture only; tiny text objects
+				sum := sha256.Sum256(data)
+				if err != nil || hex.EncodeToString(sum[:]) != oid {
+					w.WriteHeader(http.StatusUnprocessableEntity)
+					return
+				}
+				objects.Store(oid, data)
+				return
+			}
+			data, ok := objects.Load(oid)
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(data.([]byte))
+			return
+		}
+
+		delegate.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	ca := filepath.Join(root, "trusted.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := mirrorbridge.GitHTTPSRemote{URL: srv.URL + "/mirror.git", AllowedOrigin: srv.URL, Branch: "main", Username: "mirror", Password: "disposable-test-credential", CAFile: ca}
+	secretPath := filepath.Join(root, "git.token")
+	if err := os.WriteFile(secretPath, []byte(cfg.Password), 0600); err != nil {
+		t.Fatal(err)
+	}
+	otherPeer := uuid.NewString()
+	operator := &mirrorconfig.Config{WorkspaceRoot: root, Peers: []mirrorconfig.Peer{
+		{ID: "fixture", Label: "Test Git", Kind: "git", RepositoryID: local.repositoryID,
+			URL: cfg.URL, AllowedOrigin: cfg.AllowedOrigin, Branch: cfg.Branch, Username: cfg.Username, SecretFile: secretPath, CAFile: cfg.CAFile},
+		{ID: "not-yours", Label: "Other", Kind: "git", RepositoryID: otherPeer, Branch: "other"},
+	}}
+	db := local.server.orm
+	mux := http.NewServeMux()
+	var runner mirrorjob.Runner
+	RegisterWithOptions(mux, sqlDB, testUserID, local.server.lore, Options{
+		Root: local.server.root, RemoteBaseURL: local.server.remote, Mirrors: operator, MirrorBinary: local.binary,
+		SetMirrorRunner: func(r mirrorjob.Runner) { runner = r },
+	})
+	worker, cancelWorker := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); runner.Run(worker, func(err error) { t.Error(err) }) }()
+	t.Cleanup(func() { cancelWorker(); <-done })
+	workqueue.RegisterManaged(mux, sqlDB, testUserID, true, nil)
+	path := "/api/v1/repos/" + local.repositoryID + "/mirrors"
+	if rec := request(t, mux, http.MethodGet, path, outsider, nil); rec.Code != http.StatusForbidden {
+		t.Fatal(rec.Code)
+	}
+	if rec := request(t, mux, http.MethodGet, path, local.actor, nil); rec.Code != http.StatusOK ||
+		strings.Contains(rec.Body.String(), cfg.URL) || strings.Contains(rec.Body.String(), cfg.Password) || strings.Contains(rec.Body.String(), "not-yours") {
+		t.Fatalf("peer settings exposed private operator data: %d %s", rec.Code, rec.Body)
+	}
+	in := map[string]any{"local_branch": local.branch, "peer_ref": "not-yours", "direction": "two_way",
+		"interval_minutes": 60, "enabled": true}
+	if rec := request(t, mux, http.MethodPost, path, local.actor, in); rec.Code != http.StatusConflict {
+		t.Fatal(rec.Code)
+	}
+	in["peer_ref"] = "fixture"
+	in["overwrite"] = true
+	if rec := request(t, mux, http.MethodPost, path, local.actor, in); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatal(rec.Code)
+	}
+	in["overwrite"] = false
+	tracked := f.clone("scheduled-git-lfs-seed", "main")
+	f.commit(tracked, ".gitattributes", "*.txt filter=lfs diff=lfs merge=lfs -text\n")
+
+	created := request(t, mux, http.MethodPost, path, local.actor, in)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create mirror returned %d %s", created.Code, created.Body)
+	}
+	job := decode[mirrorView](t, created)
+	last := int64(0)
+	finish := func(status string, queue bool) mirrorjob.Job {
+		t.Helper()
+		if queue {
+			rec := request(t, mux, http.MethodPost, path+"/"+job.ID+"/run", local.actor, nil)
+			if rec.Code != http.StatusAccepted {
+				t.Fatalf("run returned %d %s", rec.Code, rec.Body)
+			}
+		}
+		until := time.Now().Add(15 * time.Second)
+		for time.Now().Before(until) {
+			var got mirrorjob.Job
+			if err := db.First(&got, "id=?", job.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if (got.LastRun > last || got.LastRun == last && got.NextDue > time.Now().Unix()) && got.LeaseUntil == 0 {
+				if got.Status != status {
+					t.Fatalf("want %s, job=%+v", status, got)
+				}
+				last = got.LastRun
+				return got
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+		t.Fatalf("mirror did not reach %s", status)
+		return mirrorjob.Job{}
+	}
+	run := func(status string) mirrorjob.Job { return finish(status, true) }
+	finish("synced", false) // startup worker creates previously absent Git branch
+	if out, err := exec.CommandContext(ctx, git, "--git-dir", bare, "show", "refs/heads/main:common.txt").Output(); err != nil ||
+		!strings.HasPrefix(string(out), "version https://git-lfs.github.com/spec/v1\n") {
+		t.Fatalf("real SourceLab worker did not publish an LFS pointer: %s %v", out, err)
+	}
+	gitSide := func(newName string) {
+		t.Helper()
+		ep, close, err := mirrorjob.OpenGitEndpoint(ctx, root, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer close()
+		val, err := ep.Read(ctx)
+		if err != nil || val == nil {
+			t.Fatal(val, err)
+		}
+		if newName != "" {
+			val.Files = append(val.Files, mirrorbridge.File{Path: newName, Data: []byte(newName)})
+			if newName == "git-second.txt" {
+				for i := range val.Files {
+					if val.Files[i].Path == "common.txt" {
+						val.Files[i] = mirrorbridge.File{Path: val.Files[i].Path, Executable: val.Files[i].Executable, Data: []byte("peer conflict")}
+					}
+				}
+			}
+			if _, err := ep.Publish(ctx, val.Revision, *val); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			got := map[string]string{}
+			for _, file := range val.Files {
+				blob, err := file.Open()
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, err := io.ReadAll(blob)
+				_ = blob.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				got[file.Path] = string(raw)
+			}
+			if got["common.txt"] != "local conflict" {
+				t.Fatalf("native conflict resolution not propagated: %v", got)
+			}
+			for _, name := range []string{"git-incoming.txt", "local-second.txt", "git-second.txt"} {
+				if got[name] != name {
+					t.Fatalf("missing resolved change %s in Git: %v", name, got)
+				}
+			}
+		}
+	}
+	gitSide("git-incoming.txt")
+	pulled := run("synced") // authenticated Git back into native Lore
+	fresh := f.clone("scheduled-local-writer", "main")
+	f.commit(fresh, "local-second.txt", "local-second.txt")
+	f.commit(fresh, "common.txt", "local conflict")
+	gitSide("git-second.txt")
+	pending := run("awaiting_resolution")
+	if pending.ReviewID == "" || pending.CommonLocalRevision != pulled.CommonLocalRevision {
+		t.Fatal(pending)
+	}
+	if retry := run("awaiting_resolution"); retry.ReviewID != pending.ReviewID {
+		t.Fatal(retry)
+	}
+	pullPath := "/api/v1/repos/" + local.repositoryID + "/pulls/" + pending.ReviewID
+	// Both sides edited the same file: no automatic merge is allowed.
+	if rec := request(t, mux, http.MethodPost, pullPath+"/merge", local.actor, nil); rec.Code != http.StatusConflict {
+		t.Fatalf("unresolved file conflict merged: %d %s", rec.Code, rec.Body)
+	}
+	branch := "mirror-sync-" + pending.IntentKey[:12]
+	resolver := f.clone("actual-conflict-resolver", branch)
+	// Contributor chooses the local version for the conflicting file. The
+	// other independently authored additions remain available for merging.
+	f.commit(resolver, "common.txt", "local conflict")
+	if rec := request(t, mux, http.MethodGet, pullPath+"/merge", local.actor, nil); rec.Code != http.StatusOK ||
+		!decode[pullMergeResponse](t, rec).CanRefreshMirror {
+		t.Fatalf("cannot find refresh action: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := sqlDB.Exec("UPDATE repositories SET minimum_pull_approvals=1 WHERE id=?", local.repositoryID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec("INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?,?,?,'write',?)",
+		uuid.NewString(), local.repositoryID, outsider, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	var oldPin string
+	if err := sqlDB.QueryRow("SELECT head_revision FROM pull_requests WHERE id=?", pending.ReviewID).Scan(&oldPin); err != nil {
+		t.Fatal(err)
+	}
+	discussion := "/api/v1/user/work/pulls/" + pending.ReviewID + "/discussion"
+	approve := func(pin string, want int) {
+		t.Helper()
+		if r := request(t, mux, http.MethodPost, discussion, outsider, map[string]any{"kind": "review", "verdict": "approve", "body": "", "head_revision": pin}); r.Code != want {
+			t.Fatalf("review expected %d got %d %s", want, r.Code, r.Body)
+		}
+	}
+	approve(oldPin, http.StatusCreated)
+	refresh := request(t, mux, http.MethodPost, pullPath+"/refresh-mirror", local.actor, nil)
+	if refresh.Code != http.StatusOK {
+		t.Fatalf("refresh failed: %d %s", refresh.Code, refresh.Body)
+	}
+	status := decode[pullMergeResponse](t, refresh)
+	if status.HeadRevision == "" || status.Reason != "Independent approvals required: 0 of 1 received." {
+		t.Fatal(status)
+	}
+	approve(oldPin, http.StatusConflict)
+	approve(status.HeadRevision, http.StatusCreated)
+	rec := request(t, mux, http.MethodPost, pullPath+"/merge", local.actor, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("scheduled conflict merge: %d %s", rec.Code, rec.Body)
+	}
+	synced := run("synced") // only the verified resolution may go back to Git
+	if synced.ReviewID != "" || synced.CommonLocalRevision == pulled.CommonLocalRevision {
+		t.Fatal(synced)
+	}
+	gitSide("")
+	if rec := request(t, mux, http.MethodDelete, path+"/"+job.ID, local.actor, nil); rec.Code != http.StatusNoContent {
+		t.Fatal(rec.Code)
+	}
+	if rec := request(t, mux, http.MethodPost, path+"/"+job.ID+"/run", local.actor, nil); rec.Code != http.StatusNotFound {
+		t.Fatal(rec.Code)
+	}
+	gitSide("") // removing a configuration never alters either branch
+}

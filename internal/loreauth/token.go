@@ -281,7 +281,8 @@ func (a *TokenAuthenticator) Authenticate(ctx context.Context, token string) (Id
 	if err != nil {
 		return Identity{}, errTokenRejected
 	}
-	if _, err := parsed.stringClaim("scope"); err != nil {
+	signedScope, err := parsed.stringClaim("scope")
+	if err != nil {
 		return Identity{}, errTokenRejected
 	}
 
@@ -307,7 +308,7 @@ func (a *TokenAuthenticator) Authenticate(ctx context.Context, token string) (Id
 	}
 
 	if IsRepositoryTokenJTI(jti) {
-		if _, err := resourcePrefixID(persisted.ResourceID); err != nil || persisted.RepositoryID == "" || legacy || scopes != ScopeRead {
+		if _, err := resourcePrefixID(persisted.ResourceID); err != nil || persisted.RepositoryID == "" || legacy || scopes != repositoryScopes(jti) || signedScope != scopes {
 			return Identity{}, errTokenRejected
 		}
 	} else if persisted.ResourceID != "" || persisted.RepositoryID != "" {

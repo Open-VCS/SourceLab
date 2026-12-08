@@ -44,6 +44,8 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
+	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/projectapi"
 	"github.com/Open-VCS/SourceLab/internal/repoapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
@@ -345,6 +347,17 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return err
 	}
 
+	var mirrors *mirrorconfig.Config
+	var mirrorRunner mirrorjob.Runner
+	var mirrorBinary string
+	if path := lookupRuntimeSetting(cfg.configuration, "mirroring.peer_manifest", "", "SOURCELAB_MIRROR_PEER_MANIFEST"); path != "" {
+		mirrors, err = mirrorconfig.Load(path)
+		if err != nil {
+			return fmt.Errorf("configure repository mirrors: %w", err)
+		}
+		mirrorBinary = cli.BinaryPath()
+	}
+
 	listener := opts.listener
 	if listener == nil {
 		listener, err = net.Listen("tcp", cfg.bindAddress)
@@ -431,7 +444,8 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		remoteScheme = "lores"
 	}
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
-		Root:                 cfg.repoRoot,
+		Root:    cfg.repoRoot,
+		Mirrors: mirrors, MirrorBinary: mirrorBinary, SetMirrorRunner: func(r mirrorjob.Runner) { mirrorRunner = r },
 		RemoteBaseURL:        remoteScheme + "://" + supervisor.GRPCAddress(),
 		PublicRemoteBaseURL:  cfg.lorePublicURL,
 		Tokens:               credentials,
@@ -481,6 +495,21 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	stopDatabaseBackupScheduler := startIndependentDatabaseBackups(ctx, cfg, opts.stderr)
 	defer stopDatabaseBackupScheduler()
 
+	mirrorCtx, cancelMirror := context.WithCancel(ctx)
+	mirrorDone := make(chan struct{})
+	if mirrorRunner.DB != nil {
+		go func() {
+			defer close(mirrorDone)
+			mirrorRunner.Run(mirrorCtx, func(error) {
+				fmt.Fprintln(opts.stderr, "sourcelab: mirror scheduler could not access persistent job state")
+			})
+		}()
+	} else {
+		close(mirrorDone)
+	}
+	stopMirror := func() { cancelMirror(); <-mirrorDone }
+	defer stopMirror()
+
 	var runErr error
 	var internalErr <-chan error
 	if internalAuth != nil {
@@ -501,6 +530,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	}
 
 	state.shuttingDown.Store(true)
+	stopMirror()
 	stopCtx, cancel := context.WithTimeout(context.Background(), supervisor.ShutdownTimeout())
 	stopErr := supervisor.Stop(stopCtx)
 	cancel()

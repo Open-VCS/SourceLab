@@ -19,9 +19,11 @@ type mergePullRecord struct {
 }
 
 type pullMergeResponse struct {
-	State    string `json:"state"`
-	Reason   string `json:"reason,omitempty"`
-	Revision string `json:"revision,omitempty"`
+	State            string `json:"state"`
+	Reason           string `json:"reason,omitempty"`
+	Revision         string `json:"revision,omitempty"`
+	CanRefreshMirror bool   `json:"can_refresh_mirror,omitempty"`
+	HeadRevision     string `json:"head_revision,omitempty"`
 }
 
 func blockedMerge(reason string) pullMergeResponse {
@@ -55,7 +57,9 @@ const mergeRelevantReviews = `
 
 const mergeBlockingReviews = `EXISTS (SELECT 1 ` + mergeRelevantReviews + ` AND d.verdict = 'request_changes')`
 const mergeApprovalCount = `(SELECT COUNT(DISTINCT d.author_id) ` +
-	mergeRelevantReviews + ` AND d.verdict = 'approve')`
+	mergeRelevantReviews + ` AND d.verdict = 'approve'
+	  AND NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id = pull_requests.id
+	    AND COALESCE(d.head_revision,'') <> COALESCE(pull_requests.head_revision,'')))`
 const mergeApprovalsRequired = `(SELECT minimum_pull_approvals FROM repositories WHERE id = pull_requests.repository_id)`
 const mergeReviewPolicy = `NOT ` + mergeBlockingReviews + ` AND ` + mergeApprovalCount + ` >= ` + mergeApprovalsRequired
 
@@ -181,6 +185,16 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 	}
 	if !strings.EqualFold(source, pull.HeadRevision) {
 		check.status = blockedMerge("The source has advanced. Open a pull request for the current revisions.")
+		if pull.MergeRevision == "" {
+			resolution, err := s.isMirrorResolution(ctx, pull.ID)
+			if err != nil {
+				return check, err
+			}
+			if resolution {
+				check.status = blockedMerge("The mirror resolution branch has new commits. Refresh the revisions to review those changes.")
+				check.status.CanRefreshMirror = true
+			}
+		}
 		return check, nil
 	}
 	var changes bool
@@ -232,8 +246,17 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
-	defer cancel()
+	isMirror, err := s.isMirrorResolution(r.Context(), pull.ID)
+	if err != nil {
+		fail(w, r, 500, "could not verify mirror resolution")
+		return
+	}
+	ctx := r.Context()
+	if !isMirror {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 90*time.Second)
+		defer cancel()
+	}
 	select {
 	case mergePreparation <- struct{}{}:
 		defer func() { <-mergePreparation }()
@@ -264,13 +287,19 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if check.confirmed {
-		s.finishPullMerge(w, r, user, repo.ID, pull)
+		s.finishPullMerge(w, r, user, repo.ID, pull, isMirror)
 		return
 	}
 	if pull.MergeRevision == "" {
-		revision, dir, err := s.preparePullMerge(ctx, check.workspace, check.token, repo, pull)
+		revision, dir, err := s.preparePullMerge(ctx, check.workspace, check.token, repo, pull, isMirror)
 		if err != nil {
-			writeJSON(w, 409, blockedMerge(err.Error()))
+			reason := err.Error()
+			if errors.Is(err, errNativeMergeConflict) {
+				if isMirror {
+					reason = "Resolve the conflict on the temporary Lore branch and push the fix, then refresh this resolution branch."
+				}
+			}
+			writeJSON(w, 409, blockedMerge(reason))
 			return
 		}
 		source, sourceErr := s.actualMergeBranch(ctx, check.workspace, check.token, pull.SourceBranchID)
@@ -298,7 +327,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		pull.MergeRevision = revision
 	}
 
-	dir := s.preparedMergePath(pull.ID, pull.MergeRevision)
+	dir := s.preparedMergePath(pull.ID, pull.MergeRevision, isMirror)
 	if !s.validPreparedMerge(ctx, dir, repo, pull) {
 		writeJSON(w, 409, pendingMerge("The prepared merge workspace is unavailable or invalid. No new push was attempted.", pull.MergeRevision))
 		return
@@ -320,17 +349,21 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 
 	// Plain push lets the stock server compare-and-swap the target. The source
 	// is immutable in this prepared commit; a racing source push is never included.
-	_, _ = s.mergeLore(ctx, dir, check.token, false, "push")
+	if isMirror {
+		_ = s.runMirrorTransfer(ctx, dir, check.token, "push", pull.TargetBranchID)
+	} else {
+		_, _ = s.mergeLore(ctx, dir, check.token, false, "push")
+	}
 	target, err = s.actualMergeBranch(ctx, check.workspace, check.token, pull.TargetBranchID)
 	if err != nil || (!strings.EqualFold(target, pull.MergeRevision) &&
 		(strings.EqualFold(target, pull.BaseRevision) || !s.hasRemoteMergeHistory(ctx, check.workspace, check.token, pull))) {
 		writeJSON(w, 409, pendingMerge("Lore did not confirm this exact merge revision. Retry to reconcile it safely.", pull.MergeRevision))
 		return
 	}
-	s.finishPullMerge(w, r, user, repo.ID, pull)
+	s.finishPullMerge(w, r, user, repo.ID, pull, isMirror)
 }
 
-func (s *Server) finishPullMerge(w http.ResponseWriter, r *http.Request, user, repoID string, pull mergePullRecord) {
+func (s *Server) finishPullMerge(w http.ResponseWriter, r *http.Request, user, repoID string, pull mergePullRecord, isMirror bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
 	now := nowTimestamp()
@@ -345,10 +378,17 @@ func (s *Server) finishPullMerge(w http.ResponseWriter, r *http.Request, user, r
 			return
 		}
 	}
-	_ = os.RemoveAll(s.preparedMergePath(pull.ID, pull.MergeRevision))
+	_ = os.RemoveAll(s.preparedMergePath(pull.ID, pull.MergeRevision, isMirror))
 	writeJSON(w, 200, mergedPull(pull.MergeRevision))
 }
 
-func (s *Server) preparedMergePath(pullID, revision string) string {
-	return filepath.Join(s.root, ".sourcelab-merges", pullID+"-"+revision)
+func (s *Server) mergeRoot(isMirror bool) string {
+	if isMirror && s.mirrors != nil {
+		return filepath.Join(s.mirrors.WorkspaceRoot, "prepared-resolutions")
+	}
+	return filepath.Join(s.root, ".sourcelab-merges")
+}
+
+func (s *Server) preparedMergePath(pullID, revision string, isMirror bool) string {
+	return filepath.Join(s.mergeRoot(isMirror), pullID+"-"+revision)
 }

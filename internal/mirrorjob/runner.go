@@ -1,0 +1,283 @@
+package mirrorjob
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"gorm.io/gorm"
+)
+
+// Endpoint binds one configured branch to scoped credentials. A nil snapshot
+// denotes a confirmed absent branch, not an authorization or transport error.
+type Endpoint interface {
+	Read(context.Context) (*mirrorbridge.Snapshot, error)
+	// Publish must honor the exact target tip (empty means absent), respect
+	// branch permissions, and never rewrite history, even with overwrite enabled.
+	Publish(ctx context.Context, expected string, source mirrorbridge.Snapshot) (publishedRevision string, err error)
+}
+
+// Reviews must use the durable key for idempotent branch/PR creation, including
+// a crash between creating the PR and recording it in the job. The adapter must
+// verify the target still equals Local before creating a branch from CommonLocal.
+type Reviews interface {
+	Ensure(ctx context.Context, conflict Conflict) (review Review, err error)
+	// Find returns a zero Review if the keyed PR does not already exist.
+	Find(ctx context.Context, key string) (Review, error)
+	// MergedRevision returns only a trusted merge result for this job's
+	// resolution PR and its original target. An open or closed-unmerged PR
+	// returns an empty revision.
+	MergedRevision(ctx context.Context, reviewID string) (string, error)
+}
+
+type Review struct {
+	ID string
+	// PeerRevision is the tip the actual PR covers, even if Ensure reused one.
+	PeerRevision string
+}
+
+type Conflict struct {
+	Key         string
+	CommonLocal string
+	Local, Peer mirrorpolicy.Tip
+	Incoming    mirrorbridge.Snapshot
+}
+
+type Session struct {
+	Local, Peer Endpoint
+	Reviews     Reviews
+}
+
+type Runner struct {
+	DB   *gorm.DB
+	Wake <-chan struct{}
+	// Open must resolve a configured peer and recheck current repo/branch
+	// permissions. The returned cleanup removes job-private workspaces.
+	Open      func(context.Context, Job) (session Session, cleanup func(), err error)
+	clock     func() time.Time
+	heartbeat time.Duration
+}
+
+type checkpoint struct {
+	status, commonSnapshot, commonLocal, reviewID, reviewedPeer string
+	intentKey, intentLocal, intentPeer                          string
+}
+
+func (r Runner) now() time.Time {
+	if r.clock != nil {
+		return r.clock()
+	}
+	return time.Now()
+}
+
+// ProcessDue runs one due job. Callers may run this on a timer, and an operator
+// can request earlier scheduling without needing to execute it in an HTTP handler.
+// Transport errors are stored as a fixed status, not as credential-bearing text.
+func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
+	if r.DB == nil || r.Open == nil {
+		return false, errors.New("mirror worker not configured")
+	}
+	started := r.now()
+	job, err := claim(ctx, r.DB, started)
+	if err != nil || job == nil {
+		return false, err
+	}
+	work, cancel := context.WithCancelCause(ctx)
+	leaseDone := make(chan struct{})
+	go func() {
+		defer close(leaseDone)
+		interval := r.heartbeat
+		if interval <= 0 {
+			interval = time.Minute
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-work.Done():
+				return
+			case <-ticker.C:
+				renewCtx, stop := context.WithTimeout(work, 5*time.Second)
+				err := renewLease(renewCtx, r.DB, *job, r.now())
+				stop()
+				if err != nil && work.Err() == nil {
+					cancel(ErrLeaseLost)
+					return
+				}
+			}
+		}
+	}()
+	state := checkpoint{
+		status: "sync_failed", commonSnapshot: job.CommonSnapshot, commonLocal: job.CommonLocalRevision,
+		reviewID: job.ReviewID, reviewedPeer: job.ReviewedPeerRevision,
+		intentKey: job.IntentKey, intentLocal: job.IntentLocal, intentPeer: job.IntentPeer,
+	}
+	mark := func(state checkpoint) error { return saveIntent(work, r.DB, *job, state, r.now()) }
+	session, cleanup, runErr := r.Open(work, *job)
+	if runErr == nil {
+		state, runErr = execute(work, *job, session, state, mark)
+	}
+	switch {
+	case errors.Is(runErr, mirrorbridge.ErrLFSOrigin):
+		state.status = "lfs_origin_required"
+	case errors.Is(runErr, mirrorbridge.ErrLFSTrackingRemoved):
+		state.status = "lfs_tracking_removed"
+	case errors.Is(runErr, mirrorbridge.ErrLFSPointer), errors.Is(runErr, mirrorbridge.ErrLFSMismatch), errors.Is(runErr, mirrorbridge.ErrLFSIntegrity):
+		state.status = "lfs_object_invalid"
+	case errors.Is(runErr, mirrorbridge.ErrLFSRemote):
+		state.status = "lfs_transfer_failed"
+	}
+	if cleanup != nil {
+		cleanup()
+	}
+	cancel(nil)
+	<-leaseDone
+	if errors.Is(context.Cause(work), ErrLeaseLost) {
+		return true, ErrLeaseLost
+	}
+	// A service cancellation still releases the lease if the database is
+	// reachable. If the process crashed, lease expiry makes the job recoverable.
+	save, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancelSave()
+	return true, finish(save, r.DB, *job, state, r.now(), runErr != nil)
+}
+
+func read(ctx context.Context, endpoint Endpoint) (*mirrorbridge.Snapshot, mirrorpolicy.Tip, error) {
+	snap, err := endpoint.Read(ctx)
+	if err != nil || snap == nil {
+		return nil, mirrorpolicy.Tip{}, err
+	}
+	if snap.Revision == "" || len(snap.Revision) > 128 {
+		return nil, mirrorpolicy.Tip{}, errors.New("invalid mirror revision")
+	}
+	digest, err := snap.DigestContext(ctx)
+	return snap, mirrorpolicy.Tip{Revision: snap.Revision, Snapshot: digest}, err
+}
+
+func execute(ctx context.Context, job Job, s Session, state checkpoint, mark func(checkpoint) error) (checkpoint, error) {
+	if s.Local == nil || s.Peer == nil {
+		return state, errors.New("mirror endpoints unavailable")
+	}
+	localSnap, local, err := read(ctx, s.Local)
+	if err != nil {
+		return state, err
+	}
+	peerSnap, peer, err := read(ctx, s.Peer)
+	if err != nil {
+		return state, err
+	}
+	// Recover an interrupted external PR creation before planning new work.
+	// An intent is saved before calling Ensure, so a crash cannot silently
+	// resume ordinary sync or create a second PR for different tips.
+	if state.reviewID == "" && state.intentKey != "" {
+		if s.Reviews == nil {
+			return state, errors.New("mirror reviewer unavailable")
+		}
+		review, err := s.Reviews.Find(ctx, state.intentKey)
+		if err != nil {
+			return state, err
+		}
+		if review.ID != "" {
+			return recordReview(state, review)
+		}
+		if local.Revision != state.intentLocal || peer.Revision != state.intentPeer || peerSnap == nil {
+			state.status = "review_intent_tips_moved"
+			return state, nil
+		}
+		return createReview(ctx, s.Reviews, state, local, peer, *peerSnap)
+	}
+	var plan mirrorpolicy.Decision
+	if state.reviewID != "" {
+		if s.Reviews == nil {
+			return state, errors.New("mirror reviewer unavailable")
+		}
+		merged, err := s.Reviews.MergedRevision(ctx, state.reviewID)
+		if err != nil {
+			return state, err
+		}
+		plan = mirrorpolicy.AfterReview(mirrorpolicy.Resolution{MergedRevision: merged, ReviewedPeerRevision: state.reviewedPeer}, local, peer)
+	} else {
+		plan, err = mirrorpolicy.Plan(mirrorpolicy.Request{
+			Local: local, Peer: peer, Direction: job.Direction, Overwrite: job.Overwrite,
+			State: mirrorpolicy.State{CommonSnapshot: state.commonSnapshot},
+		})
+		if err != nil {
+			return state, err
+		}
+	}
+	switch plan.Action {
+	case mirrorpolicy.Pause:
+		state.status = plan.Reason
+		return state, nil
+	case mirrorpolicy.Review:
+		if s.Reviews == nil {
+			return state, errors.New("mirror reviewer unavailable")
+		}
+		input, _ := json.Marshal([]string{job.ID, state.commonLocal, local.Revision, peer.Revision})
+		state.intentKey = fmt.Sprintf("%x", sha256.Sum256(input))
+		state.intentLocal, state.intentPeer = local.Revision, peer.Revision
+		if err := mark(state); err != nil {
+			return state, err
+		}
+		return createReview(ctx, s.Reviews, state, local, peer, *peerSnap)
+	case mirrorpolicy.CopyLocal, mirrorpolicy.CopyPeer:
+		src, target, source, wanted := s.Local, s.Peer, localSnap, local
+		if plan.Action == mirrorpolicy.CopyLocal {
+			src, target, source, wanted = s.Peer, s.Local, peerSnap, peer
+		}
+		// Refuse to publish from a source that moved even before the write;
+		// the destination's own CAS is still required to close its race.
+		_, before, err := read(ctx, src)
+		if err != nil {
+			return state, err
+		}
+		if before != wanted {
+			state.status = "source_moved"
+			return state, nil
+		}
+		revision, err := target.Publish(ctx, plan.ExpectedTargetRevision, *source)
+		if err != nil {
+			return state, err
+		}
+		_, nowTarget, err := read(ctx, target)
+		if err != nil {
+			return state, err
+		}
+		_, nowSource, err := read(ctx, src)
+		if err != nil {
+			return state, err
+		}
+		if revision == "" || nowTarget.Revision != revision || nowTarget.Snapshot != wanted.Snapshot || nowSource != wanted {
+			state.status = "tips_changed_during_sync"
+			return state, nil
+		}
+		if plan.Action == mirrorpolicy.CopyLocal {
+			local = nowTarget
+		}
+	case mirrorpolicy.Unchanged:
+	default:
+		return state, errors.New("unhandled mirror decision")
+	}
+	return checkpoint{status: "synced", commonSnapshot: local.Snapshot, commonLocal: local.Revision}, nil
+}
+
+func createReview(ctx context.Context, provider Reviews, state checkpoint, local, peer mirrorpolicy.Tip, snap mirrorbridge.Snapshot) (checkpoint, error) {
+	review, err := provider.Ensure(ctx, Conflict{state.intentKey, state.commonLocal, local, peer, snap})
+	if err != nil {
+		return state, err
+	}
+	return recordReview(state, review)
+}
+
+func recordReview(state checkpoint, review Review) (checkpoint, error) {
+	if review.ID == "" || len(review.ID) > 128 || review.PeerRevision != state.intentPeer {
+		return state, errors.New("resolution PR does not match the recorded conflict")
+	}
+	state.reviewID, state.reviewedPeer, state.status = review.ID, review.PeerRevision, "awaiting_resolution"
+	return state, nil
+}

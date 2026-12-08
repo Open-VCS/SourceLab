@@ -1,0 +1,169 @@
+// Package mirrorjob owns durable scheduling and verified sync checkpoints.
+// It deliberately stores credential references, not credential values.
+package mirrorjob
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+const (
+	MinInterval = time.Minute
+	MaxInterval = 30 * 24 * time.Hour
+	leaseTime   = 10 * time.Minute
+)
+
+var ErrLeaseLost = errors.New("mirror job lease no longer held")
+
+type Job struct {
+	ID           string `gorm:"size:36;primaryKey"`
+	RepositoryID string `gorm:"size:36;not null;uniqueIndex:mirror_local_branch,priority:1"`
+	LocalBranch  string `gorm:"size:255;not null;uniqueIndex:mirror_local_branch,priority:2"`
+	Actor        string `gorm:"size:36;not null;default:''"`
+	PeerKey      string `gorm:"size:64;not null;default:''"`
+	// PeerRef identifies an operator-configured remote and credentials. No URL
+	// or credential supplied by a repository user reaches this layer.
+	PeerRef              string                 `gorm:"size:128;not null"`
+	PeerBranch           string                 `gorm:"size:255;not null"`
+	Direction            mirrorpolicy.Direction `gorm:"size:16;not null"`
+	Overwrite            bool                   `gorm:"not null"`
+	IntervalSeconds      int64                  `gorm:"not null"`
+	Enabled              bool                   `gorm:"not null;index:mirror_due,priority:1"`
+	NextDue              int64                  `gorm:"not null;index:mirror_due,priority:2"`
+	LeaseUntil           int64                  `gorm:"not null;index:mirror_due,priority:3"`
+	LeaseToken           string                 `gorm:"size:36;not null"`
+	Status               string                 `gorm:"size:48;not null"`
+	LastRun              int64                  `gorm:"not null"`
+	Failures             int                    `gorm:"not null"`
+	CommonSnapshot       string                 `gorm:"size:64;not null"`
+	CommonLocalRevision  string                 `gorm:"size:128;not null"`
+	ReviewID             string                 `gorm:"size:128;not null"`
+	ReviewedPeerRevision string                 `gorm:"size:128;not null"`
+	IntentKey            string                 `gorm:"size:64;not null"`
+	IntentLocal          string                 `gorm:"size:128;not null"`
+	IntentPeer           string                 `gorm:"size:128;not null"`
+}
+
+func (Job) TableName() string { return "repository_mirror_jobs" }
+
+// Create registers a single branch pair. Callers must authorize repository
+// administration and validate the peer reference before calling Create.
+func Create(ctx context.Context, db *gorm.DB, job Job, now time.Time) (Job, error) {
+	if job.RepositoryID == "" || job.LocalBranch == "" || job.PeerRef == "" || job.PeerBranch == "" ||
+		len(job.RepositoryID) > 36 || len(job.LocalBranch) > 255 || len(job.PeerRef) > 128 || len(job.PeerBranch) > 255 ||
+		job.IntervalSeconds < int64(MinInterval/time.Second) || job.IntervalSeconds > int64(MaxInterval/time.Second) {
+		return Job{}, errors.New("invalid mirror job settings")
+	}
+	if _, err := mirrorpolicy.Plan(mirrorpolicy.Request{Direction: job.Direction, Overwrite: job.Overwrite}); err != nil {
+		return Job{}, err
+	}
+	entry := Job{
+		ID: uuid.NewString(), RepositoryID: job.RepositoryID, LocalBranch: job.LocalBranch, Actor: job.Actor, PeerKey: job.PeerKey,
+		PeerRef: job.PeerRef, PeerBranch: job.PeerBranch, Direction: job.Direction, Overwrite: job.Overwrite,
+		IntervalSeconds: job.IntervalSeconds, Enabled: job.Enabled, NextDue: now.Unix(), Status: "pending",
+	}
+	return entry, db.WithContext(ctx).Create(&entry).Error
+}
+
+// Claim uses a conditional update as the lease boundary. Two workers may read
+// the same due row, but only the winning worker receives its lease token.
+func claim(ctx context.Context, db *gorm.DB, now time.Time) (*Job, error) {
+	eligible := "enabled = ? AND next_due <= ? AND lease_until <= ?"
+	unix := now.Unix()
+	q := db.WithContext(ctx)
+	var job Job
+	r := q.Where(eligible, true, unix, unix).Order("next_due, id").Limit(1).Find(&job)
+	if r.Error != nil || r.RowsAffected == 0 {
+		return nil, r.Error
+	}
+	token := uuid.NewString()
+	until := now.Add(leaseTime).Unix()
+	r = q.Model(&Job{}).Where("id = ?", job.ID).Where(eligible, true, unix, unix).
+		Updates(map[string]any{"lease_until": until, "lease_token": token})
+	if r.Error != nil || r.RowsAffected == 0 {
+		return nil, r.Error
+	}
+	// Read the leased row again, so configuration or checkpoints changed
+	// between selection and acquisition cannot be used for this run.
+	if err := q.Where("id = ? AND lease_token = ?", job.ID, token).Take(&job).Error; err != nil {
+		return nil, err
+	}
+	return &job, nil
+}
+
+func renewLease(ctx context.Context, db *gorm.DB, job Job, now time.Time) error {
+	r := db.WithContext(ctx).Model(&Job{}).
+		Where("id=? AND lease_token=? AND lease_until>?", job.ID, job.LeaseToken, now.Unix()).
+		Update("lease_until", now.Add(leaseTime).Unix())
+	if r.Error != nil {
+		return r.Error
+	}
+	if r.RowsAffected != 1 {
+		return ErrLeaseLost
+	}
+	return nil
+}
+
+func finish(ctx context.Context, db *gorm.DB, job Job, state checkpoint, now time.Time, failed bool) error {
+	next := now.Add(time.Duration(job.IntervalSeconds) * time.Second)
+	failures := 0
+	if failed {
+		failures = min(max(job.Failures, 0)+1, 10)
+		delay := min(time.Minute<<(failures-1), time.Hour, time.Duration(job.IntervalSeconds)*time.Second)
+		next = now.Add(delay)
+	}
+	r := db.WithContext(ctx).Model(&Job{}).
+		Where("id = ? AND lease_token = ? AND lease_until > ?", job.ID, job.LeaseToken, now.Unix()).
+		Updates(map[string]any{
+			"lease_until": 0, "lease_token": "", "last_run": now.Unix(), "next_due": next.Unix(),
+			"failures": failures, "status": state.status, "common_snapshot": state.commonSnapshot,
+			"common_local_revision": state.commonLocal, "review_id": state.reviewID,
+			"reviewed_peer_revision": state.reviewedPeer,
+			"intent_key":             state.intentKey, "intent_local": state.intentLocal, "intent_peer": state.intentPeer,
+		})
+	if r.Error != nil {
+		return r.Error
+	}
+	if r.RowsAffected != 1 {
+		return ErrLeaseLost
+	}
+	return nil
+}
+
+// ScheduleNow makes an enabled job due. An active job already satisfies the
+// request; do not clear its lease or start concurrent work.
+func ScheduleNow(ctx context.Context, db *gorm.DB, repoID, id string, now time.Time) (bool, error) {
+	unix := now.Unix()
+	r := db.WithContext(ctx).Model(&Job{}).Where(
+		"repository_id = ? AND id = ? AND enabled = ? AND lease_until <= ? AND next_due > ?",
+		repoID, id, true, unix, unix,
+	).Update("next_due", unix)
+	return r.RowsAffected == 1, r.Error
+}
+
+func saveIntent(ctx context.Context, db *gorm.DB, job Job, state checkpoint, now time.Time) error {
+	res := db.WithContext(ctx).Model(&Job{}).
+		Where("id = ? AND lease_token = ? AND lease_until > ? AND intent_key = ?", job.ID, job.LeaseToken, now.Unix(), "").
+		Updates(map[string]any{"intent_key": state.intentKey, "intent_local": state.intentLocal, "intent_peer": state.intentPeer})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected != 1 {
+		return ErrLeaseLost
+	}
+	return nil
+}
+
+// ResolutionRecord is committed in the same transaction as the SourceLab PR.
+// It ensures a normal pull request cannot be substituted for a mirror review.
+type ResolutionRecord struct {
+	PullID       string `gorm:"size:36;primaryKey"`
+	PeerRevision string `gorm:"size:128;not null"`
+}
+
+func (ResolutionRecord) TableName() string { return "mirror_resolution_reviews" }

@@ -1,0 +1,102 @@
+package repoapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+)
+
+func (s *Server) isMirrorResolution(ctx context.Context, pullID string) (bool, error) {
+	var count int64
+	result := s.orm.WithContext(ctx).Model(&mirrorjob.ResolutionRecord{}).Where("pull_id = ?", pullID).Count(&count)
+	return count == 1, result.Error
+}
+
+// refreshMirrorResolution lets a contributor publish a native fix to the
+// temporary branch and continue on the very same PR. It never advances refs,
+// changes the peer pin, or carries approvals over to a new revision.
+func (s *Server) refreshMirrorResolution(w http.ResponseWriter, r *http.Request) {
+	user, repo, pull, ok := s.pullForMerge(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	resolution, err := s.isMirrorResolution(ctx, pull.ID)
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not check resolution pull request")
+		return
+	}
+	if !resolution || pull.State != "open" || pull.MergeRevision != "" {
+		fail(w, r, http.StatusConflict, "only an open, unmerged mirror resolution can be refreshed")
+		return
+	}
+	workspace, err := s.repositoryWorkspace(ctx, repo)
+	if err != nil {
+		fail(w, r, http.StatusConflict, "repository workspace unavailable")
+		return
+	}
+	token, err := s.accessToken(ctx, user)
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "native credential unavailable")
+		return
+	}
+	target, err := s.mirrorBranchTip(ctx, workspace, token, pull.TargetBranchID)
+	if err != nil || target != pull.BaseRevision {
+		fail(w, r, http.StatusConflict, "mirror resolution target moved")
+		return
+	}
+	head, err := s.mirrorBranchTip(ctx, workspace, token, pull.SourceBranchID)
+	if err != nil || head == pull.HeadRevision || head == target {
+		fail(w, r, http.StatusConflict, "publish a new native commit to the resolution branch before refreshing")
+		return
+	}
+	// The native branch is not expected to be force-reset. Require a
+	// continuous first-parent line from the earlier reviewed pin so this
+	// cannot relabel an unrelated branch history as a mirror resolution.
+	events, err := s.runMirrorLore(ctx, workspace, token, false, "--remote", "history", "--revision", pull.SourceBranchID+"@"+head, "--only-branch", "100")
+	if err != nil || !mirrorDescends(events, head, pull.HeadRevision) {
+		fail(w, r, http.StatusConflict, "the resolution must preserve the original temporary branch history")
+		return
+	}
+	result := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET head_revision=?, updated_at=? WHERE id=? AND repository_id=?
+		AND state='open' AND base_revision=? AND head_revision=? AND COALESCE(merge_revision,'')=''
+		AND EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=pull_requests.id)
+		AND `+mergeRepoPermission, head, nowTimestamp(), pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, user)
+	if result.Error != nil || result.RowsAffected != 1 {
+		fail(w, r, http.StatusConflict, "mirror resolution changed before it could be refreshed")
+		return
+	}
+	pull.HeadRevision = head
+	check, err := s.inspectPullMerge(ctx, user, repo, pull)
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "refreshed the resolution, but could not verify readiness")
+		return
+	}
+	check.status.HeadRevision = head
+	writeJSON(w, http.StatusOK, check.status)
+}
+
+func mirrorDescends(events []loreEvent, head, older string) bool {
+	cursor := head
+	for _, ev := range events {
+		if ev.TagName != "revisionHistoryEntry" {
+			continue
+		}
+		var row struct {
+			Revision string
+			Parent   [2]string
+		}
+		if json.Unmarshal(ev.Data, &row) != nil || row.Revision != cursor {
+			return false
+		}
+		if row.Revision == older {
+			return true
+		}
+		cursor = row.Parent[0]
+	}
+	return false
+}

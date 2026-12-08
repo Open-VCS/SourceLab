@@ -31,7 +31,16 @@
     const request = generation;
     if (!id) return;
     const updated = await fetchWorkPull(id);
-    if (request === generation) detail = updated;
+    if (request === generation) {
+      const pinsChanged = detail?.base_revision !== updated.base_revision || detail?.head_revision !== updated.head_revision;
+      detail = updated;
+      if (pinsChanged) {
+        changes = undefined;
+        changesLoading = false;
+        changesError = '';
+        if (showChanges) void loadChanges(updated);
+      }
+    }
   }
 
   async function changeState(pull: WorkPullDetail) {
@@ -54,13 +63,15 @@
     changesLoading = true;
     changesError = '';
     const request = generation;
+    const current = () => request === generation && detail?.id === pull.id &&
+      detail.base_revision === pull.base_revision && detail.head_revision === pull.head_revision;
     try {
       const result = await fetchCompare(pull.repository_id, pull.base_revision, pull.head_revision);
-      if (request === generation) changes = result;
+      if (current()) changes = result;
     } catch (cause: unknown) {
-      if (request === generation) changesError = cause instanceof Error ? cause.message : 'Unable to load changes.';
+      if (current()) changesError = cause instanceof Error ? cause.message : 'Unable to load changes.';
     } finally {
-      if (request === generation) changesLoading = false;
+      if (current()) changesLoading = false;
     }
   }
 
@@ -131,7 +142,7 @@
     </fieldset>
     {#if showChanges}
       <div class="changes">
-        <p>Comparing the revisions captured when this pull request was opened.</p>
+        <p>Comparing the revisions currently pinned by this pull request.</p>
         {#if changesLoading}<p role="status">Loading Lore changes…</p>
         {:else if changesError}
           <p role="alert">{changesError}</p>
@@ -150,7 +161,7 @@
         <TodoAction kind="pull" id={detail.id} />
         <PullMerge pull={detail} refresh={refreshDetail} busyChanged={(busy) => mergeBusy = busy} externalBusy={stateBusy} />
         <PullPeople pull={detail} changed={refreshDetail} />
-        <PullDiscussion pullId={detail.id} pullState={detail.state} />
+        <PullDiscussion pullId={detail.id} pullState={detail.state} headRevision={detail.head_revision} externalBusy={mergeBusy} />
       {/key}
     </div>
   {/if}

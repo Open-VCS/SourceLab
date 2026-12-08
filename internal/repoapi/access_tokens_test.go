@@ -88,3 +88,42 @@ func TestRepositoryAccessTokenManagementPermissionsAndPersistence(t *testing.T) 
 		t.Fatal("revocation wasn't persisted")
 	}
 }
+
+func TestMirrorWriteTokensRequireExplicitAdminOptIn(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	id, _ := insertActiveRepository(t, db, seed, "private")
+	path := "/api/v1/repos/" + id + "/access-tokens"
+	mux := http.NewServeMux()
+	var jti string
+	RegisterWithOptions(mux, db, testUserID, nil, Options{IssueRepositoryToken: func(_, _, key string, _ time.Time) (string, error) {
+		jti = key
+		return "disposable-secret", nil
+	}})
+	in := map[string]any{"name": "mirror test", "expires_in_days": 1, "mode": "mirror_write"}
+	if rec := request(t, mux, http.MethodPost, path, seed.OutsiderID, in); rec.Code != http.StatusForbidden || jti != "" {
+		t.Fatalf("outsider creation: %d", rec.Code)
+	}
+	in["mode"] = "admin"
+	if rec := request(t, mux, http.MethodPost, path, seed.OwnerID, in); rec.Code != http.StatusUnprocessableEntity || jti != "" {
+		t.Fatalf("invalid mode: %d", rec.Code)
+	}
+	in["mode"] = "mirror_write"
+	if rec := request(t, mux, http.MethodPost, path, seed.OwnerID, in); rec.Code != http.StatusCreated || !strings.HasPrefix(jti, "repow_") {
+		t.Fatalf("creation: %d", rec.Code)
+	}
+	if rec := request(t, mux, http.MethodGet, path, seed.OwnerID, nil); rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), `"mode":"mirror_write"`) ||
+		strings.Contains(rec.Body.String(), jti) || strings.Contains(rec.Body.String(), "disposable-secret") {
+		t.Fatal("listing disclosed credentials or omitted mode")
+	}
+	if _, err := db.Exec("UPDATE repositories SET archived=true WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(t, mux, http.MethodGet, path, seed.OwnerID, nil); !strings.Contains(rec.Body.String(), `"can_create_mirror_write":false`) {
+		t.Fatal(rec.Body.String())
+	}
+	if rec := request(t, mux, http.MethodPost, path, seed.OwnerID, in); rec.Code != http.StatusConflict {
+		t.Fatalf("archived creation: %d", rec.Code)
+	}
+}

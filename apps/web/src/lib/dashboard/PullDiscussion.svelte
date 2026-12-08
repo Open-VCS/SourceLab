@@ -10,7 +10,9 @@
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import WorkIcon from './WorkIcon.svelte';
 
-  let { pullId, pullState }: { pullId: string; pullState?: string } = $props();
+  let { pullId, pullState, headRevision, externalBusy = false }: {
+    pullId: string; pullState?: string; headRevision?: string; externalBusy?: boolean;
+  } = $props();
 
   let events = $state<PullDiscussionEvent[]>([]);
   let submitted = $state<PullDiscussionEvent[]>([]);
@@ -28,7 +30,7 @@
   let generation = 0;
   let currentPull = '';
 
-  const thread = $derived({ id: pullId, state: pullState });
+  const thread = $derived({ id: pullId, state: pullState, head: headRevision });
   const latestUnloaded = $derived(submitted.filter((event) => !events.some((item) => event.id === item.id)));
 
   function applyMetadata(page: PullDiscussionPage): void {
@@ -60,9 +62,9 @@
     events = [];
     submitted = [];
     nextOffset = null;
-    permissions = undefined;
     summary = undefined;
     if (currentPull !== id) {
+      permissions = undefined;
       body = '';
       preview = false;
       currentPull = id;
@@ -86,7 +88,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    if (!permissions || submitting || loading) return;
+    if (!permissions || submitting || loading || externalBusy) return;
     const choice = event.submitter instanceof HTMLButtonElement ? event.submitter.value : 'comment';
     const verdict: PullDiscussionDraft['verdict'] =
       choice === 'approve' || choice === 'request_changes' ? choice : 'comment';
@@ -98,7 +100,12 @@
     mutationError = '';
     status = '';
     try {
-      const entry = await postPullDiscussion(id, { kind: verdict === 'comment' ? 'comment' : 'review', body: text, verdict });
+      const entry = await postPullDiscussion(id, {
+        kind: verdict === 'comment' ? 'comment' : 'review',
+        body: text,
+        verdict,
+        ...(verdict !== 'comment' && headRevision ? { head_revision: headRevision } : {}),
+      });
       if (epoch !== generation) return;
       submitted = [...submitted, entry];
       body = '';
@@ -196,14 +203,14 @@
           {:else}<p class="notice">Nothing to preview yet.</p>{/if}
         </section>
       {/if}
-      <textarea id="pull-discussion-text" class:hide={preview} bind:value={body}
+      <textarea id="pull-discussion-text" class:hide={preview} value={body} oninput={(event) => { body = event.currentTarget.value; }}
         placeholder="Leave feedback using Markdown…" maxlength="16384" rows="4" aria-describedby="pull-discussion-help"></textarea>
       <p class="help" id="pull-discussion-help">Markdown is supported.{#if permissions.review} A message is optional for a review decision.{/if}</p>
       <div class="composer-actions">
-        {#if permissions.comment}<button class="primary" type="submit" value="comment" disabled={submitting || loading || !body.trim()}>Comment</button>{/if}
+        {#if permissions.comment}<button class="primary" type="submit" value="comment" disabled={submitting || loading || externalBusy || !body.trim()}>Comment</button>{/if}
         {#if permissions.review}
-          <button class="approve-action" type="submit" value="approve" disabled={submitting || loading}><WorkIcon kind="check" /> Approve</button>
-          <button class="change-action" type="submit" value="request_changes" disabled={submitting || loading}>Request changes</button>
+          <button class="approve-action" type="submit" value="approve" disabled={submitting || loading || externalBusy}><WorkIcon kind="check" /> Approve</button>
+          <button class="change-action" type="submit" value="request_changes" disabled={submitting || loading || externalBusy}>Request changes</button>
         {/if}
       </div>
       {#if mutationError}<p class="notice error" role="alert">{mutationError}</p>{/if}

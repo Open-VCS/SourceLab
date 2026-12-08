@@ -326,7 +326,7 @@ describe('repository navigation gating', () => {
     const group = within(settingsList);
     for (const [label, suffix] of [
       ['General', ''], ['Repository', '/repository'], ['Collaborators', '/access'],
-      ['Access tokens', '/access-tokens'], ['Pull request rules', '/pulls'], ['Labels', '/labels'],
+      ['Access tokens', '/access-tokens'], ['Mirrors', '/mirrors'], ['Pull request rules', '/pulls'], ['Labels', '/labels'],
     ]) {
       expect(group.getByRole('link', { name: label }).getAttribute('href')).toBe(`/alice/demo-repository/settings${suffix}`);
     }
