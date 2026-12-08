@@ -365,10 +365,16 @@ func repositoryRowFor(repo repository) *repositoryRow {
 // update. Callers validate names and permissions first. Some engines report
 // zero changed rows when the values are unchanged, so a no-op is not an error.
 func (s *Server) updateRepositorySettings(ctx context.Context, id string, updates map[string]any) error {
-	return s.orm.WithContext(ctx).
-		Model(&repositoryRow{}).
-		Where("id = ?", id).
-		Updates(updates).Error
+	db := s.orm.WithContext(ctx)
+	_, transfer := updates["owner_id"]
+	if updates["archived"] == true || transfer {
+		updates["team_grant_generation"] = gorm.Expr("team_grant_generation + 1")
+		if err := db.Model(&repositoryRow{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+			return err
+		}
+		return db.Exec("DELETE FROM organisation_team_repositories WHERE repository_id = ?", id).Error
+	}
+	return db.Model(&repositoryRow{}).Where("id = ?", id).Updates(updates).Error
 }
 
 func (s *Server) updateCollaboratorRole(ctx context.Context, repoID, userID, role string) error {
@@ -440,6 +446,7 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 		statements := []string{
 			`DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repository_id = ?)`,
 			`DELETE FROM issue_board_cards WHERE repository_id = ?`,
+			`DELETE FROM organisation_team_repositories WHERE repository_id = ?`,
 			`DELETE FROM issue_boards WHERE repository_id = ?`,
 			`DELETE FROM issues WHERE repository_id = ?`,
 			`DELETE FROM pull_review_replies WHERE thread_id IN (SELECT t.id FROM pull_review_threads t JOIN pull_requests p ON p.id=t.pull_id WHERE p.repository_id = ?)`,

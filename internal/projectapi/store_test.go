@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/store"
 	_ "github.com/glebarez/go-sqlite"
 )
 
@@ -19,15 +20,8 @@ func newTestStore(t *testing.T) *sqlStore {
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
 
-	for _, statement := range []string{
-		`CREATE TABLE organisations (id TEXT PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
-		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL, suspended INTEGER NOT NULL DEFAULT 0)`,
-		`CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
-		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
-	} {
-		if _, err := db.Exec(statement); err != nil {
-			t.Fatalf("create schema: %v", err)
-		}
+	if err := store.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
 	}
 	return newSQLStore(db)
 }

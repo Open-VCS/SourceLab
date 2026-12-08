@@ -191,6 +191,7 @@ type repositoryGrant struct {
 	visibility       string
 	collaboratorRole string
 	organisationRole string
+	teamWrite        bool
 	archived         bool
 }
 
@@ -204,7 +205,7 @@ func (g repositoryGrant) allows(required permission) bool {
 	if collaboratorAllows(g.collaboratorRole, required) {
 		return true
 	}
-	return roleAllows(g.organisationRole, required)
+	return roleAllows(g.organisationRole, required) || g.teamWrite && repositoryacl.TeamAllows(issueACLPermission(required))
 }
 
 // resolveRepositoryGrant loads the repository and resolves every grant that
@@ -264,6 +265,15 @@ func (s *sqlStore) resolveRepositoryGrant(ctx context.Context, repositoryID, use
 		grant.organisationRole = *membership.Role
 	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return repositoryGrant{}, err
+	}
+	if !grant.owner && !grant.archived && grant.organisationRole != "" &&
+		!roleAllows(grant.organisationRole, permWriteRepository) && !collaboratorAllows(grant.collaboratorRole, permWriteRepository) {
+		grant.teamWrite, err = repositoryacl.TeamWrite(ctx, func(ctx context.Context, statement string, args ...any) *sql.Row {
+			return s.orm.WithContext(ctx).Raw(statement, args...).Row()
+		}, repositoryID, userID)
+		if err != nil {
+			return repositoryGrant{}, err
+		}
 	}
 	return grant, nil
 }

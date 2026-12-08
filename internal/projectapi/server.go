@@ -16,7 +16,10 @@ import (
 // routes on mux. userID authenticates a request; a returned error produces a
 // 401 response and no handler work is performed.
 func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error)) {
-	newServer(newSQLStore(db), userID).register(mux)
+	store := newSQLStore(db)
+	s := newServer(store, userID)
+	s.register(mux)
+	teamAPI{server: s, db: store.orm}.register(mux)
 }
 
 type server struct {
