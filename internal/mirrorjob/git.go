@@ -12,6 +12,7 @@ import (
 type gitEndpoint struct {
 	remote    mirrorbridge.GitHTTPSRemote
 	workspace string
+	snapshot  *mirrorbridge.Snapshot
 }
 
 // OpenGitEndpoint opens a job-owned bare workspace. The caller must enforce
@@ -29,23 +30,40 @@ func OpenGitEndpoint(ctx context.Context, parent string, remote mirrorbridge.Git
 		cleanup()
 		return nil, nil, err
 	}
-	return gitEndpoint{remote: remote, workspace: dir}, cleanup, nil
+	return &gitEndpoint{remote: remote, workspace: dir}, cleanup, nil
 }
 
-func (g gitEndpoint) Read(ctx context.Context) (*mirrorbridge.Snapshot, error) {
-	snapshot, err := g.remote.Read(ctx, g.workspace)
+func (g *gitEndpoint) Read(ctx context.Context) (*mirrorbridge.Snapshot, error) {
+	if g.snapshot != nil {
+		tip, err := g.remote.Tip(ctx, g.workspace)
+		if err != nil {
+			return nil, err
+		}
+		if tip == "" {
+			return nil, nil
+		}
+		if tip == g.snapshot.Revision {
+			return g.snapshot, nil
+		}
+	}
+	folder, err := os.MkdirTemp(g.workspace, "spool-")
+	if err != nil {
+		return nil, err
+	}
+	snapshot, err := g.remote.ReadTo(ctx, g.workspace, folder)
 	if errors.Is(err, mirrorbridge.ErrGitBranchMissing) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &snapshot, nil
+	g.snapshot = &snapshot
+	return g.snapshot, nil
 }
 
-func (g gitEndpoint) Publish(ctx context.Context, expected string, source mirrorbridge.Snapshot) (string, error) {
+func (g *gitEndpoint) Publish(ctx context.Context, expected string, source mirrorbridge.Snapshot) (string, error) {
 	// Runner previously read the pinned parent into this job's bare workspace.
-	result, err := mirrorbridge.GitCandidate(ctx, g.workspace, expected, source)
+	result, uploads, err := mirrorbridge.GitCandidateWithLFS(ctx, g.workspace, expected, source)
 	if err != nil {
 		return "", err
 	}
@@ -55,6 +73,18 @@ func (g gitEndpoint) Publish(ctx context.Context, expected string, source mirror
 			return "", mirrorbridge.ErrGitRemoteConflict
 		}
 		return tip, nil
+	}
+	if len(uploads) > 0 {
+		tip, err := g.remote.Tip(ctx, g.workspace)
+		if err != nil {
+			return "", err
+		}
+		if tip != expected {
+			return "", mirrorbridge.ErrGitRemoteConflict
+		}
+		if err := g.remote.UploadLFS(ctx, g.workspace, uploads); err != nil {
+			return "", err
+		}
 	}
 	if err := g.remote.Publish(ctx, g.workspace, expected, result.Revision); err != nil {
 		return "", err

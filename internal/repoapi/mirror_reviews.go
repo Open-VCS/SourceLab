@@ -3,6 +3,7 @@ package repoapi
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
@@ -108,7 +109,7 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 			return mirrorjob.Review{}, err
 		}
 		defer clean()
-		got, err := mirrorbridge.LoreSnapshot(ctx, m.binary, dir, candidate)
+		got, err := mirrorbridge.LoreSnapshotTo(ctx, m.binary, dir, candidate, filepath.Dir(dir))
 		if err != nil {
 			return mirrorjob.Review{}, err
 		}
@@ -134,7 +135,7 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 			return mirrorjob.Review{}, errors.New("cannot prepare mirror resolution snapshot")
 		}
 		candidate = result.Revision
-		if _, err := m.server.runMirrorLore(ctx, dir, token, false, "push"); err != nil {
+		if err := m.server.runMirrorTransfer(ctx, dir, token, "push", branchID); err != nil {
 			return mirrorjob.Review{}, errors.New("cannot publish mirror resolution branch")
 		}
 	}

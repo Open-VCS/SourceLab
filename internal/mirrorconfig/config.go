@@ -46,17 +46,19 @@ type Config struct {
 // Peer is operator-controlled. Never send the complete object to a browser or
 // log it. Only ID, Label, and Kind are intended for presentation.
 type Peer struct {
-	ID            string `toml:"id" json:"id"`
-	Label         string `toml:"label" json:"label"`
-	Kind          string `toml:"kind" json:"kind"`
-	RepositoryID  string `toml:"repository_id" json:"-"`
-	URL           string `toml:"url" json:"-"`
-	AllowedOrigin string `toml:"allowed_origin" json:"-"`
-	Branch        string `toml:"branch" json:"-"`
-	NativeID      string `toml:"native_id" json:"-"`
-	Username      string `toml:"username" json:"-"`
-	SecretFile    string `toml:"secret_file" json:"-"`
-	CAFile        string `toml:"ca_file" json:"-"`
+	ID                string   `toml:"id" json:"id"`
+	Label             string   `toml:"label" json:"label"`
+	Kind              string   `toml:"kind" json:"kind"`
+	RepositoryID      string   `toml:"repository_id" json:"-"`
+	URL               string   `toml:"url" json:"-"`
+	AllowedOrigin     string   `toml:"allowed_origin" json:"-"`
+	Branch            string   `toml:"branch" json:"-"`
+	NativeID          string   `toml:"native_id" json:"-"`
+	Username          string   `toml:"username" json:"-"`
+	SecretFile        string   `toml:"secret_file" json:"-"`
+	CAFile            string   `toml:"ca_file" json:"-"`
+	LFSURL            string   `toml:"lfs_url" json:"-"`
+	LFSAllowedOrigins []string `toml:"lfs_allowed_origins" json:"-"`
 }
 
 // Load reads a bounded strict TOML file and validates configuration locally.
@@ -141,6 +143,21 @@ func (p Peer) invalidField() string {
 		if !approvedEndpoint(p.URL, p.AllowedOrigin, "https") {
 			return "url or allowed_origin"
 		}
+		originURL := parseEndpoint(p.AllowedOrigin, "https")
+		approved := map[string]bool{endpointOrigin(originURL): true}
+		for _, raw := range p.LFSAllowedOrigins {
+			u := parseEndpoint(raw, "https")
+			if u == nil || (u.Path != "" && u.Path != "/") {
+				return "lfs_allowed_origins"
+			}
+			approved[endpointOrigin(u)] = true
+		}
+		if p.LFSURL != "" {
+			u := parseEndpoint(p.LFSURL, "https")
+			if u == nil || !validSegments(u.Path, false) || !approved[endpointOrigin(u)] {
+				return "lfs_url"
+			}
+		}
 		if !gitBranch(p.Branch) {
 			return "branch"
 		}
@@ -151,6 +168,9 @@ func (p Peer) invalidField() string {
 			return "username or secret_file"
 		}
 	case "lore":
+		if p.LFSURL != "" || len(p.LFSAllowedOrigins) > 0 {
+			return "Git LFS options are valid only for Git peers"
+		}
 		if !approvedEndpoint(p.URL, p.AllowedOrigin, "lores") {
 			return "url or allowed_origin"
 		}

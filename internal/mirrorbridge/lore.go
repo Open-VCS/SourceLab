@@ -1,19 +1,19 @@
 package mirrorbridge
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 )
 
 const zeroLore = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -23,34 +23,64 @@ type event struct {
 	Data json.RawMessage `json:"data"`
 }
 
-func lore(ctx context.Context, binary, dir string, args ...string) ([]event, error) {
-	return loreCLI(ctx, binary, dir, nil, true, args...)
+func loreCLI(ctx context.Context, binary, dir string, env []string, offline bool, args ...string) ([]event, error) {
+	var events []event
+	err := walkLoreCLI(ctx, binary, dir, env, offline, func(e event) error {
+		switch e.Tag {
+		case "complete", "repositoryStatusRevision", "revisionCommitRevision", "revisionHistoryEntry":
+			events = append(events, e)
+		}
+		return nil
+	}, args...)
+	return events, err
 }
 
-func loreCLI(ctx context.Context, binary, dir string, env []string, offline bool, args ...string) ([]event, error) {
+// Never accumulate the entire native JSON dump (or hundreds of thousands
+// of progress events). The callback retains only metadata it actually uses.
+// The job context, not a fixed transfer deadline, governs the subprocess.
+func walkLoreCLI(ctx context.Context, binary, dir string, env []string, offline bool, visit func(event) error, args ...string) error {
 	if !filepath.IsAbs(binary) || !filepath.IsAbs(dir) {
-		return nil, errors.New("Lore requires an absolute binary and disposable workspace path")
+		return errors.New("Lore requires an absolute binary and disposable workspace path")
 	}
-	fixed := []string{"--json", "--non-interactive", "--no-pager", "--repository", dir}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	fixed := []string{"--json", "--non-interactive", "--no-pager", "--no-gc", "--repository", dir}
 	if offline {
 		fixed = append(fixed, "--offline")
 	}
-	raw, err := command(ctx, binary, dir, 30*time.Second, maxMetadata, nil, env, append(fixed, args...)...)
+	cmd := exec.CommandContext(ctx, binary, append(fixed, args...)...)
+	cmd.Dir, cmd.Env = dir, env
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return errors.New("cannot read Lore snapshot metadata stream")
 	}
-	var events []event
-	for line := range bytes.SplitSeq(raw, []byte{'\n'}) {
-		if len(line) == 0 {
-			continue
-		}
+	if err := cmd.Start(); err != nil {
+		return errors.New("cannot start Lore snapshot operation")
+	}
+	decoder := json.NewDecoder(stdout)
+	for {
 		var e event
-		if err := json.Unmarshal(line, &e); err != nil {
-			return nil, errors.New("invalid Lore JSON event")
+		if err := decoder.Decode(&e); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			cancel()
+			_ = cmd.Wait()
+			return errors.New("invalid Lore snapshot metadata stream")
 		}
-		events = append(events, e)
+		if err := visit(e); err != nil {
+			cancel()
+			_ = cmd.Wait()
+			return err
+		}
 	}
-	return events, nil
+	if err := cmd.Wait(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New("Lore snapshot operation failed")
+	}
+	return nil
 }
 
 func confirmed(events []event) bool {
@@ -84,46 +114,46 @@ func loreManifest(ctx context.Context, binary, dir, revision string, env []strin
 	if !validRevision(revision, 64) {
 		return nil, errors.New("Lore snapshot requires a full revision hash")
 	}
-	events, err := loreCLI(ctx, binary, dir, env, offline, "repository", "dump", "--revision", revision)
-	if err != nil {
-		return nil, err
-	}
-	if !confirmed(events) {
-		return nil, errors.New("Lore dump did not complete")
-	}
 	var nodes []loreNode
 	var files, dirs []string
-	var began, ended bool
-	var total uint64
-	for _, e := range events {
+	var began, ended, success bool
+	err := walkLoreCLI(ctx, binary, dir, env, offline, func(e event) error {
 		switch e.Tag {
 		case "repositoryDumpBegin":
 			var d struct{ Revision string }
 			if began || json.Unmarshal(e.Data, &d) != nil || d.Revision != revision {
-				return nil, errors.New("Lore did not dump the requested pin")
+				return errors.New("Lore did not dump the requested pin")
 			}
 			began = true
 		case "repositoryStateDumpNode":
 			var n loreNode
-			if !began || ended || json.Unmarshal(e.Data, &n) != nil || n.Flags != 0 && n.Flags != 1 || len(nodes)+len(dirs) >= MaxFiles*2 {
-				return nil, errors.New("unsupported or oversized Lore tree")
+			if !began || ended || json.Unmarshal(e.Data, &n) != nil || n.Flags != 0 && n.Flags != 1 {
+				return errors.New("unsupported Lore tree")
 			}
 			if strings.HasPrefix(n.TypeData, "child ") && strings.HasSuffix(n.Name, "/") && (n.Mode == 0 || n.Mode == 1) {
 				dirs = append(dirs, strings.TrimSuffix(n.Name, "/"))
-				continue
+				return nil
 			}
-			if !strings.HasPrefix(n.TypeData, "addr ") || n.Mode > 1 || n.Size > MaxBytes-total || len(nodes) >= MaxFiles {
-				return nil, errors.New("Lore tree has an unsupported node, mode or size")
+			if !strings.HasPrefix(n.TypeData, "addr ") || n.Mode > 1 || n.Size > math.MaxInt64 {
+				return errors.New("Lore tree has an unsupported node, mode or size")
 			}
-			total += n.Size
 			nodes = append(nodes, n)
 			files = append(files, n.Name)
 		case "repositoryDumpEnd":
 			if !began || ended {
-				return nil, errors.New("ambiguous Lore dump")
+				return errors.New("ambiguous Lore dump")
 			}
 			ended = true
+		case "complete":
+			success = confirmed([]event{e})
 		}
+		return nil
+	}, "repository", "dump", "--revision", revision)
+	if err != nil {
+		return nil, err
+	}
+	if !success {
+		return nil, errors.New("Lore dump did not complete")
 	}
 	if !began || !ended {
 		return nil, errors.New("incomplete Lore dump")
@@ -137,52 +167,81 @@ func loreManifest(ctx context.Context, binary, dir, revision string, env []strin
 	return nodes, nil
 }
 
-func LoreSnapshot(ctx context.Context, binary, dir, revision string) (Snapshot, error) {
-	return loreSnapshot(ctx, binary, dir, revision, "", nil, true)
+// LoreSnapshotTo leaves all blob bytes under caller-owned scratch until the
+// caller releases that job workspace. The checkout can be removed separately.
+func LoreSnapshotTo(ctx context.Context, binary, dir, revision, scratch string) (Snapshot, error) {
+	return loreSnapshot(ctx, binary, dir, revision, scratch, nil, true)
 }
 
-// ReadRemoteLoreSnapshot materializes bounded regular file contents without
-// checking untrusted repository paths out. The caller owns scratch and the
-// environment used to authenticate official Lore.
+// VerifyRemoteLoreTree checks an immutable regular-file manifest without
+// transferring its payloads or keeping a bounded aggregate stdout buffer.
+func VerifyRemoteLoreTree(ctx context.Context, binary, dir, revision string, env []string) error {
+	_, err := loreManifest(ctx, binary, dir, revision, env, false)
+	return err
+}
+
+// ReadRemoteLoreSnapshot materializes regular files at an immutable pin
+// without checking untrusted repository paths out. Scratch must be job-owned
+// and quota-backed; the caller removes it after all consumers have finished.
 func ReadRemoteLoreSnapshot(ctx context.Context, binary, dir, revision, scratch string, env []string) (Snapshot, error) {
-	if !filepath.IsAbs(scratch) {
-		return Snapshot{}, errors.New("Lore snapshot scratch path must be absolute")
-	}
 	return loreSnapshot(ctx, binary, dir, revision, scratch, env, false)
 }
 
 func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env []string, offline bool, reuse ...Snapshot) (Snapshot, error) {
+	if !filepath.IsAbs(parent) {
+		return Snapshot{}, errors.New("Lore snapshot scratch path must be absolute")
+	}
 	nodes, err := loreManifest(ctx, binary, dir, revision, env, offline)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	var s Snapshot
 	scratch, err := os.MkdirTemp(parent, "sourcelab-mirror-lore-read-")
 	if err != nil {
-		return s, err
+		return Snapshot{}, err
 	}
-	defer os.RemoveAll(scratch)
-	out := filepath.Join(scratch, "blob")
-	s = Snapshot{VCS: "lore", Revision: revision, loreBlobs: map[string]loreBlob{}}
-	// Lore may retain an unchanged content address in an offline candidate
-	// while leaving its payload on the server. Reuse bytes only when they
-	// were independently read for that exact address and still hash the
-	// same. New addresses must be materialized and verified normally.
-	retained := map[string][]byte{}
+	ok := false
+	defer func() {
+		if !ok {
+			_ = os.RemoveAll(scratch)
+		}
+	}()
+	s := Snapshot{VCS: "lore", Revision: revision, loreBlobs: map[string]loreBlob{}}
+	type verifiedFile struct {
+		file File
+		hash [32]byte
+	}
+	// An offline commit may keep a server-side address without storing
+	// its bytes again locally. Reuse only independently verified bytes at
+	// that exact address, and only if the content still hashes the same.
+	retained := map[string]verifiedFile{}
 	for _, old := range reuse {
 		for _, file := range old.Files {
-			blob, ok := old.loreBlobs[file.Path]
-			if ok && sha256.Sum256(file.Data) == blob.Hash {
-				retained[blob.Address] = file.Data
+			blob, found := old.loreBlobs[file.Path]
+			if !found {
+				continue
 			}
+			hash, err := hashLoreBlob(ctx, file.Open, file.ByteSize())
+			if err != nil || hash != blob.Hash {
+				return Snapshot{}, errors.New("retained Lore blob differs from its pin")
+			}
+			retained[blob.Address] = verifiedFile{file, hash}
 		}
 	}
 	for _, n := range nodes {
-		if prior, ok := retained[n.TypeData]; ok && uint64(len(prior)) == n.Size {
-			s.Files = append(s.Files, File{n.Name, n.Mode == 1, prior})
-			s.loreBlobs[n.Name] = loreBlob{n.TypeData, sha256.Sum256(prior)}
+		if prior, found := retained[n.TypeData]; found && prior.file.ByteSize() == int64(n.Size) {
+			file := prior.file
+			file.Path, file.Executable = n.Name, n.Mode == 1
+			s.Files = append(s.Files, file)
+			s.loreBlobs[n.Name] = loreBlob{n.TypeData, prior.hash}
 			continue
 		}
+		// The native writer should create the file. All blob destinations
+		// are generated by us under a private directory, not by repo paths.
+		slot, err := os.MkdirTemp(scratch, "blob-")
+		if err != nil {
+			return Snapshot{}, err
+		}
+		out := filepath.Join(slot, "content")
 		events, err := loreCLI(ctx, binary, dir, env, offline, "file", "write", "--path="+n.Name, "--revision", revision, "--output", out)
 		if err != nil {
 			return Snapshot{}, err
@@ -190,25 +249,78 @@ func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env
 		if !confirmed(events) {
 			return Snapshot{}, errors.New("Lore file materialization did not complete")
 		}
-		f, err := os.Open(out)
+		file := File{Path: n.Name, Executable: n.Mode == 1, DiskPath: out, Size: int64(n.Size)}
+		hash, err := hashLoreBlob(ctx, file.Open, file.ByteSize())
 		if err != nil {
-			return Snapshot{}, err
-		}
-		data, err := io.ReadAll(io.LimitReader(f, int64(n.Size)+1))
-		f.Close()
-		if err != nil || uint64(len(data)) != n.Size {
 			return Snapshot{}, errors.New("Lore materialized unexpected bytes")
 		}
-		if lfsPointer(data) {
+		if pointer, err := isLoreLFSPointer(file); err != nil || pointer {
 			return Snapshot{}, errors.New("Git LFS pointer needs object hydration before mirroring")
 		}
-		if err := os.Remove(out); err != nil {
-			return Snapshot{}, err
-		}
-		s.Files = append(s.Files, File{n.Name, n.Mode == 1, data})
-		s.loreBlobs[n.Name] = loreBlob{n.TypeData, sha256.Sum256(data)}
+		s.Files = append(s.Files, file)
+		s.loreBlobs[n.Name] = loreBlob{n.TypeData, hash}
 	}
+	ok = true
 	return s, nil
+}
+
+func isLoreLFSPointer(file File) (bool, error) {
+	reader, err := file.Open()
+	if err != nil {
+		return false, err
+	}
+	defer reader.Close()
+	// The version line is at most a few dozen bytes; inspect only a small
+	// prefix rather than loading the original payload into memory.
+	var prefix [128]byte
+	n, err := io.ReadFull(reader, prefix[:])
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return false, err
+	}
+	return lfsPointer(prefix[:n]), nil
+}
+
+type loreContextReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r loreContextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(p)
+}
+
+func copyLoreBytes(ctx context.Context, dst io.Writer, src io.Reader, size int64) error {
+	if size < 0 {
+		return errors.New("invalid Lore blob length")
+	}
+	src = loreContextReader{ctx, src}
+	n, err := io.Copy(dst, io.LimitReader(src, size))
+	if err != nil {
+		return err
+	}
+	if n != size {
+		return errors.New("Lore blob ended before its expected length")
+	}
+	var extra [1]byte
+	if n, err := io.ReadFull(src, extra[:]); n != 0 || !errors.Is(err, io.EOF) {
+		return errors.New("Lore blob does not match its expected length")
+	}
+	return nil
+}
+
+func hashLoreBlob(ctx context.Context, open func() (io.ReadCloser, error), size int64) ([32]byte, error) {
+	f, err := open()
+	if err != nil {
+		return [32]byte{}, err
+	}
+	h := sha256.New()
+	err = errors.Join(copyLoreBytes(ctx, h, f, size), f.Close())
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	return sum, err
 }
 
 func checkDirectories(files, dirs []string) error {
@@ -273,7 +385,7 @@ func LoreCandidateFromSnapshot(ctx context.Context, binary, dir, parent string, 
 	if base.VCS != "lore" || base.Revision != parent {
 		return Result{}, errors.New("Lore candidate base must match exact parent revision")
 	}
-	if _, err := base.Digest(); err != nil {
+	if _, err := base.DigestContext(ctx); err != nil {
 		return Result{}, err
 	}
 	return loreCandidate(ctx, binary, dir, parent, source, &base, env)
@@ -289,7 +401,15 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	if err != nil {
 		return result, err
 	}
-	digest, _ := source.Digest()
+	digest, err := source.DigestContext(ctx)
+	if err != nil {
+		return result, err
+	}
+	verification, err := os.MkdirTemp(filepath.Dir(dir), "lore-verify-")
+	if err != nil {
+		return result, err
+	}
+	defer os.RemoveAll(verification)
 	if parent != "" && !validRevision(parent, 64) {
 		return result, errors.New("Lore destination requires a full expected parent")
 	}
@@ -308,7 +428,7 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	if preflight != nil {
 		base = *preflight
 	} else if parent != "" {
-		base, err = loreSnapshot(ctx, binary, dir, parent, dir, env, true)
+		base, err = loreSnapshot(ctx, binary, dir, parent, verification, env, true)
 		if err != nil {
 			return result, err
 		}
@@ -321,7 +441,10 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	if err := checkCleanCheckout(ctx, root, base); err != nil {
 		return result, err
 	}
-	before, _ := base.Digest()
+	before, err := base.DigestContext(ctx)
+	if err != nil {
+		return result, err
+	}
 	if before == digest {
 		return Result{parent, digest, false}, nil
 	}
@@ -356,8 +479,7 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 		if f.Executable {
 			mode = 0o755
 		}
-		_, err = out.Write(f.Data)
-		err = errors.Join(err, out.Chmod(mode), out.Close())
+		err = errors.Join(CopyFile(ctx, out, f), out.Chmod(mode), out.Close())
 		if err != nil {
 			return result, err
 		}
@@ -388,11 +510,11 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 		}
 		revision = c.Revision
 	}
-	candidate, err := loreSnapshot(ctx, binary, dir, revision, dir, env, true, base)
+	candidate, err := loreSnapshot(ctx, binary, dir, revision, verification, env, true, base)
 	if err != nil {
 		return result, err
 	}
-	got, err := candidate.Digest()
+	got, err := candidate.DigestContext(ctx)
 	if err != nil || got != digest {
 		return result, errors.New("Lore candidate does not match source snapshot")
 	}
@@ -432,16 +554,15 @@ func checkCleanCheckout(ctx context.Context, root *os.Root, base Snapshot) error
 		if err != nil {
 			return err
 		}
-		if info.Size() != int64(len(f.Data)) || (info.Mode()&0o100 != 0) != f.Executable {
+		if info.Size() != f.ByteSize() || (info.Mode()&0o100 != 0) != f.Executable {
 			return errors.New("Lore destination differs from the pinned checkout")
 		}
-		read, err := root.Open(name)
+		onDisk, err := hashLoreBlob(ctx, func() (io.ReadCloser, error) { return root.Open(name) }, f.ByteSize())
 		if err != nil {
 			return err
 		}
-		content, err := io.ReadAll(io.LimitReader(read, int64(len(f.Data))+1))
-		read.Close()
-		if err != nil || !bytes.Equal(content, f.Data) {
+		want, err := hashLoreBlob(ctx, f.Open, f.ByteSize())
+		if err != nil || onDisk != want {
 			return errors.New("Lore destination differs from the pinned checkout")
 		}
 		delete(expected, name)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
@@ -68,7 +69,11 @@ func (s *Server) mirrorPeer(repoID, id string) (mirrorconfig.Peer, bool) {
 }
 
 func mirrorPeerKey(p mirrorconfig.Peer) string {
-	input, _ := json.Marshal([]string{p.RepositoryID, p.Kind, p.URL, p.AllowedOrigin, p.Branch, p.NativeID})
+	identity := []string{p.RepositoryID, p.Kind, p.URL, p.AllowedOrigin, p.Branch, p.NativeID}
+	if p.LFSURL != "" {
+		identity = append(identity, p.LFSURL)
+	}
+	input, _ := json.Marshal(identity)
 	return fmt.Sprintf("%x", sha256.Sum256(input))
 }
 
@@ -365,18 +370,27 @@ func (s *Server) openMirror(ctx context.Context, job mirrorjob.Job) (mirrorjob.S
 	if err != nil {
 		return mirrorjob.Session{}, cleanup, err
 	}
-	local := localMirrorEndpoint{server: s, repositoryID: job.RepositoryID, branch: job.LocalBranch, actor: job.Actor, binary: s.mirrorBinary, workspace: root}
+	workspace, err := os.MkdirTemp(root, "local-")
+	if err != nil {
+		return mirrorjob.Session{}, cleanup, errors.New("could not open local mirror scratch")
+	}
+	local := localMirrorEndpoint{server: s, repositoryID: job.RepositoryID, branch: job.LocalBranch, actor: job.Actor, binary: s.mirrorBinary, workspace: workspace}
 	return mirrorjob.Session{
 		Local: guardedMirrorEndpoint{local, check}, Peer: guardedMirrorEndpoint{remote, check},
 		Reviews: localMirrorReviews{local},
-	}, cleanup, nil
+	}, func() {
+		_ = os.RemoveAll(workspace)
+		if cleanup != nil {
+			cleanup()
+		}
+	}, nil
 }
 
 func (s *Server) openMirrorPeer(ctx context.Context, root string, p mirrorconfig.Peer, secret string) (mirrorjob.Endpoint, func(), error) {
 	switch p.Kind {
 	case "git":
 		return mirrorjob.OpenGitEndpoint(ctx, root, mirrorbridge.GitHTTPSRemote{
-			URL: p.URL, AllowedOrigin: p.AllowedOrigin, Branch: p.Branch, Username: p.Username, Password: secret, CAFile: p.CAFile,
+			URL: p.URL, AllowedOrigin: p.AllowedOrigin, Branch: p.Branch, Username: p.Username, Password: secret, CAFile: p.CAFile, LFSURL: p.LFSURL, LFSAllowedOrigins: p.LFSAllowedOrigins,
 		})
 	case "lore":
 		return s.openLoreMirror(ctx, root, p, secret)

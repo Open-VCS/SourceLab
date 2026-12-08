@@ -2,9 +2,12 @@ package repoapi
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
+	"io"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -12,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,7 +73,7 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	}
 	f.commit(workspace, "common.txt", "common")
 	shared := f.get(workspace, "main", true)
-	endpoint := localMirrorEndpoint{server: server, repositoryID: repoID, branch: shared.ID, actor: seed.OwnerID, binary: f.bin}
+	endpoint := localMirrorEndpoint{server: server, repositoryID: repoID, branch: shared.ID, actor: seed.OwnerID, binary: f.bin, workspace: t.TempDir()}
 	f.commit(workspace, "local.txt", "local only")
 	local, err := endpoint.Read(ctx)
 	if err != nil {
@@ -126,7 +130,16 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	}
 	files := map[string]string{}
 	for _, f := range actual.Files {
-		files[f.Path] = string(f.Data)
+		blob, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(blob)
+		_ = blob.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[f.Path] = string(data)
 	}
 	if len(files) != 3 || files["local.txt"] != "local only" || files["peer.txt"] != "peer only" || files["common.txt"] != "common" {
 		t.Fatalf("changes not preserved: %v", files)
@@ -176,13 +189,72 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		t.Fatal(err)
 	}
 	delegate := &cgi.Handler{Path: backend, Root: "/", Dir: root, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.receivepack", "GIT_CONFIG_VALUE_0=true"}}
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var srv *httptest.Server
+	var objects sync.Map
+	const lfsPrefix = "/mirror.git/info/lfs"
+
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, token, ok := r.BasicAuth()
 		if !ok || user != "mirror" || token != "disposable-test-credential" {
 			w.Header().Set("WWW-Authenticate", `Basic realm="mirror fixture"`)
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		if r.URL.Path == lfsPrefix+"/objects/batch" {
+			var in struct {
+				Operation string
+				Objects   []struct {
+					OID  string
+					Size int64
+				}
+			}
+			if json.NewDecoder(r.Body).Decode(&in) != nil || len(in.Objects) != 1 {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			p := in.Objects[0]
+			_, exists := objects.Load(p.OID)
+			actions := map[string]any{}
+			switch in.Operation {
+			case "download":
+				if !exists {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				actions["download"] = map[string]string{"href": srv.URL + lfsPrefix + "/data/" + p.OID}
+			case "upload":
+				if !exists {
+					actions["upload"] = map[string]string{"href": srv.URL + lfsPrefix + "/data/" + p.OID}
+				}
+			default:
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"objects": []any{
+				map[string]any{"oid": p.OID, "size": p.Size, "actions": actions},
+			}})
+			return
+		}
+		if oid, ok := strings.CutPrefix(r.URL.Path, lfsPrefix+"/data/"); ok {
+			if r.Method == http.MethodPut {
+				data, err := io.ReadAll(io.LimitReader(r.Body, 65536)) // fixture only; tiny text objects
+				sum := sha256.Sum256(data)
+				if err != nil || hex.EncodeToString(sum[:]) != oid {
+					w.WriteHeader(http.StatusUnprocessableEntity)
+					return
+				}
+				objects.Store(oid, data)
+				return
+			}
+			data, ok := objects.Load(oid)
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(data.([]byte))
+			return
+		}
+
 		delegate.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
@@ -232,6 +304,9 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		t.Fatal(rec.Code)
 	}
 	in["overwrite"] = false
+	tracked := f.clone("scheduled-git-lfs-seed", "main")
+	f.commit(tracked, ".gitattributes", "*.txt filter=lfs diff=lfs merge=lfs -text\n")
+
 	created := request(t, mux, http.MethodPost, path, local.actor, in)
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create mirror returned %d %s", created.Code, created.Body)
@@ -266,6 +341,10 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	}
 	run := func(status string) mirrorjob.Job { return finish(status, true) }
 	finish("synced", false) // startup worker creates previously absent Git branch
+	if out, err := exec.CommandContext(ctx, git, "--git-dir", bare, "show", "refs/heads/main:common.txt").Output(); err != nil ||
+		!strings.HasPrefix(string(out), "version https://git-lfs.github.com/spec/v1\n") {
+		t.Fatalf("real SourceLab worker did not publish an LFS pointer: %s %v", out, err)
+	}
 	gitSide := func(newName string) {
 		t.Helper()
 		ep, close, err := mirrorjob.OpenGitEndpoint(ctx, root, cfg)
@@ -282,7 +361,7 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 			if newName == "git-second.txt" {
 				for i := range val.Files {
 					if val.Files[i].Path == "common.txt" {
-						val.Files[i].Data = []byte("peer conflict")
+						val.Files[i] = mirrorbridge.File{Path: val.Files[i].Path, Executable: val.Files[i].Executable, Data: []byte("peer conflict")}
 					}
 				}
 			}
@@ -292,7 +371,16 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		} else {
 			got := map[string]string{}
 			for _, file := range val.Files {
-				got[file.Path] = string(file.Data)
+				blob, err := file.Open()
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, err := io.ReadAll(blob)
+				_ = blob.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				got[file.Path] = string(raw)
 			}
 			if got["common.txt"] != "local conflict" {
 				t.Fatalf("native conflict resolution not propagated: %v", got)

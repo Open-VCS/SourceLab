@@ -33,6 +33,8 @@ branch = "main"
 username = "sourcelab-mirror"
 secret_file = "/run/secrets/engineering-git-token"
 # ca_file = "/etc/sourcelab/git-ca.pem"
+# lfs_url = "https://git.example.com/engineering/engine.git/info/lfs"
+# lfs_allowed_origins = ["https://lfs-storage.example.com"]
 
 [[peers]]
 id = "secondary-lore"
@@ -80,7 +82,8 @@ secret_file = "/run/secrets/secondary-lore-token"
   location. The application checks the directory's shape and privacy; it
   cannot verify host or storage-driver quotas. Put the manifest, CA files and
   credentials elsewhere. Git can receive a large pack before snapshot-level
-  size validation, so do not rely on those checks to bound scratch disk use.
+  verification. Files and LFS objects are streamed to disk without a fixed
+  SourceLab payload or file-count limit, so the volume quota is important.
 - Restrict service egress to the approved peer and auth endpoints using
   deployment network controls. An origin hostname authorizes that logical
   origin; it does not pin DNS answers or impose a network firewall. Provision
@@ -102,3 +105,23 @@ changed the same file, resolve it on the temporary branch with stock Lore,
 push, and refresh the pin on the existing PR before approving and merging.
 When the local or peer tip has moved past the review, mirroring pauses rather
 than applying a stale resolution. Review any newer work before reconfiguring.
+
+
+## Git LFS
+
+LFS reads and writes use the standard HTTPS Batch/basic API. The default
+control URL is the configured Git repository URL plus `/info/lfs`. If the
+host uses a custom endpoint, set `lfs_url` to its base URL without
+`/objects/batch`. Switches in repository `.lfsconfig` are not trusted to
+retarget a mirror. Add any trusted object-store action origins explicitly to
+`lfs_allowed_origins` as HTTPS origins only, not paths or wildcards. Approve
+those hosts in the deployment egress policy as well.
+
+SourceLab never forwards the Git Basic credential to a different origin.
+An alternate Batch origin must accept anonymous requests or provide access
+independently of the Git credential; signed object-action URLs and headers
+are supported. Redirects from the Batch/action endpoints are not followed.
+Provider file limits and quotas still apply. Keep the intended Git tracking
+rules in the mirrored `.gitattributes` files. A Git-to-Lore run copies the
+real bytes, not the pointer, and an upload failure leaves the Git branch
+unchanged.

@@ -246,8 +246,17 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
-	defer cancel()
+	isMirror, err := s.isMirrorResolution(r.Context(), pull.ID)
+	if err != nil {
+		fail(w, r, 500, "could not verify mirror resolution")
+		return
+	}
+	ctx := r.Context()
+	if !isMirror {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 90*time.Second)
+		defer cancel()
+	}
 	select {
 	case mergePreparation <- struct{}{}:
 		defer func() { <-mergePreparation }()
@@ -278,15 +287,15 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if check.confirmed {
-		s.finishPullMerge(w, r, user, repo.ID, pull)
+		s.finishPullMerge(w, r, user, repo.ID, pull, isMirror)
 		return
 	}
 	if pull.MergeRevision == "" {
-		revision, dir, err := s.preparePullMerge(ctx, check.workspace, check.token, repo, pull)
+		revision, dir, err := s.preparePullMerge(ctx, check.workspace, check.token, repo, pull, isMirror)
 		if err != nil {
 			reason := err.Error()
 			if errors.Is(err, errNativeMergeConflict) {
-				if resolution, _ := s.isMirrorResolution(ctx, pull.ID); resolution {
+				if isMirror {
 					reason = "Resolve the conflict on the temporary Lore branch and push the fix, then refresh this resolution branch."
 				}
 			}
@@ -318,7 +327,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		pull.MergeRevision = revision
 	}
 
-	dir := s.preparedMergePath(pull.ID, pull.MergeRevision)
+	dir := s.preparedMergePath(pull.ID, pull.MergeRevision, isMirror)
 	if !s.validPreparedMerge(ctx, dir, repo, pull) {
 		writeJSON(w, 409, pendingMerge("The prepared merge workspace is unavailable or invalid. No new push was attempted.", pull.MergeRevision))
 		return
@@ -340,17 +349,21 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 
 	// Plain push lets the stock server compare-and-swap the target. The source
 	// is immutable in this prepared commit; a racing source push is never included.
-	_, _ = s.mergeLore(ctx, dir, check.token, false, "push")
+	if isMirror {
+		_ = s.runMirrorTransfer(ctx, dir, check.token, "push", pull.TargetBranchID)
+	} else {
+		_, _ = s.mergeLore(ctx, dir, check.token, false, "push")
+	}
 	target, err = s.actualMergeBranch(ctx, check.workspace, check.token, pull.TargetBranchID)
 	if err != nil || (!strings.EqualFold(target, pull.MergeRevision) &&
 		(strings.EqualFold(target, pull.BaseRevision) || !s.hasRemoteMergeHistory(ctx, check.workspace, check.token, pull))) {
 		writeJSON(w, 409, pendingMerge("Lore did not confirm this exact merge revision. Retry to reconcile it safely.", pull.MergeRevision))
 		return
 	}
-	s.finishPullMerge(w, r, user, repo.ID, pull)
+	s.finishPullMerge(w, r, user, repo.ID, pull, isMirror)
 }
 
-func (s *Server) finishPullMerge(w http.ResponseWriter, r *http.Request, user, repoID string, pull mergePullRecord) {
+func (s *Server) finishPullMerge(w http.ResponseWriter, r *http.Request, user, repoID string, pull mergePullRecord, isMirror bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
 	now := nowTimestamp()
@@ -365,10 +378,17 @@ func (s *Server) finishPullMerge(w http.ResponseWriter, r *http.Request, user, r
 			return
 		}
 	}
-	_ = os.RemoveAll(s.preparedMergePath(pull.ID, pull.MergeRevision))
+	_ = os.RemoveAll(s.preparedMergePath(pull.ID, pull.MergeRevision, isMirror))
 	writeJSON(w, 200, mergedPull(pull.MergeRevision))
 }
 
-func (s *Server) preparedMergePath(pullID, revision string) string {
-	return filepath.Join(s.root, ".sourcelab-merges", pullID+"-"+revision)
+func (s *Server) mergeRoot(isMirror bool) string {
+	if isMirror && s.mirrors != nil {
+		return filepath.Join(s.mirrors.WorkspaceRoot, "prepared-resolutions")
+	}
+	return filepath.Join(s.root, ".sourcelab-merges")
+}
+
+func (s *Server) preparedMergePath(pullID, revision string, isMirror bool) string {
+	return filepath.Join(s.mergeRoot(isMirror), pullID+"-"+revision)
 }
