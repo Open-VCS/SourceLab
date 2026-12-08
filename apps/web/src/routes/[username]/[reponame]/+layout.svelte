@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { fetchRepositoryOpenCounts, type Repository, type RepositoryOpenCounts } from '$lib/api/repos';
   import type { RepositoryPermissions } from '$lib/api/settings';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
@@ -24,6 +24,25 @@
   const settings = $derived(workspace.settings?.id === repository?.id ? workspace.settings : undefined);
   const issuesEnabled = $derived(settings?.issues_enabled ?? repository?.issues_enabled ?? false);
   const pullsEnabled = $derived(settings?.pulls_enabled ?? repository?.pulls_enabled ?? false);
+
+  const sidebarKey = 'sourcelab:repository-sidebar';
+  let sidebarCollapsed = $state(false);
+  onMount(() => {
+    try {
+      sidebarCollapsed = localStorage.getItem(sidebarKey) === 'collapsed';
+    } catch {
+      // The repository sidebar remains usable when storage is unavailable.
+    }
+  });
+
+  function setSidebarCollapsed(collapsed: boolean): void {
+    sidebarCollapsed = collapsed;
+    try {
+      localStorage.setItem(sidebarKey, collapsed ? 'collapsed' : 'expanded');
+    } catch {
+      // Browser privacy settings may disallow persistence.
+    }
+  }
 
   $effect(() => {
     const signedIn = authState.isAuthenticated;
@@ -66,10 +85,11 @@
 
 <svelte:window onfocus={() => workspace.invalidateOpenCounts()} />
 
-<div class="repository-shell" class:repository-shell--ready={repository !== null}>
+<div class="repository-shell" class:repository-shell--ready={repository !== null} class:repository-shell--compact={sidebarCollapsed}>
   {#if repository}
     <aside class="repository-sidebar" aria-label="Project">
       <RepositoryNav owner={repository.owner} repo={repository.slug} {active} settingsPage={settingsPage?.slug} {issuesEnabled} {pullsEnabled}
+        collapsed={sidebarCollapsed} onCollapsedChange={setSidebarCollapsed}
         canAdmin={permissions?.can_admin === true} openIssuesCount={visibleCounts?.open_issues ?? undefined}
         openPullsCount={visibleCounts?.open_pull_requests ?? undefined} />
     </aside>
@@ -93,6 +113,7 @@
 <style>
   .repository-shell { --repo-border: var(--color-line-1); padding: var(--space-3); min-height: 82vh; }
   .repository-shell--ready { display: grid; grid-template-columns: clamp(160px, 10vw, 218px) minmax(0, 1fr); gap: var(--space-3); }
+  .repository-shell--ready.repository-shell--compact { grid-template-columns: 44px minmax(0, 1fr); }
   .repository-sidebar { align-self: start; position: sticky; top: var(--space-4); padding: var(--space-2) 0; min-width: 0; }
   .repository-workspace { min-width: 0; }
   .repository-shell--ready > .repository-workspace { border: 1px solid var(--repo-border); border-radius: var(--radius-panel); background: var(--color-surface-1); padding: var(--space-3); }

@@ -19,6 +19,7 @@ test('production surface keeps one repository layout through Issues, Branches an
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
     name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
+  await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
   await page.route(`**/api/v1/repos/by-path${repositoryPath}`, (route) => {
     repoRequests++;
     return route.fulfill({ json: repo });
@@ -73,11 +74,55 @@ test('production surface keeps one repository layout through Issues, Branches an
   expect(repoRequests).toBe(1);
   expect(permissionRequests).toBe(1);
 
+  const collapse = page.getByRole('button', { name: 'Collapse repository sidebar' });
+  const expand = page.getByRole('button', { name: 'Expand repository sidebar' });
+  await collapse.click();
+  await expect(expand).toBeFocused();
+  await expect(nav.getByRole('link', { name: 'Pull requests' })).toBeHidden();
+  await expect(nav.getByRole('button', { name: 'Code navigation' })).toHaveAttribute('title', 'Code');
+  await expect(nav.getByRole('button', { name: 'Code navigation' })).toHaveAccessibleDescription('1 open pull request');
+  await expect(nav.getByRole('button', { name: 'Plan' })).toHaveAccessibleDescription('19 open issues');
+  await expect(nav.getByRole('button', { name: 'Code navigation' })).toHaveClass(/repo-tab--active/);
+  await expect(page.locator('.repository-sidebar')).toHaveCSS('width', '44px');
+  expect((await workspace.boundingBox())?.width).toBeGreaterThan((desktopBounds?.width ?? 0) + 70);
+
+  await page.reload();
+  await expect(expand).toBeVisible();
+  const settings = nav.getByRole('button', { name: 'Settings' });
+  await settings.press('Enter');
+  await expect(collapse).toBeVisible();
+  await expect(settings).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'Collaborators' })).toHaveAttribute('href', `${repositoryPath}/settings/access`);
+
+  await collapse.click();
+  const plan = nav.getByRole('button', { name: 'Plan' });
+  await plan.press('Enter');
+  await expect(plan).toHaveAttribute('aria-expanded', 'true');
+  await nav.getByRole('link', { name: 'Issues', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Issues', exact: true })).toBeVisible();
+  await expect(collapse).toBeVisible();
+
+  await collapse.click();
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'renderer' }).click();
+  await expect(expand).toBeVisible();
+  await expect(nav.getByRole('button', { name: 'Code navigation' })).toHaveClass(/repo-tab--active/);
+
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(expand).toBeVisible();
+  expect((await workspace.boundingBox())?.y).toBeLessThan(180);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  const code = nav.getByRole('button', { name: 'Code navigation' });
+  await code.click();
+  await expect(code).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'Branches', exact: true })).toBeVisible();
   await nav.getByRole('link', { name: 'Issues', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Issues', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   const mobileBounds = await workspace.boundingBox();
   expect(mobileBounds?.x).toBeLessThanOrEqual(12);
   expect(mobileBounds?.width).toBeGreaterThanOrEqual(366);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await collapse.click();
+  await expect(plan).toHaveClass(/repo-tab--active/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

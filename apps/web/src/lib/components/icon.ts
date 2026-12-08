@@ -11,6 +11,8 @@ export const iconNames = [
   'file-text',
   'folder',
   'home',
+  'panel-left-close',
+  'panel-left-open',
   'plus',
   'search',
   'settings',
