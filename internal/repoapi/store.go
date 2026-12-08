@@ -431,6 +431,11 @@ func (s *Server) setProvisioningState(ctx context.Context, id, state string) err
 // scoped to it. It runs in one transaction so a failure leaves the row intact
 // for a retry.
 func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error {
+	unlock, err := s.acquirePackagePublication(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		statements := []string{
 			`DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repository_id = ?)`,

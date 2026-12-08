@@ -13,9 +13,11 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -33,6 +35,7 @@ type CreateOptions struct {
 	Scope             Scope
 	DatabaseURL       string
 	Roots             []Root
+	PackageRoot       string // private package store; the staging and lock directories are never archived
 	OutputPath        string
 	SourceLabVersion  string
 	LoreVersion       string
@@ -48,6 +51,7 @@ type RestoreOptions struct {
 	ArchivePath  string
 	DatabaseURL  string
 	Roots        []Root
+	PackageRoot  string
 	Confirm      bool
 	Overwrite    bool
 	DryRun       bool
@@ -109,13 +113,58 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 	if runner == nil {
 		runner = execRunner{}
 	}
-	roots, notes, err := prepareRoots(opts.Roots)
+	rootsToArchive := opts.Roots
+	var blobs *packageblob.Store
+	unlockPackages := func() {}
+	if opts.PackageRoot != "" {
+		paths := make([]string, 0, len(opts.Roots))
+		for _, root := range opts.Roots {
+			paths = append(paths, root.Path)
+		}
+		if err := checkPackageStoreOverlap(opts.PackageRoot, paths...); err != nil {
+			return nil, err
+		}
+		// Lock source publication, tombstoning, and GC across the DB snapshot
+		// and the subsequent package reads; files would otherwise be lost in
+		// the interval between capturing metadata and walking the package root.
+		if !opts.DryRun {
+			blobs, err = packageblob.Open(opts.PackageRoot)
+			if err != nil {
+				return nil, fmt.Errorf("backup: open filesystem package store: %w", err)
+			}
+			unlock, err := blobs.Acquire(ctx, true)
+			if err != nil {
+				return nil, fmt.Errorf("backup: lock filesystem packages: %w", err)
+			}
+			unlockPackages = unlock
+			defer unlockPackages()
+		}
+		if opts.Scope != ScopeDatabase {
+			objectsPath := filepath.Join(opts.PackageRoot, "objects")
+			if blobs != nil {
+				objectsPath = blobs.ObjectsPath()
+			}
+			// Write package objects before walking other potentially huge
+			// trees, so the package writer lock is held only as long as needed.
+			rootsToArchive = append([]Root{{Kind: RootKindPackageObjects, Path: objectsPath}}, opts.Roots...)
+		}
+	}
+	roots, notes, err := prepareRoots(rootsToArchive)
 	if err != nil {
 		return nil, err
 	}
 	outAbs, err := filepath.Abs(opts.OutputPath)
 	if err != nil {
 		return nil, fmt.Errorf("backup: resolve output path: %w", err)
+	}
+	if opts.PackageRoot != "" {
+		parent, err := filepath.EvalSymlinks(filepath.Dir(outAbs))
+		if err != nil {
+			return nil, fmt.Errorf("backup: cannot resolve output parent: %w", err)
+		}
+		if pathWithin(filepath.Join(parent, filepath.Base(outAbs)), opts.PackageRoot) {
+			return nil, errors.New("backup: output is inside the filesystem package store")
+		}
 	}
 	for _, root := range roots {
 		if pathWithin(outAbs, root.abs) {
@@ -151,6 +200,11 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 		if err != nil {
 			return nil, fmt.Errorf("backup: resolve SQLite database path: %w", err)
 		}
+		if opts.PackageRoot != "" {
+			if err := checkPackageStoreOverlap(opts.PackageRoot, dbAbs); err != nil {
+				return nil, err
+			}
+		}
 		if dbAbs == outAbs {
 			return nil, fmt.Errorf("backup: output %q would overwrite the SQLite database", outAbs)
 		}
@@ -185,12 +239,28 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 				return nil, errors.New("backup: database-only scope cannot archive storage roots")
 			}
 		case ScopeFull:
-			if len(roots) != 2 || !roots[0].exists || !roots[1].exists {
+			if len(roots) < 2 || len(roots) > 3 ||
+				!slices.ContainsFunc(roots, func(r preparedRoot) bool { return r.kind == RootKindRepositories && r.exists }) ||
+				!slices.ContainsFunc(roots, func(r preparedRoot) bool { return r.kind == RootKindLoreData && r.exists }) {
 				return nil, errors.New("backup: full scope requires both repository and Lore storage directories")
 			}
 		default:
 			return nil, errors.New("backup: unknown archive scope")
 		}
+	}
+	objects, err := snapshotPackageObjects(ctx, opts.DatabaseURL)
+	if err != nil {
+		return nil, err
+	}
+	if len(objects) > 0 && opts.PackageRoot == "" {
+		return nil, errors.New("backup: filesystem package references require the configured package store")
+	}
+	if (opts.PackageRoot != "" && opts.Scope != ScopeDatabase) || len(objects) != 0 {
+		manifest.FormatVersion = PackageFormatVersion
+		manifest.PackageObjects = objects
+	}
+	if opts.Scope == ScopeDatabase && len(objects) > 0 {
+		manifest.Notes = append(manifest.Notes, "Database-only backup contains filesystem package references, not payloads. Restore with the matching package volume (external SQL requires a dedicated empty database), or use a paired full backup.")
 	}
 	for _, root := range roots {
 		if !root.exists {
@@ -219,12 +289,20 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 	}
 	defer func() { _ = os.RemoveAll(tempDir) }()
 
-	dbArtifact, err := dumpDatabase(ctx, dialect, opts.DatabaseURL, tempDir, runner)
+	dbArtifact, err := dumpDatabaseWithPackages(ctx, dialect, opts.DatabaseURL, tempDir, runner, len(objects) != 0)
 	if err != nil {
 		return nil, err
 	}
 	manifest.Database = dbArtifact
+	if dialect == store.DialectSQLite {
+		if err := checkSQLitePackageSnapshot(ctx, dbArtifact.Path, objects); err != nil {
+			return nil, err
+		}
+	}
 
+	if opts.Scope == ScopeDatabase {
+		unlockPackages()
+	}
 	tmpFile, err := os.CreateTemp(parent, "."+filepath.Base(outAbs)+".tmp-*")
 	if err != nil {
 		return nil, fmt.Errorf("backup: create temporary archive: %w", err)
@@ -267,7 +345,14 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 		if index < 0 {
 			return nil, fmt.Errorf("backup: internal root manifest missing for %q", root.kind)
 		}
-		files, bytes, err := writer.addTree(ctx, root.abs, prefix)
+		var files int
+		var bytes int64
+		if root.kind == RootKindPackageObjects {
+			files, bytes, err = writer.addPackageObjects(ctx, blobs, objects)
+			unlockPackages()
+		} else {
+			files, bytes, err = writer.addTree(ctx, root.abs, prefix)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -275,9 +360,15 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 		manifest.Roots[index].Bytes = bytes
 	}
 
+	if err := manifest.Validate(); err != nil {
+		return nil, err
+	}
 	payload, err := marshalManifest(manifest)
 	if err != nil {
 		return nil, err
+	}
+	if len(payload) > maxManifestBytes {
+		return nil, errors.New("backup: archive manifest exceeds the supported size limit")
 	}
 	header := &tar.Header{
 		Name:     ManifestName,
@@ -358,7 +449,7 @@ func Verify(ctx context.Context, archivePath string) (*Manifest, error) {
 			if manifest != nil {
 				return nil, errors.New("backup: archive contains more than one manifest")
 			}
-			if header.Size < 0 || header.Size > 10<<20 {
+			if header.Size < 0 || header.Size > maxManifestBytes {
 				return nil, fmt.Errorf("backup: manifest size %d is unreasonable", header.Size)
 			}
 			data, err := io.ReadAll(tr)
@@ -475,6 +566,17 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
+	separatePackageVolume := manifest.Scope == ScopeDatabase && len(manifest.PackageObjects) > 0
+	if separatePackageVolume {
+		if !opts.DryRun && (!opts.Confirm || !opts.DatabaseOnly) {
+			return nil, errors.New("backup: database-only restore requires --confirm and --database-only")
+		}
+		release, err := verifySeparatePackageVolume(ctx, opts, manifest)
+		if err != nil {
+			return nil, err
+		}
+		defer release() // no package mutation or cleanup until DB installation completes
+	}
 	if opts.DryRun {
 		return manifest, nil
 	}
@@ -525,6 +627,10 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("backup: inspect SQLite database: %w", err)
 		}
+	} else if separatePackageVolume {
+		if err := checkEmptyPackageSQLTarget(ctx, opts.DatabaseURL, dialect); err != nil {
+			return nil, err
+		}
 	} else {
 		if err := checkSQLRestoreTarget(ctx, opts.DatabaseURL, opts.Overwrite); err != nil {
 			return nil, err
@@ -535,7 +641,33 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 		dst string
 	}
 	var installs []rootInstall
+	var blobs *packageblob.Store
 	for _, root := range manifest.Roots {
+		if root.Kind == RootKindPackageObjects {
+			if opts.PackageRoot == "" {
+				return nil, errors.New("backup: configure a private package store before restoring filesystem packages")
+			}
+			paths := make([]string, 0, len(restoreRoots)+1)
+			for _, other := range restoreRoots {
+				paths = append(paths, other.Path)
+			}
+			if dialect == store.DialectSQLite {
+				paths = append(paths, dbPath)
+			}
+			if err := checkPackageStoreOverlap(opts.PackageRoot, paths...); err != nil {
+				return nil, err
+			}
+			blobs, err = packageblob.Open(opts.PackageRoot)
+			if err != nil {
+				return nil, fmt.Errorf("backup: open destination package store: %w", err)
+			}
+			unlock, err := blobs.Acquire(ctx, true)
+			if err != nil {
+				return nil, fmt.Errorf("backup: lock destination package store: %w", err)
+			}
+			defer unlock()
+			continue // package files are installed via the immutable blob backend
+		}
 		dst, ok := rootPath(roots, root.Kind)
 		if !ok {
 			return nil, fmt.Errorf("backup: archive contains %s data but no matching root is configured", root.Kind)
@@ -558,6 +690,23 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 	if err := extractArchive(ctx, opts.ArchivePath, staging); err != nil {
 		return nil, err
 	}
+	if manifest.FormatVersion == PackageFormatVersion {
+		if err := checkExtractedPackageDatabase(ctx, staging, manifest); err != nil {
+			return nil, err
+		}
+	}
+	if dialect == store.DialectSQLite {
+		if err := checkSQLitePackageSnapshot(ctx, filepath.Join(staging, filepath.FromSlash(manifest.Database.Path)), manifest.PackageObjects); err != nil {
+			return nil, err
+		}
+	}
+	// Restore immutable package objects before exposing referencing DB rows.
+	// Unreferenced objects left after an interrupted restore are handled by GC.
+	if blobs != nil {
+		if err := installPackageObjects(ctx, blobs, staging, manifest.PackageObjects); err != nil {
+			return nil, err
+		}
+	}
 
 	switch dialect {
 	case store.DialectSQLite:
@@ -572,7 +721,16 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 	default:
 		staged := filepath.Join(staging, filepath.FromSlash(manifest.Database.Path))
 		if err := restoreLogicalDatabase(ctx, dialect, opts.DatabaseURL, staged, runner); err != nil {
+			if separatePackageVolume {
+				return nil, fmt.Errorf("backup: dedicated SQL recovery failed; discard or empty this fresh destination before retrying: %w", err)
+			}
 			return nil, err
+		}
+		if separatePackageVolume {
+			imported, err := snapshotPackageObjects(ctx, opts.DatabaseURL)
+			if err != nil || !slices.Equal(imported, manifest.PackageObjects) {
+				return nil, errors.New("backup: imported package references do not match the archive; do not use this dedicated SQL database, discard it before retrying")
+			}
 		}
 	}
 
@@ -649,12 +807,16 @@ func (w *archiveWriter) addFile(ctx context.Context, name, source string, mode f
 		return EntryManifest{}, fmt.Errorf("backup: open %q: %w", source, err)
 	}
 	defer func() { _ = file.Close() }()
+	return w.addOpenFile(ctx, name, file, mode)
+}
+
+func (w *archiveWriter) addOpenFile(ctx context.Context, name string, file *os.File, mode fs.FileMode) (EntryManifest, error) {
 	info, err := file.Stat()
 	if err != nil {
-		return EntryManifest{}, fmt.Errorf("backup: stat %q: %w", source, err)
+		return EntryManifest{}, fmt.Errorf("backup: stat %q: %w", name, err)
 	}
 	if !info.Mode().IsRegular() {
-		return EntryManifest{}, fmt.Errorf("backup: %q is not a regular file", source)
+		return EntryManifest{}, fmt.Errorf("backup: %q is not a regular file", name)
 	}
 	header := &tar.Header{
 		Name:     name,
@@ -669,10 +831,10 @@ func (w *archiveWriter) addFile(ctx context.Context, name, source string, mode f
 	}
 	checksum, n, err := hashReader(io.TeeReader(contextReader{ctx, file}, w.tw))
 	if err != nil {
-		return EntryManifest{}, fmt.Errorf("backup: archive %q: %w", source, err)
+		return EntryManifest{}, fmt.Errorf("backup: archive %q: %w", name, err)
 	}
 	if n != info.Size() {
-		return EntryManifest{}, fmt.Errorf("backup: %q changed size while being archived", source)
+		return EntryManifest{}, fmt.Errorf("backup: %q changed size while being archived", name)
 	}
 	return EntryManifest{
 		Path:   name,
@@ -819,14 +981,14 @@ func lookPathAny(runner CommandRunner, names ...string) (string, error) {
 	return "", lastErr
 }
 
-func dumpDatabase(ctx context.Context, dialect store.Dialect, databaseURL, dir string, runner CommandRunner) (DatabaseManifest, error) {
+func dumpDatabaseWithPackages(ctx context.Context, dialect store.Dialect, databaseURL, dir string, runner CommandRunner, packageRefs bool) (DatabaseManifest, error) {
 	switch dialect {
 	case store.DialectSQLite:
 		return dumpSQLite(ctx, databaseURL, dir)
 	case store.DialectPostgres:
 		return dumpPostgres(ctx, databaseURL, dir, runner)
 	case store.DialectMySQL:
-		return dumpMySQL(ctx, databaseURL, dir, runner)
+		return dumpMySQL(ctx, databaseURL, dir, runner, packageRefs)
 	default:
 		return DatabaseManifest{}, fmt.Errorf("backup: unsupported database backend %q", dialect)
 	}
@@ -923,7 +1085,7 @@ func dumpPostgres(ctx context.Context, databaseURL, dir string, runner CommandRu
 	return DatabaseManifest{Backend: BackendPostgres, Method: "pg_dump", Path: artifact}, nil
 }
 
-func dumpMySQL(ctx context.Context, databaseURL, dir string, runner CommandRunner) (DatabaseManifest, error) {
+func dumpMySQL(ctx context.Context, databaseURL, dir string, runner CommandRunner, packageRefs bool) (DatabaseManifest, error) {
 	tool, err := lookPathAny(runner, "mysqldump", "mariadb-dump")
 	if err != nil {
 		return DatabaseManifest{}, fmt.Errorf("backup: MySQL/MariaDB backups require mysqldump or mariadb-dump on PATH: %w", err)
@@ -931,6 +1093,19 @@ func dumpMySQL(ctx context.Context, databaseURL, dir string, runner CommandRunne
 	spec, err := mysqlConnectionSpec(databaseURL)
 	if err != nil {
 		return DatabaseManifest{}, err
+	}
+	var gtidArgs []string
+	if packageRefs {
+		// Oracle's default (AUTO) can emit statements which change global
+		// GTID state on import. Package recovery must target only its own
+		// database. MariaDB clients do not implement this Oracle flag.
+		var version bytes.Buffer
+		if err := runner.Run(ctx, tool, []string{"--version"}, nil, nil, &version, io.Discard); err != nil {
+			return DatabaseManifest{}, fmt.Errorf("backup: determine MySQL dump client: %w", err)
+		}
+		if !strings.Contains(strings.ToLower(version.String()), "mariadb") {
+			gtidArgs = []string{"--set-gtid-purged=OFF"}
+		}
 	}
 	artifact := filepath.Join(dir, "mysql.sql")
 	file, err := os.OpenFile(artifact, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
@@ -947,8 +1122,9 @@ func dumpMySQL(ctx context.Context, databaseURL, dir string, runner CommandRunne
 		"--hex-blob",
 		"--max-allowed-packet=64M",
 		"--default-character-set=utf8mb4",
-		spec.database,
 	)
+	args = append(args, gtidArgs...)
+	args = append(args, spec.database)
 	runErr := runner.Run(ctx, tool, args, spec.env(), nil, file, &stderr)
 	closeErr := file.Close()
 	if runErr != nil {

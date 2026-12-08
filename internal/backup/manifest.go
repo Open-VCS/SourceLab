@@ -26,6 +26,9 @@ import (
 // whose format version it does not understand rather than guessing.
 const FormatVersion = 1
 const ScopedFormatVersion = 2
+const PackageFormatVersion = 3
+
+const maxManifestBytes = 10 << 20
 
 type Scope string
 
@@ -37,17 +40,19 @@ const (
 // Root kinds describe where an archived tree came from and where restore puts
 // it. The values are stable because they appear in the manifest.
 const (
-	RootKindRepositories = "repositories"
-	RootKindLoreData     = "lore_data"
+	RootKindRepositories   = "repositories"
+	RootKindLoreData       = "lore_data"
+	RootKindPackageObjects = "package_objects"
 )
 
 // Archive prefixes are fixed so restore never uses an absolute source path
 // from the archive.
 const (
-	ArchiveDatabase     = "database"
-	ArchiveRepositories = "repositories"
-	ArchiveLoreData     = "lore-data"
-	ManifestName        = "manifest.json"
+	ArchiveDatabase       = "database"
+	ArchiveRepositories   = "repositories"
+	ArchiveLoreData       = "lore-data"
+	ArchivePackageObjects = "package-objects"
+	ManifestName          = "manifest.json"
 )
 
 // Database backends recorded in the manifest. MariaDB is reported as mysql
@@ -76,6 +81,7 @@ type Manifest struct {
 	Database         DatabaseManifest `json:"database"`
 	Roots            []RootManifest   `json:"roots"`
 	Entries          []EntryManifest  `json:"entries"`
+	PackageObjects   []PackageObject  `json:"package_objects,omitempty"`
 	Notes            []string         `json:"notes,omitempty"`
 }
 
@@ -118,6 +124,9 @@ func (m *Manifest) Validate() error {
 	case m.FormatVersion == FormatVersion && m.Scope == "":
 	case m.FormatVersion == ScopedFormatVersion && m.Scope == ScopeDatabase && len(m.Roots) == 0:
 	case m.FormatVersion == ScopedFormatVersion && m.Scope == ScopeFull && len(m.Roots) == 2:
+	case m.FormatVersion == PackageFormatVersion && m.Scope == ScopeDatabase && len(m.Roots) == 0 && len(m.PackageObjects) > 0:
+	case m.FormatVersion == PackageFormatVersion && m.Scope == ScopeFull && len(m.Roots) == 3:
+	case m.FormatVersion == PackageFormatVersion && m.Scope == "":
 	default:
 		return fmt.Errorf("backup: unsupported manifest format version %d or archive scope %q", m.FormatVersion, m.Scope)
 	}
@@ -187,6 +196,9 @@ func (m *Manifest) Validate() error {
 		}
 		roots[clean] = struct{}{}
 	}
+	if err := m.validatePackageObjects(entries, roots); err != nil {
+		return err
+	}
 	allowed := map[string]struct{}{ArchiveDatabase: {}}
 	for prefix := range roots {
 		allowed[prefix] = struct{}{}
@@ -198,6 +210,53 @@ func (m *Manifest) Validate() error {
 		}
 		if _, ok := allowed[top]; !ok {
 			return fmt.Errorf("backup: manifest entry %q is outside the database and declared storage roots", entry.Path)
+		}
+	}
+	return nil
+}
+
+func (m *Manifest) validatePackageObjects(entries map[string]EntryManifest, roots map[string]struct{}) error {
+	_, hasRoot := roots[ArchivePackageObjects]
+	if m.FormatVersion != PackageFormatVersion {
+		if hasRoot || len(m.PackageObjects) != 0 {
+			return errors.New("backup: filesystem package metadata requires a package-aware manifest")
+		}
+		return nil
+	}
+	if m.Scope != ScopeDatabase && !hasRoot {
+		return errors.New("backup: filesystem package archive has no package object root")
+	}
+	seen := make(map[string]bool, len(m.PackageObjects))
+	var files int
+	var bytes int64
+	for _, object := range m.PackageObjects {
+		if !object.valid() || seen[object.ID] {
+			return errors.New("backup: invalid or duplicate filesystem package reference")
+		}
+		seen[object.ID] = true
+		if m.Scope == ScopeDatabase {
+			continue
+		}
+		entry, ok := entries[path.Join(ArchivePackageObjects, object.ID)]
+		if !ok || entry.Type != EntryFile || entry.Mode != 0o600 || entry.Size != object.Size || entry.SHA256 != object.SHA256 {
+			return fmt.Errorf("backup: filesystem package %s has no matching verified object", object.ID)
+		}
+		files++
+		if object.Size > int64(^uint64(0)>>1)-bytes {
+			return errors.New("backup: filesystem package size overflow")
+		}
+		bytes += object.Size
+	}
+	for name := range entries {
+		if name == ArchivePackageObjects || strings.HasPrefix(name, ArchivePackageObjects+"/") {
+			if !seen[strings.TrimPrefix(name, ArchivePackageObjects+"/")] {
+				return fmt.Errorf("backup: unexpected filesystem package archive entry %q", name)
+			}
+		}
+	}
+	for _, root := range m.Roots {
+		if root.Kind == RootKindPackageObjects && (root.Files != files || root.Bytes != bytes) {
+			return errors.New("backup: filesystem package root summary does not match its objects")
 		}
 	}
 	return nil
@@ -249,6 +308,8 @@ func archivePrefixForKind(kind string) (string, error) {
 		return ArchiveRepositories, nil
 	case RootKindLoreData:
 		return ArchiveLoreData, nil
+	case RootKindPackageObjects:
+		return ArchivePackageObjects, nil
 	default:
 		return "", fmt.Errorf("backup: unsupported root kind %q", kind)
 	}

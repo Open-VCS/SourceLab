@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -23,10 +25,12 @@ import (
 )
 
 const (
-	packageFileLimit    = 8 << 20
-	packageRepoLimit    = 128 << 20
-	packageActiveLimit  = 256
-	packageHistoryLimit = 4096
+	packageFileLimit         = 8 << 20
+	packageRepoLimit         = 128 << 20
+	packageActiveLimit       = 256
+	packageHistoryLimit      = 4096
+	packageBackendDatabase   = "database"
+	packageBackendFilesystem = "filesystem"
 )
 
 // Bound the live payload buffers independently of per-request upload limits.
@@ -37,16 +41,17 @@ var packageVersion = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}$`)
 var errPackageSize = errors.New("package file is too large")
 
 type packageRow struct {
-	ID           string  `json:"id" gorm:"primaryKey"`
-	RepositoryID string  `json:"-"`
-	Name         string  `json:"name"`
-	Version      string  `json:"version"`
-	VersionKey   string  `json:"-"`
-	Filename     string  `json:"filename"`
-	SHA256       string  `json:"sha256"`
-	SizeBytes    int64   `json:"size_bytes"`
-	CreatedAt    string  `json:"created_at"`
-	RemovedAt    *string `json:"-"`
+	ID             string  `json:"id" gorm:"primaryKey"`
+	RepositoryID   string  `json:"-"`
+	Name           string  `json:"name"`
+	Version        string  `json:"version"`
+	VersionKey     string  `json:"-"`
+	Filename       string  `json:"filename"`
+	SHA256         string  `json:"sha256"`
+	SizeBytes      int64   `json:"size_bytes"`
+	StorageBackend string  `json:"-"`
+	CreatedAt      string  `json:"created_at"`
+	RemovedAt      *string `json:"-"`
 }
 
 func (packageRow) TableName() string { return "repository_packages" }
@@ -129,17 +134,35 @@ func (s *Server) listPackages(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"packages": result, "total": total, "can_publish": admin && !repo.Archived && repo.ProvisioningState == "active",
-		"max_file_bytes": packageFileLimit,
+		"max_file_bytes": s.packageLimits().file,
 	})
+}
+
+type packageLimits struct {
+	file, repository int64
+	timeout          time.Duration
+}
+
+func (s *Server) packageLimits() packageLimits {
+	legacy := packageLimits{packageFileLimit, packageRepoLimit, 30 * time.Second}
+	if s.packageBlobs == nil {
+		return legacy
+	}
+	return packageLimits{s.packageMaxFile, s.packageMaxRepo, s.packageTimeout}
 }
 
 type packageUpload struct {
 	name, version, filename string
 	payload                 []byte
+	staged                  *packageblob.Staged
 }
 
-func readPackageUpload(w http.ResponseWriter, r *http.Request) (packageUpload, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, packageFileLimit+(32<<10))
+func readPackageUpload(w http.ResponseWriter, r *http.Request, max int64, store *packageblob.Store) (packageUpload, error) {
+	const overhead = 32 << 10
+	if r.ContentLength > max+overhead {
+		return packageUpload{}, errPackageSize
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, max+overhead)
 	reader, err := r.MultipartReader()
 	if err != nil {
 		return packageUpload{}, err
@@ -164,15 +187,25 @@ func readPackageUpload(w http.ResponseWriter, r *http.Request) (packageUpload, e
 			if !validPackageFilename(input.filename) {
 				return input, errors.New("invalid package filename")
 			}
-			input.payload, err = io.ReadAll(io.LimitReader(part, packageFileLimit+1))
-			if err != nil {
-				return input, err
-			}
-			if len(input.payload) > packageFileLimit {
-				return input, errPackageSize
-			}
-			if len(input.payload) == 0 {
-				return input, errors.New("empty package file")
+			if store != nil {
+				input.staged, err = store.Stage(r.Context(), part, max)
+				if err != nil {
+					return input, err
+				}
+				if input.staged.Size == 0 {
+					return input, errors.New("empty package file")
+				}
+			} else {
+				input.payload, err = io.ReadAll(io.LimitReader(part, max+1))
+				if err != nil {
+					return input, err
+				}
+				if int64(len(input.payload)) > max {
+					return input, errPackageSize
+				}
+				if len(input.payload) == 0 {
+					return input, errors.New("empty package file")
+				}
 			}
 		} else if name == "name" || name == "version" {
 			if part.FileName() != "" {
@@ -195,7 +228,7 @@ func readPackageUpload(w http.ResponseWriter, r *http.Request) (packageUpload, e
 		}
 		_ = part.Close()
 	}
-	if !packageName.MatchString(input.name) || !packageVersion.MatchString(input.version) || len(input.payload) == 0 {
+	if !packageName.MatchString(input.name) || !packageVersion.MatchString(input.version) || !seen["file"] {
 		return input, errors.New("missing or invalid package fields")
 	}
 	return input, nil
@@ -252,24 +285,67 @@ func (s *Server) publishPackage(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusServiceUnavailable, "package uploads are busy; try again shortly")
 		return
 	}
+	limits := s.packageLimits()
+	if limits.file <= 0 || limits.repository < limits.file || limits.timeout <= 0 {
+		fail(w, r, http.StatusServiceUnavailable, "package storage is unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), limits.timeout)
+	defer cancel()
+	if s.packageBlobs != nil {
+		r = r.WithContext(ctx)
+	}
 	controller := http.NewResponseController(w)
-	if controller.SetReadDeadline(time.Now().Add(30*time.Second)) == nil {
+	if controller.SetReadDeadline(time.Now().Add(limits.timeout)) == nil {
 		defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
 	}
-	input, err := readPackageUpload(w, r)
+	input, err := readPackageUpload(w, r, limits.file, s.packageBlobs)
+	if input.staged != nil {
+		defer input.staged.Close()
+	}
 	if err != nil {
 		var sizeErr *http.MaxBytesError
-		if errors.Is(err, errPackageSize) || errors.As(err, &sizeErr) {
-			fail(w, r, http.StatusRequestEntityTooLarge, "package file exceeds the 8 MiB limit")
-		} else {
+		var diskErr *os.PathError
+		switch {
+		case errors.Is(err, errPackageSize), errors.Is(err, packageblob.ErrTooLarge), errors.As(err, &sizeErr):
+			fail(w, r, http.StatusRequestEntityTooLarge, "package file exceeds the configured limit")
+		case ctx.Err() != nil:
+			fail(w, r, http.StatusRequestTimeout, "package upload timed out")
+		case errors.As(err, &diskErr):
+			fail(w, r, http.StatusInsufficientStorage, "could not stage the package file")
+		default:
 			fail(w, r, http.StatusUnprocessableEntity, "provide a valid package name, version and non-empty file")
 		}
 		return
 	}
-	digest := sha256.Sum256(input.payload)
 	row := packageRow{ID: uuid.NewString(), RepositoryID: repo.ID, Name: input.name, Version: input.version,
-		VersionKey: strings.ToLower(input.version), Filename: input.filename, SHA256: hex.EncodeToString(digest[:]),
-		SizeBytes: int64(len(input.payload)), CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+		VersionKey: strings.ToLower(input.version), Filename: input.filename, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		StorageBackend: packageBackendDatabase}
+	if input.staged != nil {
+		row.StorageBackend, row.SizeBytes, row.SHA256 = packageBackendFilesystem, input.staged.Size, input.staged.SHA256
+	} else {
+		digest := sha256.Sum256(input.payload)
+		row.SizeBytes, row.SHA256 = int64(len(input.payload)), hex.EncodeToString(digest[:])
+	}
+
+	unlock, err := s.acquirePackagePublication(r.Context())
+	if err != nil {
+		s.packageWriteError(w, r, err)
+		return
+	}
+	defer unlock()
+	if input.staged != nil {
+		// Apply the same live session, CSRF and Origin checks after the stream
+		// and outside the SQL transaction (SQLite uses one connection).
+		current, ok := s.caller(w, r, true)
+		if !ok {
+			return
+		}
+		if current != actor {
+			fail(w, r, http.StatusUnauthorized, "authentication changed during upload")
+			return
+		}
+	}
 	err = s.packageWrite(r.Context(), actor, repo.ID, func(tx *gorm.DB) error {
 		var already int64
 		if err := tx.Model(&packageRow{}).Where("repository_id = ? AND name = ? AND version_key = ?", repo.ID, row.Name, row.VersionKey).Count(&already).Error; err != nil {
@@ -288,8 +364,16 @@ func (s *Server) publishPackage(w http.ResponseWriter, r *http.Request) {
 		if usage.TotalCount >= packageHistoryLimit {
 			return &apiError{http.StatusConflict, "repository has reached its limit of 4,096 published package versions"}
 		}
-		if usage.ActiveCount >= packageActiveLimit || usage.TotalBytes > packageRepoLimit-row.SizeBytes {
+		if usage.ActiveCount >= packageActiveLimit || usage.TotalBytes > limits.repository-row.SizeBytes {
 			return &apiError{http.StatusConflict, "repository package storage is full; remove a version before publishing another"}
+		}
+		if input.staged != nil {
+			// Keep the filesystem object on any ambiguous SQL error: an
+			// acknowledged failed response cannot prove a failed commit.
+			if err := s.packageBlobs.Publish(input.staged, row.ID); err != nil {
+				return &apiError{http.StatusInsufficientStorage, "could not finalize the package file"}
+			}
+			return tx.Create(&row).Error
 		}
 		if err := tx.Create(&row).Error; err != nil {
 			return err
@@ -314,7 +398,13 @@ func (s *Server) removePackage(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusNotFound, "package not found")
 		return
 	}
-	err := s.packageWrite(r.Context(), actor, repo.ID, func(tx *gorm.DB) error {
+	unlock, err := s.acquirePackagePublication(r.Context())
+	if err != nil {
+		s.packageWriteError(w, r, err)
+		return
+	}
+	defer unlock()
+	err = s.packageWrite(r.Context(), actor, repo.ID, func(tx *gorm.DB) error {
 		result := tx.Model(&packageRow{}).Where("repository_id = ? AND id = ? AND removed_at IS NULL", repo.ID, id).
 			Update("removed_at", time.Now().UTC().Format(time.RFC3339Nano))
 		if result.Error != nil {
@@ -331,6 +421,29 @@ func (s *Server) removePackage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r.Context(), actor, repo.ID, "remove-package")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) acquirePackagePublication(ctx context.Context) (func(), error) {
+	if s.packageBlobs == nil {
+		return func() {}, nil
+	}
+	release, err := s.packageBlobs.Acquire(ctx, false)
+	if err != nil {
+		return nil, &apiError{http.StatusServiceUnavailable, "package storage is busy"}
+	}
+	return release, nil
+}
+
+func (s *Server) cleanPackageObjects(ctx context.Context) error {
+	// Scripted failures and cancellations can leave a finalized object with
+	// no row. Confirm absence after a grace period, never on a write error.
+	return s.packageBlobs.Cleanup(ctx, func(ctx context.Context, id string) (bool, error) {
+		var count int64
+		err := s.orm.WithContext(ctx).Model(&packageRow{}).
+			Where("id = ? AND storage_backend = ? AND removed_at IS NULL", id, packageBackendFilesystem).
+			Count(&count).Error
+		return count != 0, err
+	}, time.Hour, 128)
 }
 
 func (s *Server) packageWrite(ctx context.Context, actor, repoID string, write func(*gorm.DB) error) error {
@@ -394,19 +507,50 @@ func (s *Server) downloadPackage(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusNotFound, "package not found")
 		return
 	}
-	if err != nil || row.SizeBytes < 1 || row.SizeBytes > packageFileLimit || !validPackageFilename(row.Filename) {
+	if err != nil || row.SizeBytes < 1 || !validPackageFilename(row.Filename) {
 		fail(w, r, http.StatusServiceUnavailable, "package file is unavailable")
 		return
 	}
-	var blob packageBlobRow
-	// A portable byte length guard prevents corrupted import rows from
-	// allocating beyond the upload limit. SQLite length(blob) is byte length;
-	// MySQL/PostgreSQL LENGTH likewise counts bytes for binary types.
-	err = s.orm.WithContext(r.Context()).Where("package_id = ? AND LENGTH(payload) = ?", id, row.SizeBytes).
-		Take(&blob).Error
-	digest := sha256.Sum256(blob.Payload)
-	if err != nil || int64(len(blob.Payload)) != row.SizeBytes || hex.EncodeToString(digest[:]) != row.SHA256 {
-		fail(w, r, http.StatusServiceUnavailable, "package file failed integrity verification")
+	var body io.ReadSeeker
+	var writeDeadline time.Time
+	switch row.StorageBackend {
+	case "", packageBackendDatabase:
+		if row.SizeBytes > packageFileLimit {
+			fail(w, r, http.StatusServiceUnavailable, "package file is unavailable")
+			return
+		}
+		var blob packageBlobRow
+		// Portable byte length guard before allocating a legacy DB blob.
+		err = s.orm.WithContext(r.Context()).Where("package_id = ? AND LENGTH(payload) = ?", id, row.SizeBytes).
+			Take(&blob).Error
+		digest := sha256.Sum256(blob.Payload)
+		if err != nil || int64(len(blob.Payload)) != row.SizeBytes || hex.EncodeToString(digest[:]) != row.SHA256 {
+			fail(w, r, http.StatusServiceUnavailable, "package file failed integrity verification")
+			return
+		}
+		body = bytes.NewReader(blob.Payload)
+	case packageBackendFilesystem:
+		if s.packageBlobs == nil {
+			fail(w, r, http.StatusServiceUnavailable, "package file storage is unavailable")
+			return
+		}
+		ranges := r.Header.Values("Range")
+		if len(ranges) > 1 || (len(ranges) == 1 && strings.Contains(ranges[0], ",")) {
+			fail(w, r, http.StatusRequestedRangeNotSatisfiable, "only one byte range is supported")
+			return
+		}
+		writeDeadline = time.Now().Add(s.packageTimeout)
+		ctx, cancel := context.WithDeadline(r.Context(), writeDeadline)
+		defer cancel()
+		file, err := s.packageBlobs.OpenVerified(ctx, row.ID, row.SizeBytes, row.SHA256)
+		if err != nil {
+			fail(w, r, http.StatusServiceUnavailable, "package file failed integrity verification")
+			return
+		}
+		defer file.Close()
+		body = file
+	default:
+		fail(w, r, http.StatusServiceUnavailable, "package file storage is unavailable")
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -414,8 +558,11 @@ func (s *Server) downloadPackage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	controller := http.NewResponseController(w)
-	if controller.SetWriteDeadline(time.Now().Add(30*time.Second)) == nil {
+	if writeDeadline.IsZero() {
+		writeDeadline = time.Now().Add(30 * time.Second)
+	}
+	if controller.SetWriteDeadline(writeDeadline) == nil {
 		defer func() { _ = controller.SetWriteDeadline(time.Time{}) }()
 	}
-	http.ServeContent(w, r, row.Filename, time.Time{}, bytes.NewReader(blob.Payload))
+	http.ServeContent(w, r, row.Filename, time.Time{}, body)
 }
