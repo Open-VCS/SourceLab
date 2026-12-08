@@ -167,12 +167,13 @@ func (r GitHTTPSRemote) run(ctx context.Context, dir string, ep gitEndpoint, arg
 	}
 	// No shell, external credentials helper, inherited Git/HTTP config, or
 	// remote-controlled stderr. Do not include arguments or output in errors.
-	b, err := command(ctx, "git", dir, 0, maxMetadata, nil, env, append([]string{"--no-pager"}, args...)...)
+	var diagnostic gitHTTPSDiagnostic
+	b, err := commandWithDiagnostic(ctx, "git", dir, 0, maxMetadata, nil, &diagnostic, env, append([]string{"--no-pager"}, args...)...)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, ErrGitRemoteTransfer
+		return nil, diagnostic.failure()
 	}
 	return b, nil
 }
