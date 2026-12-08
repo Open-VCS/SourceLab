@@ -35,6 +35,16 @@ dimension and pixel limits. Media and GLB keep their separate preview budgets.
 No preview plugin starts any background container process when disabled.
 
 
+## Opening a file without downloading it
+
+For a supported asset filename from a verified repository tree or an exact
+revision link, the file page uses pinned Lore tree metadata for its path,
+revision and size. It does not inspect MIME, sync file data, or materialize the
+original. Open a preview, select **View file contents**, or use **Raw** or
+**Download original** to read bytes deliberately. A filename only suggests a
+viewer; it does not prove the file format. Linked, unpinned, unsupported or
+otherwise unverifiable paths still use the existing file view and permissions.
+
 ## Extension boundary
 
 The registry uses stable plugin IDs and concrete preview entry points (raster

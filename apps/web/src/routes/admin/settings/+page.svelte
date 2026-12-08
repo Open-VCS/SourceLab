@@ -173,7 +173,9 @@
     try {
       const response = await updateInstanceConfiguration(configuration.revision, changes);
       void refreshInstanceInfo();
-      refreshPreviewPlugins();
+      if (Object.keys(changes).some((key) => key.startsWith('preview_plugins.'))) {
+        void refreshPreviewPlugins({ force: true });
+      }
       const pending = response.settings.some((setting) => setting.restart_pending);
       applyResponse(response);
       notice = pending

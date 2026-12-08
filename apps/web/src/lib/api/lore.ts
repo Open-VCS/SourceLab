@@ -30,6 +30,16 @@ export const fileResponseSchema = z.object({
 
 export type FileResponse = z.infer<typeof fileResponseSchema>;
 
+const assetMetadataSchema = z.object({
+  view: z.literal('asset-metadata'),
+  path: z.string(),
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+  size: z.number().int().nonnegative(),
+  preview_plugin: z.enum(['raster', 'media', 'glb']),
+});
+export type AssetMetadata = z.infer<typeof assetMetadataSchema>;
+
+
 // History entry schema
 export const historyEntrySchema = z.object({
   revision: z.string(),
@@ -128,6 +138,21 @@ export const fetchFile = async (
   if (revision) params.set('revision', revision);
   const payload = await requestJson(`/api/v1/repos/${repoId}/file?${params.toString()}`);
   return fileResponseSchema.parse(payload);
+};
+
+/** Opt into metadata at an exact pin; older servers and unsupported files return normal content. */
+export const fetchFileOrAssetMetadata = async (
+  repoId: string,
+  path: string,
+  revision: string,
+): Promise<FileResponse | AssetMetadata> => {
+  const params = new URLSearchParams({ path, revision, view: 'asset-metadata' });
+  const payload = await requestJson(`/api/v1/repos/${encodeURIComponent(repoId)}/file?${params}`);
+  const result = z.union([assetMetadataSchema, fileResponseSchema]).parse(payload);
+  if ('view' in result && (result.path !== path || result.revision !== revision)) {
+    throw new Error('File metadata did not match the requested revision and path.');
+  }
+  return result;
 };
 
 /** Raw content is intentionally returned as a same-origin URL for browser downloads/previews. */
