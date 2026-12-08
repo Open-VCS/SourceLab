@@ -39,6 +39,8 @@ type Setting struct {
 	Env                                  []string
 	NativeEnv                            []string
 	Restart, Editable, Sensitive         bool
+	// DeploymentReason describes why a non-secret, file-only setting is not editable in the web UI.
+	DeploymentReason string
 	// SecretFileKey names another schema setting whose value may specify a
 	// mounted secret file. Sensitive env aliases also support the _FILE suffix.
 	SecretFileKey string
@@ -80,6 +82,7 @@ type State struct {
 	Source          string `json:"source"`
 	Environment     string `json:"environment,omitempty"`
 	Editable        bool   `json:"editable"`
+	ReadOnlyReason  string `json:"read_only_reason,omitempty"`
 	Sensitive       bool   `json:"sensitive"`
 	RestartRequired bool   `json:"restart_required"`
 	RestartPending  bool   `json:"restart_pending"`
@@ -257,6 +260,40 @@ func (m *Manager) Snapshot() Snapshot {
 	return m.snapshotLocked()
 }
 
+// settingReadOnlyReason is operator guidance, never a configuration value.
+func settingReadOnlyReason(setting Setting, environment, source string, readOnly bool) string {
+	if setting.Sensitive {
+		reason := "This is a credential or secret-file setting. SourceLab keeps its value out of the browser; manage it on the server."
+		if source == "environment" && environment != "" {
+			reason += " The deployment supplies it through " + environment + "."
+		}
+		return reason
+	}
+	if source == "environment" {
+		if environment == "" {
+			environment = "the deployment environment"
+		}
+		reason := environment + " overrides the TOML value."
+		if setting.Editable && !readOnly {
+			return reason + " Remove the override and recreate the container or restart the service to edit it here."
+		}
+		if setting.DeploymentReason != "" {
+			return reason + " " + setting.DeploymentReason + " Manage it in the deployment rather than in the web UI."
+		}
+		return reason + " Manage it in the deployment rather than in the web UI."
+	}
+	if !setting.Editable {
+		if setting.DeploymentReason != "" {
+			return setting.DeploymentReason + " Edit it in the server's TOML file."
+		}
+		return "This value is controlled by the deployment. Edit it in the server's TOML file."
+	}
+	if readOnly {
+		return "SourceLab opened the instance configuration in read-only mode. It cannot save changes from this process."
+	}
+	return ""
+}
+
 func (m *Manager) snapshotLocked() Snapshot {
 	out := Snapshot{Revision: m.revision, Settings: make([]State, 0, len(m.schema)), Warnings: append([]string(nil), m.warnings...)}
 	for _, s := range m.schema {
@@ -270,6 +307,7 @@ func (m *Manager) snapshotLocked() Snapshot {
 			Key: s.Key, Section: section, Label: s.Label, Description: s.Description, Type: settingType(s), Value: value, Default: defaultValue,
 			Constraints: s.Constraints, Source: source, Environment: m.vals.environment[s.Key],
 			Editable: s.Editable && !m.opts.ReadOnly && source != "environment", Sensitive: s.Sensitive,
+			ReadOnlyReason:  settingReadOnlyReason(s, m.vals.environment[s.Key], source, m.opts.ReadOnly),
 			RestartRequired: s.Restart, RestartPending: s.Restart && !reflect.DeepEqual(m.running[s.Key], m.vals.effective[s.Key]),
 		})
 	}

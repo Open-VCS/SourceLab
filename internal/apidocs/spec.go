@@ -976,6 +976,7 @@ const openAPISpecJSON = `{
           "source": { "type": "string", "enum": ["default", "toml", "environment"] },
           "environment": { "type": "string", "description": "Name of the environment override, never its secret value." },
           "editable": { "type": "boolean" },
+          "read_only_reason": { "type": "string", "description": "Operator guidance for a locked setting. Does not disclose secret values." },
           "sensitive": { "type": "boolean", "description": "Sensitive settings omit value and default even for administrators." },
           "restart_required": { "type": "boolean" },
           "restart_pending": { "type": "boolean", "description": "A saved value will not take effect until SourceLab restarts." }

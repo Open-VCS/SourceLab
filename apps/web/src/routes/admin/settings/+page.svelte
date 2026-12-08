@@ -232,12 +232,19 @@
                       <code>{setting.key}</code>
                       <span>{setting.source === 'environment' ? 'Environment override' : setting.source === 'toml' ? 'TOML value' : 'Built-in default'}</span>
                     </div>
-                    {#if setting.source === 'environment'}
-                      <p class="read-only-note">Set by <code>{setting.environment ?? 'the environment'}</code>. To manage it here, remove the override from your deployment and recreate the container or restart the service.</p>
-                    {:else if readOnly}
-                      <p class="read-only-note">{setting.sensitive ? 'Managed on the server. Secrets are never shown here.' : 'This deployment setting can only be changed in the TOML file.'}</p>
-                    {/if}
                     {#if readOnly}
+                      <p class="read-only-note">
+                        <strong>Why it’s read-only:</strong>
+                        {#if setting.read_only_reason}
+                          {setting.read_only_reason}
+                        {:else if setting.sensitive}
+                          This is a credential or secret-file setting. SourceLab keeps its value out of the browser.
+                        {:else if setting.source === 'environment'}
+                          <code>{setting.environment ?? 'The deployment environment'}</code> overrides the TOML value.
+                        {:else}
+                          This setting is controlled by the deployment. Edit it in the server’s TOML file.
+                        {/if}
+                      </p>
                       <p class="value" data-config-value={setting.key}>{setting.sensitive ? 'Hidden' : display(setting.value)}</p>
                     {:else if setting.type === 'boolean'}
                       <div class="boolean-value">
