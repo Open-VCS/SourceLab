@@ -1,7 +1,7 @@
 <script lang="ts">
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { onDestroy, tick } from 'svelte';
-  import { checkPullMerge, mergeWorkPull, type WorkPullDetail, type WorkPullMergeStatus } from '$lib/api/work';
+  import { checkPullMerge, mergeWorkPull, refreshMirrorResolution, type WorkPullDetail, type WorkPullMergeStatus } from '$lib/api/work';
   import WorkIcon from './WorkIcon.svelte';
 
   let { pull, refresh, busyChanged, externalBusy = false }: {
@@ -12,9 +12,11 @@
   } = $props();
 
   let result = $state<WorkPullMergeStatus>();
-  let operation = $state<'check' | 'merge'>();
+  type Operation = 'check' | 'merge' | 'refresh';
+  let operation = $state<Operation>();
   let warning = $state('');
   let detailWarning = $state('');
+  let refreshSuccess = $state('');
   let postedMerge = $state(false);
   let checkedFacts = $state('');
   let confirmation = $state<HTMLDialogElement>();
@@ -27,7 +29,10 @@
   const canProceed = $derived(Boolean(
     canCheck && checkedFacts === facts && result && result.state !== 'blocked'
       && (result.state !== 'ready' || (pull.state === 'open' && pull.base_revision && pull.head_revision))
-      && !(operation || externalBusy),
+      && !(operation || externalBusy || detailWarning),
+  ));
+  const canRefreshMirror = $derived(Boolean(
+    canCheck && pull.state === 'open' && checkedFacts === facts && result?.can_refresh_mirror && !detailWarning,
   ));
   const revision = $derived(pull.merged_revision ?? result?.revision);
   const recording = $derived(!merged && result?.state === 'merged');
@@ -38,17 +43,19 @@
 
   onDestroy(() => { attempt++; });
 
-  function setOperation(next?: 'check' | 'merge'): void {
+  function setOperation(next?: Operation): void {
     operation = next;
     busyChanged(next !== undefined);
   }
 
-  async function syncDetail(): Promise<void> {
+  async function syncDetail(): Promise<boolean> {
     detailWarning = '';
     try {
       await refresh();
+      return true;
     } catch {
-      detailWarning = 'Could not refresh pull request details. The merge result below is still current.';
+      detailWarning = 'Could not refresh pull request details. Refresh them before taking the next action.';
+      return false;
     }
   }
 
@@ -57,6 +64,7 @@
     const request = ++attempt;
     const currentFacts = facts;
     warning = '';
+    refreshSuccess = '';
     result = undefined;
     setOperation('check');
     try {
@@ -67,6 +75,32 @@
       if (next.state === 'merged') await syncDetail();
     } catch (cause) {
       if (request === attempt) warning = cause instanceof Error ? cause.message : 'Could not verify merge status.';
+    } finally {
+      if (request === attempt) setOperation();
+    }
+  }
+
+  async function refreshResolution(): Promise<void> {
+    if (!canRefreshMirror || operation || externalBusy) return;
+    const request = ++attempt;
+    warning = '';
+    refreshSuccess = '';
+    result = undefined;
+    setOperation('refresh');
+    try {
+      const next = await refreshMirrorResolution(pull.repository_id, pull.id);
+      if (request !== attempt) return;
+      const refreshed = await syncDetail();
+      if (request !== attempt || !refreshed) return;
+      if (next.head_revision && next.head_revision !== pull.head_revision) {
+        detailWarning = 'The displayed revision does not match the refreshed resolution branch. Refresh the pull request before proceeding.';
+        return;
+      }
+      checkedFacts = facts;
+      result = next;
+      refreshSuccess = 'Resolution branch refreshed. Review the new changes before approving or merging.';
+    } catch (cause) {
+      if (request === attempt) warning = cause instanceof Error ? cause.message : 'Could not refresh the resolution branch.';
     } finally {
       if (request === attempt) setOperation();
     }
@@ -134,12 +168,21 @@
     <p class="warning" role="alert">{detailWarning}</p>
     <button type="button" onclick={() => void syncDetail()}>Refresh pull request</button>
   {/if}
-  {#if operation}<p role="status">{operation === 'check' ? 'Checking merge status…' : 'Verifying and merging…'}</p>{/if}
+  {#if refreshSuccess}<p role="status">{refreshSuccess}</p>{/if}
+  {#if canRefreshMirror}
+    <p>Push the resolved changes to the Lore branch <code>{pull.source_branch}</code> before refreshing it here. Refreshing pins the new revision and requires new approvals.</p>
+  {/if}
+  {#if operation}<p role="status">{operation === 'check' ? 'Checking merge status…' : operation === 'refresh' ? 'Refreshing the resolution branch…' : 'Verifying and merging…'}</p>{/if}
   {#if canCheck}
     <div class="actions">
       <button type="button" disabled={Boolean(operation) || externalBusy} onclick={() => void runCheck()}>
         {result || warning ? 'Check merge status' : 'Check merge'}
       </button>
+      {#if canRefreshMirror}
+        <button type="button" class="primary" disabled={Boolean(operation) || externalBusy} onclick={() => void refreshResolution()}>
+          Refresh resolution branch
+        </button>
+      {/if}
       {#if result && result.state !== 'blocked'}
         <button type="button" class="primary" disabled={!canProceed} onclick={() => void openConfirmation()}>
           {recording ? 'Finish recording merge' : result.state === 'pending' ? 'Resume merge' : 'Merge pull request'}

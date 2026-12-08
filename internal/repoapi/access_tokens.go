@@ -33,10 +33,15 @@ type repositoryAccessTokenSummary struct {
 	CreatedAt string  `json:"created_at"`
 	ExpiresAt string  `json:"expires_at"`
 	RevokedAt *string `json:"revoked_at"`
+	Mode      string  `json:"mode"`
 }
 
 func tokenSummary(t repositoryAccessTokenRecord) repositoryAccessTokenSummary {
-	return repositoryAccessTokenSummary{ID: t.ID, Name: t.Name, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, RevokedAt: t.RevokedAt}
+	mode := "read"
+	if loreauth.IsRepositoryMirrorTokenJTI(t.JTI) {
+		mode = "mirror_write"
+	}
+	return repositoryAccessTokenSummary{Mode: mode, ID: t.ID, Name: t.Name, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, RevokedAt: t.RevokedAt}
 }
 
 func (s *Server) listRepositoryTokens(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +51,7 @@ func (s *Server) listRepositoryTokens(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	var records []repositoryAccessTokenRecord
-	if err := s.orm.WithContext(r.Context()).Select("id", "name", "created_at", "expires_at", "revoked_at").
+	if err := s.orm.WithContext(r.Context()).Select("id", "name", "created_at", "expires_at", "revoked_at", "jti").
 		Where("repository_id = ?", repo.ID).Order("created_at DESC, id DESC").Find(&records).Error; err != nil {
 		fail(w, r, http.StatusInternalServerError, "could not load repository access tokens")
 		return
@@ -56,9 +61,10 @@ func (s *Server) listRepositoryTokens(w http.ResponseWriter, r *http.Request) {
 		tokens = append(tokens, tokenSummary(t))
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Tokens    []repositoryAccessTokenSummary `json:"tokens"`
-		CanCreate bool                           `json:"can_create"`
-	}{tokens, s.canCreateRepositoryToken(repo)})
+		Tokens               []repositoryAccessTokenSummary `json:"tokens"`
+		CanCreate            bool                           `json:"can_create"`
+		CanCreateMirrorWrite bool                           `json:"can_create_mirror_write"`
+	}{tokens, s.canCreateRepositoryToken(repo), s.canCreateRepositoryToken(repo) && !repo.Archived})
 }
 
 func (s *Server) canCreateRepositoryToken(repo *repository) bool {
@@ -79,10 +85,19 @@ func (s *Server) createRepositoryToken(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Name          string `json:"name"`
 		ExpiresInDays int    `json:"expires_in_days"`
+		Mode          string `json:"mode"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if err := decodeJSON(r, &request); err != nil {
 		fail(w, r, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if request.Mode != "" && request.Mode != "read" && request.Mode != "mirror_write" {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid access token mode")
+		return
+	}
+	if request.Mode == "mirror_write" && repo.Archived {
+		fail(w, r, http.StatusConflict, "cannot create a mirror write token for an archived repository")
 		return
 	}
 	name := strings.TrimSpace(request.Name)
@@ -103,6 +118,9 @@ func (s *Server) createRepositoryToken(w http.ResponseWriter, r *http.Request) {
 		ID: id, RepositoryID: repo.ID, LoreID: *repo.LoreRepositoryID, UserID: caller,
 		Name: name, JTI: loreauth.RepositoryTokenJTI(id),
 		CreatedAt: now.Format(time.RFC3339), ExpiresAt: expiry.Format(time.RFC3339),
+	}
+	if request.Mode == "mirror_write" {
+		record.JTI = loreauth.RepositoryMirrorTokenJTI(id)
 	}
 	secret, err := s.issueRepositoryToken(caller, username, record.JTI, expiry)
 	if err != nil {

@@ -4,6 +4,7 @@ package lore
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +17,9 @@ import (
 )
 
 type CLI struct{ binary string }
+
+// BinaryPath returns the resolved absolute path to the official CLI.
+func (c CLI) BinaryPath() string { return c.binary }
 
 // trustedCA is passed to CLI subprocesses as SSL_CERT_FILE so they can verify
 // SourceLab's generated Lore transport CA. It is scoped to the child process
@@ -91,8 +95,96 @@ func (c CLI) Run(ctx context.Context, dir string, offline bool, args ...string) 
 
 // RunLimited executes a CLI command with an explicit stdout cap.
 func (c CLI) RunLimited(ctx context.Context, dir string, offline bool, limit int, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+	return c.runLimited(ctx, dir, offline, limit, nil, false, args...)
+}
+
+// RunWithAccessToken supplies a native credential via the child environment,
+// never via argv. Clear other inherited credentials for this explicit call.
+func (c CLI) RunWithAccessToken(ctx context.Context, dir, token string, args ...string) (string, error) {
+	return c.runLimited(ctx, dir, false, defaultOutputLimit, &token, false, args...)
+}
+
+// RunMirrorTransfer runs a native clone/push under the cancellable job
+// context. Transfer progress is discarded; the caller independently verifies
+// the pinned checkout or published branch tip. Credentials never enter argv.
+func (c CLI) RunMirrorTransfer(ctx context.Context, dir, token string, args ...string) error {
+	_, err := c.runLimited(ctx, dir, false, 0, &token, true, args...)
+	return err
+}
+
+// RunMirrorMerge keeps only merge evidence and never captures a directory's
+// worth of progress messages. The HTTP caller owns cancellation.
+func (c CLI) RunMirrorMerge(ctx context.Context, dir, token string, args ...string) (string, error) {
+	if !filepath.IsAbs(dir) {
+		return "", errors.New("mirror merge requires absolute scratch")
+	}
+	flags := []string{"--json", "--non-interactive", "--no-pager", "--no-block", "--no-gc", "--repository", dir}
+	cmd := exec.CommandContext(ctx, c.binary, append(flags, args...)...)
+	cmd.Dir, cmd.Env = dir, c.MirrorReadEnvironment(dir, token)
+	out := &mirrorMergeSummary{}
+	cmd.Stdout = out
+	if err := cmd.Run(); err != nil {
+		return "", err
+	}
+	return out.result.String(), nil
+}
+
+type mirrorMergeSummary struct{ pending, result bytes.Buffer }
+
+func (s *mirrorMergeSummary) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		line, tail, complete := bytes.Cut(p, []byte{'\n'})
+		if s.pending.Len()+len(line) > defaultOutputLimit {
+			return 0, ErrOutputLimit
+		}
+		_, _ = s.pending.Write(line)
+		if !complete {
+			break
+		}
+		var event struct {
+			Tag string `json:"tagName"`
+		}
+		if json.Unmarshal(s.pending.Bytes(), &event) == nil {
+			switch event.Tag {
+			case "branchMergeStartBegin", "branchMergeStartEnd", "revisionCommitRevision":
+				if s.result.Len()+s.pending.Len()+1 > defaultOutputLimit {
+					return 0, ErrOutputLimit
+				}
+				_, _ = s.result.Write(s.pending.Bytes())
+				_ = s.result.WriteByte('\n')
+			}
+		}
+		s.pending.Reset()
+		p = tail
+	}
+	return n, nil
+}
+
+// MirrorReadEnvironment scopes native streaming reads to a job-owned
+// home and the supervised Lore trust bundle. The caller supplies its checked
+// local repository credential; process-wide token/proxy options are ignored.
+func (c CLI) MirrorReadEnvironment(scratch, token string) []string {
+	env := []string{
+		"HOME=" + scratch, "XDG_CONFIG_HOME=" + filepath.Join(scratch, "config"),
+		"XDG_DATA_HOME=" + filepath.Join(scratch, "data"), "TMPDIR=" + scratch,
+		"LORE_FRAGMENT_BUDGET_MIB=64",
+	}
+	if ca, ok := trustedCA.Load().(string); ok && ca != "" {
+		env = append(env, "SSL_CERT_FILE="+ca)
+	}
+	if token != "" {
+		env = append(env, "LORE_ACCESS_TOKEN="+token)
+	}
+	return env
+}
+
+func (c CLI) runLimited(ctx context.Context, dir string, offline bool, limit int, token *string, transfer bool, args ...string) (string, error) {
+	if !transfer {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
 	if dir != "" {
 		if !filepath.IsAbs(dir) {
 			return "", fmt.Errorf("repository directory must be absolute")
@@ -100,6 +192,9 @@ func (c CLI) RunLimited(ctx context.Context, dir string, offline bool, limit int
 		flags := []string{"--no-pager", "--non-interactive", "--repository", dir}
 		if offline {
 			flags = append(flags, "--offline")
+		}
+		if transfer {
+			flags = append(flags, "--no-gc")
 		}
 		args = append(flags, args...)
 	}
@@ -110,11 +205,32 @@ func (c CLI) RunLimited(ctx context.Context, dir string, offline bool, limit int
 		// the CLI process avoids replacing SourceLab's own root store.
 		cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+ca)
 	}
+	if transfer && token != nil {
+		cmd.Env = c.MirrorReadEnvironment(dir, *token)
+	} else if token != nil {
+		env := cmd.Env
+		if env == nil {
+			env = os.Environ()
+		}
+		cmd.Env = make([]string, 0, len(env)+1)
+		for _, entry := range env {
+			name, _, _ := strings.Cut(entry, "=")
+			switch name {
+			case "LORE_ACCESS_TOKEN", "LORE_TOKEN", "LORE_IDENTITY_TOKEN":
+				continue
+			}
+			cmd.Env = append(cmd.Env, entry)
+		}
+		cmd.Env = append(cmd.Env, "LORE_ACCESS_TOKEN="+*token)
+	}
+
 	if limit <= 0 {
 		limit = defaultOutputLimit
 	}
 	out := &limitedOutput{limit: limit}
-	cmd.Stdout = out
+	if !transfer {
+		cmd.Stdout = out
+	}
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()

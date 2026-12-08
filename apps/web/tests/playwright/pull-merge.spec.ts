@@ -9,6 +9,7 @@ const target =
   'fb22222222222222222222222222222222222222222222222222222222222222';
 const revision =
   'fc33333333333333333333333333333333333333333333333333333333333333';
+const reviewId = '00000000-0000-4000-8000-000000000065';
 const location = `/dashboard/pulls/${pullId}`;
 const mergeURL = `**/api/v1/repos/${repositoryId}/pulls/${pullId}/merge`;
 const timestamp = '2026-12-07T13:00:00Z';
@@ -37,6 +38,7 @@ const details = {
 async function workspace(page: Page, authorized = true) {
   let merged = false;
   let detailLoads = 0;
+  let head = source;
   await page.route('**/api/v1/auth/me', (route) =>
     route.fulfill({
       json: {
@@ -89,7 +91,7 @@ async function workspace(page: Page, authorized = true) {
             can_change_state: false,
             merged_revision: revision,
           }
-        : { ...details, can_merge: authorized },
+        : { ...details, head_revision: head, can_merge: authorized },
     });
   });
   await page.route(
@@ -101,7 +103,7 @@ async function workspace(page: Page, authorized = true) {
           can_comment: true,
           can_review: !merged,
           next_offset: null,
-          summary: { approved: 1, changes_requested: 0 },
+          summary: { approved: head === source ? 1 : 0, changes_requested: 0 },
         },
       }),
   );
@@ -110,6 +112,7 @@ async function workspace(page: Page, authorized = true) {
       merged = true;
     },
     detailLoads: () => detailLoads,
+    repin: () => { head = revision; },
   };
 }
 
@@ -256,4 +259,66 @@ test('production surface requires a rescan after an uncertain merge before compl
   await expect(merge.getByText('Merged', { exact: true })).toBeVisible();
   expect(posts).toBe(2);
   expect(checks).toBe(2);
+});
+
+test('production surface explicitly refreshes a mirror resolution branch without losing discussion drafts', async ({
+  page, context, baseURL,
+}) => {
+  if (!baseURL) throw Error('Preview URL required');
+  await context.addCookies([{ name: 'sourcelab_csrf', value: 'mirror-csrf', url: baseURL }]);
+  const runtime = await workspace(page);
+  let posts = 0;
+  let reviewPin: string | undefined;
+  await page.route(`**/api/v1/user/work/pulls/${pullId}/discussion`, (route) => {
+    const decision = route.request().postDataJSON();
+    reviewPin = decision.head_revision;
+    return route.fulfill({ json: {
+      id: reviewId, author_id: userId, author: 'fern', body: decision.body, kind: 'review', verdict: 'approve', occurred_at: timestamp,
+    } });
+  });
+  await page.route(mergeURL, (route) => route.fulfill({
+    json: { state: 'blocked', reason: 'Resolution branch moved.', can_refresh_mirror: true },
+  }));
+  await page.route(`**/api/v1/repos/${repositoryId}/pulls/${pullId}/refresh-mirror`, (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().headers()['x-csrf-token']).toBe('mirror-csrf');
+    expect(route.request().postData()).toBeNull();
+    posts++;
+    runtime.repin();
+    return route.fulfill({ json: { state: 'blocked', reason: 'Independent approvals required: 0 of 1 received.', head_revision: revision } });
+  });
+  const comparePins: string[] = [];
+  await page.route(`**/api/v1/repos/${repositoryId}/compare?*`, (route) => {
+    comparePins.push(route.request().url());
+    const pins = new URL(route.request().url()).searchParams;
+    return route.fulfill({ json: { base: pins.get('base'), head: pins.get('head'), files: [], files_changed: 0, additions: 0, deletions: 0 } });
+  });
+  await page.goto(location);
+  const merge = page.getByRole('region', { name: 'Merge', exact: true });
+  const refresh = merge.getByRole('button', { name: 'Refresh resolution branch' });
+  await expect(refresh).toHaveCount(0);
+  await page.getByRole('button', { name: 'Changes', exact: true }).click();
+  await expect.poll(() => comparePins.length).toBe(1);
+  expect(comparePins[0]).toContain(source);
+  await page.getByRole('button', { name: 'Conversation', exact: true }).click();
+  const draft = page.getByRole('textbox', { name: 'Write a comment or review' });
+  await draft.fill('**In-progress concern**');
+  await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
+  await expect(refresh).toBeVisible();
+  await expect(merge.getByText(/Push the resolved changes/)).toContainText('requires new approvals');
+  expect(posts).toBe(0);
+  await refresh.click();
+  await expect(merge.getByText(/Resolution branch refreshed/)).toBeVisible();
+  await expect(merge.getByText(/Independent approvals required: 0 of 1/)).toBeVisible();
+  await expect(draft).toHaveValue('**In-progress concern**');
+  await expect(page.getByRole('region', { name: 'Discussion' }).getByText('0 approved', { exact: true })).toBeVisible();
+  await expect(refresh).toHaveCount(0);
+  expect(posts).toBe(1);
+  expect(runtime.detailLoads()).toBe(2);
+  await page.getByRole('button', { name: 'Changes', exact: true }).click();
+  await expect.poll(() => comparePins.length).toBe(2);
+  expect(comparePins[1]).toContain(revision);
+  await page.getByRole('button', { name: 'Conversation', exact: true }).click();
+  await page.getByRole('region', { name: 'Discussion' }).getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect.poll(() => reviewPin).toBe(revision);
 });

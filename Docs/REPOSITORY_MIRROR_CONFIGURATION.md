@@ -1,0 +1,127 @@
+# Operator-approved repository mirror peers
+
+Repository administrators can select a peer only if the instance operator has
+bound it to that SourceLab repository's UUID. They cannot supply arbitrary
+URLs, filesystem paths, or credentials. Store the peer catalogue separately
+from the instance TOML. In the instance TOML, set:
+
+```toml
+[mirroring]
+peer_manifest = "/config/mirror-peers.toml"
+```
+
+Alternatively, use the `SOURCELAB_MIRROR_PEER_MANIFEST` environment override.
+Restart SourceLab after changing the setting or editing the catalogue.
+An unconfigured instance does not offer remote peers. Loading a catalogue
+does not itself start mirroring: use **Repository Settings → Mirrors** to
+enable the intended direction and configuration. For a local Lore branch,
+select an existing branch with at least one commit.
+
+Example catalogue (the UUIDs and addresses are illustrative):
+
+```toml
+workspace_root = "/var/lib/sourcelab/mirror-spool"
+
+[[peers]]
+id = "engineering-git"
+label = "Engineering Git remote"
+kind = "git"
+repository_id = "c0ae38d9-92ac-4fce-98a4-dc106b98f256"
+url = "https://git.example.com/engineering/engine.git"
+allowed_origin = "https://git.example.com"
+branch = "main"
+username = "sourcelab-mirror"
+secret_file = "/run/secrets/engineering-git-token"
+# ca_file = "/etc/sourcelab/git-ca.pem"
+# lfs_url = "https://git.example.com/engineering/engine.git/info/lfs"
+# lfs_allowed_origins = ["https://lfs-storage.example.com"]
+
+[[peers]]
+id = "secondary-lore"
+label = "Secondary Lore server"
+kind = "lore"
+repository_id = "df722314-be5b-4e9c-b647-df8b1c3db20b"
+url = "lores://lore.example.com:41337"
+allowed_origin = "lores://lore.example.com:41337"
+native_id = "44b5b9118a554e81b9e54e0f2392b8aa"
+branch = "675934f156eb4740b174ace58b4362b1"
+secret_file = "/run/secrets/secondary-lore-token"
+# ca_file = "/etc/sourcelab/lore-ca.pem"
+```
+
+- `id` is a stable, unique identifier. Keep it unchanged for the same peer.
+  Create a new ID if changing the destination or branch so saved mirror state
+  is not mistaken for the state of the new peer. Existing jobs do not silently
+  adopt a changed destination.
+- `repository_id` is the UUID of the **local SourceLab** repository this peer is
+  allowed for. `native_id` and the Lore `branch` are immutable IDs from the
+  **remote** Lore repository, each written as 32 lowercase hexadecimal digits.
+  A Git `branch` is a branch name such as `main` or `releases/2026`, not a URL,
+  full ref, or revision expression.
+- `allowed_origin` must match the effective scheme, host and port of `url`.
+  Only HTTPS Git and secure Lore (`lores://` with an explicit port) are
+  supported. For Lore, give the server origin and use `native_id` to identify
+  the repository; mutable repository slugs are not accepted in the URL.
+  The mounted repository-scoped Lore token is supplied directly to the
+  stock client, without starting a browser session or needing a separate
+  authentication URL. Use only delegated services you trust and restrict
+  their network ACLs to the worker.
+  Use unmodified upstream Lore binaries.
+- Mount the catalogue, secret files, and optional CA files read-only, outside
+  the workspace. Run SourceLab as an account that can read them but cannot
+  change the catalogue or its parents. Use the smallest remote credential scope
+  that permits the chosen direction. For private Git provide both `username`
+  and `secret_file`; for public unauthenticated Git pulls omit both. For Lore,
+  supply a token file and omit `username`. Files contain one token with an
+  optional trailing line ending; never add tokens to the catalogue, URLs, logs,
+  or source control. The engine reads the mounted token at runtime.
+- Pre-create the workspace as a dedicated, mode `0700` directory owned and
+  writable by SourceLab's service account. The root and its parents cannot
+  traverse symlinks. Place it on a dedicated quota-backed volume or apply an
+  enforced project quota, separate from the database, Lore store and backup
+  location. The application checks the directory's shape and privacy; it
+  cannot verify host or storage-driver quotas. Put the manifest, CA files and
+  credentials elsewhere. Git can receive a large pack before snapshot-level
+  verification. Files and LFS objects are streamed to disk without a fixed
+  SourceLab payload or file-count limit, so the volume quota is important.
+- Restrict service egress to the approved peer and auth endpoints using
+  deployment network controls. An origin hostname authorizes that logical
+  origin; it does not pin DNS answers or impose a network firewall. Provision
+  the operator's trust roots where needed rather than disabling TLS verification.
+
+## Scheduling and conflicts
+
+Choose a whole-minute interval from 1 minute to 30 days. A newly enabled job
+runs as soon as the worker can claim it. Use **Sync now** to bring the next run
+forward. Jobs are bound to the creator's repository administration; removing
+that account's permission stops its jobs from accessing the endpoints. After
+an administrator changes, remove and recreate the schedule with the new actor.
+
+One-way schedules leave destination changes alone unless you explicitly check
+**Overwrite destination changes**. Even then, SourceLab publishes a new child
+commit and does not bypass branch protection. Two-way schedules open one
+resolution pull request rather than overwriting either side. If both sides
+changed the same file, resolve it on the temporary branch with stock Lore,
+push, and refresh the pin on the existing PR before approving and merging.
+When the local or peer tip has moved past the review, mirroring pauses rather
+than applying a stale resolution. Review any newer work before reconfiguring.
+
+
+## Git LFS
+
+LFS reads and writes use the standard HTTPS Batch/basic API. The default
+control URL is the configured Git repository URL plus `/info/lfs`. If the
+host uses a custom endpoint, set `lfs_url` to its base URL without
+`/objects/batch`. Switches in repository `.lfsconfig` are not trusted to
+retarget a mirror. Add any trusted object-store action origins explicitly to
+`lfs_allowed_origins` as HTTPS origins only, not paths or wildcards. Approve
+those hosts in the deployment egress policy as well.
+
+SourceLab never forwards the Git Basic credential to a different origin.
+An alternate Batch origin must accept anonymous requests or provide access
+independently of the Git credential; signed object-action URLs and headers
+are supported. Redirects from the Batch/action endpoints are not followed.
+Provider file limits and quotas still apply. Keep the intended Git tracking
+rules in the mirrored `.gitattributes` files. A Git-to-Lore run copies the
+real bytes, not the pointer, and an upload failure leaves the Git branch
+unchanged.

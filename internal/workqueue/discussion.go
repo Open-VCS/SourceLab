@@ -3,6 +3,7 @@ package workqueue
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,13 +21,14 @@ import (
 const workTimestampFormat = "2006-01-02T15:04:05.000000000Z"
 
 type discussionEventModel struct {
-	ID            string `gorm:"type:varchar(36);primaryKey"`
-	PullRequestID string `gorm:"type:varchar(36);not null;index:idx_pull_discussion_timeline,priority:1;index:idx_pull_discussion_reviewer,priority:1"`
-	AuthorID      string `gorm:"type:varchar(36);not null;index:idx_pull_discussion_reviewer,priority:2"`
-	Body          string `gorm:"type:text;not null"`
-	Kind          string `gorm:"type:varchar(16);not null"`
-	Verdict       string `gorm:"type:varchar(20);not null"`
-	OccurredAt    string `gorm:"type:varchar(35);not null;index:idx_pull_discussion_timeline,priority:2;index:idx_pull_discussion_reviewer,priority:3"`
+	ID            string  `gorm:"type:varchar(36);primaryKey"`
+	PullRequestID string  `gorm:"type:varchar(36);not null;index:idx_pull_discussion_timeline,priority:1;index:idx_pull_discussion_reviewer,priority:1"`
+	AuthorID      string  `gorm:"type:varchar(36);not null;index:idx_pull_discussion_reviewer,priority:2"`
+	Body          string  `gorm:"type:text;not null"`
+	Kind          string  `gorm:"type:varchar(16);not null"`
+	Verdict       string  `gorm:"type:varchar(20);not null"`
+	HeadRevision  *string `gorm:"type:varchar(64)"`
+	OccurredAt    string  `gorm:"type:varchar(35);not null;index:idx_pull_discussion_timeline,priority:2;index:idx_pull_discussion_reviewer,priority:3"`
 }
 
 func (discussionEventModel) TableName() string { return "pull_request_discussion" }
@@ -173,7 +175,10 @@ func (h handler) discussionSummary(ctx context.Context, pullID string) (reviewSu
 	// Adding/removing a request changes pending work, not an existing verdict.
 	var result reviewSummary
 	err := h.db.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(CASE WHEN e.verdict = 'approve' THEN 1 ELSE 0 END), 0),
+		SELECT COALESCE(SUM(CASE WHEN e.verdict = 'approve' AND NOT EXISTS (
+			SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=work.id
+			AND COALESCE(e.head_revision,'') <> COALESCE(work.head_revision,'')
+		) THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN e.verdict = 'request_changes' THEN 1 ELSE 0 END), 0)
 		FROM pull_request_discussion e
 			JOIN pull_requests work ON work.id = e.pull_request_id
@@ -199,9 +204,10 @@ func (h handler) addDiscussionEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	const maxBodyBytes = 16 * 1024
 	var submission struct {
-		Kind    string `json:"kind"`
-		Body    string `json:"body"`
-		Verdict string `json:"verdict"`
+		Kind         string `json:"kind"`
+		Body         string `json:"body"`
+		Verdict      string `json:"verdict"`
+		HeadRevision string `json:"head_revision"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 6*maxBodyBytes+256))
 	dec.DisallowUnknownFields()
@@ -209,6 +215,13 @@ func (h handler) addDiscussionEvent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid discussion event")
 		return
 	}
+	if submission.HeadRevision != "" {
+		if _, err := hex.DecodeString(submission.HeadRevision); err != nil || len(submission.HeadRevision) != 64 {
+			writeError(w, http.StatusUnprocessableEntity, "invalid review revision")
+			return
+		}
+	}
+
 	submission.Body = strings.TrimSpace(submission.Body)
 	isReview := submission.Kind == "review"
 	if (submission.Kind != "comment" && !isReview) || len(submission.Body) > maxBodyBytes || strings.ContainsRune(submission.Body, '\x00') {
@@ -258,9 +271,25 @@ func (h handler) addDiscussionEvent(w http.ResponseWriter, r *http.Request) {
 		Body: submission.Body, Kind: submission.Kind, Verdict: submission.Verdict,
 		OccurredAt: time.Now().UTC().Format(workTimestampFormat),
 	}
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO pull_request_discussion (id, pull_request_id, author_id, body, kind, verdict, occurred_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, event.ID, pullID, event.AuthorID, event.Body, event.Kind, event.Verdict, event.OccurredAt)
+	// Reject stale/missing pins on actual mirror decisions. Binding the
+	// review to its observed revision also makes a concurrent refresh
+	// harmless even on transaction engines with snapshot isolation.
+	decisive := submission.Verdict == "approve" || submission.Verdict == "request_changes"
+	result, err := tx.ExecContext(ctx, `
+		INSERT INTO pull_request_discussion (id, pull_request_id, author_id, body, kind, verdict, occurred_at, head_revision)
+		SELECT ?, p.id, ?, ?, ?, ?, ?, NULLIF(?, '')
+		FROM pull_requests p WHERE p.id=? AND (? = FALSE OR (p.state='open' AND COALESCE(p.merge_revision,'')='')) AND (? = FALSE OR
+			NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=p.id) OR
+			(? <> '' AND ? = p.head_revision))`, event.ID, event.AuthorID, event.Body, event.Kind, event.Verdict, event.OccurredAt,
+		submission.HeadRevision, pullID, isReview, decisive, submission.HeadRevision, submission.HeadRevision)
+	if err == nil {
+		count, countErr := result.RowsAffected()
+		if countErr == nil && count == 0 {
+			writeError(w, http.StatusConflict, "the mirror resolution changed; reload and review the current revision")
+			return
+		}
+		err = countErr
+	}
 	if err == nil {
 		err = tx.Commit()
 	}
