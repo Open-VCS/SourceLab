@@ -30,6 +30,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -314,16 +315,26 @@ type serveOptions struct {
 // watchMirrorManifest stores an immutable generation. Unreadable or invalid
 // operator files revoke all manifest-managed peers until corrected, without
 // touching separately stored browser-managed mirrors.
-func watchMirrorManifest(ctx context.Context, path func() string, stderr io.Writer, interval time.Duration) (func() *mirrorconfig.Config, func()) {
-	var active atomic.Pointer[mirrorconfig.Config]
+func watchMirrorManifest(ctx context.Context, configPath string, selection func() string, stderr io.Writer, interval time.Duration) (func() *mirrorconfig.Config, func()) {
+	type generation struct {
+		file   string
+		config *mirrorconfig.Config
+	}
+	var active atomic.Pointer[generation]
+	var mu sync.Mutex
 	var previousWarning string
-	refresh := func() {
-		file := path()
-		var next *mirrorconfig.Config
+	refresh := func(force bool) *generation {
+		mu.Lock()
+		defer mu.Unlock()
+		file := selection()
+		if current := active.Load(); current != nil && !force && file == current.file {
+			return current
+		}
+		next := &generation{file: file}
 		var warning string
 		if file != "" {
 			var err error
-			next, err = mirrorconfig.Load(file)
+			next.config, err = mirrorconfig.LoadSelection(configPath, file)
 			if err != nil {
 				warning = err.Error() // mirrorconfig errors omit raw input and paths.
 			}
@@ -333,8 +344,9 @@ func watchMirrorManifest(ctx context.Context, path func() string, stderr io.Writ
 			fmt.Fprintln(stderr, "sourcelab: WARNING: operator repository mirror peers unavailable:", warning)
 		}
 		previousWarning = warning
+		return next
 	}
-	refresh()
+	refresh(true)
 	watchCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -346,14 +358,20 @@ func watchMirrorManifest(ctx context.Context, path func() string, stderr io.Writ
 			case <-watchCtx.Done():
 				return
 			case <-ticker.C:
-				refresh()
+				refresh(true)
 			}
 		}
 	}()
-	return active.Load, func() {
-		cancel()
-		<-done
-	}
+	return func() *mirrorconfig.Config {
+			current := active.Load()
+			if current.file != selection() {
+				return refresh(false).config
+			}
+			return current.config
+		}, func() {
+			cancel()
+			<-done
+		}
 }
 
 // prepareMirrorWorkspace prefers the repository volume, but outside both
@@ -448,7 +466,11 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return err
 	}
 
-	mirrorManifest, stopMirrorManifest := watchMirrorManifest(ctx, func() string {
+	mirrorConfigPath := cfg.configurationPath
+	if cfg.configuration != nil {
+		mirrorConfigPath = cfg.configuration.Path()
+	}
+	mirrorManifest, stopMirrorManifest := watchMirrorManifest(ctx, mirrorConfigPath, func() string {
 		return lookupRuntimeSetting(cfg.configuration, "mirroring.peer_manifest", "", "SOURCELAB_MIRROR_PEER_MANIFEST")
 	}, opts.stderr, 5*time.Second)
 	defer stopMirrorManifest()

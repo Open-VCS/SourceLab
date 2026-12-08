@@ -48,6 +48,9 @@ type Setting struct {
 	// ParseEnv handles unusual legacy environment formats. It does not affect TOML.
 	ParseEnv func(string) (any, error)
 	Validate func(any) error
+	// ValidateEdit checks additional web-write constraints for a changed value.
+	// It must not return sensitive data or filesystem paths.
+	ValidateEdit func(configPath string, value any) error
 }
 
 // Migration moves a prior document to Version. Destination values win if both
@@ -382,6 +385,11 @@ func (m *Manager) Update(revision string, changes map[string]json.RawMessage) (S
 		}
 		if old, ok := doc.values[key]; ok && equalValue(s, value, old) {
 			continue
+		}
+		if s.ValidateEdit != nil {
+			if err := s.ValidateEdit(m.path, value); err != nil {
+				return Snapshot{}, invalid("setting %s: %v", key, err)
+			}
 		}
 		replacements[key] = value
 	}
