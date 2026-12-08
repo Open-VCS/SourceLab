@@ -3352,7 +3352,8 @@ const openAPISpecJSON = `{
         "parameters": [
           { "$ref": "#/components/parameters/RepoID" },
           { "name": "base", "in": "query", "required": true, "description": "Source revision hash.", "schema": { "type": "string" } },
-          { "name": "head", "in": "query", "required": false, "description": "Target revision hash; defaults to the latest revision.", "schema": { "type": "string" } }
+          { "name": "head", "in": "query", "required": false, "description": "Target revision hash; defaults to the latest revision.", "schema": { "type": "string" } },
+          { "name": "review_hunks", "in": "query", "description": "Include old/new hunk start and count metadata for review gutters.", "schema": { "type": "boolean" } }
         ],
         "responses": {
           "200": { "description": "Two-way unified diff between the revisions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CompareResponse" } } } },
@@ -3850,6 +3851,55 @@ const openAPISpecJSON = `{
     "/api/v1/user/work/pulls/{id}/discussion": {
       "get": {"tags": ["work"],"summary": "List a pull request discussion and effective review decisions","operationId": "listWorkPullDiscussion","responses": {"200": {"description": "List a pull request discussion and effective review decisions","content": {"application/json": {"schema": {"type": "object","required": ["items","next_offset","can_comment","can_review","summary"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["id","author_id","author","body","kind","verdict","occurred_at"],"properties": {"id": {"type": "string"},"author_id": {"type": "string"},"author": {"type": "string"},"body": {"type": "string"},"kind": {"type": "string","enum": ["comment","review"]},"head_revision": {"type": "string","description": "Current pinned head, required when reviewing a mirror resolution."},"verdict": {"type": "string","enum": ["comment","approve","request_changes"]},"occurred_at": {"type": "string"}}}},"next_offset": {"type": "integer","minimum": 0,"nullable": true},"can_comment": {"type": "boolean"},"can_review": {"type": "boolean"},"summary": {"type": "object","required": ["approved","changes_requested"],"properties": {"approved": {"type": "integer","minimum": 0},"changes_requested": {"type": "integer","minimum": 0}}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"name": "offset","in": "query","schema": {"type": "integer","minimum": 0}}]},
       "post": {"tags": ["work"],"summary": "Post a pull request comment or review","operationId": "postWorkPullDiscussion","responses": {"201": {"description": "Post a pull request comment or review","content": {"application/json": {"schema": {"type": "object","required": ["id","author_id","author","body","kind","verdict","occurred_at"],"properties": {"id": {"type": "string"},"author_id": {"type": "string"},"author": {"type": "string"},"body": {"type": "string"},"kind": {"type": "string","enum": ["comment","review"]},"verdict": {"type": "string","enum": ["comment","approve","request_changes"]},"occurred_at": {"type": "string"}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"}],"requestBody": {"required": true,"content": {"application/json": {"schema": {"type": "object","required": ["kind","verdict","body"],"properties": {"kind": {"type": "string","enum": ["comment","review"]},"verdict": {"type": "string","enum": ["comment","approve","request_changes"]},"body": {"type": "string"}}}}}}}
+    },
+    "/api/v1/user/work/pulls/{id}/review-threads": {
+      "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+      "get": {
+        "tags": ["work"], "summary": "List inline review threads", "operationId": "listPullReviewThreads",
+        "parameters": [{ "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0 } }],
+        "responses": { "200": { "description": "Page containing items, next_offset and can_comment. Each thread retains its original base/head revisions, file, side and inclusive range." }, "404": { "description": "Pull request not visible." } }
+      },
+      "post": {
+        "tags": ["work"], "summary": "Create an inline review thread", "operationId": "createPullReviewThread",
+        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["base_revision","head_revision","body","anchor"], "properties": {
+          "base_revision": { "type": "string" }, "head_revision": { "type": "string" }, "body": {"type":"string"},
+          "anchor": { "type": "object", "required": ["path","side","start_line","end_line"], "properties": {
+            "path": { "type": "string" }, "side": { "type": "string", "enum": ["base","head"] },
+            "start_line": { "type": "integer", "minimum": 1 }, "end_line": { "type": "integer", "minimum": 1 }
+          } }
+        } } } } },
+        "responses": { "201": { "description": "Thread created." }, "403": { "description": "Participation required." }, "409": { "description": "Pinned revisions changed or could not be verified." }, "422": { "description": "Invalid comment or unavailable line range." } }
+      }
+    },
+    "/api/v1/user/work/pulls/{id}/review-threads/{thread}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+        { "name": "thread", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "patch": {
+        "tags": ["work"], "summary": "Resolve or reopen an inline review thread", "operationId": "resolvePullReviewThread",
+        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["resolved"], "properties": { "resolved": { "type": "boolean" } } } } } },
+        "responses": { "200": { "description": "Current resolved_at and resolved_by (null when unresolved)." }, "403": { "description": "Thread author, pull request author, or write access required." }, "404": { "description": "Thread not visible." } }
+      }
+    },
+    "/api/v1/user/work/pulls/{id}/review-threads/{thread}/replies": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+        { "name": "thread", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": {
+        "tags": ["work"], "summary": "List inline thread replies", "operationId": "listPullReviewReplies",
+        "parameters": [{ "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0 } }],
+        "responses": { "200": { "description": "Page containing items and next_offset." }, "404": { "description": "Thread not visible." } }
+      },
+      "post": {
+        "tags": ["work"], "summary": "Reply to an inline review thread", "operationId": "createPullReviewReply",
+        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["body"], "properties": { "body": { "type": "string" } } } } } },
+        "responses": { "201": { "description": "Reply created." }, "403": { "description": "Participation required." }, "404": { "description": "Thread not visible." } }
+      }
     },
     "/api/v1/repos/{repo_id}/pull-settings": {
       "get": {

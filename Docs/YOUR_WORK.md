@@ -38,8 +38,7 @@ remembers its collapse state for this user in this browser.
 
 ## Boundaries and upgrades
 
-The dashboard does not invent CI, inline review threads or a complete audit
-log. For managed repositories, opening or refreshing **Activity** in a
+The dashboard does not provide built-in CI or a complete audit log. For managed repositories, opening or refreshing **Activity** in a
 repository scope establishes a quiet baseline and checks a bounded set of
 remote branch tips on subsequent visits. A changed tip not otherwise recorded
 appears once, as observed Activity without a claimed pusher, push timestamp,
@@ -103,3 +102,16 @@ These rules apply to **SourceLab web merges**, not direct native Lore pushes.
 An existing repository upgrades additively: the approval minimum defaults
 to zero and the message stays unchanged until a repository administrator
 configures a template. No repository content or review history is rewritten.
+
+### Inline pull request threads
+
+Open **Changes** and select an old or new line number to leave a Markdown
+comment. Use **Through line** to comment on a range within the same hunk.
+Collaborators can reply; the thread author, pull request author, or a contributor
+with write access can resolve or reopen a thread. Closed or archived reviews
+remain readable but cannot be changed.
+
+Inline threads belong to the original base revision, head revision, file path,
+and side. When a pull request is refreshed, older threads appear under
+**Threads outside the displayed diff**, rather than being attached to
+potentially unrelated lines. Threads do not change merge approval policy.
