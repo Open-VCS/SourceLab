@@ -5,6 +5,7 @@
     createMirror, listMirrors, removeMirror, scheduleMirror, updateMirror,
     type Mirror, type MirrorDirection, type MirrorListing, type MirrorOptions,
   } from '$lib/api/repository-mirrors';
+  import MirrorPeerSettings from './MirrorPeerSettings.svelte';
   import SettingsSection from '../SettingsSection.svelte';
 
   let { repositoryId, archived }: { repositoryId: string; archived: boolean } = $props();
@@ -179,6 +180,15 @@
   <p class="message message--ok" role="status">{message}</p>
 {/if}
 
+{#if listing?.can_manage_peers && !archived}
+  <MirrorPeerSettings
+    {repositoryId}
+    peers={listing.peers}
+    referenced={listing.mirrors.map(({ peer_ref }) => peer_ref)}
+    changed={() => scope ? refresh(repositoryId, scope) : Promise.resolve()}
+  />
+{/if}
+
 <SettingsSection id="repository-mirrors" title="Repository mirrors">
   <p class="section-intro">Mirrors copy the files at the tip of each selected branch into a new commit. Commit history is not copied. A two-way conflict pauses the mirror and opens a SourceLab pull request for resolution.</p>
 
@@ -193,6 +203,8 @@
     </div>
     {#if archived}
       <p class="section-intro">This repository is archived. You can view or remove mirror configurations, but cannot create or run mirrors.</p>
+    {:else if listing?.can_manage_peers && listing.peers.length === 0}
+      <p class="section-intro">Add a mirror destination above to set up this repository’s first sync.</p>
     {:else if listing && !listing.available}
       <p class="section-intro">Mirroring is not enabled on this instance. Ask an instance administrator about enabling it.</p>
     {:else if listing?.peers.length === 0}

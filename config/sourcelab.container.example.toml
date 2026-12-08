@@ -265,8 +265,8 @@ root = '/data/repos'
 default_visibility = 'private'
 
 [mirroring]
-# Absolute path to the operator-managed TOML file that approves Git and Lore destinations for specific repositories. Empty disables the mirror worker.
-# Default: ''. Restart required: yes.
+# Optional operator-managed TOML catalogue of approved Git and Lore peers. Changes to its contents are detected automatically; an empty path does not affect browser-managed mirrors.
+# Default: ''. Restart required: no (live).
 # Supported: Absolute filesystem path or empty.
 # Environment: SOURCELAB_MIRROR_PEER_MANIFEST.
 peer_manifest = ''
