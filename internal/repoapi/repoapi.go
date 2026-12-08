@@ -107,6 +107,7 @@ type Server struct {
 	browseSyncs          browseSyncs
 	languageCache        languageCache
 	lastChangeCache      lastChangeCache
+	reviewFiles          reviewFilesCache
 }
 
 // Register attaches repository, collaborator, and Lore browse/commit routes to

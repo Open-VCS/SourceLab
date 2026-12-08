@@ -127,3 +127,32 @@ func TestPatchStatsIgnoresFileHeaders(t *testing.T) {
 		t.Fatalf("patchStats = %d/%d", additions, deletions)
 	}
 }
+
+func TestReviewFileReusesComparisonIndexAndRechecksRepositoryAccess(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	repoID, _ := insertActiveRepository(t, db, seed, "private")
+	fake := &diffFake{latest: latestRevision}
+	base, head := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	mux := http.NewServeMux()
+	server := RegisterWithOptions(mux, db, testUserID, fake, Options{Root: t.TempDir()})
+	url := "/api/v1/repos/" + repoID + "/compare?base=" + base + "&head=" + head + "&review_hunks=true"
+	if res := request(t, mux, http.MethodGet, url, seed.OwnerID, nil); res.Code != 200 {
+		t.Fatal(res.Code, res.Body)
+	}
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{{"a.txt", true}, {"blob.bin", true}, {"not-found", false}} {
+		got, err := server.VerifyReviewFile(t.Context(), seed.OwnerID, repoID, base, head, tc.path)
+		if err != nil || got != tc.want {
+			t.Fatalf("%s: %v %v", tc.path, got, err)
+		}
+	}
+	if len(fake.diffCalls) != 1 {
+		t.Fatal("marking files repeated the native diff", fake.diffCalls)
+	}
+	if got, err := server.VerifyReviewFile(t.Context(), seed.OutsiderID, repoID, base, head, "a.txt"); err == nil || got {
+		t.Fatal("cached private comparison accepted a new unauthorized caller")
+	}
+}

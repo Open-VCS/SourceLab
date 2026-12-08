@@ -49,6 +49,25 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
         path: 'assets/textures/light #1.png', action: 'add', binary: true, additions: 0, deletions: 0, patch: 'Binary files differ',
       }] } });
     });
+    const reviewed = new Set<string>();
+    await page.route(`${path}/reviewed-files**`, (route) => {
+      const request = route.request();
+      if (request.method() === 'GET') {
+        const query = new URL(request.url()).searchParams;
+        expect(query.get('base_revision')).toBe(base);
+        expect(query.get('head_revision')).toBe(head);
+        return route.fulfill({ json: { reviewed: [...reviewed], can_mark: true } });
+      }
+      expect(request.method()).toBe('PUT');
+      expect(request.headers()['x-csrf-token']).toBe('fixture-csrf');
+      const changes = request.postDataJSON();
+      expect(changes.base_revision).toBe(base);
+      expect(changes.head_revision).toBe(head);
+      expect(['src/game.cpp', 'assets/textures/light #1.png']).toContain(changes.path);
+      if (changes.reviewed) reviewed.add(changes.path);
+      else reviewed.delete(changes.path);
+      return route.fulfill({ json: { path: changes.path, reviewed: changes.reviewed } });
+    });
     let thread: ReviewThread | undefined;
     const replies: ReviewReply[] = [];
     await page.route(`${path}/review-threads**`, (route) => {
@@ -86,6 +105,11 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     const changed = page.getByRole('navigation', { name: 'Changed files' });
     const binary = changed.getByRole('link', { name: /light #1\.png/ });
     await expect(binary).toBeVisible();
+    const binaryMark = changed.getByRole('button', { name: 'Reviewed: assets/textures/light #1.png' });
+    await expect(page.getByText('Your review: 0 of 2 files reviewed')).toBeVisible();
+    await binaryMark.click();
+    await expect(binaryMark).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('Your review: 1 of 2 files reviewed')).toBeVisible();
     const assets = changed.locator('summary', { hasText: 'assets/textures' });
     await assets.click();
     await expect(binary).not.toBeVisible();
@@ -96,6 +120,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(page.getByRole('region', { name: 'assets/textures/light #1.png' })).toBeInViewport();
     await page.reload();
     await expect(page.getByRole('button', { name: 'Changes', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(binaryMark).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('region', { name: 'assets/textures/light #1.png' })).toBeInViewport();
     const alreadyCompared = comparisons;
     await changed.getByRole('link', { name: /game\.cpp/ }).click();
@@ -133,6 +158,12 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await item.getByRole('button', { name: 'Reopen thread' }).click();
     await expect(item.getByText('Resolved', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Threads outside the displayed diff' }).getByText('Prior pin, never attach to the new line.')).toBeVisible();
+    const codeMark = page.getByRole('region', { name: 'src/game.cpp', exact: true }).getByRole('button', { name: 'Reviewed: src/game.cpp' });
+    await codeMark.click();
+    await expect(changed.getByRole('button', { name: 'Reviewed: src/game.cpp' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('Your review: 2 of 2 files reviewed')).toBeVisible();
+    await codeMark.click();
+    await expect(page.getByText('Your review: 1 of 2 files reviewed')).toBeVisible();
     expect(comparisons).toBe(alreadyCompared);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
