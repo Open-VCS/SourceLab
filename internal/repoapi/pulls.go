@@ -110,6 +110,7 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 		Description string `json:"description"`
 		Source      string `json:"source"`
 		Target      string `json:"target"`
+		Draft       bool   `json:"draft"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 80<<10))
 	dec.DisallowUnknownFields()
@@ -146,15 +147,15 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 	// a write after archive, deletion, or a collaborator revocation.
 	result := s.orm.WithContext(r.Context()).Exec(`
 		INSERT INTO pull_requests
-			(id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id)
-		SELECT ?, r.id, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?
+			(id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id, draft)
+		SELECT ?, r.id, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?
 		FROM repositories r
 		WHERE r.id = ? AND r.archived = FALSE AND r.pulls_enabled = TRUE AND r.provisioning_state = 'active'
 			AND (r.owner_id = ?
 			  OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id AND c.user_id = ? AND c.role IN ('write','admin'))
 			  OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
 			             WHERE p.id = r.project_id AND m.user_id = ? AND m.role IN ('developer','maintainer','owner')))
-	`, pullID, id, request.Title, request.Description, source.label(), target.label(), now, now, target.Latest, source.Latest, source.ID, target.ID, repo.ID, id, id, id)
+	`, pullID, id, request.Title, request.Description, source.label(), target.label(), now, now, target.Latest, source.Latest, source.ID, target.ID, request.Draft, repo.ID, id, id, id)
 	if result.Error != nil {
 		fail(w, r, http.StatusInternalServerError, "unable to create the pull request")
 		return

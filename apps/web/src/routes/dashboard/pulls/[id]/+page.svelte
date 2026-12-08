@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import { tick } from 'svelte';
   import { type CompareResponse, fetchCompare } from '$lib/api/lore';
-  import { fetchWorkPull, recordWorkVisit, setPullState, type WorkPullDetail } from '$lib/api/work';
+  import { fetchWorkPull, recordWorkVisit, setPullDraft, setPullState, type WorkPullDetail } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import PullReviewChanges from '$lib/dashboard/PullReviewChanges.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
@@ -24,6 +24,7 @@
   let changesLoading = $state(false);
   let changesError = $state('');
   let stateError = $state('');
+  let readinessMessage = $state('');
   let stateBusy = $state(false);
   let mergeBusy = $state(false);
 
@@ -56,6 +57,25 @@
       if (request === generation) stateError = cause instanceof Error ? cause.message : 'Unable to change pull request state.';
     } finally {
       if (request === generation) stateBusy = false;
+    }
+  }
+
+  async function changeReadiness(pull: WorkPullDetail) {
+    if (stateBusy || mergeBusy || !pull.can_change_draft) return;
+    const epoch = generation;
+    const draft = !pull.draft;
+    stateError = '';
+    readinessMessage = '';
+    stateBusy = true;
+    try {
+      await setPullDraft(pull.id, draft);
+      if (epoch !== generation) return;
+      await refreshDetail();
+      if (epoch === generation) readinessMessage = draft ? 'Pull request converted to draft.' : 'Pull request is ready for review.';
+    } catch (cause) {
+      if (epoch === generation) stateError = cause instanceof Error ? cause.message : 'Unable to change pull request readiness.';
+    } finally {
+      if (epoch === generation) stateBusy = false;
     }
   }
 
@@ -119,6 +139,7 @@
       changesLoading = false;
       changesError = '';
       stateError = '';
+      readinessMessage = '';
       stateBusy = false;
       mergeBusy = false;
       error = '';
@@ -138,7 +159,7 @@
     <button type="button" onclick={() => { error = ''; if (page.params.id) void load(page.params.id); }}>Try again</button>
   {:else if detail}
     <div class="meta">
-      <span class="state">{detail.state}</span>
+      <span class="state" class:draft={detail.draft && detail.state === 'open'}>{detail.draft && detail.state === 'open' ? 'Draft' : detail.state}</span>
       <a href={detail.repository_href}>{detail.repository}</a>
       <time datetime={detail.occurred_at}>{new Date(detail.occurred_at).toLocaleDateString()}</time>
       {#if detail.can_change_state && (detail.state === 'open' || detail.state === 'closed')}
@@ -146,7 +167,14 @@
           {detail.state === 'open' ? 'Close pull request' : 'Reopen pull request'}
         </button>
       {/if}
+      {#if detail.can_change_draft && detail.state === 'open'}
+        <button type="button" disabled={stateBusy || mergeBusy} onclick={() => { if (detail) void changeReadiness(detail); }}>
+          {detail.draft ? 'Mark ready for review' : 'Convert to draft'}
+        </button>
+      {/if}
     </div>
+    {#if detail.draft && detail.state === 'open'}<p class="draft-banner">Work in progress. Mark this pull request ready before merging.</p>{/if}
+    {#if readinessMessage}<p role="status">{readinessMessage}</p>{/if}
     {#if stateError}<p role="alert">{stateError}</p>{/if}
     <p class="branches"><code>{detail.source_branch}</code> into <code>{detail.target_branch}</code></p>
     <fieldset aria-label="Pull request view" class="views">
@@ -187,6 +215,8 @@
   .meta a { color: var(--color-signal-1); overflow-wrap: anywhere; }
   .state { border: 1px solid var(--color-line-1); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); }
   time { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  .state.draft, .draft-banner { background: var(--color-surface-2); }
+  .draft-banner { padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); }
   .branches { overflow-wrap: anywhere; }
   .description, .changes { margin-block: var(--space-3); min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
   .changes, .description > p { padding: var(--space-4); }

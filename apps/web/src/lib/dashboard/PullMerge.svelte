@@ -25,9 +25,9 @@
 
   const merged = $derived(pull.state === 'merged' || postedMerge);
   const canCheck = $derived(Boolean(pull.can_merge && !merged));
-  const facts = $derived(JSON.stringify([pull.id, pull.state, pull.source_branch, pull.target_branch, pull.head_revision, pull.base_revision]));
+  const facts = $derived(JSON.stringify([pull.id, pull.state, pull.draft, pull.source_branch, pull.target_branch, pull.head_revision, pull.base_revision]));
   const canProceed = $derived(Boolean(
-    canCheck && checkedFacts === facts && result && result.state !== 'blocked'
+    canCheck && !pull.draft && checkedFacts === facts && result && result.state !== 'blocked'
       && (result.state !== 'ready' || (pull.state === 'open' && pull.base_revision && pull.head_revision))
       && !(operation || externalBusy || detailWarning),
   ));
@@ -215,7 +215,7 @@
           Refresh source revision
         </button>
       {/if}
-      {#if result && result.state !== 'blocked'}
+      {#if !pull.draft && result && result.state !== 'blocked'}
         <button type="button" class="primary" disabled={!canProceed} onclick={() => void openConfirmation()}>
           {recording ? 'Finish recording merge' : result.state === 'pending' ? 'Resume merge' : 'Merge pull request'}
         </button>

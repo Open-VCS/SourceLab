@@ -237,7 +237,7 @@
       ]} />
     {/snippet}
     {#snippet row(item)}
-      <WorkRow kind={item.kind} href={item.href} title={item.title} context={item.repository} state={item.state}>
+      <WorkRow kind={item.kind} href={item.href} title={item.title} context={item.repository} state={item.draft && item.state === 'open' ? 'Draft' : item.state}>
         {#snippet action()}{@render todoAction(todoKind(item.kind), item.id, item.title, true)}{/snippet}
       </WorkRow>
     {/snippet}
@@ -255,7 +255,7 @@
       ]} />
     {/snippet}
     {#snippet row(item)}
-      <WorkRow kind={item.kind} href={item.href} title={item.title} context={item.repository} state={item.state} occurredAt={item.occurred_at}>
+      <WorkRow kind={item.kind} href={item.href} title={item.title} context={item.repository} state={item.draft && item.state === 'open' ? 'Draft' : item.state} occurredAt={item.occurred_at}>
         {#snippet action()}{@render todoAction(todoKind(item.kind), item.id, item.title, true)}{/snippet}
       </WorkRow>
     {/snippet}

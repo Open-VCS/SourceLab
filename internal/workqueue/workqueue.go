@@ -58,6 +58,7 @@ type item struct {
 	Title      string `json:"title"`
 	Repository string `json:"repository"`
 	State      string `json:"state"`
+	Draft      bool   `json:"draft,omitempty"`
 	OccurredAt string `json:"occurred_at"`
 	Href       string `json:"href"`
 }
@@ -78,6 +79,7 @@ type pullDetail struct {
 	BaseRevision    string              `json:"base_revision,omitempty"`
 	HeadRevision    string              `json:"head_revision,omitempty"`
 	CanManagePeople bool                `json:"can_manage_people"`
+	CanChangeDraft  bool                `json:"can_change_draft"`
 	CanChangeState  bool                `json:"can_change_state"`
 	CanMerge        bool                `json:"can_merge"`
 	MergedRevision  string              `json:"merged_revision,omitempty"`
@@ -101,6 +103,7 @@ func RegisterManaged(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) 
 	mux.HandleFunc("GET /api/v1/user/work/items", h.items)
 	mux.HandleFunc("GET /api/v1/user/work/pulls/{id}", h.pull)
 	mux.HandleFunc("PATCH /api/v1/user/work/pulls/{id}/state", h.changePullState)
+	mux.HandleFunc("PATCH /api/v1/user/work/pulls/{id}/draft", h.changePullDraft)
 	mux.HandleFunc("GET /api/v1/user/work/pulls/{id}/discussion", h.discussion)
 	mux.HandleFunc("POST /api/v1/user/work/pulls/{id}/discussion", h.addDiscussionEvent)
 	mux.HandleFunc("GET /api/v1/user/work/pulls/{id}/people", h.candidates)
@@ -234,8 +237,12 @@ func (h handler) list(r *http.Request, selections []selection, offset int) ([]it
 	var queries []string
 	var args []any
 	for _, s := range selections {
+		draft := "FALSE"
+		if s.kind == "pull" {
+			draft = "work.draft"
+		}
 		queries = append(queries, "SELECT '"+s.kind+"' AS kind, work.id AS item_id, work.title, work.state, "+
-			s.timestamp+" AS occurred_at, owner.username, r.slug"+s.scope)
+			s.timestamp+" AS occurred_at, owner.username, r.slug, "+draft+" AS draft"+s.scope)
 		args = append(args, s.args...)
 	}
 	// UNION deduplicates pulls assigned and requested from the same person.
@@ -249,7 +256,7 @@ func (h handler) list(r *http.Request, selections []selection, offset int) ([]it
 	for rows.Next() {
 		var entry item
 		var kind, owner, slug string
-		if err := rows.Scan(&kind, &entry.ID, &entry.Title, &entry.State, &entry.OccurredAt, &owner, &slug); err != nil {
+		if err := rows.Scan(&kind, &entry.ID, &entry.Title, &entry.State, &entry.OccurredAt, &owner, &slug, &entry.Draft); err != nil {
 			return nil, err
 		}
 		entry.setLink(kind, owner, slug)
@@ -308,10 +315,11 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 			(work.state = 'open' AND r.archived = FALSE AND r.provisioning_state = 'active'
 			  AND COALESCE(work.base_revision,'') <> '' AND COALESCE(work.head_revision,'') <> ''
 			  AND (`+discussionWriteGrant+`)),
-			COALESCE(work.merged_revision,'')
+			COALESCE(work.merged_revision,''), work.draft,
+			(`+draftTransitionScope+` AND (`+pullStateGrant+`))
 	`+pullViewerScope+" AND work.id = ?", id, id, id, id, pullID).Scan(
 		&result.ID, &result.Title, &result.State, &result.OccurredAt, &owner, &slug,
-		&result.Description, &result.SourceBranch, &result.TargetBranch, &result.RepositoryID, &result.BaseRevision, &result.HeadRevision, &result.CanChangeState, &result.CanMerge, &result.MergedRevision,
+		&result.Description, &result.SourceBranch, &result.TargetBranch, &result.RepositoryID, &result.BaseRevision, &result.HeadRevision, &result.CanChangeState, &result.CanMerge, &result.MergedRevision, &result.Draft, &result.CanChangeDraft,
 	)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):

@@ -187,6 +187,7 @@ type workbenchPull struct {
 	ID           string `json:"id"`
 	Title        string `json:"title"`
 	State        string `json:"state"`
+	Draft        bool   `json:"draft,omitempty"`
 	SourceBranch string `json:"source_branch"`
 	TargetBranch string `json:"target_branch"`
 	UpdatedAt    string `json:"updated_at"`
@@ -216,7 +217,7 @@ func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
 		offset = n
 	}
 	items := make([]workbenchPull, 0)
-	if err := s.orm.WithContext(r.Context()).Table("pull_requests").Select("id,title,state,source_branch,target_branch,updated_at").
+	if err := s.orm.WithContext(r.Context()).Table("pull_requests").Select("id,title,state,source_branch,target_branch,updated_at,draft").
 		Where("repository_id = ?", repo.ID).Order("updated_at DESC, id ASC").Limit(26).Offset(offset).Scan(&items).Error; err != nil {
 		fail(w, r, http.StatusInternalServerError, "unable to load repository pull requests")
 		return

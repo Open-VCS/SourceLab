@@ -16,6 +16,7 @@ import (
 type mergePullRecord struct {
 	ID, State, Title, SourceBranch, TargetBranch, SourceBranchID, TargetBranchID string
 	BaseRevision, HeadRevision, MergeRevision, MergedRevision                    string
+	Draft                                                                        bool
 }
 
 type pullMergeResponse struct {
@@ -78,7 +79,7 @@ const mergeRepoPermission = `
 
 func (s *Server) readMergePull(ctx context.Context, repoID, id string) (mergePullRecord, bool, error) {
 	var pull mergePullRecord
-	res := s.orm.WithContext(ctx).Raw(`SELECT id, state, title, source_branch, target_branch,
+	res := s.orm.WithContext(ctx).Raw(`SELECT id, state, title, source_branch, target_branch, draft,
 		COALESCE(source_branch_id,'') AS source_branch_id, COALESCE(target_branch_id,'') AS target_branch_id,
 		COALESCE(base_revision,'') AS base_revision, COALESCE(head_revision,'') AS head_revision,
 		COALESCE(merge_revision,'') AS merge_revision, COALESCE(merged_revision,'') AS merged_revision
@@ -202,6 +203,10 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 		}
 		return check, nil
 	}
+	if pull.Draft {
+		check.status = blockedMerge("Mark this draft pull request ready for review before merging.")
+		return check, nil
+	}
 	var changes bool
 	var approved, required int
 	if err := s.orm.WithContext(ctx).Raw("SELECT "+mergeBlockingReviews+", "+mergeApprovalCount+", "+mergeApprovalsRequired+
@@ -278,6 +283,10 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 404, "pull request not found")
 		return
 	}
+	if pull.Draft {
+		writeJSON(w, http.StatusConflict, blockedMerge("Mark this draft pull request ready for review before merging."))
+		return
+	}
 	check, err := s.inspectPullMerge(ctx, user, repo, pull)
 	if err != nil {
 		fail(w, r, 503, "unable to verify native Lore branches")
@@ -316,7 +325,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		claim := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET merge_revision = ?
-			WHERE id = ? AND repository_id = ? AND state = 'open' AND COALESCE(merge_revision,'') = ''
+			WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND COALESCE(merge_revision,'') = ''
 			AND base_revision = ? AND head_revision = ? AND source_branch_id = ? AND target_branch_id = ?
 			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy,
 			revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user)
@@ -326,7 +335,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		}
 		if claim.RowsAffected != 1 {
 			_ = os.RemoveAll(dir)
-			writeJSON(w, 409, blockedMerge("Pull request permissions, state, or reviews changed. Check again before merging."))
+			writeJSON(w, 409, blockedMerge("Pull request permissions, readiness, or reviews changed. Check again before merging."))
 			return
 		}
 		pull.MergeRevision = revision
@@ -345,7 +354,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 	}
 	var allowed bool
 	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+
-		" FROM pull_requests WHERE id = ? AND repository_id = ? AND state = 'open' AND merge_revision = ?",
+		" FROM pull_requests WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND merge_revision = ?",
 		user, pull.ID, repo.ID, pull.MergeRevision).Row().Scan(&allowed)
 	if err != nil || !allowed {
 		fail(w, r, 403, "repository access or reviews changed before the push")
