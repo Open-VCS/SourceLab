@@ -101,7 +101,7 @@ func TestTimerCheckpointSurvivesRestartAndRacedPublish(t *testing.T) {
 	dst.move = func(e *endpoint) { e.tip = snap("raced", "keep this change") }
 	run(t, r, true)
 	j2 := row(t, r.DB, job.ID)
-	if dst.writes != 1 || dst.tip.Revision != "raced" || j2.Status != "sync_failed" || j2.CommonSnapshot != j.CommonSnapshot || j2.NextDue != 4660 {
+	if dst.writes != 1 || dst.tip.Revision != "raced" || j2.Status != "remote_publish_failed" || j2.CommonSnapshot != j.CommonSnapshot || j2.NextDue != 4660 {
 		t.Fatalf("job=%+v peer=%+v", j2, dst.tip)
 	}
 	now = now.Add(time.Minute)
@@ -291,5 +291,41 @@ func TestMirrorReportsAnExplicitNetworkPolicyBlock(t *testing.T) {
 	run(t, r, true)
 	if got := row(t, db, job.ID); got.Status != "network_policy_blocked" {
 		t.Fatalf("network policy status: %q", got.Status)
+	}
+}
+
+func TestMirrorFailureReportsSafeStage(t *testing.T) {
+	now := time.Unix(1000, 0)
+	for _, tc := range []struct {
+		name                string
+		open, local, remote error
+		want                string
+	}{
+		{name: "setup", open: errors.New("do not expose workspace"), want: "mirror_setup_failed"},
+		{name: "local", local: errors.New("do not expose local error"), want: "local_read_failed"},
+		{name: "remote", remote: errors.New("do not expose remote error"), want: "remote_read_failed"},
+		{name: "Git DNS", remote: mirrorbridge.ErrGitDNS, want: "git_dns_failed"},
+		{name: "LFS", remote: mirrorbridge.ErrLFSOrigin, want: "lfs_origin_required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openDB(t, filepath.Join(t.TempDir(), "test.db"))
+			job := add(t, db, now, mirrorpolicy.Pull, true)
+			r := Runner{
+				DB: db, clock: func() time.Time { return now },
+				Open: func(context.Context, Job) (Session, func(), error) {
+					return Session{Local: &endpoint{tip: snap("local", "before"), err: tc.local}, Peer: &endpoint{err: tc.remote}}, nil, tc.open
+				},
+				ReportFailure: func(jobID, status string) {
+					if jobID != job.ID || status != tc.want {
+						t.Errorf("unexpected diagnostic: id %q status %q", jobID, status)
+					}
+				},
+			}
+			run(t, r, true)
+			got := row(t, db, job.ID)
+			if got.Status != tc.want || got.Failures != 1 {
+				t.Fatalf("status = %q failures = %d", got.Status, got.Failures)
+			}
+		})
 	}
 }

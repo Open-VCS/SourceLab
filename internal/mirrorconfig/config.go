@@ -1,4 +1,4 @@
-// Package mirrorconfig loads the operator-only catalogue of permitted mirror
+// Package mirrorconfig loads the operator-provided catalogue of permitted mirror
 // targets. It does not contact any peer or read credentials while loading.
 package mirrorconfig
 
@@ -71,6 +71,10 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: manifest is unreadable or exceeds 256 KiB", ErrManifest)
 	}
+	return decode(data, path)
+}
+
+func decode(data []byte, path string) (*Config, error) {
 	var out Config
 	if err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&out); err != nil {
 		// Decoder errors may contain the rejected line or a value.
@@ -302,11 +306,15 @@ func (p Peer) ReadSecret() (string, error) {
 }
 
 func readRegular(path string, limit int) ([]byte, error) {
-	before, err := os.Stat(path)
+	return readRegularWith(path, limit, os.Stat, os.Open)
+}
+
+func readRegularWith(path string, limit int, stat func(string) (os.FileInfo, error), open func(string) (*os.File, error)) ([]byte, error) {
+	before, err := stat(path)
 	if err != nil || !before.Mode().IsRegular() || before.Size() > int64(limit) {
 		return nil, ErrManifest
 	}
-	f, err := os.Open(path)
+	f, err := open(path)
 	if err != nil {
 		return nil, ErrManifest
 	}

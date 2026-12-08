@@ -265,9 +265,9 @@ root = '.data/go-lore/repos'
 default_visibility = 'private'
 
 [mirroring]
-# Optional operator-managed TOML catalogue of approved Git and Lore peers. Changes to its contents are detected automatically; an empty path does not affect browser-managed mirrors.
+# Optional catalogue of approved Git and Lore peers. Save a TOML filename from the mirror-manifests folder next to the instance configuration to switch catalogues without restarting. Leave blank if you only use destinations set up under Repository settings → Mirrors.
 # Default: ''. Restart required: no (live).
-# Supported: Absolute filesystem path or empty.
+# Supported: In the browser: a .toml filename or blank. Absolute paths can only be set on the host.
 # Environment: SOURCELAB_MIRROR_PEER_MANIFEST.
 peer_manifest = ''
 

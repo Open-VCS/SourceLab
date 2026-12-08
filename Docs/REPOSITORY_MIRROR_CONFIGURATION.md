@@ -32,7 +32,17 @@ server; operators can use the optional file to supply a separate trust root.
 
 Operators may additionally supply a separate catalogue, for example to use
 mounted secrets, an explicit LFS control URL or a dedicated quota volume.
-In the instance TOML, set:
+Place approved TOML catalogues in the `mirror-manifests` directory beside
+the instance TOML (normally `/data/mirror-manifests/`). Keep this directory
+writable only by your deployment operator. In **Server settings → Mirroring**,
+enter the filename (for example, `mirror-peers.toml`) and save. SourceLab
+validates the catalogue and makes it available on the next request, without
+a restart or signal. Clear the field and save to turn off file-managed peers
+without affecting browser-managed destinations. The browser does not accept
+arbitrary server paths or symlinks.
+
+Existing operator-managed absolute paths continue to work. To set one, edit
+the instance TOML directly:
 
 ```toml
 [mirroring]
