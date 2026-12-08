@@ -8,6 +8,7 @@ const id = 'example repo';
 const payload = {
   pulls_enabled: true,
   minimum_approvals: 2,
+  invalidate_approvals_on_source_refresh: true,
   merge_message_template: 'Merge %{title}',
 };
 

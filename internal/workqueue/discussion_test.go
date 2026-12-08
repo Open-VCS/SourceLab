@@ -223,3 +223,47 @@ func TestPendingReviewRequestsClearAndCanBeRenewed(t *testing.T) {
 	execute(t, db, "DELETE FROM repository_collaborators WHERE id = 'c1'")
 	verifyPending(false)
 }
+
+func TestDiscussionSummariesFollowOrdinarySourceRefreshPolicy(t *testing.T) {
+	db, mux := newFixture(t)
+	repository(t, db, "repo", "project", "owner", "private", "active", true, true)
+	pull(t, db, "pr", "repo", "open", "viewer")
+	execute(t, db, `INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at)
+		VALUES ('c2','repo','stranger','read',?)`, createdAt)
+	old := strings.Repeat("b", 64)
+	head := strings.Repeat("c", 64)
+	execute(t, db, "UPDATE pull_requests SET head_revision=? WHERE id='pr'", old)
+	// One historical review lacks a revision pin; preserve it until the
+	// first refresh. Never delete it, even when no longer effective.
+	execute(t, db, `INSERT INTO pull_request_discussion (id, pull_request_id, author_id, body, kind, verdict, occurred_at)
+		VALUES ('old-approval','pr','owner','','review','approve',?), ('concern','pr','stranger','Please revise','review','request_changes',?)`, createdAt, createdAt)
+
+	check := func(want int) {
+		t.Helper()
+		got := readDiscussion(t, mux, "owner", "pr", "")
+		if got.Summary.Approved != want || got.Summary.ChangesRequested != 1 || len(got.Items) != 2 {
+			t.Fatalf("incorrect approval count, outstanding blocker or retained history: %+v", got)
+		}
+	}
+	check(1)
+	execute(t, db, "UPDATE pull_requests SET head_revision=?, source_refreshed=TRUE WHERE id='pr'", head)
+	check(0)
+	execute(t, db, "UPDATE repositories SET invalidate_approvals_on_source_refresh=FALSE WHERE id='repo'")
+	check(1)
+	execute(t, db, "UPDATE repositories SET invalidate_approvals_on_source_refresh=TRUE WHERE id='repo'")
+	check(0)
+	for _, stale := range []string{old, ""} {
+		rec := postDiscussion(mux, "owner", "pr", fmt.Sprintf(`{"kind":"review","verdict":"approve","body":"","head_revision":%q}`, stale))
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("stale or missing pin accepted: %d %s", rec.Code, rec.Body)
+		}
+	}
+	rec := postDiscussion(mux, "owner", "pr", fmt.Sprintf(`{"kind":"review","verdict":"approve","body":"","head_revision":%q}`, head))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("current review rejected: %d %s", rec.Code, rec.Body)
+	}
+	fresh := readDiscussion(t, mux, "owner", "pr", "")
+	if fresh.Summary.Approved != 1 || fresh.Summary.ChangesRequested != 1 || len(fresh.Items) != 3 {
+		t.Fatalf("current review not reflected correctly: %+v", fresh)
+	}
+}
