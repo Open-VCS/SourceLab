@@ -87,6 +87,8 @@ func webhookFailure(w http.ResponseWriter, r *http.Request, err error) {
 		fail(w, r, own.status, own.message)
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		fail(w, r, 404, "webhook not found")
+	case errors.Is(err, repositoryhook.ErrBranchUnavailable):
+		fail(w, r, 409, "native branch observation is unavailable for this repository")
 	case errors.Is(err, repositoryhook.ErrCapacity):
 		fail(w, r, 409, "webhook capacity reached")
 	default:
@@ -104,7 +106,7 @@ func (s *Server) listWebhooks(w http.ResponseWriter, r *http.Request) {
 		webhookFailure(w, r, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "events": repositoryhook.SupportedEvents()})
+	writeJSON(w, 200, map[string]any{"items": items, "events": s.hooks.AvailableEvents()})
 }
 
 func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +142,10 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
 	err := s.webhookWrite(r.Context(), actor, repo.ID, func(tx *gorm.DB) error {
 		var err error
 		hook, err = s.hooks.Create(tx, repo.ID, input.URL, input.Secret, events...)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.setBranchHook(tx, hook, repo, actor, events)
 	})
 	if err != nil {
 		webhookFailure(w, r, err)
@@ -175,7 +180,10 @@ func (s *Server) updateWebhookEvents(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		updated, err = s.hooks.SetEvents(tx, hook, events)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.setBranchHook(tx, hook, repo, actor, events)
 	})
 	if err != nil {
 		webhookFailure(w, r, err)

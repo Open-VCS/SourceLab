@@ -4170,7 +4170,7 @@ const openAPISpecJSON = `{
       "patch": {"tags": ["repositories"], "summary": "Replace a repository webhook's subscriptions for future events",
         "operationId": "updateWebhookSubscriptions",
         "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"$ref": "#/components/parameters/CSRFToken"}, {"name": "hook", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["events"], "properties": {"events": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "enum": ["release.published", "pull_request.opened", "pull_request.source_updated"]}}}}}}},
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["events"], "properties": {"events": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "enum": ["release.published", "pull_request.opened", "pull_request.source_updated", "branch.tip_changed"]}}}}}}},
         "responses": {"200": {"description": "Updated webhook metadata without its secret."}, "400": {"description": "Malformed request."}, "401": {"description": "Sign-in required."}, "403": {"description": "Repository administration required."}, "404": {"description": "Webhook not found for this repository."}, "422": {"description": "Invalid subscription."}}}
     },
     "/api/v1/repos/{repo_id}/mirrors": {

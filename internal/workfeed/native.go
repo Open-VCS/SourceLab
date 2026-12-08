@@ -22,6 +22,7 @@ const (
 
 // RemoteHead names a revision confirmed at an active remote branch head.
 type RemoteHead struct {
+	BranchID    string
 	BranchLabel string
 	Revision    string
 }
