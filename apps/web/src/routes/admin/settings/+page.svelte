@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BackupStatusPanel from './BackupStatusPanel.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import {
@@ -70,6 +71,12 @@
     return text.split(/[_-]/g)
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
       .join(' ');
+  }
+
+  function choiceLabel(key: string, choice: string): string {
+    if (key === 'backups.scope') return choice === 'database' ? 'Database only' : 'Database and Lore repositories';
+    if (key === 'backups.mode') return choice === 'incremental' ? 'Incremental (restic)' : 'Full archive';
+    return title(choice);
   }
 
   const sections = $derived([
@@ -249,6 +256,9 @@
           </ul>
         </aside>
         <form class="configuration-form" onsubmit={saveConfiguration} aria-busy={busy}>
+          {#if activeSection === 'backups' && !filter.trim()}
+            <BackupStatusPanel revision={configuration.revision} />
+          {/if}
           {#each visibleSections as section (section)}
             {@const settings = configuration.settings.filter((setting) => setting.section === section && matches(setting))}
             {#if settings.length}
@@ -319,6 +329,17 @@
                     {:else if setting.type === 'list'}
                       <textarea id={inputId} rows="3" aria-describedby={helpIds} placeholder="One entry per line"
                         value={String(drafts[setting.key] ?? '')} oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy}></textarea>
+                    {:else if setting.choices && setting.choices.length}
+                      <select id={inputId} aria-describedby={helpIds} value={String(drafts[setting.key] ?? '')}
+                        onchange={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy}>
+                        {#each setting.choices as choice (choice)}
+                          <option value={choice}>{choiceLabel(setting.key, choice)}</option>
+                        {/each}
+                      </select>
+                    {:else if setting.key === 'backups.daily_utc'}
+                      <input id={inputId} type="time" aria-describedby={helpIds} required
+                        value={String(drafts[setting.key] ?? '')}
+                        oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy} />
                     {:else}
                       <input id={inputId} type="text" inputmode={setting.type === 'integer' ? 'numeric' : 'text'}
                         aria-describedby={helpIds} value={String(drafts[setting.key] ?? '')}

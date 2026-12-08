@@ -25,6 +25,14 @@ import (
 // FormatVersion is the on-disk manifest format. A reader must reject archives
 // whose format version it does not understand rather than guessing.
 const FormatVersion = 1
+const ScopedFormatVersion = 2
+
+type Scope string
+
+const (
+	ScopeDatabase Scope = "database"
+	ScopeFull     Scope = "full"
+)
 
 // Root kinds describe where an archived tree came from and where restore puts
 // it. The values are stable because they appear in the manifest.
@@ -61,6 +69,7 @@ const (
 // Manifest is the machine-readable description of a SourceLab backup.
 type Manifest struct {
 	FormatVersion    int              `json:"format_version"`
+	Scope            Scope            `json:"scope,omitempty"`
 	CreatedAt        time.Time        `json:"created_at"`
 	SourceLabVersion string           `json:"sourcelab_version"`
 	LoreVersion      string           `json:"lore_version"`
@@ -105,8 +114,12 @@ func (m *Manifest) Validate() error {
 	if m == nil {
 		return errors.New("backup: nil manifest")
 	}
-	if m.FormatVersion != FormatVersion {
-		return fmt.Errorf("backup: unsupported manifest format version %d (want %d)", m.FormatVersion, FormatVersion)
+	switch {
+	case m.FormatVersion == FormatVersion && m.Scope == "":
+	case m.FormatVersion == ScopedFormatVersion && m.Scope == ScopeDatabase && len(m.Roots) == 0:
+	case m.FormatVersion == ScopedFormatVersion && m.Scope == ScopeFull && len(m.Roots) == 2:
+	default:
+		return fmt.Errorf("backup: unsupported manifest format version %d or archive scope %q", m.FormatVersion, m.Scope)
 	}
 	if m.CreatedAt.IsZero() {
 		return errors.New("backup: manifest created_at is missing")
