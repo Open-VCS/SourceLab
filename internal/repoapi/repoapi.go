@@ -92,6 +92,7 @@ type Server struct {
 	issueRepositoryToken func(userID, username, jti string, expiresAt time.Time) (string, error)
 	browseSyncs          browseSyncs
 	languageCache        languageCache
+	lastChangeCache      lastChangeCache
 }
 
 // Register attaches repository, collaborator, and Lore browse/commit routes to
@@ -187,6 +188,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/collaborators/{user_id}", server.updateCollaborator)
 	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/collaborators/{user_id}", server.removeCollaborator)
 
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/last-changes", server.getLastChanges)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/tree", server.getTree)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches", server.listWorkbenchBranches)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branch-catalog", server.branchCatalog)
