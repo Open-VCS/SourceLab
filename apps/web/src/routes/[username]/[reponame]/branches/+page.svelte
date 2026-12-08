@@ -158,6 +158,13 @@
     notice = `Archived ${branchName(branch)}.`;
   }
 
+  function protectionUpdated(branchId: string, protectedState: boolean) {
+    const branch = branches.find((item) => item.id === branchId);
+    if (!branch) return;
+    actions = { ...actions, [branchId]: { counts: actions[branchId]?.counts ?? null, protected: protectedState } };
+    notice = protectedState ? `Lore now protects ${branchName(branch)}.` : `Lore no longer protects ${branchName(branch)}.`;
+  }
+
   function openCreate() {
     newName = '';
     source = defaultBranch?.id ?? branches[0]?.id ?? '';
@@ -201,7 +208,8 @@
                 <a href={browseHref(branch)}>{branchName(branch)}</a>
                 <button class="copy" type="button" aria-label={`Copy ${branchName(branch)}`} onclick={() => { void copy(branch); }}><Icon name={copied === branch.id ? 'check' : 'copy'} /></button>
                 {#if branch.id === defaultID}<span class="badge">Default</span>{/if}
-                {#if actions[branch.id]?.protected}<span class="badge">Protected</span>{/if}
+                {#if actions[branch.id]?.protected}<span class="badge" title="Native Lore protection restricts direct pushes">Protected</span>
+                {:else if canPublish && actions[branch.id]?.protected === null}<span class="badge" title="Lore did not confirm protection for this branch">Protection unavailable</span>{/if}
               </div>
               <div class="revision">
                 <a href={browseHref(branch)} aria-label={`Browse revision ${branch.revision.slice(0, 8)}`}>{branch.revision.slice(0, 8)}</a>
@@ -221,6 +229,8 @@
                 pullHref={canPull && defaultBranch && defaultID !== branch.id && branch.revision !== defaultBranch.revision ? pullHref(branch, defaultBranch) : undefined}
                 canArchive={canPublish && !repo.archived && permissions?.can_admin === true && !!defaultID && defaultID !== branch.id && actions[branch.id]?.protected === false}
                 canDownload={canPublish}
+                canManageProtection={canPublish && !repo.archived && permissions?.can_admin === true}
+                onProtectionUpdated={protectionUpdated}
                   onArchived={archived} />
               {/if}
             </div>
