@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { goto } from '$app/navigation';
   import { archiveRepository, deleteRepository, searchUsers, transferRepository, unarchiveRepository, type UserSummary } from '$lib/api/settings';
   import SettingsSection from './SettingsSection.svelte';
@@ -145,7 +146,7 @@
 </SettingsSection>
 
 {#if dialog}
-  <div class="repository-settings-overlay modal-backdrop" role="presentation">
+  <div class="repository-settings-overlay modal-backdrop" role="presentation" use:dismissOnBackdrop={closeDialog}>
     <div class="modal overlay-glass" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
       {#if dialog === 'delete'}
         <h2 id="dialog-title">Delete {settings.repository.slug}?</h2>

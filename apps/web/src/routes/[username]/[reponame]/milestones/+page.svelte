@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { tick } from 'svelte';
   import { page } from '$app/state';
   import {
@@ -342,7 +343,7 @@
   {/if}
 </section>
 
-<dialog bind:this={dialog} aria-labelledby="milestone-dialog-title" oncancel={(event) => { if (busy) event.preventDefault(); }}>
+<dialog use:dismissOnBackdrop bind:this={dialog} aria-labelledby="milestone-dialog-title" oncancel={(event) => { if (busy) event.preventDefault(); }}>
   <form method="post" onsubmit={save}>
     <h2 id="milestone-dialog-title">{mode === 'delete' ? 'Delete milestone' : mode === 'edit' ? 'Edit milestone' : 'New milestone'}</h2>
     {#if mode === 'delete'}

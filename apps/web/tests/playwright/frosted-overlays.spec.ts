@@ -313,6 +313,11 @@ test('production surface contains the clone popover and settings dialog at 360px
   const dialog = page.getByRole('dialog', { name: 'Archive repository?' });
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
   await expectInsideViewport(page, dialog);
+  await dialog.getByRole('heading', { name: 'Archive repository?' }).click();
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(1, 1);
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);

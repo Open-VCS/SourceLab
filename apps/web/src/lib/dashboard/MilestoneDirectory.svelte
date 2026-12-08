@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { tick, untrack } from 'svelte';
   import { createRepositoryMilestone, type MilestoneState, updateRepositoryMilestone } from '$lib/api/labels';
   import { fetchWorkDirectory, type WorkDirectoryEntry } from '$lib/api/work';
@@ -271,7 +272,7 @@
   </div>
 </section>
 
-<dialog bind:this={editor} aria-labelledby="milestone-editor-title"
+<dialog use:dismissOnBackdrop bind:this={editor} aria-labelledby="milestone-editor-title"
   oncancel={(event) => { if (mutation) event.preventDefault(); }} onclose={() => { activeEditor = undefined; mutationError = ''; }}>
   {#if activeEditor}
     <form onsubmit={save}>
