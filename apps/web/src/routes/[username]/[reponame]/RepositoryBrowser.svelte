@@ -26,10 +26,11 @@ type Props = {
   readonly actions?: Snippet;
   readonly commitsHref: string;
   readonly latestCommit: LatestCommit | null;
+  readonly onVerifiedRevision?: (hash: string | null) => void;
   readonly onFileSelection?: (selected: boolean) => void;
 };
 
-let { repoId, repoSlug = 'Repository', commitCount, commitsHref, latestCommit, onFileSelection, revision, branch, locationHref, reference, actions }: Props = $props();
+let { repoId, repoSlug = 'Repository', commitCount, commitsHref, latestCommit, onFileSelection, onVerifiedRevision, revision, branch, locationHref, reference, actions }: Props = $props();
 let currentPath = $state('');
 let entries = $state<readonly TreeEntry[]>([]);
 let selectedFile = $state<FileResponse | null>(null);
@@ -88,6 +89,7 @@ const loadTree = async (path: string): Promise<void> => {
       : await fetchTree(repoId, path || undefined);
     if (request !== requestNumber) return;
     entries = response.entries;
+    onVerifiedRevision?.(response.verified_revision ?? null);
     status = 'ready';
   } catch {
     if (request !== requestNumber) return;
@@ -121,6 +123,7 @@ const loadFile = async (path: string): Promise<void> => {
       window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
     }
     onFileSelection?.(true);
+    onVerifiedRevision?.(/^[0-9a-f]{64}$/i.test(response.revision) ? response.revision.toLowerCase() : null);
     status = 'ready';
     if (restored) {
       await tick();
@@ -262,7 +265,10 @@ async function copyRevision(): Promise<void> {
 onMount(() => {
   if (!locationHref) restoreLocation();
   window.addEventListener('popstate', restoreLocation);
-  return () => window.removeEventListener('popstate', restoreLocation);
+  return () => {
+    requestNumber++;
+    window.removeEventListener('popstate', restoreLocation);
+  };
 });
 </script>
 

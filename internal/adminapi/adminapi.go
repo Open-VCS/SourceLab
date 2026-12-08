@@ -99,6 +99,8 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}", s.updateUser)
 	mux.HandleFunc("DELETE /api/v1/admin/users/{user_id}", s.deleteUser)
 	mux.HandleFunc("GET /api/v1/admin/stats", s.getStats)
+	mux.HandleFunc("GET /api/v1/admin/repository-reports", s.listRepositoryReports)
+	mux.HandleFunc("PATCH /api/v1/admin/repository-reports/{report_id}", s.resolveRepositoryReport)
 }
 
 // requireAdmin resolves the caller and enforces database-backed administrator

@@ -1,0 +1,124 @@
+package adminapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/Open-VCS/SourceLab/internal/store"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+const reportPageSize = 30
+
+type repositoryReportSummary struct {
+	ID             string  `json:"id"`
+	RepositoryID   string  `json:"repository_id"`
+	RepositoryPath string  `json:"repository_path"`
+	Category       string  `json:"category"`
+	Reason         string  `json:"reason"`
+	Status         string  `json:"status"`
+	CreatedAt      string  `json:"created_at"`
+	ResolvedAt     *string `json:"resolved_at"`
+}
+
+func (s *server) listRepositoryReports(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	status := r.URL.Query().Get("status")
+	if status == "" {
+		status = "open"
+	}
+	if status != "open" && status != "resolved" && status != "dismissed" {
+		writeError(w, http.StatusUnprocessableEntity, "invalid report status")
+		return
+	}
+	db := s.orm.WithContext(r.Context()).Session(&gorm.Session{Logger: logger.Discard})
+	query := db.Model(&store.RepositoryReport{}).Where("status = ?", status)
+	if cursor := r.URL.Query().Get("after"); cursor != "" {
+		if !isUUID(cursor) {
+			writeError(w, http.StatusUnprocessableEntity, "invalid report cursor")
+			return
+		}
+		var anchor struct{ CreatedAt string }
+		err := db.Model(&store.RepositoryReport{}).Select("created_at").Where("id = ?", cursor).Take(&anchor).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			writeError(w, http.StatusUnprocessableEntity, "invalid report cursor")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not load reports")
+			return
+		}
+		query = query.Where("(created_at > ? OR (created_at = ? AND id > ?))", anchor.CreatedAt, anchor.CreatedAt, cursor)
+	}
+	items := make([]repositoryReportSummary, 0, reportPageSize+1)
+	err := query.Select("id, repository_id, repository_path, category, reason, status, created_at, resolved_at").
+		Order("created_at ASC, id ASC").Limit(reportPageSize + 1).Scan(&items).Error
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load reports")
+		return
+	}
+	var next *string
+	if len(items) > reportPageSize {
+		items = items[:reportPageSize]
+		next = &items[len(items)-1].ID
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Items     []repositoryReportSummary `json:"items"`
+		NextAfter *string                   `json:"next_after"`
+	}{items, next})
+}
+
+func (s *server) resolveRepositoryReport(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	userID, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("report_id")
+	if !isUUID(id) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid report ID")
+		return
+	}
+	var input struct {
+		Status string `json:"status"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&input) != nil || !errors.Is(decoder.Decode(new(json.RawMessage)), io.EOF) {
+		writeError(w, http.StatusBadRequest, "invalid resolution body")
+		return
+	}
+	if input.Status != "resolved" && input.Status != "dismissed" {
+		writeError(w, http.StatusUnprocessableEntity, "choose resolved or dismissed")
+		return
+	}
+	db := s.orm.WithContext(r.Context()).Session(&gorm.Session{Logger: logger.Discard})
+	result := db.Model(&store.RepositoryReport{}).Where("id = ? AND status = ?", id, "open").Updates(map[string]any{
+		"status": input.Status, "resolved_at": s.now().UTC().Format("2006-01-02T15:04:05.000000000Z"),
+		"resolved_by": userID, "pending_key": nil,
+	})
+	if result.Error != nil {
+		writeError(w, http.StatusInternalServerError, "could not close report")
+		return
+	}
+	if result.RowsAffected != 1 {
+		var count int64
+		if err := db.Model(&store.RepositoryReport{}).Where("id = ?", id).Count(&count).Error; err != nil {
+			writeError(w, http.StatusInternalServerError, "could not close report")
+			return
+		}
+		if count == 0 {
+			writeError(w, http.StatusNotFound, "report not found")
+		} else {
+			writeError(w, http.StatusConflict, "report is already closed")
+		}
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

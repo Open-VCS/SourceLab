@@ -5,6 +5,7 @@ import {
   fetchReadme,
   fetchRepositoryBranches,
   fetchRepositoryStar,
+  fetchTree,
   type HistoryEntry,
   type ReadmeResponse,
 } from '$lib/api/lore';
@@ -18,7 +19,10 @@ import MarkdownView from '$lib/components/MarkdownView.svelte';
 import { recordViewedWork } from '$lib/dashboard/record-work-visit';
 import CodeDropdown from './CodeDropdown.svelte';
 import RepositoryBrowser from './RepositoryBrowser.svelte';
+import RepositoryLanguages from './RepositoryLanguages.svelte';
 import RepositoryPulls from './RepositoryPulls.svelte';
+import RepositoryOverview from './RepositoryOverview.svelte';
+import RepositoryReleasesSummary from './RepositoryReleasesSummary.svelte';
 
 import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
@@ -36,8 +40,13 @@ let lookupTimedOut = $state(false);
 let repository = $state<Repository | null>(null);
 let latestCommit = $state<HistoryEntry | null>(null);
 let historyTotal = $state<number | null>(null);
+let recentContributors = $state<string[]>([]);
 let readme = $state<ReadmeResponse | null>(null);
+let license = $state<{ path: string; revision: string }>();
+let canEditAbout = $state(false);
 let fileSelected = $state(false);
+let languageSource = $state<{ key: string; revision: string | null } | null>(null);
+const codeViewKey = $derived(`${repository?.id ?? ''}:${revision ?? ''}`);
 let contentWarning = $state<string | null>(null);
 let branches = $state<Awaited<ReturnType<typeof fetchRepositoryBranches>>['branches']>([]);
 let star = $state<Awaited<ReturnType<typeof fetchRepositoryStar>> | null>(null);
@@ -47,12 +56,10 @@ let branchMenuOpen = $state(false);
 let branchMenu = $state<HTMLDetailsElement>();
 
 const repositoryHref = $derived(`/${encodeURIComponent(repository?.owner ?? username ?? '')}/${encodeURIComponent(repository?.slug ?? reponame ?? '')}`);
-const commitsHref = $derived(`${repositoryHref}/commits`);
+const commitsHref = $derived(`${repositoryHref}/commits${revision ? `?${new URLSearchParams({ revision })}` : ''}`);
 
 const isArchived = $derived(repository?.archived === true);
 const formatCount = new Intl.NumberFormat();
-const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
-const createdDate = $derived(repository && !Number.isNaN(Date.parse(repository.created_at)) ? formatDate.format(new Date(repository.created_at)) : null);
 const branchLabel = $derived(
   branches.find((branch) => revision && branch.revision === revision && (!selectedBranch || branch.id === selectedBranch))?.name
     ?? (revision ? revision.slice(0, 8) : branches.find((branch) => branch.current || branch.revision === latestCommit?.revision)?.name ?? 'Current revision'),
@@ -70,10 +77,16 @@ $effect(() => {
   star = null;
   starError = false;
   starPending = false;
+  canEditAbout = false;
   workspace.repository(username, reponame)
     .then(async (data) => {
       if (!current) return;
-      if (signedIn) recordViewedWork('repository', data.id);
+      if (signedIn) {
+        recordViewedWork('repository', data.id);
+        void workspace.permissions(data.id).then((result) => {
+          if (current) canEditAbout = result.can_admin;
+        }).catch(() => { /* Keep unknown write controls hidden. */ });
+      }
       void fetchRepositoryStar(data.id).then((result) => {
         if (current) star = result;
       }).catch(() => { /* Do not present unknown star counts. */ });
@@ -96,16 +109,34 @@ $effect(() => {
 });
 
 $effect(() => {
-  if (repository?.provisioning_state !== 'active' || showingPulls) return;
+  if (repository?.provisioning_state !== 'active' || showingPulls) {
+    languageSource = null;
+    return;
+  }
   const repoId = repository.id;
   const ref = revision;
   let current = true;
   contentWarning = null;
   latestCommit = null;
   historyTotal = null;
+  recentContributors = [];
   readme = null;
+  license = undefined;
   fileSelected = false;
-  const historyRequest = ref ? fetchHistory(repoId, 1, ref) : fetchHistory(repoId, 1);
+  void fetchTree(repoId, undefined, ref).then((tree) => {
+    if (!current) return;
+    const order = ['license', 'licence', 'copying', 'unlicense'];
+    for (const name of order) {
+      const result = tree.entries.find((entry) => entry.kind === 'file'
+        && !entry.path.includes('/')
+        && [name, `${name}.md`, `${name}.txt`, `${name}.rst`].includes(entry.path.toLowerCase()));
+      if (result) {
+        license = { path: result.path, revision: tree.revision };
+        break;
+      }
+    }
+  }).catch(() => { /* Do not infer an unverified license. */ });
+  const historyRequest = ref ? fetchHistory(repoId, 20, ref) : fetchHistory(repoId, 20);
   const readmeRequest = ref ? fetchReadme(repoId, ref) : fetchReadme(repoId);
   void Promise.allSettled([historyRequest, readmeRequest]).then(([historyResult, readmeResult]) => {
     if (!current) return;
@@ -113,6 +144,9 @@ $effect(() => {
     if (historyResult.status === 'fulfilled') {
       latestCommit = historyResult.value.entries[0] ?? null;
       historyTotal = historyResult.value.total ?? historyResult.value.entries.length;
+      const authors = historyResult.value.entries.slice(0, 20)
+        .map((entry) => entry.author?.trim()).filter((name): name is string => Boolean(name));
+      recentContributors = [...new Set(authors)].slice(0, 5);
     } else {
       warnings.push('Repository history could not be loaded.');
     }
@@ -141,9 +175,9 @@ function branchHref(branch: { id: string; revision: string }): string {
   return `${repositoryHref}?${new URLSearchParams({ branch: branch.id, revision: branch.revision })}`;
 }
 
-function readmeHref(path: string): string {
+function fileHref(path: string, pinnedRevision = revision): string {
   const params = new URLSearchParams({ file: path });
-  if (revision) params.set('revision', revision);
+  if (pinnedRevision) params.set('revision', pinnedRevision);
   if (selectedBranch) params.set('branch', selectedBranch);
   return `${repositoryHref}?${params}`;
 }
@@ -230,7 +264,7 @@ async function toggleStar(): Promise<void> {
               <section class="repo-availability"><h2>Pull requests</h2><p>Pull requests are disabled for this repository.</p></section>
             {/if}
           {:else if repository.provisioning_state === 'active'}
-            {#key `${repository.id}:${revision ?? ''}`}
+            {#key codeViewKey}
               <RepositoryBrowser
                 repoId={repository.id}
                 repoSlug={repository.slug}
@@ -240,6 +274,7 @@ async function toggleStar(): Promise<void> {
                 branch={selectedBranch}
                 locationHref={`${page.url.pathname}${page.url.search}`}
                 onFileSelection={(selected) => fileSelected = selected}
+                onVerifiedRevision={(hash) => languageSource = { key: codeViewKey, revision: hash }}
               >
                 {#snippet reference()}
                   {#if branches.length > 0 || revision}
@@ -269,7 +304,7 @@ async function toggleStar(): Promise<void> {
               <section class="readme" aria-labelledby="readme-heading">
                 <header>
                   <h2 id="readme-heading"><Icon name="file-text" /> {readme.path.split('/').at(-1) ?? readme.path}</h2>
-                  <a href={readmeHref(readme.path)} aria-label={`Open ${readme.path}`}>Open file</a>
+                  <a href={fileHref(readme.path)} aria-label={`Open ${readme.path}`}>Open file</a>
                 </header>
                 <div class="readme__content"><MarkdownView source={readme.content} /></div>
               </section>
@@ -282,28 +317,27 @@ async function toggleStar(): Promise<void> {
           {/if}
         </div>
 
-        <aside class="project-info" aria-labelledby="project-info-title">
-          <section>
-            <h2 id="project-info-title">Project information</h2>
-            {#if repository.description}<p>{repository.description}</p>{/if}
-          </section>
-          {#if historyTotal !== null || branches.length > 0 || (readme && !fileSelected)}
-            <section class="project-links" aria-label="Project resources">
-              {#if historyTotal !== null}
-                <a href={commitsHref}><Icon name="commit" /><span><strong>{formatCount.format(historyTotal)}</strong> {historyTotal === 1 ? 'Commit' : 'Commits'}</span></a>
-              {/if}
-              {#if branches.length > 0}
-                <a href={`${repositoryHref}/branches`}><Icon name="branch" /><span><strong>{formatCount.format(branches.length)}</strong> {branches.length === 1 ? 'Branch' : 'Branches'}</span></a>
-              {/if}
-              {#if readme && !fileSelected}
-                <a href="#readme-heading"><Icon name="file-text" /><span>README</span></a>
-              {/if}
-            </section>
+        <RepositoryOverview
+          {repository}
+          {repositoryHref}
+          {commitsHref}
+          {historyTotal}
+          {recentContributors}
+          branchCount={branches.length}
+          readmeHref={readme && !showingPulls ? (fileSelected ? fileHref(readme.path) : '#readme-heading') : undefined}
+          licensePath={license && !showingPulls ? license.path : undefined}
+          licenseHref={license && !showingPulls ? fileHref(license.path, license.revision) : undefined}
+          canEdit={canEditAbout}
+          canReport={authState.isAuthenticated && repository.provisioning_state === 'active'}
+          starCount={star?.count}
+        >
+          <RepositoryReleasesSummary repositoryId={repository.id} {repositoryHref} archived={repository.archived} />
+          {#if !showingPulls && repository.provisioning_state === 'active' && languageSource?.key === codeViewKey}
+            {#key `${codeViewKey}:${languageSource.revision ?? ''}`}
+              <RepositoryLanguages repoId={repository.id} revision={languageSource.revision} />
+            {/key}
           {/if}
-          {#if createdDate}
-            <section><h3>Created on</h3><time datetime={repository.created_at}>{createdDate}</time></section>
-          {/if}
-        </aside>
+        </RepositoryOverview>
       </div>
   </section>
 {/if}
@@ -317,16 +351,6 @@ async function toggleStar(): Promise<void> {
   .visibility { padding: 1px var(--space-2); border: 1px solid var(--repo-border); border-radius: var(--radius-pill); color: var(--color-ink-3); font: 600 var(--type-caption) var(--font-ui); text-transform: capitalize; }
   .repo-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(180px, 13vw, 250px); gap: var(--space-5); }
   .repo-main { min-width: 0; }
-  .project-info { position: sticky; top: var(--space-5); align-self: start; min-width: 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
-  .project-info section { padding: var(--space-3) 0; border-bottom: 1px solid var(--repo-border); }
-  .project-info section:first-child { padding-top: var(--space-2); }
-  .project-info section:last-child { border-bottom: 0; }
-  .project-info h2, .project-info h3 { margin: 0 0 var(--space-1); color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); }
-  .project-info p { margin: 0; overflow-wrap: anywhere; }
-  .project-links { display: grid; gap: var(--space-3); }
-  .project-links > a { display: flex; align-items: center; gap: var(--space-2); text-decoration: none; }
-  .project-links a:hover { text-decoration: underline; }
-  .project-links strong { color: var(--color-ink-1); }
   .star-area { display: grid; gap: var(--space-1); }
   .star-button, .revision-control, .current-reference { display: inline-flex; gap: var(--space-2); align-items: center; min-height: 31px; padding: var(--space-1) var(--space-2); border: 1px solid var(--repo-border); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); }
   .star-button, .revision-control { cursor: pointer; }
@@ -358,7 +382,6 @@ async function toggleStar(): Promise<void> {
   }
   @media (max-width: 620px) {
     .repo-layout { display: block; }
-    .project-info { position: static; margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--repo-border); border-radius: var(--radius-control); }
     .repo-header h1 { font-size: 1.45rem; }
     .project-avatar { width: 36px; height: 36px; }
     .readme__content { padding: var(--space-3); }

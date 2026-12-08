@@ -18,6 +18,8 @@ export const repositorySettingsDetailSchema = z.object({
   project_id: z.uuid(),
   slug: z.string().min(1),
   description: z.string(),
+  website: z.string().optional(),
+  topics: z.array(z.string()).optional(),
   visibility: z.enum(['public', 'private']),
   archived: z.boolean(),
   issues_enabled: z.boolean(),
@@ -70,6 +72,8 @@ export type CollaboratorRole = Collaborator['role'];
 export type RepositorySettingsUpdate = {
   slug?: string;
   description?: string;
+  website?: string;
+  topics?: string[];
   visibility?: 'public' | 'private';
   issues_enabled?: boolean;
   pulls_enabled?: boolean;
