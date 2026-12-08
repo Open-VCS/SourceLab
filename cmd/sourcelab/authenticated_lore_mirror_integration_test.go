@@ -13,9 +13,12 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
 const (
@@ -26,6 +29,7 @@ const (
 type mirrorInstance struct {
 	root, webURL, loreURL, ca, dbPath, workspaces string
 	owner                                         *sessionClient
+	stop                                          func()
 }
 
 type mirrorRepo struct {
@@ -73,6 +77,15 @@ enabled = false
 `, listener.Addr().String(), d.webURL, "sqlite://"+d.dbPath, d.workspaces,
 		binary, server, filepath.Join(root, "lore"), d.loreURL, port, health, root)
 	mirrorWrite(t, configPath, []byte(fixture))
+	d.stop = startMirrorProcess(t, root, d.webURL, configPath)
+	d.owner = newSessionClient(t, d.webURL)
+	id := d.owner.register(t, "mirrorowner", "mirrorowner@example.test", "disposable-strong-password")
+	insertMembership(t, d.dbPath, mirrorOrgID, id, "owner")
+	return d
+}
+
+func startMirrorProcess(t *testing.T, root, webURL, configPath string) func() {
+	t.Helper()
 	output := &lockedBuffer{}
 	child := exec.Command(os.Args[0], "-test.run=^TestAuthenticatedMirrorServerHelper$")
 	child.Dir = root
@@ -89,24 +102,25 @@ enabled = false
 	var stopped error
 	done := make(chan struct{})
 	go func() { stopped = child.Wait(); close(done) }()
-	t.Cleanup(func() {
-		_ = child.Process.Signal(os.Interrupt)
-		select {
-		case <-done:
-			if stopped != nil {
-				t.Errorf("disposable SourceLab shutdown: %v", stopped)
+	var stopOnce sync.Once
+	stop := func() {
+		stopOnce.Do(func() {
+			_ = child.Process.Signal(os.Interrupt)
+			select {
+			case <-done:
+				if stopped != nil {
+					t.Errorf("disposable SourceLab shutdown: %v", stopped)
+				}
+			case <-time.After(60 * time.Second):
+				_ = child.Process.Kill()
+				<-done
+				t.Error("disposable SourceLab did not stop")
 			}
-		case <-time.After(60 * time.Second):
-			_ = child.Process.Kill()
-			<-done
-			t.Error("disposable SourceLab did not stop")
-		}
-	})
-	e2eWaitReady(t, d.webURL+"/ready", done, &stopped, output)
-	d.owner = newSessionClient(t, d.webURL)
-	id := d.owner.register(t, "mirrorowner", "mirrorowner@example.test", "disposable-strong-password")
-	insertMembership(t, d.dbPath, mirrorOrgID, id, "owner")
-	return d
+		})
+	}
+	t.Cleanup(stop)
+	e2eWaitReady(t, webURL+"/ready", done, &stopped, output)
+	return stop
 }
 
 func TestAuthenticatedMirrorServerHelper(t *testing.T) {
@@ -331,5 +345,137 @@ func TestAuthenticatedLoreSnapshotMirrorBoundary(t *testing.T) {
 	if _, err := e2eLoreRunErr(binary, local, writerHome, dst.ca, "clone", toURL, filepath.Join(local, "revoked")); err == nil {
 		t.Fatal("revoked mirror token retained access")
 	}
+	// Restore the fixture policy for the next scoped credential. Existing
+	// user-visible token tests above still exercise a real protected branch.
+	mirrorCLI(t, binary, competing, ownerHome, dst.ca, "--remote", "branch", "unprotect", branch)
+	runLiveLoreMirror(t, binary, src, dst, from, to, fromURL, toURL, readHome, local, branch, ownerHome)
+
 	t.Log("confirmed separate TLS endpoints, repo-scoped write, protection, revocation and stale-tip rejection")
+}
+
+func runLiveLoreMirror(t *testing.T, binary string, src, dst mirrorInstance, from, to mirrorRepo, fromURL, toURL, readHome, home, targetBranch, dstOwnerHome string) {
+	t.Helper()
+	const authPath = "/access-tokens"
+	code, raw := dst.owner.request(t, http.MethodPost, "/api/v1/repos/"+to.ID+authPath, map[string]any{
+		"name": "scheduled writer", "expires_in_days": 1, "mode": "mirror_write",
+	})
+	var auth struct{ Token string }
+	if code != http.StatusCreated || json.Unmarshal(raw, &auth) != nil || auth.Token == "" {
+		t.Fatalf("create job credential: HTTP %d (redacted)", code)
+	}
+	db, err := store.Open(t.Context(), "sqlite://"+dst.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var native string
+	if err := db.QueryRow("SELECT lore_repository_id FROM repositories WHERE id=?", to.ID).Scan(&native); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	localReader := filepath.Join(home, "scheduled-source-branch")
+	mirrorCLI(t, binary, home, readHome, src.ca, "clone", fromURL, localReader)
+	localBranch := mirrorField(t, mirrorCLI(t, binary, localReader, readHome, src.ca, "--remote", "branch", "info", "main"), "branchInfo", "id")
+	scratch := filepath.Join(src.root, "mirror-scratch")
+	if err := os.Mkdir(scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(src.root, "mounted-remote-token")
+	mirrorWrite(t, secret, []byte(auth.Token))
+	manifestPath := filepath.Join(src.root, "approved-peers.toml")
+	mirrorWrite(t, manifestPath, []byte(fmt.Sprintf(`workspace_root = %q
+[[peers]]
+id = "fixture-target"
+label = "Disposable Lore destination"
+kind = "lore"
+repository_id = %q
+url = %q
+allowed_origin = %q
+branch = %q
+native_id = %q
+secret_file = %q
+ca_file = %q
+`, scratch, from.ID, dst.loreURL, dst.loreURL, targetBranch, native, secret, dst.ca)))
+	// Keep both independent repository stores and use a real config edit
+	// and restart, exactly like an operator enabling the service.
+	src.stop()
+	path := filepath.Join(src.root, "sourcelab.toml")
+	conf, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := []byte("peer_manifest = \"\"")
+	if !bytes.Contains(conf, old) {
+		old = []byte("peer_manifest = ''")
+	}
+	if !bytes.Contains(conf, old) {
+		t.Fatal("mirror manifest setting was not generated at startup")
+	}
+	conf = bytes.Replace(conf, old, fmt.Appendf(nil, "peer_manifest = %q", manifestPath), 1)
+	mirrorWrite(t, path, conf)
+	_ = startMirrorProcess(t, src.root, src.webURL, path)
+	mirrorsPath := "/api/v1/repos/" + from.ID + "/mirrors"
+	code, raw = src.owner.request(t, http.MethodPost, mirrorsPath, map[string]any{
+		"local_branch": localBranch, "peer_ref": "fixture-target", "direction": "push", "interval_minutes": 60, "enabled": true, "overwrite": false,
+	})
+	var job struct{ ID string }
+	if code != http.StatusCreated || json.Unmarshal(raw, &job) != nil || job.ID == "" {
+		t.Fatalf("configure live mirror: HTTP %d (%s)", code, raw)
+	}
+	type status struct {
+		ID, Status string
+		ReviewID   string `json:"review_id"`
+		Running    bool
+		LastRun    int64 `json:"last_run"`
+		NextDue    int64 `json:"next_due"`
+	}
+	wait := func(want string, after int64) status {
+		t.Helper()
+		until := time.Now().Add(25 * time.Second)
+		var last status
+		for time.Now().Before(until) {
+			code, raw := src.owner.request(t, http.MethodGet, mirrorsPath, nil)
+			var list struct{ Mirrors []status }
+			if code != http.StatusOK || json.Unmarshal(raw, &list) != nil || len(list.Mirrors) != 1 {
+				t.Fatalf("read live mirror: %d %s", code, raw)
+			}
+			last = list.Mirrors[0]
+			if !last.Running && last.LastRun >= after && last.LastRun > 0 && last.NextDue > time.Now().Unix() && last.Status == want {
+				return last
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("live mirror never reached %s (last %+v)", want, last)
+		return status{}
+	}
+	mirrorPath := mirrorsPath + "/" + job.ID
+	previous := wait("destination_changed", 0) // divergence, default denies overwrite
+	patch := func(data map[string]any) {
+		t.Helper()
+		if code, raw := src.owner.request(t, http.MethodPatch, mirrorPath, data); code != http.StatusOK {
+			t.Fatalf("edit live mirror: %d %s", code, raw)
+		}
+	}
+	patch(map[string]any{"overwrite": true})
+	previous = wait("synced", previous.LastRun)
+	t.Log("live scoped Lore push verified by worker")
+	targetCheckout := filepath.Join(home, "verified-live-destination")
+	mirrorCLI(t, binary, home, dstOwnerHome, dst.ca, "clone", toURL, targetCheckout)
+	if actual, err := os.ReadFile(filepath.Join(targetCheckout, "payload.dat")); err != nil || !bytes.Equal(actual, []byte("native\x00binary snapshot\xff")) {
+		t.Fatal("live Lore push did not preserve pinned bytes")
+	}
+	mirrorWrite(t, filepath.Join(targetCheckout, "reverse.txt"), []byte("reverse direction"))
+	mirrorCLI(t, binary, targetCheckout, dstOwnerHome, dst.ca, "stage", "reverse.txt")
+	mirrorCLI(t, binary, targetCheckout, dstOwnerHome, dst.ca, "commit", "Independent destination edit")
+	mirrorCLI(t, binary, targetCheckout, dstOwnerHome, dst.ca, "push")
+	patch(map[string]any{"overwrite": false, "direction": "two_way"})
+	_ = wait("synced", previous.LastRun)
+	t.Log("live scoped Lore pull verified by worker")
+	pulled := filepath.Join(home, "verified-live-source")
+	freshReader := filepath.Join(home, "verified-post-restart-reader")
+	mirrorLogin(t, binary, home, freshReader, src.ca, src.webURL, fromURL, src.scoped(t, from, ""))
+	mirrorCLI(t, binary, home, freshReader, src.ca, "clone", fromURL, pulled)
+	if actual, err := os.ReadFile(filepath.Join(pulled, "reverse.txt")); err != nil || string(actual) != "reverse direction" {
+		t.Fatal("live Lore sync did not apply destination changes back to SourceLab")
+	}
+	t.Log("confirmed running SourceLab worker, no-default-overwrite, and authenticated two-way Lore transfer")
 }

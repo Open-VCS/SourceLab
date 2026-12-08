@@ -1,0 +1,116 @@
+import { expect, test } from '@playwright/test';
+import type { Mirror } from '../../src/lib/api/repository-mirrors';
+
+const repoId = '00000000-0000-4000-8000-000000000051';
+const userId = '00000000-0000-4000-8000-000000000052';
+const reviewId = '00000000-0000-4000-8000-000000000053';
+const localBranch = 'a'.repeat(32);
+const repo = {
+  id: repoId, project_id: '00000000-0000-4000-8000-000000000054', owner: 'river',
+  slug: 'renderer', description: 'Mirror fixture', visibility: 'private',
+  archived: false, issues_enabled: true, pulls_enabled: true, provisioning_state: 'active',
+  lore_remote_name: 'river/renderer', lore_remote_url: null, created_at: '2026-12-01T00:00:00Z',
+};
+const catalog = {
+  branches: [{ id: localBranch, name: 'main', category: '', revision: 'a'.repeat(64), current: true }],
+  default_id: localBranch, can_publish: true,
+};
+
+for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
+  test(`production surface configures and reviews mirrors at ${width}px in ${colorScheme}`, async ({
+    page, context, baseURL,
+  }) => {
+    if (!baseURL) throw Error('Preview URL is required');
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme });
+    await context.addCookies([{ name: 'sourcelab_csrf', value: 'mirror-fixture', url: baseURL }]);
+    await page.route('**/api/v1/auth/me', (route) =>
+      route.fulfill({ json: { user: { id: userId, username: 'river', email: 'river@example.test' } } }));
+    await page.route('**/api/v1/repos/by-path/river/renderer', (route) =>
+      route.fulfill({ json: repo }));
+    await page.route(`**/api/v1/repos/${repoId}/settings*`, (route) =>
+      route.fulfill({
+        json: {
+          repository: repo, owner: { id: userId, username: 'river' }, collaborators: [],
+          storage: { storage_bytes: 0, revision_count: 0, latest_revision: '', stats_available: false },
+          default_branch_supported: false,
+        },
+      }));
+    await page.route(`**/api/v1/repos/${repoId}/permissions`, (route) =>
+      route.fulfill({ json: { can_view: true, can_write: true, can_admin: true, can_create_issue: true, archived: false, issues_enabled: true, pulls_enabled: true } }));
+    await page.route('**/api/v1/instance', (route) =>
+      route.fulfill({ json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
+    await page.route(`**/api/v1/repos/${repoId}/open-counts`, (route) =>
+      route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
+    await page.route(`**/api/v1/repos/${repoId}/branch-catalog*`, (route) =>
+      route.fulfill({ json: catalog }));
+    await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
+
+    let approved = false;
+    let mirrored: Mirror | undefined;
+    await page.route(`**/api/v1/repos/${repoId}/mirrors**`, async (route) => {
+      const request = route.request();
+      if (request.method() === 'GET') {
+        await route.fulfill({ json: {
+          available: true,
+          peers: approved ? [{ id: 'staging', label: 'Staging', kind: 'git', branch: 'release' }] : [],
+          mirrors: mirrored ? [mirrored] : [],
+        } });
+        return;
+      }
+      expect(request.headers()['x-csrf-token']).toBe('mirror-fixture');
+      if (request.method() === 'DELETE') {
+        mirrored = undefined;
+      } else if (request.url().endsWith('/run')) {
+        if (mirrored) mirrored = { ...mirrored, status: 'awaiting_resolution', review_id: reviewId };
+      } else if (request.method() === 'PATCH') {
+        expect(request.postDataJSON()).toEqual({ direction: 'two_way', overwrite: false, interval_minutes: 45, enabled: true });
+        if (mirrored) mirrored = { ...mirrored, direction: 'two_way', interval_minutes: 45 };
+      } else {
+        expect(request.postDataJSON()).toEqual({
+          local_branch: localBranch, peer_ref: 'staging', direction: 'pull', overwrite: false,
+          interval_minutes: 60, enabled: true,
+        });
+        mirrored = {
+          id: 'job-1', local_branch: localBranch, peer_ref: 'staging', peer_branch: 'release',
+          direction: 'pull', overwrite: false, interval_minutes: 60, enabled: true, running: false,
+          status: 'pending', last_run: 0, next_due: 1796688000,
+        };
+      }
+      await route.fulfill({ status: 204 });
+    });
+
+    await page.goto('/river/renderer/settings/mirrors');
+    await expect(page.getByText('No mirror peers have been approved', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add mirror' })).toHaveCount(0);
+    approved = true;
+    await page.getByRole('button', { name: 'Refresh status' }).click();
+    await page.getByRole('button', { name: 'Add mirror' }).click();
+    await page.getByLabel('Local Lore branch').selectOption(localBranch);
+    await page.getByLabel('Approved peer').selectOption('staging');
+    await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).not.toBeChecked();
+    await page.getByRole('button', { name: 'Create mirror' }).click();
+    await expect(page.getByText('Waiting for first sync')).toBeVisible();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Overwrite destination changes' }).check();
+    await page.getByLabel('Direction').selectOption('two_way');
+    await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).toHaveCount(0);
+    await page.getByLabel('Sync interval (minutes)').fill('45');
+    await page.getByRole('button', { name: 'Save mirror' }).click();
+    await expect(page.getByText('Every 45 min', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Sync now' }).click();
+    await expect(page.getByText('Paused for conflict review')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Review sync conflict' })).toHaveAttribute('href', `/dashboard/pulls/${reviewId}`);
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page.getByLabel('Direction')).toBeDisabled();
+    await expect(page.getByRole('checkbox', { name: 'Enable scheduled sync' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    if (mirrored) mirrored = { ...mirrored, review_id: null, status: 'synced' };
+    await page.getByRole('button', { name: 'Refresh status' }).click();
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm removal' }).click();
+    await expect(page.getByText('No mirrors configured yet.')).toBeVisible();
+  });
+}

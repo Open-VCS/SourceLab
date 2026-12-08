@@ -13,6 +13,8 @@ import (
 
 const mergeMaxBytes = 512 << 20
 
+var errNativeMergeConflict = errors.New("Lore found merge conflicts; resolve them in the native client before opening a new pull request")
+
 func fullMergeHash(value string, length int) bool {
 	return len(value) == length && isRevisionHash(value) && strings.Trim(value, "0") != ""
 }
@@ -185,7 +187,7 @@ func verifyMergeCandidate(events []loreEvent, repo *repository, pull mergePullRe
 				return "", errors.New("native Lore did not report a verifiable merge outcome")
 			}
 			if *end.HasConflicts != 0 {
-				return "", errors.New("Lore found merge conflicts; resolve them in the native client before opening a new pull request")
+				return "", errNativeMergeConflict
 			}
 			ended = true
 		case "revisionCommitRevision":

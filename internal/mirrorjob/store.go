@@ -25,6 +25,8 @@ type Job struct {
 	ID           string `gorm:"size:36;primaryKey"`
 	RepositoryID string `gorm:"size:36;not null;uniqueIndex:mirror_local_branch,priority:1"`
 	LocalBranch  string `gorm:"size:255;not null;uniqueIndex:mirror_local_branch,priority:2"`
+	Actor        string `gorm:"size:36;not null;default:''"`
+	PeerKey      string `gorm:"size:64;not null;default:''"`
 	// PeerRef identifies an operator-configured remote and credentials. No URL
 	// or credential supplied by a repository user reaches this layer.
 	PeerRef              string                 `gorm:"size:128;not null"`
@@ -62,7 +64,7 @@ func Create(ctx context.Context, db *gorm.DB, job Job, now time.Time) (Job, erro
 		return Job{}, err
 	}
 	entry := Job{
-		ID: uuid.NewString(), RepositoryID: job.RepositoryID, LocalBranch: job.LocalBranch,
+		ID: uuid.NewString(), RepositoryID: job.RepositoryID, LocalBranch: job.LocalBranch, Actor: job.Actor, PeerKey: job.PeerKey,
 		PeerRef: job.PeerRef, PeerBranch: job.PeerBranch, Direction: job.Direction, Overwrite: job.Overwrite,
 		IntervalSeconds: job.IntervalSeconds, Enabled: job.Enabled, NextDue: now.Unix(), Status: "pending",
 	}

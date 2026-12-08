@@ -1,0 +1,386 @@
+package repoapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
+	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"gorm.io/gorm"
+)
+
+type mirrorView struct {
+	ID              string                 `json:"id"`
+	LocalBranch     string                 `json:"local_branch"`
+	PeerRef         string                 `json:"peer_ref"`
+	PeerBranch      string                 `json:"peer_branch"`
+	Direction       mirrorpolicy.Direction `json:"direction"`
+	Overwrite       bool                   `json:"overwrite"`
+	IntervalMinutes int64                  `json:"interval_minutes"`
+	Enabled         bool                   `json:"enabled"`
+	Status          string                 `json:"status"`
+	LastRun         int64                  `json:"last_run"`
+	NextDue         int64                  `json:"next_due"`
+	ReviewID        string                 `json:"review_id"`
+	Running         bool                   `json:"running"`
+}
+
+type mirrorPeerView struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Kind   string `json:"kind"`
+	Branch string `json:"branch"`
+}
+
+func (s *Server) wakeMirror() {
+	select {
+	case s.mirrorWake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Server) registerMirrors(mux *http.ServeMux) {
+	const base = "/api/v1/repos/{repo_id}/mirrors"
+	mux.HandleFunc("GET "+base, s.listMirrors)
+	mux.HandleFunc("POST "+base, s.createMirror)
+	mux.HandleFunc("PATCH "+base+"/{mirror_id}", s.updateMirror)
+	mux.HandleFunc("DELETE "+base+"/{mirror_id}", s.deleteMirror)
+	mux.HandleFunc("POST "+base+"/{mirror_id}/run", s.runMirror)
+}
+
+func (s *Server) mirrorPeer(repoID, id string) (mirrorconfig.Peer, bool) {
+	if s.mirrors != nil {
+		for _, p := range s.mirrors.Peers {
+			if p.RepositoryID == repoID && p.ID == id {
+				return p, true
+			}
+		}
+	}
+	return mirrorconfig.Peer{}, false
+}
+
+func mirrorPeerKey(p mirrorconfig.Peer) string {
+	input, _ := json.Marshal([]string{p.RepositoryID, p.Kind, p.URL, p.AllowedOrigin, p.Branch, p.NativeID})
+	return fmt.Sprintf("%x", sha256.Sum256(input))
+}
+
+func (s *Server) mirrorView(job mirrorjob.Job) mirrorView {
+	status := job.Status
+	if peer, ok := s.mirrorPeer(job.RepositoryID, job.PeerRef); !ok || mirrorPeerKey(peer) != job.PeerKey {
+		status = "peer_unavailable"
+	}
+	return mirrorView{job.ID, job.LocalBranch, job.PeerRef, job.PeerBranch, job.Direction, job.Overwrite,
+		job.IntervalSeconds / 60, job.Enabled, status, job.LastRun, job.NextDue, job.ReviewID, job.LeaseUntil > time.Now().Unix()}
+}
+
+func (s *Server) listMirrors(w http.ResponseWriter, r *http.Request) {
+	repo, _, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	peers := []mirrorPeerView{}
+	if s.mirrors != nil && !repo.Archived {
+		for _, p := range s.mirrors.Peers {
+			if p.RepositoryID == repo.ID {
+				peers = append(peers, mirrorPeerView{p.ID, p.Label, p.Kind, p.Branch})
+			}
+		}
+	}
+	var jobs []mirrorjob.Job
+	if err := s.orm.WithContext(r.Context()).Where("repository_id = ?", repo.ID).Order("local_branch").Find(&jobs).Error; err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not load mirror settings")
+		return
+	}
+	views := make([]mirrorView, 0, len(jobs))
+	for _, j := range jobs {
+		views = append(views, s.mirrorView(j))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"available": s.mirrors != nil && !repo.Archived, "peers": peers, "mirrors": views})
+}
+
+type mirrorChanges struct {
+	Direction       *mirrorpolicy.Direction `json:"direction"`
+	Overwrite       *bool                   `json:"overwrite"`
+	IntervalMinutes *int64                  `json:"interval_minutes"`
+	Enabled         *bool                   `json:"enabled"`
+}
+
+func applyMirrorChanges(job mirrorjob.Job, in mirrorChanges) (mirrorjob.Job, error) {
+	if in.Direction != nil {
+		job.Direction = *in.Direction
+	}
+	if in.Overwrite != nil {
+		job.Overwrite = *in.Overwrite
+	}
+	if in.IntervalMinutes != nil {
+		if *in.IntervalMinutes < 1 || *in.IntervalMinutes > 43200 {
+			return job, errors.New("mirror interval must be 1–43200 minutes")
+		}
+		job.IntervalSeconds = *in.IntervalMinutes * 60
+	}
+	if in.Enabled != nil {
+		job.Enabled = *in.Enabled
+	}
+	_, err := mirrorpolicy.Plan(mirrorpolicy.Request{Direction: job.Direction, Overwrite: job.Overwrite})
+	return job, err
+}
+
+func decodeMirror(w http.ResponseWriter, r *http.Request, in any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if dec.Decode(in) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) {
+		fail(w, r, http.StatusBadRequest, "invalid mirror settings")
+		return false
+	}
+	return true
+}
+
+func (s *Server) createMirror(w http.ResponseWriter, r *http.Request) {
+	repo, actor, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		LocalBranch string `json:"local_branch"`
+		PeerRef     string `json:"peer_ref"`
+		mirrorChanges
+	}
+	if !decodeMirror(w, r, &in) {
+		return
+	}
+	peer, ok := s.mirrorPeer(repo.ID, in.PeerRef)
+	if !ok || repo.Archived || repo.ProvisioningState != "active" || s.remote == "" {
+		fail(w, r, http.StatusConflict, "mirror peer is not approved for this repository")
+		return
+	}
+	if !fullMergeHash(in.LocalBranch, 32) {
+		fail(w, r, http.StatusUnprocessableEntity, "select an existing local Lore branch")
+		return
+	}
+	job, err := applyMirrorChanges(mirrorjob.Job{
+		RepositoryID: repo.ID, Actor: actor, LocalBranch: in.LocalBranch, PeerRef: peer.ID, PeerBranch: peer.Branch,
+		PeerKey: mirrorPeerKey(peer), Direction: mirrorpolicy.Pull, IntervalSeconds: 3600,
+	}, in.mirrorChanges)
+	if err != nil {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid direction, overwrite or interval")
+		return
+	}
+	if job.Direction == mirrorpolicy.TwoWay && !repo.PullsEnabled {
+		fail(w, r, http.StatusConflict, "enable pull requests before using two-way mirroring")
+		return
+	}
+	e := localMirrorEndpoint{server: s, repositoryID: repo.ID, branch: job.LocalBranch, actor: actor, binary: s.mirrorBinary}
+	pinCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if _, dir, token, err := e.access(pinCtx, false); err != nil {
+		fail(w, r, http.StatusConflict, "local Lore branch is unavailable")
+		return
+	} else if _, err := s.mirrorBranchTip(pinCtx, dir, token, job.LocalBranch); err != nil {
+		fail(w, r, http.StatusConflict, "local Lore branch is unavailable or has no commits")
+		return
+	}
+	job, err = mirrorjob.Create(r.Context(), s.orm, job, time.Now())
+	if err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			fail(w, r, http.StatusConflict, "local branch already has a mirror")
+		} else {
+			fail(w, r, http.StatusInternalServerError, "could not create mirror")
+		}
+		return
+	}
+	if job.Enabled {
+		s.wakeMirror()
+	}
+	writeJSON(w, http.StatusCreated, s.mirrorView(job))
+}
+
+func (s *Server) loadMirror(w http.ResponseWriter, r *http.Request) (*repository, mirrorjob.Job, bool) {
+	repo, _, ok := s.loadAdminRepository(w, r)
+	var job mirrorjob.Job
+	if !ok {
+		return nil, job, false
+	}
+	id := r.PathValue("mirror_id")
+	if !isUUID(id) {
+		fail(w, r, http.StatusNotFound, "mirror not found")
+		return nil, job, false
+	}
+	err := s.orm.WithContext(r.Context()).Where("id = ? AND repository_id = ?", id, repo.ID).Take(&job).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		fail(w, r, http.StatusNotFound, "mirror not found")
+		return nil, job, false
+	}
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not load mirror")
+		return nil, job, false
+	}
+	return repo, job, true
+}
+
+func (s *Server) updateMirror(w http.ResponseWriter, r *http.Request) {
+	repo, job, ok := s.loadMirror(w, r)
+	if !ok {
+		return
+	}
+	var in mirrorChanges
+	if !decodeMirror(w, r, &in) {
+		return
+	}
+	next, err := applyMirrorChanges(job, in)
+	if err != nil {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid direction, overwrite or interval")
+		return
+	}
+	if next.Enabled {
+		if peer, ok := s.mirrorPeer(repo.ID, next.PeerRef); !ok || mirrorPeerKey(peer) != next.PeerKey ||
+			repo.Archived || next.Direction == mirrorpolicy.TwoWay && !repo.PullsEnabled {
+			fail(w, r, http.StatusConflict, "mirror repository settings or peer approval no longer allow this job")
+			return
+		}
+	}
+	now := time.Now().Unix()
+	if job.LeaseUntil > now || (job.IntentKey != "" && (job.Direction != next.Direction || job.Overwrite != next.Overwrite)) {
+		fail(w, r, http.StatusConflict, "mirror job is running or awaiting review")
+		return
+	}
+	if job.Direction == next.Direction && job.Overwrite == next.Overwrite &&
+		job.IntervalSeconds == next.IntervalSeconds && job.Enabled == next.Enabled {
+		writeJSON(w, http.StatusOK, s.mirrorView(job))
+		return
+	}
+	next.NextDue = now
+	result := s.orm.WithContext(r.Context()).Model(&mirrorjob.Job{}).
+		Where("id=? AND repository_id=? AND lease_until<=? AND intent_key=? AND direction=? AND overwrite=? AND interval_seconds=? AND enabled=?",
+			job.ID, repo.ID, now, job.IntentKey, job.Direction, job.Overwrite, job.IntervalSeconds, job.Enabled).
+		Updates(map[string]any{"direction": next.Direction, "overwrite": next.Overwrite, "interval_seconds": next.IntervalSeconds,
+			"enabled": next.Enabled, "next_due": next.NextDue})
+	if result.Error != nil {
+		fail(w, r, http.StatusInternalServerError, "could not save mirror")
+		return
+	}
+	if result.RowsAffected != 1 {
+		fail(w, r, http.StatusConflict, "mirror changed; refresh its settings")
+		return
+	}
+	if next.Enabled {
+		s.wakeMirror()
+	}
+	writeJSON(w, http.StatusOK, s.mirrorView(next))
+}
+
+func (s *Server) deleteMirror(w http.ResponseWriter, r *http.Request) {
+	repo, job, ok := s.loadMirror(w, r)
+	if !ok {
+		return
+	}
+	result := s.orm.WithContext(r.Context()).
+		Where("id=? AND repository_id=? AND lease_until<=?", job.ID, repo.ID, time.Now().Unix()).Delete(&mirrorjob.Job{})
+	if result.Error != nil {
+		fail(w, r, http.StatusInternalServerError, "could not remove mirror configuration")
+		return
+	}
+	if result.RowsAffected != 1 {
+		fail(w, r, http.StatusConflict, "mirror is running or its settings changed")
+		return
+	}
+	// Removing a schedule never deletes a repository, branch or pull request.
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) runMirror(w http.ResponseWriter, r *http.Request) {
+	repo, job, ok := s.loadMirror(w, r)
+	if !ok {
+		return
+	}
+	peer, approved := s.mirrorPeer(repo.ID, job.PeerRef)
+	if !job.Enabled || repo.Archived || !approved || mirrorPeerKey(peer) != job.PeerKey {
+		fail(w, r, http.StatusConflict, "enable a mirror with an approved peer before running it")
+		return
+	}
+	if _, err := mirrorjob.ScheduleNow(r.Context(), s.orm, repo.ID, job.ID, time.Now()); err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not schedule the mirror")
+		return
+	}
+	s.wakeMirror()
+	writeJSON(w, http.StatusAccepted, map[string]bool{"queued": true})
+}
+
+func (s *Server) mirrorPermission(ctx context.Context, job mirrorjob.Job) error {
+	repo, err := s.findRepository(ctx, job.RepositoryID)
+	if err != nil || repo == nil || repo.Archived || repo.ProvisioningState != "active" || job.Direction == mirrorpolicy.TwoWay && !repo.PullsEnabled {
+		return errors.New("repository no longer allows mirror operation")
+	}
+	var active int64
+	if s.orm.WithContext(ctx).Table("users").Where("id = ? AND suspended = FALSE", job.Actor).Count(&active).Error != nil || active != 1 {
+		return errors.New("mirror operator no longer active")
+	}
+	if allowed, err := s.canAdmin(ctx, repo, job.Actor); err != nil || !allowed {
+		return errors.New("mirror operator no longer has repository administration")
+	}
+	return nil
+}
+
+type guardedMirrorEndpoint struct {
+	mirrorjob.Endpoint
+	check func(context.Context) error
+}
+
+func (e guardedMirrorEndpoint) Read(ctx context.Context) (*mirrorbridge.Snapshot, error) {
+	if err := e.check(ctx); err != nil {
+		return nil, err
+	}
+	return e.Endpoint.Read(ctx)
+}
+func (e guardedMirrorEndpoint) Publish(ctx context.Context, expected string, snapshot mirrorbridge.Snapshot) (string, error) {
+	if err := e.check(ctx); err != nil {
+		return "", err
+	}
+	return e.Endpoint.Publish(ctx, expected, snapshot)
+}
+
+func (s *Server) openMirror(ctx context.Context, job mirrorjob.Job) (mirrorjob.Session, func(), error) {
+	peer, ok := s.mirrorPeer(job.RepositoryID, job.PeerRef)
+	if !ok || mirrorPeerKey(peer) != job.PeerKey {
+		return mirrorjob.Session{}, nil, errors.New("mirror peer has changed or is no longer configured")
+	}
+	check := func(ctx context.Context) error { return s.mirrorPermission(ctx, job) }
+	if err := check(ctx); err != nil {
+		return mirrorjob.Session{}, nil, err
+	}
+	secret, err := peer.ReadSecret()
+	if err != nil {
+		return mirrorjob.Session{}, nil, err
+	}
+	root := s.mirrors.WorkspaceRoot
+	remote, cleanup, err := s.openMirrorPeer(ctx, root, peer, secret)
+	if err != nil {
+		return mirrorjob.Session{}, cleanup, err
+	}
+	local := localMirrorEndpoint{server: s, repositoryID: job.RepositoryID, branch: job.LocalBranch, actor: job.Actor, binary: s.mirrorBinary, workspace: root}
+	return mirrorjob.Session{
+		Local: guardedMirrorEndpoint{local, check}, Peer: guardedMirrorEndpoint{remote, check},
+		Reviews: localMirrorReviews{local},
+	}, cleanup, nil
+}
+
+func (s *Server) openMirrorPeer(ctx context.Context, root string, p mirrorconfig.Peer, secret string) (mirrorjob.Endpoint, func(), error) {
+	switch p.Kind {
+	case "git":
+		return mirrorjob.OpenGitEndpoint(ctx, root, mirrorbridge.GitHTTPSRemote{
+			URL: p.URL, AllowedOrigin: p.AllowedOrigin, Branch: p.Branch, Username: p.Username, Password: secret, CAFile: p.CAFile,
+		})
+	case "lore":
+		return s.openLoreMirror(ctx, root, p, secret)
+	default:
+		return nil, nil, errors.New("unsupported mirror transport")
+	}
+}

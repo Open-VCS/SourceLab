@@ -19,9 +19,11 @@ type mergePullRecord struct {
 }
 
 type pullMergeResponse struct {
-	State    string `json:"state"`
-	Reason   string `json:"reason,omitempty"`
-	Revision string `json:"revision,omitempty"`
+	State            string `json:"state"`
+	Reason           string `json:"reason,omitempty"`
+	Revision         string `json:"revision,omitempty"`
+	CanRefreshMirror bool   `json:"can_refresh_mirror,omitempty"`
+	HeadRevision     string `json:"head_revision,omitempty"`
 }
 
 func blockedMerge(reason string) pullMergeResponse {
@@ -55,7 +57,9 @@ const mergeRelevantReviews = `
 
 const mergeBlockingReviews = `EXISTS (SELECT 1 ` + mergeRelevantReviews + ` AND d.verdict = 'request_changes')`
 const mergeApprovalCount = `(SELECT COUNT(DISTINCT d.author_id) ` +
-	mergeRelevantReviews + ` AND d.verdict = 'approve')`
+	mergeRelevantReviews + ` AND d.verdict = 'approve'
+	  AND NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id = pull_requests.id
+	    AND COALESCE(d.head_revision,'') <> COALESCE(pull_requests.head_revision,'')))`
 const mergeApprovalsRequired = `(SELECT minimum_pull_approvals FROM repositories WHERE id = pull_requests.repository_id)`
 const mergeReviewPolicy = `NOT ` + mergeBlockingReviews + ` AND ` + mergeApprovalCount + ` >= ` + mergeApprovalsRequired
 
@@ -181,6 +185,16 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 	}
 	if !strings.EqualFold(source, pull.HeadRevision) {
 		check.status = blockedMerge("The source has advanced. Open a pull request for the current revisions.")
+		if pull.MergeRevision == "" {
+			resolution, err := s.isMirrorResolution(ctx, pull.ID)
+			if err != nil {
+				return check, err
+			}
+			if resolution {
+				check.status = blockedMerge("The mirror resolution branch has new commits. Refresh the revisions to review those changes.")
+				check.status.CanRefreshMirror = true
+			}
+		}
 		return check, nil
 	}
 	var changes bool
@@ -270,7 +284,13 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 	if pull.MergeRevision == "" {
 		revision, dir, err := s.preparePullMerge(ctx, check.workspace, check.token, repo, pull)
 		if err != nil {
-			writeJSON(w, 409, blockedMerge(err.Error()))
+			reason := err.Error()
+			if errors.Is(err, errNativeMergeConflict) {
+				if resolution, _ := s.isMirrorResolution(ctx, pull.ID); resolution {
+					reason = "Resolve the conflict on the temporary Lore branch and push the fix, then refresh this resolution branch."
+				}
+			}
+			writeJSON(w, 409, blockedMerge(reason))
 			return
 		}
 		source, sourceErr := s.actualMergeBranch(ctx, check.workspace, check.token, pull.SourceBranchID)
