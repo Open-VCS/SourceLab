@@ -1,0 +1,69 @@
+# Repository mirroring: snapshot bridge design
+
+This is an implementation design, not an operator guide. Mirroring must not
+appear in the product until its transports, scheduler, authorization, and
+review flow work end to end. Native Lore forks are separate.
+
+## First release
+
+- Support one explicitly selected source/target branch pair per mirror.
+  Push and pull are independent directions. SourceLab can later support
+  multiple branch pairs under one mirror.
+- Keep upstream Lore binaries unmodified. If transports cannot exchange
+  the original history, copy the selected revision's representable tree
+  and make one destination-native commit on top of the previous tip.
+  Record the pinned source revision and the resulting destination revision.
+- Preserve supported bytes and modes, including deletions. Never silently
+  drop objects we cannot represent. Linked repositories, submodules, LFS
+  pointers without fetched objects, or unsupported filesystem metadata
+  must block the run rather than yield a misleading partial copy.
+- Validate the new destination snapshot before recording a sync point.
+  Do not commit on matching snapshots, even if native revision IDs differ.
+- Treat a missing branch separately from a valid commit with an empty tree.
+  Do not turn a removed remote branch into an automated deletion anywhere.
+
+## Conflict behavior
+
+Keep the last snapshot verified equal on both sides and the native revision
+that represented it on each side. Update the target only
+against the exact destination revision pinned during planning. Retry a lost
+response by rereading the actual tips, rather than assuming the write failed.
+A resumed job must never publish over a tip it did not observe.
+
+- **One way:** pause if the destination contains changes not in the last
+  verified snapshot. The optional **Overwrite destination changes** checkbox
+  is off by default. Enabling it replaces the destination tree through an
+  ordinary child commit, not a force reset or history rewrite. It does not
+  bypass branch protection or the expected-tip check.
+- **Two way:** if exactly one side changed from the shared snapshot, copy
+  that change to the unchanged side. If both sides differ, pause the pair,
+  leave both branches untouched, and add the peer snapshot to a temporary
+  SourceLab branch **based on the last common SourceLab revision**, not on
+  the current destination tip. Open one resolution PR against the configured
+  SourceLab branch. The common base lets the review distinguish peer changes
+  from destination-only edits. When the initial pair has no known common
+  snapshot, mark that explicitly and require a contributor to reconcile the
+  complete trees; do not invent shared ancestry. Persist the pinned
+  tips, temporary branch and PR as a single conflict record; retries must
+  find/reuse that record, including after a restart. Do not auto-merge.
+- **Resume:** verify the resolution PR was merged, then apply the resolved
+  snapshot to the other side only if its tip still matches the reviewed
+  tip. If it moved again, surface a new conflict rather than overwriting
+  work that was not reviewed. An abandoned or closed-unmerged PR does not
+  resume mirroring.
+
+## Operational acceptance
+
+Use repo-scoped credentials, recheck access on every run, and keep secrets
+out of clone URLs, command arguments, job records, and log output. The
+mirror runner must enforce the operator's outbound policy and prevent
+redirects from carrying credentials to a different host. Make jobs bounded,
+non-overlapping, and retryable, with pause, last run, next run, and
+**Sync now**. Use the same run path for timers and manual sync.
+
+Before enabling timers, exercise import and export using the stock Lore
+server and a separate real Git remote, including unchanged retry,
+non-UTF-8 files, deletions, divergent target, explicit overwrite, a
+destination move during a run, revocation and restart. Test a two-way
+conflict all the way through PR creation, human merge, and synchronized
+post-merge state before exposing two-way configuration.
