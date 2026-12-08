@@ -326,7 +326,7 @@ test('production surface explicitly refreshes a mirror resolution branch without
   await expect.poll(() => reviewPin).toBe(revision);
 });
 
-test('refreshes an ordinary source pin without merging and reloads the diff', async ({ page, context, baseURL }) => {
+test('production surface refreshes an ordinary source pin without merging and reloads the diff', async ({ page, context, baseURL }) => {
   if (!baseURL) throw Error('Preview URL required');
   await context.addCookies([{ name: 'sourcelab_csrf', value: 'source-refresh-csrf', url: baseURL }]);
   const runtime = await workspace(page);
