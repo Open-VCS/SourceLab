@@ -281,6 +281,26 @@ trusted_lore_origins = []
 # Supported: One https://host or https://host:port origin per entry, with no repository path or credentials.
 trusted_private_git_origins = []
 
+[metrics]
+# Private HTTP listener for GET /metrics. Empty disables metrics. A separate bearer token is required when enabled.
+# Default: ''. Restart required: yes.
+# Supported: Literal loopback IP and TCP port, e.g. 127.0.0.1:9091 or [::1]:9091, or empty.
+# Environment: SOURCELAB_METRICS_BIND_ADDRESS.
+bind_address = ''
+
+# Dedicated scrape credential with no SourceLab account permissions. Prefer a read-only mounted secret. Reload configuration after rotation.
+# Default: ''. Restart required: no (live).
+# Supported: 32–128 ASCII letters, digits, hyphens, or underscores.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: metrics.bearer_token_file.
+# Environment: SOURCELAB_METRICS_TOKEN.
+bearer_token = ''
+
+# Optional mounted file containing the dedicated scrape token. Reload configuration after changing the mounted secret.
+# Default: ''. Restart required: no (live).
+# Sensitive: prefer an environment variable or a mounted secret file.
+bearer_token_file = ''
+
 [logging]
 # Optional OTLP endpoint for exporting Lore telemetry. Empty disables exporting; use a trusted collector.
 # Default: ''. Restart required: yes.

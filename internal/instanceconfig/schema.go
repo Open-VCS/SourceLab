@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/metrics"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
@@ -104,6 +105,10 @@ var Schema = append(append([]Setting{
 		Default:     []string{}, Editable: true, Validate: func(v any) error {
 			return mirrorconfig.ValidateTrustedGitOrigins(v.([]string))
 		}},
+
+	{Key: "metrics.bind_address", Label: "Prometheus listen address", Description: "Private HTTP listener for GET /metrics. Empty disables metrics. A separate bearer token is required when enabled.", Constraints: "Literal loopback IP and TCP port, e.g. 127.0.0.1:9091 or [::1]:9091, or empty.", Default: "", Env: []string{"SOURCELAB_METRICS_BIND_ADDRESS"}, Restart: true, DeploymentReason: "The host and scraper must agree on the dedicated loopback listener. It is never exposed through the public web port.", Validate: func(v any) error { return metrics.ValidateBind(v.(string)) }},
+	{Key: "metrics.bearer_token", Label: "Prometheus bearer token", Description: "Dedicated scrape credential with no SourceLab account permissions. Prefer a read-only mounted secret. Reload configuration after rotation.", Constraints: "32–128 ASCII letters, digits, hyphens, or underscores.", Default: "", Env: []string{"SOURCELAB_METRICS_TOKEN"}, Sensitive: true, SecretFileKey: "metrics.bearer_token_file", Validate: func(v any) error { return metrics.ValidateToken(v.(string)) }},
+	{Key: "metrics.bearer_token_file", Label: "Prometheus bearer token file", Description: "Optional mounted file containing the dedicated scrape token. Reload configuration after changing the mounted secret.", Default: "", Sensitive: true},
 
 	{Key: "logging.lore_otlp_endpoint", Label: "Lore telemetry collector", Description: "Optional OTLP endpoint for exporting Lore telemetry. Empty disables exporting; use a trusted collector.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_OTLP_ENDPOINT"}, Restart: true, DeploymentReason: "This forwards Lore telemetry to an external collector. Configure and verify the destination as part of the deployment.", Validate: validateHTTPURL},
 	{Key: "logging.lore_otlp_queue_size", Label: "Lore telemetry queue size", Description: "Number of records allowed in the Lore telemetry export queue.", Constraints: "1–2147483647 records.", Default: int64(2048), Env: []string{"SOURCELAB_LORE_OTLP_QUEUE_SIZE"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
@@ -322,6 +327,9 @@ func ValidateRuntime(values map[string]any) error {
 			str("security.internal_tls_key_file") == "" ||
 			str("security.internal_tls_ca_file") == "") {
 		return errors.New("manual internal TLS requires its certificate, private key and CA files")
+	}
+	if str("metrics.bind_address") != "" && str("metrics.bearer_token") == "" {
+		return errors.New("metrics.bind_address requires a dedicated metrics bearer token")
 	}
 	return validateDatabaseBackupSettings(values)
 }
