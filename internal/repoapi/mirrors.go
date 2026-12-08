@@ -99,9 +99,35 @@ func mirrorPeerKey(p mirrorconfig.Peer) string {
 	return fmt.Sprintf("%x", sha256.Sum256(input))
 }
 
+// mapMirrorBranch resolves a browser-managed Git branch without changing the
+// stored destination. Operator-managed peers and native Lore stay pinned.
+func mapMirrorBranch(peer mirrorconfig.Peer, branch string) (mirrorconfig.Peer, bool) {
+	if branch == "" {
+		branch = peer.Branch
+	}
+	if peer.Kind == "git" && strings.HasPrefix(peer.ID, managedPrefix) {
+		if !mirrorconfig.ValidGitBranch(branch) {
+			return mirrorconfig.Peer{}, false
+		}
+		peer.Branch = branch
+	} else if branch == "" || branch != peer.Branch {
+		return mirrorconfig.Peer{}, false
+	}
+	return peer, true
+}
+
+func (s *Server) mirrorJobPeer(ctx context.Context, job mirrorjob.Job) (mirrorconfig.Peer, bool) {
+	peer, ok := s.mirrorPeer(ctx, job.RepositoryID, job.PeerRef)
+	if !ok {
+		return mirrorconfig.Peer{}, false
+	}
+	peer, ok = mapMirrorBranch(peer, job.PeerBranch)
+	return peer, ok && mirrorPeerKey(peer) == job.PeerKey
+}
+
 func (s *Server) mirrorView(ctx context.Context, job mirrorjob.Job) mirrorView {
 	status := job.Status
-	if peer, ok := s.mirrorPeer(ctx, job.RepositoryID, job.PeerRef); !ok || mirrorPeerKey(peer) != job.PeerKey {
+	if _, ok := s.mirrorJobPeer(ctx, job); !ok {
 		status = "peer_unavailable"
 	}
 	return mirrorView{job.ID, job.LocalBranch, job.PeerRef, job.PeerBranch, job.Direction, job.Overwrite,
@@ -198,6 +224,7 @@ func (s *Server) createMirror(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		LocalBranch string `json:"local_branch"`
 		PeerRef     string `json:"peer_ref"`
+		PeerBranch  string `json:"peer_branch"`
 		mirrorChanges
 	}
 	if !decodeMirror(w, r, &in) {
@@ -206,6 +233,11 @@ func (s *Server) createMirror(w http.ResponseWriter, r *http.Request) {
 	peer, ok := s.mirrorPeer(r.Context(), repo.ID, in.PeerRef)
 	if !ok || repo.Archived || repo.ProvisioningState != "active" || s.remote == "" {
 		fail(w, r, http.StatusConflict, "mirror peer is not approved for this repository")
+		return
+	}
+	peer, ok = mapMirrorBranch(peer, in.PeerBranch)
+	if !ok {
+		fail(w, r, http.StatusUnprocessableEntity, "enter a valid Git branch name or use the configured remote branch")
 		return
 	}
 	if !fullMergeHash(in.LocalBranch, 32) {
@@ -287,7 +319,7 @@ func (s *Server) updateMirror(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if next.Enabled {
-		if peer, ok := s.mirrorPeer(r.Context(), repo.ID, next.PeerRef); !ok || mirrorPeerKey(peer) != next.PeerKey ||
+		if _, ok := s.mirrorJobPeer(r.Context(), next); !ok ||
 			repo.Archived || next.Direction == mirrorpolicy.TwoWay && !repo.PullsEnabled {
 			fail(w, r, http.StatusConflict, "mirror repository settings or peer approval no longer allow this job")
 			return
@@ -351,8 +383,8 @@ func (s *Server) runMirror(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	peer, approved := s.mirrorPeer(r.Context(), repo.ID, job.PeerRef)
-	if !job.Enabled || repo.Archived || !approved || mirrorPeerKey(peer) != job.PeerKey {
+	_, approved := s.mirrorJobPeer(r.Context(), job)
+	if !job.Enabled || repo.Archived || !approved {
 		fail(w, r, http.StatusConflict, "enable a mirror with an approved peer before running it")
 		return
 	}
@@ -398,14 +430,13 @@ func (e guardedMirrorEndpoint) Publish(ctx context.Context, expected string, sna
 }
 
 func (s *Server) openMirror(ctx context.Context, job mirrorjob.Job) (mirrorjob.Session, func(), error) {
-	peer, ok := s.mirrorPeer(ctx, job.RepositoryID, job.PeerRef)
-	if !ok || mirrorPeerKey(peer) != job.PeerKey {
+	peer, ok := s.mirrorJobPeer(ctx, job)
+	if !ok {
 		return mirrorjob.Session{}, nil, errors.New("mirror peer has changed or is no longer configured")
 	}
 	managed := strings.HasPrefix(peer.ID, managedPrefix)
 	check := func(ctx context.Context) error {
-		current, ok := s.mirrorPeer(ctx, job.RepositoryID, job.PeerRef)
-		if !ok || mirrorPeerKey(current) != job.PeerKey {
+		if _, ok := s.mirrorJobPeer(ctx, job); !ok {
 			return errors.New("mirror destination approval changed")
 		}
 		return s.mirrorPermission(ctx, job)

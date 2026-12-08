@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -89,6 +91,116 @@ func TestManagedMirrorPeerWithoutManifest(t *testing.T) {
 	}
 	if res := request(t, mux, http.MethodDelete, path+"/peers/"+view.ID, seed.OwnerID, nil); res.Code != http.StatusNoContent {
 		t.Fatal(res.Code)
+	}
+}
+
+func TestGitMirrorBranchMappingsShareDestination(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(ctx, "sqlite::memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	seed := seedBase(t, db)
+	repoID, _ := insertActiveRepository(t, db, seed, "private")
+	otherID, _ := insertActiveRepository(t, db, seed, "private")
+	path := "/api/v1/repos/" + repoID + "/mirrors"
+	var runner mirrorjob.Runner
+	mux := http.NewServeMux()
+	opts := Options{MirrorWorkspace: t.TempDir(), MirrorSecretKey: []byte("fixture key"), RemoteBaseURL: "lore://127.0.0.1:41337",
+		SetMirrorRunner: func(r mirrorjob.Runner) { runner = r },
+	}
+	RegisterWithOptions(mux, db, testUserID, nil, opts)
+	in := map[string]any{"kind": "git", "label": "Shared Git", "url": "https://code.example.test/test/project.git"}
+	response := request(t, mux, http.MethodPost, path+"/peers", seed.OwnerID, in)
+	if response.Code != http.StatusCreated {
+		t.Fatal(response.Code, response.Body)
+	}
+	remote := decode[mirrorPeerView](t, response)
+	if !remote.Managed || remote.Branch != "" {
+		t.Fatal(remote)
+	}
+	for _, invalid := range []string{"", "refs/heads/Dev", "Dev~1", "HEAD@{1}", "-Dev"} {
+		res := request(t, mux, http.MethodPost, path, seed.OwnerID,
+			map[string]any{"peer_ref": remote.ID, "peer_branch": invalid, "local_branch": strings.Repeat("b", 32)})
+		if res.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("invalid Git branch %q: %d %s", invalid, res.Code, res.Body)
+		}
+	}
+	s := &Server{orm: runner.DB, mirrorWorkspace: opts.MirrorWorkspace}
+	peer, ok := s.mirrorPeer(ctx, repoID, remote.ID)
+	if !ok {
+		t.Fatal("new Git remote unavailable")
+	}
+	var jobs []mirrorjob.Job
+	for i, branch := range []string{"Dev", "stable/1.0"} {
+		branchPeer, ok := mapMirrorBranch(peer, branch)
+		if !ok {
+			t.Fatal(branch)
+		}
+		job, err := mirrorjob.Create(ctx, runner.DB, mirrorjob.Job{
+			RepositoryID: repoID, Actor: seed.OwnerID, LocalBranch: strings.Repeat(string(rune('b'+i)), 32),
+			PeerRef: remote.ID, PeerBranch: branch, PeerKey: mirrorPeerKey(branchPeer), Direction: mirrorpolicy.Pull,
+			IntervalSeconds: 3600, Enabled: true,
+		}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs = append(jobs, job)
+		got, ok := s.mirrorJobPeer(ctx, job)
+		if !ok || got.Branch != branch || got.URL != peer.URL {
+			t.Fatal(got, ok)
+		}
+	}
+	list := request(t, mux, http.MethodGet, path, seed.OwnerID, nil)
+	listed := decode[struct{ Mirrors []mirrorView }](t, list).Mirrors
+	if len(listed) != 2 {
+		t.Fatal(list.Code, list.Body)
+	}
+	for _, j := range listed {
+		if j.Status == "peer_unavailable" || j.PeerRef != remote.ID {
+			t.Fatal(j)
+		}
+	}
+	for _, job := range jobs {
+		res := request(t, mux, http.MethodPost, path+"/"+job.ID+"/run", seed.OwnerID, nil)
+		if res.Code != http.StatusAccepted {
+			t.Fatal(res.Code, res.Body)
+		}
+	}
+	if res := request(t, mux, http.MethodDelete, path+"/peers/"+remote.ID, seed.OwnerID, nil); res.Code != http.StatusConflict {
+		t.Fatal(res.Code, res.Body)
+	}
+	changed := jobs[0]
+	changed.PeerBranch = jobs[1].PeerBranch
+	if _, ok := s.mirrorJobPeer(ctx, changed); ok {
+		t.Fatal("changed branch silently retained the previous job identity")
+	}
+	changed = jobs[0]
+	changed.RepositoryID = otherID
+	if _, ok := s.mirrorJobPeer(ctx, changed); ok {
+		t.Fatal("cross-repository destination allowed")
+	}
+
+	legacy := peer
+	legacy.Branch = "Dev"
+	mapped, ok := mapMirrorBranch(legacy, "")
+	if !ok || mirrorPeerKey(mapped) != mirrorPeerKey(legacy) {
+		t.Fatal("legacy job identity changed")
+	}
+	for _, pinned := range []mirrorconfig.Peer{
+		{ID: "operator-git", Kind: "git", Branch: "Dev"},
+		{ID: managedPrefix + "lore", Kind: "lore", Branch: strings.Repeat("b", 32)},
+	} {
+		if _, ok := mapMirrorBranch(pinned, "stable/1.0"); ok {
+			t.Fatal("overrode a pinned remote branch", pinned)
+		}
+		if _, ok := mapMirrorBranch(pinned, ""); !ok {
+			t.Fatal("could not reuse pinned remote branch", pinned)
+		}
 	}
 }
 
