@@ -56,11 +56,12 @@ type Options struct {
 }
 
 type server struct {
-	orm     *gorm.DB
-	dialect store.Dialect
-	userID  func(*http.Request) (string, error)
-	opts    Options
-	now     func() time.Time
+	orm      *gorm.DB
+	dialect  store.Dialect
+	userID   func(*http.Request) (string, error)
+	opts     Options
+	now      func() time.Time
+	branding iconCache
 }
 
 // Register mounts the instance administration routes on mux.
@@ -90,6 +91,8 @@ func Register(
 
 func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/instance", s.getPublicInstance)
+	mux.HandleFunc("GET /api/v1/instance/icon", s.getInstanceIcon)
+	mux.HandleFunc("GET /manifest.webmanifest", s.getInstanceManifest)
 	mux.HandleFunc("GET /api/v1/admin/configuration", s.getConfiguration)
 	mux.HandleFunc("PATCH /api/v1/admin/configuration", s.updateConfiguration)
 	mux.HandleFunc("GET /api/v1/admin/settings", s.getSettings)
