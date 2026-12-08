@@ -132,6 +132,17 @@ const exampleSettings: ConfigurationSetting[] = [
     constraints: 'public or private.',
     choices: ['private', 'public'],
   },
+  {
+    ...base,
+    key: 'mirroring.peer_manifest',
+    section: 'mirroring',
+    label: 'Repository mirror peer manifest',
+    description: 'Optional catalogue of approved Git and Lore peers.',
+    constraints: 'In the browser: a .toml filename or blank.',
+    type: 'string',
+    value: '',
+    default: '',
+  },
 ];
 
 type Patch = {
@@ -536,4 +547,37 @@ test('environment-controlled repository visibility has no editable dropdown', as
   await expect(page.getByText('SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY', { exact: true })).toBeVisible();
   await expect(page.getByText('Read-only', { exact: true })).toBeVisible();
   expect(instance.patches).toHaveLength(0);
+});
+
+test('the instance Mirroring section saves and clears a live catalogue selection', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const fixture = await mockSignedInInstance(page);
+  await context.addCookies([
+    { name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL },
+  ]);
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.goto('/admin/settings');
+  await page.getByLabel('Configuration section').selectOption('mirroring');
+  const field = page.getByRole('textbox', { name: 'Repository mirror peer manifest' });
+  await expect(field).toBeEditable();
+  await expect(page.getByText('Applies immediately', { exact: true })).toBeVisible();
+  const save = page.getByRole('button', { name: 'Save changes' });
+
+  await field.fill('approved.toml');
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(page.getByText('No unsaved changes', { exact: true })).toBeVisible();
+  await expect(field).toHaveValue('approved.toml');
+
+  await field.clear();
+  await save.click();
+  await expect(page.getByText('No unsaved changes', { exact: true })).toBeVisible();
+  expect(fixture.patches.map((patch) => patch.changes)).toEqual([
+    { 'mirroring.peer_manifest': 'approved.toml' },
+    { 'mirroring.peer_manifest': '' },
+  ]);
+  await expect(page.getByText('No restart pending', { exact: true })).toBeVisible();
 });
