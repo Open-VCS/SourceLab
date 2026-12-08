@@ -86,43 +86,58 @@ test('production surface keeps one repository layout through Issues, Branches an
   await expect(page.locator('.repository-sidebar')).toHaveCSS('width', '44px');
   expect((await workspace.boundingBox())?.width).toBeGreaterThan((desktopBounds?.width ?? 0) + 70);
 
+  const code = nav.getByRole('button', { name: 'Code navigation' });
+  const settings = nav.getByRole('button', { name: 'Settings' });
+  const plan = nav.getByRole('button', { name: 'Plan' });
+  const sidebar = page.locator('.repository-sidebar');
   await page.reload();
   await expect(expand).toBeVisible();
-  const settings = nav.getByRole('button', { name: 'Settings' });
   await settings.press('Enter');
-  await expect(collapse).toBeVisible();
+  await expect(expand).toBeVisible();
+  await expect(sidebar).toHaveCSS('width', '44px');
   await expect(settings).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'General', exact: true })).toBeFocused();
   await expect(nav.getByRole('link', { name: 'Collaborators' })).toHaveAttribute('href', `${repositoryPath}/settings/access`);
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeFocused();
+  await expect(settings).toHaveAttribute('aria-expanded', 'false');
 
-  await collapse.click();
-  const plan = nav.getByRole('button', { name: 'Plan' });
   await plan.press('Enter');
   await expect(plan).toHaveAttribute('aria-expanded', 'true');
+  await code.click();
+  await expect(plan).toHaveAttribute('aria-expanded', 'false');
+  await expect(code).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'Branches', exact: true })).toBeVisible();
+  await workspace.click({ position: { x: 600, y: 15 } });
+  await expect(code).toHaveAttribute('aria-expanded', 'false');
+  await expect(expand).toBeVisible();
+
+  await plan.press('Enter');
   await nav.getByRole('link', { name: 'Issues', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Issues', exact: true })).toBeVisible();
-  await expect(collapse).toBeVisible();
-
-  await collapse.click();
-  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'renderer' }).click();
+  await expect(plan).toHaveClass(/repo-tab--active/);
+  await expect(plan).toHaveAttribute('aria-expanded', 'false');
+  await expect(sidebar).toHaveCSS('width', '44px');
   await expect(expand).toBeVisible();
-  await expect(nav.getByRole('button', { name: 'Code navigation' })).toHaveClass(/repo-tab--active/);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(expand).toBeVisible();
-  expect((await workspace.boundingBox())?.y).toBeLessThan(180);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-  const code = nav.getByRole('button', { name: 'Code navigation' });
+  const top = (await workspace.boundingBox())?.y;
+  expect(top).toBeLessThan(180);
   await code.click();
   await expect(code).toHaveAttribute('aria-expanded', 'true');
   await expect(nav.getByRole('link', { name: 'Branches', exact: true })).toBeVisible();
-  await nav.getByRole('link', { name: 'Issues', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Issues', exact: true })).toBeVisible();
+  await expect(expand).toBeVisible();
+  expect((await workspace.boundingBox())?.y).toBe(top);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-  const mobileBounds = await workspace.boundingBox();
-  expect(mobileBounds?.x).toBeLessThanOrEqual(12);
-  expect(mobileBounds?.width).toBeGreaterThanOrEqual(366);
+  await nav.getByRole('link', { name: 'Branches', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Branches', exact: true })).toBeVisible();
+  await expect(code).toHaveAttribute('aria-expanded', 'false');
+  await expect(expand).toBeVisible();
+
   await page.setViewportSize({ width: 320, height: 720 });
-  await collapse.click();
-  await expect(plan).toHaveClass(/repo-tab--active/);
+  await settings.click();
+  await expect(settings).toHaveAttribute('aria-expanded', 'true');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await expand.click();
+  await expect(collapse).toBeVisible();
 });
