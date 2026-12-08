@@ -3305,11 +3305,11 @@ const openAPISpecJSON = `{
         "summary": "Read or download a repository file's raw bytes",
         "operationId": "getRawFile",
         "security": [],
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" }, { "$ref": "#/components/parameters/Download" } ],
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" }, { "$ref": "#/components/parameters/Download" }, { "name": "preview", "in": "query", "description": "Preview modes require the live raster plugin and a full revision. image: ordinary raster file view; raster: PNG/JPEG comparison. Omit for ordinary raw data or downloads.", "schema": { "type": "string", "enum": ["image", "raster"] } } ],
         "responses": {
           "200": { "description": "Raw file bytes. Text is served as text/plain, supported raster images with their image type, other binaries as application/octet-stream; X-Content-Type-Options is always nosniff.", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or private, or the selected preview plugin is disabled.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or file path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -3362,7 +3362,7 @@ const openAPISpecJSON = `{
     "/api/v1/repos/{repo_id}/glb-preview": {
       "get": {
         "tags": ["browse"],
-        "summary": "Load a size-bounded pinned GLB for isolated geometry preview",
+        "summary": "Load a size-bounded pinned GLB for isolated geometry preview (requires the GLB plugin)",
         "operationId": "getGLBPreview",
         "security": [],
         "parameters": [
@@ -3372,7 +3372,7 @@ const openAPISpecJSON = `{
         ],
         "responses": {
           "200": { "description": "Model bytes for browser admission in the isolated viewer." },
-          "404": { "description": "Repository or tracked file unavailable, including linked paths." },
+          "404": { "description": "Repository or tracked file unavailable, linked path, or GLB preview is disabled." },
           "413": { "description": "Model exceeds the 8 MiB preview limit." },
           "415": { "description": "GLB container is not supported." },
           "422": { "description": "Invalid repository, path or full revision." },
@@ -3383,7 +3383,7 @@ const openAPISpecJSON = `{
     "/api/v1/repos/{repo_id}/media-preview": {
       "get": {
         "tags": ["browse"],
-        "summary": "Play a tracked WAV or WebM file at an immutable Lore revision",
+        "summary": "Play a tracked WAV or WebM file at an immutable Lore revision (requires the media plugin)",
         "operationId": "getMediaPreview",
         "security": [],
         "parameters": [
@@ -3395,7 +3395,7 @@ const openAPISpecJSON = `{
         "responses": {
           "200": { "description": "Pinned WAV or WebM bytes." },
           "206": { "description": "A single range of pinned WAV or WebM bytes." },
-          "404": { "description": "Repository or tracked file not visible, including linked paths." },
+          "404": { "description": "Repository or tracked file not visible, linked path, or media preview is disabled." },
           "413": { "description": "File exceeds the 32 MiB playback limit." },
           "415": { "description": "Unsupported media or mismatched bytes." },
           "416": { "description": "Range is unavailable or multipart." },
@@ -3719,6 +3719,17 @@ const openAPISpecJSON = `{
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Comment not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid comment ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/preview-plugins": {
+      "get": {
+        "tags": ["system"],
+        "summary": "List live availability of bundled preview plugins",
+        "operationId": "getPreviewPluginAvailability",
+        "security": [],
+        "responses": {
+          "200": { "description": "Public, uncached feature metadata. No configuration or account data is exposed.", "content": { "application/json": { "schema": { "type": "object", "required": ["plugins"], "properties": { "plugins": { "type": "array", "items": { "type": "object", "required": ["id", "name", "description", "enabled"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" }, "enabled": { "type": "boolean" } } } } } } } } }
         }
       }
     },

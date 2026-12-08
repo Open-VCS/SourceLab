@@ -138,6 +138,9 @@ export const rawFileUrl = (repoId: string, path: string, revision: string, downl
 };
 
 /** A size- and type-checked preview at a full immutable Lore revision. */
+export const imagePreviewUrl = (repoId: string, path: string, revision: string) =>
+  `${rawFileUrl(repoId, path, revision)}&preview=image`;
+
 export const rasterPreviewUrl = (repoId: string, path: string, revision: string) =>
   `${rawFileUrl(repoId, path, revision)}&preview=raster`;
 

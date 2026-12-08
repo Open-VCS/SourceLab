@@ -507,3 +507,19 @@ max_repository_bytes = 2147483648
 # Supported: 30–3600 seconds.
 # Environment: SOURCELAB_PACKAGE_TRANSFER_TIMEOUT_SECONDS.
 transfer_timeout_seconds = 600
+
+[preview_plugins]
+# Preview supported raster images, including PNG and JPEG revision comparisons.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_PREVIEW_RASTER.
+raster = false
+
+# Play pinned WAV audio and WebM video files in the repository viewer.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_PREVIEW_MEDIA.
+media = false
+
+# Inspect pinned static, untextured GLB geometry in the isolated repository viewer.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_PREVIEW_GLB.
+glb = false

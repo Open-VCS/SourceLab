@@ -1,0 +1,70 @@
+// Package previewplugins identifies SourceLab's bundled, opt-in preview features.
+// Its registry describes only built-ins; it does not load external code.
+package previewplugins
+
+import "strings"
+
+type ID string
+
+const (
+	Raster ID = "raster"
+	Media  ID = "media"
+	GLB    ID = "glb"
+)
+
+// Surface is an actual built-in preview entry point, not a loadable hook API.
+type Surface string
+
+const (
+	RasterFile       Surface = "raster_file"
+	RasterComparison Surface = "raster_comparison"
+	MediaPlayback    Surface = "media_playback"
+	GLBGeometry      Surface = "glb_geometry"
+)
+
+type Descriptor struct {
+	ID          ID
+	Name        string
+	Description string
+	Surfaces    [2]Surface
+}
+
+func (d Descriptor) SettingKey() string { return "preview_plugins." + string(d.ID) }
+func (d Descriptor) EnvironmentVariable() string {
+	return "SOURCELAB_PREVIEW_" + strings.ToUpper(string(d.ID))
+}
+
+var builtins = [...]Descriptor{
+	{Raster, "Raster image preview", "Preview supported raster images, including PNG and JPEG revision comparisons.", [2]Surface{RasterFile, RasterComparison}},
+	{Media, "Audio and video preview", "Play pinned WAV audio and WebM video files in the repository viewer.", [2]Surface{MediaPlayback}},
+	{GLB, "GLB geometry preview", "Inspect pinned static, untextured GLB geometry in the isolated repository viewer.", [2]Surface{GLBGeometry}},
+}
+
+// All returns the built-ins in their display order. Callers receive a copy.
+func All() []Descriptor {
+	return append([]Descriptor(nil), builtins[:]...)
+}
+
+func Lookup(id ID) (Descriptor, bool) {
+	for _, descriptor := range builtins {
+		if descriptor.ID == id {
+			return descriptor, true
+		}
+	}
+	return Descriptor{}, false
+}
+
+// ForSurface resolves a real preview entry point to its owning switch.
+func ForSurface(surface Surface) ID {
+	if surface == "" {
+		return ""
+	}
+	for _, descriptor := range builtins {
+		for _, supported := range descriptor.Surfaces {
+			if supported == surface {
+				return descriptor.ID
+			}
+		}
+	}
+	return ""
+}

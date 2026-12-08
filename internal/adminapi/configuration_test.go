@@ -140,6 +140,32 @@ func TestConfigurationRequiresAdminSessionAndCSRF(t *testing.T) {
 	}
 }
 
+func TestPreviewPluginConfigurationIsAdminOnlyAndLive(t *testing.T) {
+	env, path := configurationFixture(t, nil)
+	admin := env.register("alice", "alice@example.test", "password-alice")
+	member := env.register("bob", "bob@example.test", "password-bob")
+	seen := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
+	const key = "preview_plugins.raster"
+	if off := seen.field(t, key); string(off.Value) != "false" || off.Restart || off.RestartPending {
+		t.Fatalf("preview default: %+v", off)
+	}
+	change := configurationPatch(seen.Revision, map[string]any{key: true})
+	before := readConfigurationTestFile(t, path)
+	assertError(t, env.request(http.MethodPatch, configurationEndpoint, member, change), http.StatusForbidden, "")
+	if !bytes.Equal(before, readConfigurationTestFile(t, path)) {
+		t.Fatal("non-admin changed plugin configuration")
+	}
+	next := configurationResponse(t, env.request(http.MethodPatch, configurationEndpoint, admin, change))
+	if on := next.field(t, key); string(on.Value) != "true" || on.Restart || on.RestartPending {
+		t.Fatalf("live plugin on: %+v", on)
+	}
+	off := configurationResponse(t, env.request(http.MethodPatch, configurationEndpoint, admin,
+		configurationPatch(next.Revision, map[string]any{key: false})))
+	if restored := off.field(t, key); string(restored.Value) != "false" || restored.Restart || restored.RestartPending {
+		t.Fatalf("live plugin off: %+v", restored)
+	}
+}
+
 func TestConfigurationPersistsAndAppliesLivePolicy(t *testing.T) {
 	env, path := configurationFixture(t, nil)
 	admin := env.register("alice", "alice@example.test", "password-alice")
