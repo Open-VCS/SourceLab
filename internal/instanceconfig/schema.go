@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -82,13 +82,14 @@ var Schema = append(append([]Setting{
 	{Key: "repositories.root", Label: "Workspace repository directory", Description: "Persistent root for SourceLab-managed repository content. Pointing it elsewhere does not move existing repositories.", Default: DefaultRepositoryRoot, ContainerDefault: "/data/repos", Env: []string{"SOURCELAB_LORE_REPO_ROOT", "SOURCELAB_REPOSITORY_ROOT"}, NativeEnv: []string{"SOURCELAB_LORE_DATA_ROOT"}, Restart: true, DeploymentReason: "This locates the managed workspaces. Changing it does not move them, and a wrong path can make repository content unavailable.", Validate: validateNotEmpty},
 	{Key: "repositories.default_visibility", Label: "Default repository visibility", Description: "Initial visibility for newly created repositories; existing repositories are unchanged.", Constraints: "public or private.", Default: "private", Env: []string{"SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY"}, Editable: true, Choices: repositoryVisibilityChoices, Validate: oneOf(repositoryVisibilityChoices...)},
 
-	{Key: "mirroring.peer_manifest", Label: "Repository mirror peer manifest", Description: "Optional operator-managed TOML catalogue of approved Git and Lore peers. Changes to its contents are detected automatically; an empty path does not affect browser-managed mirrors.", Constraints: "Absolute filesystem path or empty.", Default: "", Env: []string{"SOURCELAB_MIRROR_PEER_MANIFEST"}, DeploymentReason: "The deployment operator configures this path to prevent browser access to arbitrary local files.", Validate: func(v any) error {
-		p := v.(string)
-		if p != "" && (!filepath.IsAbs(p) || strings.ContainsAny(p, "\x00\r\n")) {
-			return errors.New("must be an absolute filesystem path or empty")
-		}
-		return nil
-	}},
+	{Key: "mirroring.peer_manifest", Label: "Repository mirror peer manifest",
+		Description: "Optional catalogue of approved Git and Lore peers. Save a TOML filename from the mirror-manifests folder next to the instance configuration to switch catalogues without restarting. Leave blank if you only use destinations set up under Repository settings → Mirrors.",
+		Constraints: "In the browser: a .toml filename or blank. Absolute paths can only be set on the host.",
+		Default:     "", Env: []string{"SOURCELAB_MIRROR_PEER_MANIFEST"}, Editable: true,
+		Validate: func(v any) error { return mirrorconfig.ValidateSelection(v.(string)) },
+		ValidateEdit: func(configPath string, v any) error {
+			return mirrorconfig.ValidateWebSelection(configPath, v.(string))
+		}},
 
 	{Key: "logging.lore_otlp_endpoint", Label: "Lore telemetry collector", Description: "Optional OTLP endpoint for exporting Lore telemetry. Empty disables exporting; use a trusted collector.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_OTLP_ENDPOINT"}, Restart: true, DeploymentReason: "This forwards Lore telemetry to an external collector. Configure and verify the destination as part of the deployment.", Validate: validateHTTPURL},
 	{Key: "logging.lore_otlp_queue_size", Label: "Lore telemetry queue size", Description: "Number of records allowed in the Lore telemetry export queue.", Constraints: "1–2147483647 records.", Default: int64(2048), Env: []string{"SOURCELAB_LORE_OTLP_QUEUE_SIZE"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},

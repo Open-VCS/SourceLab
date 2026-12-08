@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -317,4 +318,54 @@ func TestRestartSettingCanBeStagedAndRevertedWithoutChangingDeploymentOverrides(
 	if bytes.Contains(readConfigurationTestFile(t, path), []byte(liveURL)) {
 		t.Fatal("saving another setting persisted the overridden public URL")
 	}
+}
+
+func TestConfigurationEditsMirrorManifestFromAdminPage(t *testing.T) {
+	const key = "mirroring.peer_manifest"
+	env, path := configurationFixture(t, nil)
+	admin := env.register("alice", "alice@example.test", "password-alice")
+	member := env.register("bob", "bob@example.test", "password-bob")
+	ws := filepath.Join(filepath.Dir(path), "spool")
+	catalogues := filepath.Join(filepath.Dir(path), "mirror-manifests")
+	for _, dir := range []string{ws, catalogues} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manifest := fmt.Sprintf(`workspace_root = %q
+[[peers]]
+id = "git"
+label = "Git"
+kind = "git"
+repository_id = "c0ae38d9-92ac-4fce-98a4-dc106b98f256"
+url = "https://git.example.test/repo.git"
+allowed_origin = "https://git.example.test"
+branch = "main"
+`, ws)
+	if err := os.WriteFile(filepath.Join(catalogues, "approved.toml"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	initial := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
+	update := func(client testClient, revision, value string) *httptest.ResponseRecorder {
+		return env.request(http.MethodPatch, configurationEndpoint, client, configurationPatch(revision, map[string]any{key: value}))
+	}
+	assertError(t, update(member, initial.Revision, "approved.toml"), http.StatusForbidden, "")
+	assertError(t, update(admin, initial.Revision, path), http.StatusUnprocessableEntity, "enter just the .toml filename")
+	assertError(t, update(admin, initial.Revision, "missing.toml"), http.StatusUnprocessableEntity, "file must exist")
+	saved := configurationResponse(t, update(admin, initial.Revision, "approved.toml"))
+	if got := saved.field(t, key); !got.Editable || got.Restart || got.RestartPending || string(got.Value) != `"approved.toml"` {
+		t.Fatalf("unexpected admin field: %+v", got)
+	}
+	cleared := configurationResponse(t, update(admin, saved.Revision, ""))
+	if got := cleared.field(t, key); string(got.Value) != `""` || got.Restart || got.RestartPending {
+		t.Fatalf("manifest did not clear live: %+v", got)
+	}
+
+	overrideEnv, _ := configurationFixture(t, map[string]string{"SOURCELAB_MIRROR_PEER_MANIFEST": "/config/peers.toml"})
+	overrideAdmin := overrideEnv.register("alice", "alice@example.test", "password-alice")
+	config := configurationResponse(t, overrideEnv.request(http.MethodGet, configurationEndpoint, overrideAdmin, nil))
+	if got := config.field(t, key); got.Editable || got.Source != "environment" {
+		t.Fatalf("override exposed an edit: %+v", got)
+	}
+	assertError(t, overrideEnv.request(http.MethodPatch, configurationEndpoint, overrideAdmin, configurationPatch(config.Revision, map[string]any{key: ""})), http.StatusUnprocessableEntity, "not editable")
 }
