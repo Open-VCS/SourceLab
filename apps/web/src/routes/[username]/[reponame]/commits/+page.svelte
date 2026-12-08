@@ -3,6 +3,7 @@ import { page } from '$app/state';
 import { fetchHistory, type HistoryEntry } from '$lib/api/lore';
 import type { Repository } from '$lib/api/repos';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
+import RevisionStatuses from '$lib/components/RevisionStatuses.svelte';
 import Icon from '$lib/components/Icon.svelte';
 
 import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
@@ -87,6 +88,9 @@ $effect(() => {
           <span>Showing the latest {commits.length} cached revisions.</span>
         {/if}
       </div>
+      {#if selectedRevision.length === 64 && commits.some(({ revision }) => revision.toLowerCase() === selectedRevision.toLowerCase())}
+        <RevisionStatuses repoId={repository.id} revision={selectedRevision} />
+      {/if}
       <ol class="commit-list">
         {#each commits as commit}
           <li class="commit-row" class:commit-row--selected={isSelected(commit.revision)}>

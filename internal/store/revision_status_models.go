@@ -1,0 +1,6 @@
+package store
+
+import "github.com/Open-VCS/SourceLab/internal/revisionstatus"
+
+func revisionStatusCredentialModel() *revisionstatus.Credential { return &revisionstatus.Credential{} }
+func revisionStatusReportModel() *revisionstatus.Report         { return &revisionstatus.Report{} }

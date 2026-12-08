@@ -73,6 +73,7 @@ export const repositorySettingsPages = [
   { slug: 'custom-properties', label: 'Custom properties' },
   { slug: 'access', label: 'Collaborators' },
   { slug: 'access-tokens', label: 'Access tokens' },
+  { slug: 'revision-status', label: 'Revision status' },
   { slug: 'mirrors', label: 'Mirrors' },
   { slug: 'pulls', label: 'Pull request rules' },
   { slug: 'labels', label: 'Labels' },
