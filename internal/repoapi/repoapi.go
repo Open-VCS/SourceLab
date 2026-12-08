@@ -91,6 +91,7 @@ type Server struct {
 	configuration        *instanceconfig.Manager
 	issueRepositoryToken func(userID, username, jti string, expiresAt time.Time) (string, error)
 	browseSyncs          browseSyncs
+	languageCache        languageCache
 }
 
 // Register attaches repository, collaborator, and Lore browse/commit routes to
@@ -158,12 +159,17 @@ func RegisterWithOptions(
 	mux.HandleFunc("POST /api/v1/projects/{project_id}/repos", server.createRepository)
 	mux.HandleFunc("GET /api/v1/repos/by-path/{owner}/{slug}", server.getRepositoryByPath)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}", server.getRepository)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/report", server.reportRepository)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/open-counts", server.repositoryNavigationCounts)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}", server.updateRepository)
 	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}", server.deleteRepository)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/permissions", server.getRepositoryPermissions)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/releases", server.listReleases)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/releases", server.publishRelease)
+	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/releases/{release_id}", server.editRelease)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/settings", server.getRepositorySettings)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/usage", server.getRepositoryUsage)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/languages", server.getRepositoryLanguages)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pull-settings", server.getPullSettings)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/pull-settings", server.patchPullSettings)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/access-tokens", server.listRepositoryTokens)

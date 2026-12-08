@@ -259,10 +259,10 @@ describe('repository page', () => {
     ).toBeTruthy();
     expect(view.getByRole('heading', { name: 'Demo repository' })).toBeTruthy();
     expect(await view.findByRole('button', { name: 'README.md' })).toBeTruthy();
-    expect(await view.findByRole('link', { name: '12 Commits' })).toBeTruthy();
+    expect(await view.findByRole('link', { name: 'Activity 12 commits' })).toBeTruthy();
     expect(view.getByText('Initial commit')).toBeTruthy();
     expect(
-      view.getByRole('link', { name: '12 Commits' }).getAttribute('href'),
+      view.getByRole('link', { name: 'Activity 12 commits' }).getAttribute('href'),
     ).toBe('/alice/demo-repository/commits');
     expect(view.queryByRole('heading', { name: 'Recent History' })).toBeNull();
   });
@@ -420,7 +420,7 @@ describe('repository page', () => {
     ).toBeTruthy();
     expect(history).toHaveBeenCalledWith(
       repository('active').id,
-      1,
+      20,
       'abcdef1234567890',
     );
     expect(readme).toHaveBeenCalledWith(

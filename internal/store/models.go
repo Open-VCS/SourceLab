@@ -95,6 +95,8 @@ type repositoryModel struct {
 	OwnerID           string  `gorm:"column:owner_id;type:varchar(36);not null"`
 	Slug              string  `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repositories_project_slug,priority:2"`
 	Description       string  `gorm:"column:description;type:varchar(350);not null;default:''"`
+	Website           string  `gorm:"column:website;type:varchar(2048);not null;default:''"`
+	TopicsData        string  `gorm:"column:topics_data;type:varchar(700);not null;default:''"`
 	Visibility        string  `gorm:"column:visibility;type:varchar(32);not null"`
 	Archived          bool    `gorm:"column:archived;type:boolean;not null;default:false"`
 	IssuesEnabled     bool    `gorm:"column:issues_enabled;type:boolean;not null;default:true"`
@@ -224,6 +226,22 @@ type pullRequestModel struct {
 
 func (pullRequestModel) TableName() string { return "pull_requests" }
 
+type repositoryReleaseModel struct {
+	ID           string `gorm:"column:id;type:varchar(36);primaryKey"`
+	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;uniqueIndex:idx_release_version,priority:1;index:idx_release_created,priority:1"`
+	Version      string `gorm:"column:version;type:varchar(64);not null"`
+	VersionKey   string `gorm:"column:version_key;type:varchar(64);not null;uniqueIndex:idx_release_version,priority:2"`
+	Title        string `gorm:"column:title;type:varchar(200);not null"`
+	Notes        string `gorm:"column:notes;type:text;not null"`
+	BranchID     string `gorm:"column:branch_id;type:varchar(32);not null"`
+	BranchName   string `gorm:"column:branch_name;type:varchar(255);not null"`
+	Revision     string `gorm:"column:revision;type:varchar(64);not null"`
+	CreatedAt    string `gorm:"column:created_at;type:varchar(64);not null;index:idx_release_created,priority:2"`
+	UpdatedAt    string `gorm:"column:updated_at;type:varchar(64);not null"`
+}
+
+func (repositoryReleaseModel) TableName() string { return "repository_releases" }
+
 type repositoryCollaboratorModel struct {
 	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
 	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;uniqueIndex:idx_collaborators_repository_user,priority:1"`
@@ -299,6 +317,7 @@ func schemaModels() []any {
 		&membershipModel{},
 		&projectModel{},
 		&repositoryModel{},
+		&RepositoryReport{},
 		&repositoryCreationModel{},
 		&issueModel{},
 		&issueCommentModel{},
@@ -309,6 +328,7 @@ func schemaModels() []any {
 		&issueAssigneeModel{},
 		&pullRequestModel{},
 		&repositoryCollaboratorModel{},
+		&repositoryReleaseModel{},
 		&loreTokenModel{},
 		&repositoryLoreTokenModel{},
 		&deviceCodeModel{},

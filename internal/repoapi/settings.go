@@ -21,18 +21,20 @@ type userSummary struct {
 }
 
 type repositorySettingsDetail struct {
-	ID                string  `json:"id"`
-	ProjectID         string  `json:"project_id"`
-	Slug              string  `json:"slug"`
-	Description       string  `json:"description"`
-	Visibility        string  `json:"visibility"`
-	Archived          bool    `json:"archived"`
-	IssuesEnabled     bool    `json:"issues_enabled"`
-	PullsEnabled      bool    `json:"pulls_enabled"`
-	ProvisioningState string  `json:"provisioning_state"`
-	LoreRemoteName    string  `json:"lore_remote_name"`
-	LoreRemoteURL     *string `json:"lore_remote_url"`
-	CreatedAt         string  `json:"created_at"`
+	ID                string   `json:"id"`
+	ProjectID         string   `json:"project_id"`
+	Slug              string   `json:"slug"`
+	Description       string   `json:"description"`
+	Website           string   `json:"website"`
+	Topics            []string `json:"topics"`
+	Visibility        string   `json:"visibility"`
+	Archived          bool     `json:"archived"`
+	IssuesEnabled     bool     `json:"issues_enabled"`
+	PullsEnabled      bool     `json:"pulls_enabled"`
+	ProvisioningState string   `json:"provisioning_state"`
+	LoreRemoteName    string   `json:"lore_remote_name"`
+	LoreRemoteURL     *string  `json:"lore_remote_url"`
+	CreatedAt         string   `json:"created_at"`
 }
 
 type repositoryStorageResponse struct {
@@ -185,6 +187,8 @@ func repositorySettingsDetailFrom(repo *repository, remoteURL *string) repositor
 		ProjectID:         repo.ProjectID,
 		Slug:              repo.Slug,
 		Description:       repo.Description,
+		Website:           repo.Website,
+		Topics:            append([]string{}, repo.Topics...),
 		Visibility:        repo.Visibility,
 		Archived:          repo.Archived,
 		IssuesEnabled:     repo.IssuesEnabled,
