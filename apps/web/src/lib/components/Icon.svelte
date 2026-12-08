@@ -32,6 +32,10 @@
     <path d="M3 6h7l2 2h9v11H3z" />
   {:else if _props.name === 'home'}
     <path d="m3 11 9-8 9 8M5 10v10h14V10M9 20v-6h6v6" />
+  {:else if _props.name === 'panel-left-close' || _props.name === 'panel-left-open'}
+    <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" />
+    {#if _props.name === 'panel-left-close'}<path d="m16 9-3 3 3 3" />
+    {:else}<path d="m13 9 3 3-3 3" />{/if}
   {:else if _props.name === 'chevron-down'}
     <path d="m6 9 6 6 6-6" />
   {:else if _props.name === 'copy'}
