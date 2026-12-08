@@ -85,3 +85,12 @@ Mirrors create new destination commits without transferring original history. Th
 Git LFS imports stream verified bytes for canonical pointers; missing, corrupt, or unsupported objects stop the run. On export, native Git evaluates the pinned Git attributes (including nested rules). Required LFS objects are uploaded and, if the server requests it, verified before Git receives the ref update. SourceLab rejects removal of tracking from a path still being mirrored, rather than silently publishing it as an ordinary blob. The operator, never repository-controlled files, chooses the HTTPS LFS control URL and approved transfer origins.
 
 Mirroring does not synchronize branch deletions, linked repositories, symlinks, submodules, or all branches at once. Lore jobs need an existing local branch with at least one revision; seed a remote Lore branch with a commit before pushing to it. An absent Git branch may be created.
+
+
+### Native empty directories
+
+Lore can explicitly track directories with no files. A file snapshot does
+not create a Git commit for changes to empty directories alone. When a mirror
+writes new files to Lore it preserves existing empty directories, even with
+one-way overwrite enabled. A file conflicting with an existing empty
+directory prevents that write rather than removing the directory.

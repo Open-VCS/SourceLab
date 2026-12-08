@@ -43,6 +43,8 @@ type Snapshot struct {
 	// Verified content-address metadata from stock Lore materialization.
 	// Never included in the cross-VCS snapshot digest.
 	loreBlobs map[string]loreBlob
+	// Native directories, including empty leaves Git cannot represent.
+	loreDirs []string
 }
 type Result struct {
 	Revision string
