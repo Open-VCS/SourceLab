@@ -23,6 +23,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
@@ -87,11 +88,21 @@ type Options struct {
 	// lore_remote_url null, preserving the contract for local-only and
 	// provisioning repositories.
 	PublicRemoteBaseURL string
+
+	PackageBlobs      *packageblob.Store
+	PackageMaxFile    int64
+	PackageMaxRepo    int64
+	PackageTimeout    time.Duration
+	SetPackageCleanup func(func(context.Context) error)
 }
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
 	hooks                *repositoryhook.Service
+	packageBlobs         *packageblob.Store
+	packageMaxFile       int64
+	packageMaxRepo       int64
+	packageTimeout       time.Duration
 	mirrorManifest       func() *mirrorconfig.Config
 	mirrorWorkspace      string
 	mirrorKey            []byte
@@ -169,6 +180,10 @@ func RegisterWithOptions(
 		tokens:               opts.Tokens,
 		configuration:        opts.Configuration,
 		issueRepositoryToken: opts.IssueRepositoryToken,
+		packageBlobs:         opts.PackageBlobs,
+		packageMaxFile:       opts.PackageMaxFile,
+		packageMaxRepo:       opts.PackageMaxRepo,
+		packageTimeout:       opts.PackageTimeout,
 	}
 	if db != nil {
 		orm, err := store.OpenGORMFromDB(db)
@@ -176,6 +191,10 @@ func RegisterWithOptions(
 			panic(fmt.Errorf("repoapi: initialize gorm store: %w", err))
 		}
 		server.orm = orm
+	}
+
+	if server.packageBlobs != nil && opts.SetPackageCleanup != nil {
+		opts.SetPackageCleanup(server.cleanPackageObjects)
 	}
 
 	if (opts.Mirrors != nil || opts.MirrorWorkspace != "") && opts.SetMirrorRunner != nil {

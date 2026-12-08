@@ -268,16 +268,17 @@ type repositoryReleaseModel struct {
 func (repositoryReleaseModel) TableName() string { return "repository_releases" }
 
 type repositoryPackageModel struct {
-	ID           string  `gorm:"column:id;type:varchar(36);primaryKey"`
-	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;uniqueIndex:idx_package_version,priority:1;index:idx_package_list,priority:1"`
-	Name         string  `gorm:"column:name;type:varchar(64);not null;uniqueIndex:idx_package_version,priority:2"`
-	Version      string  `gorm:"column:version;type:varchar(64);not null"`
-	VersionKey   string  `gorm:"column:version_key;type:varchar(64);not null;uniqueIndex:idx_package_version,priority:3"`
-	Filename     string  `gorm:"column:filename;type:varchar(255);not null"`
-	SHA256       string  `gorm:"column:sha256;type:varchar(64);not null"`
-	SizeBytes    int64   `gorm:"column:size_bytes;not null"`
-	CreatedAt    string  `gorm:"column:created_at;type:varchar(64);not null;index:idx_package_list,priority:3"`
-	RemovedAt    *string `gorm:"column:removed_at;type:varchar(64);index:idx_package_list,priority:2"`
+	ID             string  `gorm:"column:id;type:varchar(36);primaryKey"`
+	RepositoryID   string  `gorm:"column:repository_id;type:varchar(36);not null;uniqueIndex:idx_package_version,priority:1;index:idx_package_list,priority:1"`
+	Name           string  `gorm:"column:name;type:varchar(64);not null;uniqueIndex:idx_package_version,priority:2"`
+	Version        string  `gorm:"column:version;type:varchar(64);not null"`
+	VersionKey     string  `gorm:"column:version_key;type:varchar(64);not null;uniqueIndex:idx_package_version,priority:3"`
+	Filename       string  `gorm:"column:filename;type:varchar(255);not null"`
+	SHA256         string  `gorm:"column:sha256;type:varchar(64);not null"`
+	SizeBytes      int64   `gorm:"column:size_bytes;not null"`
+	StorageBackend string  `gorm:"column:storage_backend;type:varchar(16);not null;default:database"`
+	CreatedAt      string  `gorm:"column:created_at;type:varchar(64);not null;index:idx_package_list,priority:3"`
+	RemovedAt      *string `gorm:"column:removed_at;type:varchar(64);index:idx_package_list,priority:2"`
 }
 
 func (repositoryPackageModel) TableName() string { return "repository_packages" }

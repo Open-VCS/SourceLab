@@ -16,13 +16,14 @@ const defaultLoreDataRoot = ".data/lore"
 const backupUsage = `Usage:
   sourcelab backup <archive.tar.gz|archive.tar.xz> [--compression-level fast|balanced|maximum] [--overwrite] [--dry-run]
   sourcelab restore <archive.tar.gz|archive.tar.xz> --confirm [--overwrite] [--dry-run] [--database-only]
+  sourcelab restore --restic-extracted [--confirm|--dry-run] <private-extraction-dir> <manifest-relative-path>
   sourcelab verify <archive.tar.gz|archive.tar.xz>
 
 The archive suffix selects the format. Balanced is the default preset.
 Verification and restore identify compression by content, not the filename.
 
 Backups include the SourceLab database snapshot and the configured repository
-and Lore data roots. Stop SourceLab before taking a backup for a fully
+and Lore data roots, plus filesystem package payloads when configured. Stop SourceLab before taking a backup for a fully
 quiescent repository snapshot. Archives never contain the Lore signing key,
 database credentials, or other environment secrets.`
 
@@ -123,6 +124,7 @@ func cmdBackup(ctx context.Context, cfg config, args []string, stdout, stderr io
 		CompressionLevel: level,
 		DatabaseURL:      cfg.databaseURL,
 		Roots:            backupRoots(cfg),
+		PackageRoot:      cfg.packageRoot,
 		OutputPath:       positional[0],
 		SourceLabVersion: version,
 		LoreVersion:      appconfig.LoreVersion(),
@@ -167,18 +169,45 @@ func cmdVerify(ctx context.Context, args []string, stdout io.Writer) error {
 }
 
 func cmdRestore(ctx context.Context, cfg config, args []string, stdout, stderr io.Writer) error {
-	var confirm, overwrite, dryRun, databaseOnly bool
+	var confirm, overwrite, dryRun, databaseOnly, resticExtracted bool
 	positional, help, err := parseCommandFlags(args, map[string]*bool{
-		"confirm":       &confirm,
-		"database-only": &databaseOnly,
-		"overwrite":     &overwrite,
-		"dry-run":       &dryRun,
+		"confirm":          &confirm,
+		"database-only":    &databaseOnly,
+		"restic-extracted": &resticExtracted,
+		"overwrite":        &overwrite,
+		"dry-run":          &dryRun,
 	})
 	if err != nil {
 		return err
 	}
 	if help {
 		fmt.Fprintln(stdout, backupUsage)
+		return nil
+	}
+	if resticExtracted {
+		if len(positional) != 2 {
+			return fmt.Errorf("%w: restore --restic-extracted requires the private extraction directory and relative manifest path", errUsage)
+		}
+		if overwrite || databaseOnly || !confirm && !dryRun {
+			return fmt.Errorf("%w: incremental restore requires clean targets and --confirm (or --dry-run)", errUsage)
+		}
+		if err := checkPackageStorageIsolation(cfg); err != nil {
+			return err
+		}
+		manifest, err := backup.RestoreExtractedIncremental(ctx, backup.ExtractedIncrementalOptions{
+			ExtractionRoot: positional[0], ManifestPath: positional[1],
+			RestoreOptions: backup.RestoreOptions{DatabaseURL: cfg.databaseURL, Roots: backupRoots(cfg),
+				PackageRoot: cfg.packageRoot, Confirm: confirm, DryRun: dryRun},
+		})
+		if err != nil {
+			return store.RedactDatabaseError(cfg.databaseURL, err)
+		}
+		if dryRun {
+			fmt.Fprintln(stdout, "dry run: extracted snapshot verified, nothing restored")
+		} else {
+			fmt.Fprintln(stdout, "restored the paired incremental snapshot")
+		}
+		fmt.Fprintf(stdout, "verified filesystem package objects: %d\n", len(manifest.PackageObjects))
 		return nil
 	}
 	if len(positional) != 1 {
@@ -192,6 +221,7 @@ func cmdRestore(ctx context.Context, cfg config, args []string, stdout, stderr i
 		DatabaseOnly: databaseOnly,
 		DatabaseURL:  cfg.databaseURL,
 		Roots:        backupRoots(cfg),
+		PackageRoot:  cfg.packageRoot,
 		Confirm:      confirm,
 		Overwrite:    overwrite,
 		DryRun:       dryRun,
@@ -222,6 +252,9 @@ func printBackupPlan(w io.Writer, manifest *backup.Manifest) {
 	fmt.Fprintf(w, "sourcelab_version: %s\n", manifest.SourceLabVersion)
 	fmt.Fprintf(w, "lore_version: %s\n", manifest.LoreVersion)
 	fmt.Fprintf(w, "database: %s (%s)\n", manifest.Database.Backend, manifest.Database.Method)
+	if len(manifest.PackageObjects) > 0 && manifest.Scope == backup.ScopeDatabase {
+		fmt.Fprintln(w, "note: filesystem package objects are not included; restore a full archive")
+	}
 	for _, root := range manifest.Roots {
 		if len(manifest.Entries) == 0 {
 			fmt.Fprintf(w, "root: %s (not scanned in dry run)\n", root.Kind)

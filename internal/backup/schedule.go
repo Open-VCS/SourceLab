@@ -156,6 +156,9 @@ func (s Schedule) Status(now time.Time) (ScheduleStatus, error) {
 		if j.RetentionWarning {
 			result.Message += " Older archives could not all be removed; check the backup runner logs."
 		}
+		if s.Policy.Scope == ScopeDatabase && s.CreateOptions.PackageRoot != "" {
+			result.Message += " Filesystem package payloads require a full archive."
+		}
 	}
 	if s.Policy.Enabled {
 		due, err := s.slot(now)
@@ -218,6 +221,9 @@ func (s Schedule) destination() (string, error) {
 			return "", errors.New("scheduled backup directory must exist, not be a symlink, and not allow group or other users to write")
 		}
 	}
+	if root := s.CreateOptions.PackageRoot; root != "" && (pathWithin(dest, root) || pathWithin(root, dest)) {
+		return "", errors.New("backup destination must not overlap the filesystem package store")
+	}
 	for _, root := range s.CreateOptions.Roots {
 		rootPath, err := filepath.Abs(root.Path)
 		if err != nil {
@@ -252,6 +258,9 @@ func (s Schedule) Preflight(ctx context.Context, runner Scope) error {
 		return err
 	}
 	if s.Policy.Mode == ModeIncremental {
+		if err := checkIncrementalPackageInputs(ctx, opts, runner); err != nil {
+			return err
+		}
 		return s.incrementalPreflight(ctx, dest)
 	}
 	return nil
