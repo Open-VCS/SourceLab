@@ -252,16 +252,15 @@ func TestAuthenticatedLoreSnapshotMirrorBoundary(t *testing.T) {
 	}
 	t.Log("confirmed stock repository token reads but cannot write, even when write scope was supplied at creation")
 
-	// The positive proof uses an ordinary personal key restricted by an actual
-	// write collaborator ACL. This is not a repository-scoped write token.
-	writer := newSessionClient(t, dst.webURL)
-	writerID := writer.register(t, "mirrorwriter", "mirrorwriter@example.test", "disposable-collaborator-password")
-	if code, _ := dst.owner.request(t, http.MethodPost, "/api/v1/repos/"+to.ID+"/collaborators", map[string]string{"user_id": writerID, "role": "write"}); code != http.StatusCreated {
-		t.Fatalf("grant narrow collaborator role: HTTP %d", code)
+	code, raw := dst.owner.request(t, http.MethodPost, "/api/v1/repos/"+to.ID+"/access-tokens",
+		map[string]any{"name": "scoped write fixture", "expires_in_days": 1, "mode": "mirror_write"})
+	var writer struct{ ID, Token, Mode string }
+	if code != http.StatusCreated || json.Unmarshal(raw, &writer) != nil || writer.Token == "" || writer.Mode != "mirror_write" {
+		t.Fatalf("issue explicit mirror write token: HTTP %d (redacted)", code)
 	}
-	mirrorLogin(t, binary, local, writerHome, dst.ca, dst.webURL, toURL, writer.createManagedToken(t, "mirror-fixture-writer"))
+	mirrorLogin(t, binary, local, writerHome, dst.ca, dst.webURL, toURL, writer.Token)
 	if out, err := e2eLoreRunErr(binary, local, writerHome, dst.ca, "clone", otherURL, filepath.Join(local, "outside-scope")); err == nil || (!loreAuthorizationDenied(out) && !strings.Contains(out, "[Error] Not found")) {
-		t.Fatalf("ordinary writer unexpectedly acquired an unrelated repo grant: %v\n%s", err, out)
+		t.Fatalf("scoped writer unexpectedly acquired an unrelated repo grant: %v\n%s", err, out)
 	}
 	target := filepath.Join(local, "target")
 	mirrorCLI(t, binary, local, writerHome, dst.ca, "clone", toURL, target)
@@ -313,5 +312,24 @@ func TestAuthenticatedLoreSnapshotMirrorBoundary(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(final, "stale.dat")); !os.IsNotExist(err) {
 		t.Fatal("stale candidate leaked to destination")
 	}
-	t.Log("confirmed separate authenticated endpoints, narrow writer ACL, binary parity and no divergent-head overwrite")
+	// The token is owned by the instance owner, but must never inherit the
+	// owner's ability to push to protected branches.
+	branch := mirrorField(t, mirrorCLI(t, binary, competing, ownerHome, dst.ca, "--remote", "branch", "info", "main"), "branchInfo", "id")
+	mirrorCLI(t, binary, competing, ownerHome, dst.ca, "--remote", "branch", "protect", branch)
+	fenced := filepath.Join(local, "protected-writer")
+	mirrorCLI(t, binary, local, writerHome, dst.ca, "clone", toURL, fenced)
+	mirrorWrite(t, filepath.Join(fenced, "denied.txt"), []byte("cannot bypass protection"))
+	mirrorCLI(t, binary, fenced, writerHome, dst.ca, "stage", "denied.txt")
+	mirrorCLI(t, binary, fenced, writerHome, dst.ca, "commit", "Protected push must be denied")
+	if _, err := e2eLoreRunErr(binary, fenced, writerHome, dst.ca, "push"); err == nil || head(competing, ownerHome) != moved {
+		t.Fatal("scoped write credential bypassed Lore branch protection")
+	}
+	code, _ = dst.owner.request(t, http.MethodDelete, "/api/v1/repos/"+to.ID+"/access-tokens/"+writer.ID, nil)
+	if code != http.StatusNoContent {
+		t.Fatalf("revoke mirror token: HTTP %d", code)
+	}
+	if _, err := e2eLoreRunErr(binary, local, writerHome, dst.ca, "clone", toURL, filepath.Join(local, "revoked")); err == nil {
+		t.Fatal("revoked mirror token retained access")
+	}
+	t.Log("confirmed separate TLS endpoints, repo-scoped write, protection, revocation and stale-tip rejection")
 }

@@ -7,6 +7,7 @@
     revokeAccessToken,
     type RepositoryAccessToken,
     type RepositoryAccessTokenListing,
+    type RepositoryTokenMode,
   } from '$lib/api/repository-access-tokens';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
@@ -25,6 +26,7 @@
   let error = $state('');
   let message = $state('');
   let name = $state('');
+  let mode = $state<RepositoryTokenMode>('read');
   let expiry = $state<number | undefined>(30);
   let createdSecret = $state('');
   let confirming = $state('');
@@ -36,6 +38,7 @@
     loading = true;
     busy = false;
     name = '';
+    mode = 'read';
     expiry = 30;
     createdSecret = '';
     confirming = '';
@@ -72,11 +75,12 @@
     error = '';
     message = '';
     try {
-      const { token, ...summary } = await createAccessToken(repoId, name.trim(), expiry);
+      const { token, ...summary } = await createAccessToken(repoId, name.trim(), expiry, mode);
       if (snapshot !== context) return;
       createdSecret = token;
       listing.tokens = [summary, ...listing.tokens];
       name = '';
+      mode = 'read';
     } catch (cause: unknown) {
       if (snapshot === context) error = cause instanceof Error ? cause.message : 'Could not create access token.';
     } finally {
@@ -125,8 +129,8 @@
     <a href={settingsUrl} class="settings-link">Repository settings</a>
     <h1 class="page-title">Access tokens</h1>
     <p class="muted">
-      Give automation read-only access to this repository using the official Lore CLI.
-      These tokens cannot push, access other repositories, or sign in to SourceLab.
+      Give automation access to this repository using the official Lore CLI.
+      These tokens cannot access other repositories or sign in to SourceLab.
     </p>
   </header>
   {#if error}
@@ -151,8 +155,18 @@
             Expires in days (1–365)
             <input type="number" required min="1" max="365" bind:value={expiry} class="input" />
           </label>
+          <label class="field">
+            Access
+            <select bind:value={mode} class="input">
+              <option value="read">Read only</option>
+              {#if listing.can_create_mirror_write}<option value="mirror_write">Mirror write</option>{/if}
+            </select>
+          </label>
         </div>
-        <button type="submit" disabled={busy || !!createdSecret} class="button primary">Create read-only token</button>
+        {#if mode === 'mirror_write'}
+          <p class="muted">Allows reading and publishing to unprotected branches in this repository. It cannot bypass branch protection or change repository settings.</p>
+        {/if}
+        <button type="submit" disabled={busy || !!createdSecret} class="button primary">{mode === 'mirror_write' ? 'Create mirror write token' : 'Create read-only token'}</button>
       </form>
     {:else}
       <p class="notice">New access tokens require an active native Lore repository.</p>
@@ -181,7 +195,7 @@
             <li class="item">
               <div class="item-text">
                 <span class="item-title">{token.name}</span>
-                <p class="muted">{status(token)} · Read only · Created {date(token.created_at)} · Expires {date(token.expires_at)}</p>
+                <p class="muted">{status(token)} · {token.mode === 'mirror_write' ? 'Mirror write' : 'Read only'} · Created {date(token.created_at)} · Expires {date(token.expires_at)}</p>
               </div>
               {#if status(token) === 'Active'}
                 {#if confirming === token.id}

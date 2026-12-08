@@ -9,10 +9,25 @@ import (
 )
 
 const repositoryTokenPrefix = "repo_"
+const repositoryMirrorTokenPrefix = "repow_"
 
-func IsRepositoryTokenJTI(jti string) bool { return strings.HasPrefix(jti, repositoryTokenPrefix) }
+func IsRepositoryTokenJTI(jti string) bool {
+	return strings.HasPrefix(jti, repositoryTokenPrefix) || IsRepositoryMirrorTokenJTI(jti)
+}
 
 func RepositoryTokenJTI(id string) string { return repositoryTokenPrefix + id }
+
+func IsRepositoryMirrorTokenJTI(jti string) bool {
+	return strings.HasPrefix(jti, repositoryMirrorTokenPrefix)
+}
+func RepositoryMirrorTokenJTI(id string) string { return repositoryMirrorTokenPrefix + id }
+
+func repositoryScopes(jti string) string {
+	if IsRepositoryMirrorTokenJTI(jti) {
+		return ScopeReadWrite
+	}
+	return ScopeRead
+}
 
 // RepositoryTokenStore dispatches by disjoint identifier prefix. A missing,
 // deleted, suspended, or rebound repository token never falls back to a PAT.
@@ -50,8 +65,8 @@ func (s RepositoryTokenStore) FindTokenByJTI(ctx context.Context, jti string) (P
 	}
 	record.JTI = jti
 	record.ResourceID = "urc-" + loreID
-	record.Scopes = ScopeRead
-	allowed, err := (SQLRepositoryAccess{DB: s.DB}).ScopedTokenRead(ctx, record.UserID, record.RepositoryID, record.ResourceID)
+	record.Scopes = repositoryScopes(jti)
+	allowed, err := (SQLRepositoryAccess{DB: s.DB}).scopedTokenAccess(ctx, record.UserID, record.RepositoryID, record.ResourceID, IsRepositoryMirrorTokenJTI(jti))
 	if err != nil || !allowed {
 		return PersistedToken{}, false, err
 	}
@@ -67,7 +82,7 @@ func (s *Service) IssueRepositoryToken(userID, username, jti string, expiresAt t
 	if !IsRepositoryTokenJTI(jti) {
 		return "", errTokenRejected
 	}
-	return s.IssueForUser(userID, username, jti, ScopeRead, expiresAt)
+	return s.IssueForUser(userID, username, jti, repositoryScopes(jti), expiresAt)
 }
 
 func (s *Service) identityPermissions(ctx context.Context, identity Identity, resourceID string) ([]string, error) {
@@ -82,6 +97,20 @@ func (s *Service) identityPermissions(ctx context.Context, identity Identity, re
 	})
 	if !ok {
 		return nil, nil
+	}
+	if IsRepositoryMirrorTokenJTI(identity.JTI) && identity.Scopes == ScopeReadWrite {
+		writer, ok := s.repos.(interface {
+			ScopedTokenWrite(context.Context, string, string, string) (bool, error)
+		})
+		if !ok {
+			return nil, nil
+		}
+		if allowed, err := writer.ScopedTokenWrite(ctx, identity.UserID, identity.RepositoryID, resourceID); err != nil || !allowed {
+			return nil, err
+		}
+		// Deliberately not the creator's actions. Native branch protection
+		// requires push-protected, which is never granted to this token.
+		return []string{"read", "write"}, nil
 	}
 	if allowed, err := repos.ScopedTokenRead(ctx, identity.UserID, identity.RepositoryID, resourceID); err != nil || !allowed {
 		return nil, err
@@ -109,6 +138,14 @@ func (s *Service) identityReadable(ctx context.Context, identity Identity, filte
 // ScopedTokenRead authorizes via exact SourceLab and native repository IDs.
 // Public access alone does not keep a departed creator's credential alive.
 func (a SQLRepositoryAccess) ScopedTokenRead(ctx context.Context, userID, repoID, resourceID string) (bool, error) {
+	return a.scopedTokenAccess(ctx, userID, repoID, resourceID, false)
+}
+
+func (a SQLRepositoryAccess) ScopedTokenWrite(ctx context.Context, userID, repoID, resourceID string) (bool, error) {
+	return a.scopedTokenAccess(ctx, userID, repoID, resourceID, true)
+}
+
+func (a SQLRepositoryAccess) scopedTokenAccess(ctx context.Context, userID, repoID, resourceID string, write bool) (bool, error) {
 	loreID, err := resourcePrefixID(resourceID)
 	if err != nil || a.DB == nil || userID == "" || repoID == "" {
 		return false, nil
@@ -128,5 +165,9 @@ func (a SQLRepositoryAccess) ScopedTokenRead(ctx context.Context, userID, repoID
 		return false, nil
 	}
 	level, err := a.levelFor(ctx, repo, userID)
+	if write {
+		// A credential cannot outlive its creator's ability to delegate it.
+		return !repo.Archived && level >= levelAdmin, err
+	}
 	return level >= levelRead, err
 }
