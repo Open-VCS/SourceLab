@@ -38,6 +38,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/adminapi"
 	"github.com/Open-VCS/SourceLab/internal/apidocs"
 	"github.com/Open-VCS/SourceLab/internal/authapi"
+	"github.com/Open-VCS/SourceLab/internal/codesearch"
 	"github.com/Open-VCS/SourceLab/internal/deviceapi"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
@@ -569,7 +570,14 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		remoteScheme = "lores"
 	}
 	var hookWorker *repositoryhook.Service
+	searchContext, stopSearch := context.WithCancel(ctx)
+	defer stopSearch()
+	searchWorker, searchErr := codesearch.New(searchContext)
+	if searchErr != nil {
+		fmt.Fprintln(opts.stderr, "sourcelab: code search unavailable (SQLite FTS5 trigram support is required)")
+	}
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
+		CodeSearch:           searchWorker,
 		Root:                 cfg.repoRoot,
 		MirrorManifest:       mirrorManifest,
 		MirrorWorkspace:      mirrorWorkspace,

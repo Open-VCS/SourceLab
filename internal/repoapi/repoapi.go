@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/codesearch"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
@@ -56,6 +57,7 @@ func (f TokenProviderFunc) LoreAccessToken(ctx context.Context, userID string) (
 
 // Options configures the repository HTTP surface.
 type Options struct {
+	CodeSearch       *codesearch.Manager
 	Mirrors          *mirrorconfig.Config
 	MirrorBinary     string
 	MirrorManifest   func() *mirrorconfig.Config
@@ -91,6 +93,7 @@ type Options struct {
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
+	codeSearch           *codesearch.Manager
 	hooks                *repositoryhook.Service
 	mirrorManifest       func() *mirrorconfig.Config
 	mirrorWorkspace      string
@@ -157,6 +160,7 @@ func RegisterWithOptions(
 	opts Options,
 ) *Server {
 	server := &Server{
+		codeSearch:      opts.CodeSearch,
 		mirrorManifest:  opts.MirrorManifest,
 		mirrorWorkspace: opts.MirrorWorkspace,
 		mirrorKey:       deriveMirrorKey(opts.MirrorSecretKey),
@@ -182,6 +186,7 @@ func RegisterWithOptions(
 		server.mirrorWake = make(chan struct{}, 1)
 		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake})
 	}
+	server.registerCodeSearch(mux)
 	server.registerMirrors(mux)
 	server.registerReviewSuggestions(mux)
 	server.registerFileLocks(mux)
