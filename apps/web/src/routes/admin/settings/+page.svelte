@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BackupStatusPanel from './BackupStatusPanel.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import {
@@ -10,7 +11,6 @@
   } from '$lib/api/instance-configuration';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { refreshInstanceInfo } from '$lib/instance-info.svelte';
-  import BackupStatusPanel from './BackupStatusPanel.svelte';
 
   initialiseAuth();
 
@@ -256,6 +256,15 @@
                         {/if}
                       </p>
                       <p class="value" data-config-value={setting.key}>{setting.sensitive ? 'Hidden' : display(setting.value)}</p>
+                    {:else if setting.type === 'boolean'}
+                      <div class="boolean-value">
+                        <input id={inputId} type="checkbox" aria-describedby={helpIds} checked={drafts[setting.key] === true}
+                          onchange={(event) => { drafts[setting.key] = event.currentTarget.checked; }} disabled={busy} />
+                        <span>{drafts[setting.key] ? 'Enabled' : 'Disabled'}</span>
+                      </div>
+                    {:else if setting.type === 'list'}
+                      <textarea id={inputId} rows="3" aria-describedby={helpIds} placeholder="One entry per line"
+                        value={String(drafts[setting.key] ?? '')} oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy}></textarea>
                     {:else if setting.choices && setting.choices.length}
                       <select id={inputId} aria-describedby={helpIds} value={String(drafts[setting.key] ?? '')}
                         onchange={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy}>
@@ -267,15 +276,6 @@
                       <input id={inputId} type="time" aria-describedby={helpIds} required
                         value={String(drafts[setting.key] ?? '')}
                         oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy} />
-                    {:else if setting.type === 'boolean'}
-                      <div class="boolean-value">
-                        <input id={inputId} type="checkbox" aria-describedby={helpIds} checked={drafts[setting.key] === true}
-                          onchange={(event) => { drafts[setting.key] = event.currentTarget.checked; }} disabled={busy} />
-                        <span>{drafts[setting.key] ? 'Enabled' : 'Disabled'}</span>
-                      </div>
-                    {:else if setting.type === 'list'}
-                      <textarea id={inputId} rows="3" aria-describedby={helpIds} placeholder="One entry per line"
-                        value={String(drafts[setting.key] ?? '')} oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy}></textarea>
                     {:else}
                       <input id={inputId} type="text" inputmode={setting.type === 'integer' ? 'numeric' : 'text'}
                         aria-describedby={helpIds} value={String(drafts[setting.key] ?? '')}
