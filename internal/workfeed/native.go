@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -59,9 +60,10 @@ func (o nativeObserver) refresh(ctx context.Context, db *gorm.DB, caller string,
 	defer cancel()
 	var ids []string
 	cutoff := now.Add(-nativeRefresh).Unix()
+	linked, args := repositoryacl.LinkedRead(caller)
 	q := db.WithContext(ctx).Table("repositories r").
 		Joins("LEFT JOIN work_lore_native_cursors c ON c.repository_id = r.id").
-		Where("r.provisioning_state = 'active' AND "+linkedRepository, caller, caller, caller).
+		Where("r.provisioning_state = 'active' AND "+linked, args...).
 		Where("c.last_attempt IS NULL OR c.last_attempt <= ?", cutoff).
 		Order("COALESCE(c.last_attempt, 0) ASC, r.id ASC").
 		Limit(nativeBatch)
