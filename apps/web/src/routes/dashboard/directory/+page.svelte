@@ -16,6 +16,13 @@
     return 'organisations';
   });
   const orgID = $derived(page.url.searchParams.get('id') ?? '');
+  const requestTeam = $derived(view === 'organisation' && page.url.searchParams.get('team') === 'new');
+  function finishTeamRequest() {
+    if (!requestTeam) return;
+    const target = new URL(page.url);
+    target.searchParams.delete('team');
+    void goto(target, { replaceState: true, keepFocus: true, noScroll: true });
+  }
   const title = $derived(view === 'milestones' ? 'Milestones' : view === 'organisation' ? 'Organisation repositories' : 'Organisations');
   const intro = 'Find organisations you belong to, browse their repositories and manage membership.';
   let items = $state<WorkDirectoryEntry[]>([]);
@@ -85,7 +92,7 @@
 {:else if view === 'organisation'}
   {#if authState.isAuthenticated}
     {#key orgID}
-      <OrganisationDetail id={orgID}>
+      <OrganisationDetail id={orgID} createTeam={requestTeam} onTeamRequestHandled={finishTeamRequest}>
         <p>Browse this organisation’s repositories by project.</p>
         {@render entries()}
       </OrganisationDetail>

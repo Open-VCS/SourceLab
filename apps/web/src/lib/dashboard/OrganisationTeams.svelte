@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
   import {
     deleteOrganisationTeam, fetchOrganisationTeams, saveOrganisationTeam, type OrganisationMembership,
     type OrganisationTeam, type OrganisationTeamRepository,
   } from '$lib/api/organisations';
 
-  let { id, members }: { id: string; members: OrganisationMembership[] } = $props();
+  let { id, members, createTeam = false, onCreateRequestHandled }:
+    { id: string; members: OrganisationMembership[]; createTeam?: boolean; onCreateRequestHandled?: () => void } = $props();
   let teams = $state<OrganisationTeam[]>([]);
   let repositories = $state<OrganisationTeamRepository[]>([]);
   let editing = $state<OrganisationTeam>();
@@ -21,6 +23,7 @@
   let error = $state('');
   let status = $state('');
   let heading = $state<HTMLHeadingElement>();
+  let nameInput = $state<HTMLInputElement>();
   let generation = 0;
 
   async function load(orgId: string, epoch: number) {
@@ -49,6 +52,18 @@
     return () => { generation++; };
   });
 
+  $effect(() => {
+    if (!createTeam || !loaded || loading) return;
+    untrack(() => {
+      // Preserve a draft already open in this organisation.
+      if (!form) open();
+      void tick().then(() => {
+        nameInput?.focus();
+        onCreateRequestHandled?.();
+      });
+    });
+  });
+
   function open(item?: OrganisationTeam) {
     editing = item;
     removing = undefined;
@@ -60,7 +75,7 @@
     error = '';
     status = '';
     form = true;
-    void Promise.resolve().then(() => document.getElementById('organisation-team-name')?.focus());
+    void tick().then(() => nameInput?.focus());
   }
 
   function closeForm() {
@@ -145,7 +160,7 @@
       <p>Archiving or transferring a repository removes its team grants. Re-adding someone to the organisation does not restore previous team assignments.</p>
       <fieldset disabled={busy}>
         <label for="organisation-team-name">Team name</label>
-        <input id="organisation-team-name" bind:value={name} required maxlength="80" />
+        <input id="organisation-team-name" bind:this={nameInput} bind:value={name} required maxlength="80" />
         <div class="choices">
           <fieldset>
             <legend>Members ({membershipIds.length})</legend>

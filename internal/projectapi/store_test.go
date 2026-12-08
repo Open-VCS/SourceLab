@@ -44,7 +44,7 @@ func TestSQLStoreOrganisationLifecycle(t *testing.T) {
 		t.Fatalf("owner role = %q", m.Role)
 	}
 
-	orgs, err := st.ListOrganisationsForUser(ctx, "owner-1")
+	orgs, err := st.ListOrganisationsForUser(ctx, "owner-1", false)
 	if err != nil {
 		t.Fatalf("ListOrganisationsForUser: %v", err)
 	}
@@ -128,5 +128,31 @@ func TestSQLStoreMembershipAndProjectLifecycle(t *testing.T) {
 	}
 	if _, err := st.GetProject(ctx, p.ID); !errors.Is(err, errStoreNotFound) {
 		t.Fatalf("GetProject after delete = %v, want not found", err)
+	}
+}
+
+func TestListOrganisationsOwnedByCaller(t *testing.T) {
+	ctx := t.Context()
+	st := newTestStore(t)
+	now := time.Now().UTC()
+	owned := organisation{ID: newUUID(), Slug: "own", Name: "Own", CreatedAt: now}
+	other := organisation{ID: newUUID(), Slug: "other", Name: "Other", CreatedAt: now}
+	if err := st.CreateOrganisation(ctx, owned, "caller"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateOrganisation(ctx, other, "other"); err != nil {
+		t.Fatal(err)
+	}
+	member := membership{ID: newUUID(), OrganisationID: other.ID, UserID: "caller", Role: roleMaintainer, CreatedAt: now}
+	if err := st.CreateMembership(ctx, member); err != nil {
+		t.Fatal(err)
+	}
+	all, err := st.ListOrganisationsForUser(ctx, "caller", false)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("expected unchanged unfiltered list: %+v (%v)", all, err)
+	}
+	ownedByCaller, err := st.ListOrganisationsForUser(ctx, "caller", true)
+	if err != nil || len(ownedByCaller) != 1 || ownedByCaller[0].ID != owned.ID {
+		t.Fatalf("owner filter should exclude maintainer's organisation: %+v (%v)", ownedByCaller, err)
 	}
 }

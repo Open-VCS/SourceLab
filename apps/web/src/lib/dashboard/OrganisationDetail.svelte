@@ -9,13 +9,15 @@
   import DashboardSubpage from './DashboardSubpage.svelte';
   import OrganisationTeams from './OrganisationTeams.svelte';
 
-  let { id, children }: { id: string; children: Snippet } = $props();
+  let { id, children, createTeam = false, onTeamRequestHandled }:
+    { id: string; children: Snippet; createTeam?: boolean; onTeamRequestHandled?: () => void } = $props();
   let org = $state<Organisation>();
   let members = $state<OrganisationMembership[]>([]);
   let loading = $state(true);
   let error = $state('');
   let actionError = $state('');
   let message = $state('');
+  let teamNotice = $state('');
   let busy = $state(false);
   let section = $state<'repositories' | 'members' | 'teams'>('repositories');
   let username = $state('');
@@ -58,9 +60,21 @@
     removal = undefined;
     actionError = '';
     message = '';
+    teamNotice = '';
     busy = false;
     untrack(() => void load(orgId, epoch));
     return () => { generation++; };
+  });
+
+  $effect(() => {
+    if (!createTeam || !org || loading || !authState.user) return;
+    if (canManage) {
+      teamNotice = '';
+      section = 'teams';
+    } else {
+      teamNotice = 'Only current organisation owners can create teams here.';
+      onTeamRequestHandled?.();
+    }
   });
 
   function label(entry: OrganisationMembership) {
@@ -133,6 +147,7 @@
     <p role="alert">{error}</p>
     <button type="button" onclick={() => void load(id, generation)}>Try again</button>
   {:else if org}
+    {#if teamNotice}<p role="alert">{teamNotice}</p>{/if}
     <fieldset class="sections" aria-label="Organisation sections">
       <button type="button" aria-pressed={section === 'repositories'} onclick={() => { section = 'repositories'; }}>Repositories</button>
       <button type="button" aria-pressed={section === 'members'} onclick={() => { section = 'members'; }}>Members</button>
@@ -143,7 +158,7 @@
     {#if section === 'repositories'}
       {@render children()}
     {:else if section === 'teams' && canManage}
-      <OrganisationTeams {id} {members} />
+      <OrganisationTeams {id} {members} {createTeam} onCreateRequestHandled={onTeamRequestHandled} />
     {:else}
       <section class="members" aria-labelledby="members-heading">
         <h2 id="members-heading">Organisation members</h2>
