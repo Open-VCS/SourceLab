@@ -3348,6 +3348,30 @@ const openAPISpecJSON = `{
         "responses": {"200": {"description": "ZIP snapshot", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}, "404": {"description": "Repository not available."}, "409": {"description": "Snapshot has an unsupported tree or is not available."}, "413": {"description": "Snapshot exceeds ZIP preparation bounds."}, "503": {"description": "Snapshot could not be read or staged."}}
       }
     },
+    "/api/v1/repos/{repo_id}/media-preview": {
+      "get": {
+        "tags": ["browse"],
+        "summary": "Play a tracked WAV or WebM file at an immutable Lore revision",
+        "operationId": "getMediaPreview",
+        "security": [],
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "path", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "revision", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" } },
+          { "name": "Range", "in": "header", "description": "Optional single bytes range.", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Pinned WAV or WebM bytes." },
+          "206": { "description": "A single range of pinned WAV or WebM bytes." },
+          "404": { "description": "Repository or tracked file not visible, including linked paths." },
+          "413": { "description": "File exceeds the 32 MiB playback limit." },
+          "415": { "description": "Unsupported media or mismatched bytes." },
+          "416": { "description": "Range is unavailable or multipart." },
+          "422": { "description": "Invalid repository ID, revision, or path." },
+          "503": { "description": "Native read or preview slot is temporarily unavailable." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/find-files": {
       "get": {"tags": ["work"],"summary": "Find paths in the tracked Lore tree","operationId": "findRepositoryFiles","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "q","in": "query","schema": {"type": "string"}},{"name": "revision","in": "query","schema": {"type": "string"}}],"responses": {"200": {"description": "Find paths in the tracked Lore tree","content": {"application/json": {"schema": {"type": "object","required": ["items","truncated"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["path","kind"],"properties": {"path": {"type": "string"},"kind": {"type": "string"}}}},"truncated": {"type": "boolean"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}}
     },
