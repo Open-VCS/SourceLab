@@ -158,8 +158,6 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
 		return
 	}
-	s.syncForBrowse(r.Context(), workspace, callerID)
-
 	path := r.URL.Query().Get("path")
 	if path != "" && !validRepositoryPath(path) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository path")
@@ -171,7 +169,16 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	args := []string{"repository", "dump"}
+	s.syncForBrowse(r.Context(), workspace, callerID)
+
+	// This endpoint returns only immediate children. Stock Lore counts
+	// the selected directory itself at depth 1 for --path, so a scoped
+	// listing needs depth 2 even when the selected path is deeply nested.
+	depth := "1"
+	if path != "" {
+		depth = "2"
+	}
+	args := []string{"repository", "dump", "--max-depth", depth}
 	if isRevisionHash(revision) {
 		args = append(args, "--revision", revision)
 	}

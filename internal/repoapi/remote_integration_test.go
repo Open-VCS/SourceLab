@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -167,7 +168,19 @@ func TestOfficialRemoteProvisioningSharesContentWithNativeClients(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(cloneDir, "README.md"), []byte("from native\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runOfficialLore(t, loreCLI, home, cloneDir, "--repository", cloneDir, "stage", "README.md")
+	// A scoped Lore dump counts the selected directory as its first level,
+	// even for a deeply nested path. Publish files a level deeper to exercise
+	// pruning without dropping direct children from the web API.
+	for _, name := range []string{"src/level/module.go", "src/level/child/nested.go"} {
+		file := filepath.Join(cloneDir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("package fixture\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runOfficialLore(t, loreCLI, home, cloneDir, "--repository", cloneDir, "stage", "README.md", "src")
 	runOfficialLore(t, loreCLI, home, cloneDir, "--repository", cloneDir, "commit", "native change")
 	runOfficialLore(t, loreCLI, home, cloneDir, "--repository", cloneDir, "push")
 
@@ -178,5 +191,55 @@ func TestOfficialRemoteProvisioningSharesContentWithNativeClients(t *testing.T) 
 	readme := decode[readmeResponse](t, rec)
 	if readme.Content != "from native\n" {
 		t.Fatalf("web readme after native push = %q, want native content", readme.Content)
+	}
+
+	history := request(t, mux, http.MethodGet, "/api/v1/repos/"+created.ID+"/history?limit=1", seed.OwnerID, nil)
+	if history.Code != http.StatusOK {
+		t.Fatalf("history = %d: %s", history.Code, history.Body)
+	}
+	revisions := decode[historyResponse](t, history).Entries
+	if len(revisions) != 1 || !isRevisionHash(revisions[0].Revision) {
+		t.Fatalf("native revision not resolved: %+v", revisions)
+	}
+	pinned := revisions[0].Revision
+
+	for _, tc := range []struct {
+		path     string
+		revision string
+		want     map[string]string
+	}{
+		{"", "", map[string]string{"README.md": "file", "src": "dir"}},
+		{"src", "", map[string]string{"src/level": "dir"}},
+		{"src/level", pinned, map[string]string{"src/level/module.go": "file", "src/level/child": "dir"}},
+		{"src/level/child", pinned, map[string]string{"src/level/child/nested.go": "file"}},
+	} {
+		t.Run("tree-"+tc.path, func(t *testing.T) {
+			uri := "/api/v1/repos/" + created.ID + "/tree"
+			query := make(url.Values)
+			if tc.path != "" {
+				query.Set("path", tc.path)
+			}
+			if tc.revision != "" {
+				query.Set("revision", tc.revision)
+			}
+			if encoded := query.Encode(); encoded != "" {
+				uri += "?" + encoded
+			}
+			rec := request(t, mux, http.MethodGet, uri, seed.OwnerID, nil)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("tree = %d: %s", rec.Code, rec.Body)
+			}
+			tree := decode[treeResponse](t, rec)
+			if len(tree.Entries) != len(tc.want) {
+				t.Fatalf("tree = %+v; want %v", tree.Entries, tc.want)
+			}
+			seen := make(map[string]bool, len(tc.want))
+			for _, entry := range tree.Entries {
+				if tc.want[entry.Path] != entry.Kind || seen[entry.Path] {
+					t.Fatalf("unexpected tree entry %+v, want %v", entry, tc.want)
+				}
+				seen[entry.Path] = true
+			}
+		})
 	}
 }
