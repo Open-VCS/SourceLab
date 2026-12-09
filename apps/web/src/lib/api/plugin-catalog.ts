@@ -6,7 +6,7 @@ const id = z.string().regex(/^[0-9a-f]{64}$/);
 const extension = z.string().regex(/^[a-z][a-z0-9_-]{0,15}$/);
 const publisher = z.object({ fingerprint: id, name: z.string().min(1).max(96), trusted: z.boolean() });
 const bundle = z.object({
-  id, publisher_id: id, installed: z.boolean(), enabled: z.boolean(),
+  id, publisher_id: id, manifest_digest: id, installed: z.boolean(), enabled: z.boolean(),
   manifest: z.object({
     schema_version: z.literal(1),
     id: z.string().min(1).max(48),
@@ -55,5 +55,21 @@ export async function importPreviewPackageURL(url: string, publisher: string): P
 export async function changePreviewPackage(id: string, action: PreviewBundleAction): Promise<void> {
   await requestJson(`${route}/packages/${encodeURIComponent(id)}`, {
     method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify({ action }),
+  });
+}
+
+export async function switchPreviewPackageVersion(
+  target: AdminPreviewCatalog['bundles'][number],
+  current: AdminPreviewCatalog['bundles'][number],
+): Promise<void> {
+  await requestJson(`${route}/packages/${encodeURIComponent(target.id)}/switch-version`, {
+    method: 'POST',
+    headers: mutationHeaders(),
+    body: JSON.stringify({
+      current_id: current.id,
+      current_digest: current.manifest_digest,
+      target_digest: target.manifest_digest,
+      enabled: current.enabled,
+    }),
   });
 }
