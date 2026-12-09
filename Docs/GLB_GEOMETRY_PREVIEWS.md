@@ -1,22 +1,31 @@
-# Pinned GLB geometry preview
+# Pinned GLB and self-contained glTF previews
 
 Enable the corresponding [preview plugin](PREVIEW_PLUGINS.md) in Server settings first; previews are off by default.
 
 
-Open a tracked .glb in the repository browser and select **Open 3D preview**.
+Open a tracked `.glb` or self-contained `.gltf` in the repository browser and
+select **Open 3D preview**.
 Drag to orbit and pinch to zoom, or use the controls below the canvas. Focus
 the canvas and use arrow keys to orbit, plus and minus to zoom, and Home to
 reset. **Download original** still downloads the exact selected revision.
 
-This is a geometry viewer, not a complete glTF renderer. It accepts a glTF
-2.0 binary container with one embedded buffer, one static scene, and ordinary
+This is a geometry viewer, not a complete glTF renderer. It accepts glTF
+2.0 with one embedded buffer, one static scene, and ordinary
 triangles with tightly packed float positions and optional normals. Colors
 show surface direction, not source materials. Use a stripped geometry export.
 Authored materials, UVs, URIs, embedded images, extensions, compression, sparse
-accessors, morphs, skins, animation, OBJ, .gltf JSON and Unreal assets
-are not supported.
+accessors, morphs, skins, animation, OBJ and Unreal assets are not supported.
 
-Only the viewer is limited: 8 MiB per file, 256 KiB of JSON, an ordinary file of
+For JSON `.gltf`, the one geometry buffer must be an inline base64 data URI
+(`application/octet-stream` or `application/gltf-buffer`) containing exactly
+the declared bytes. The isolated browser frame normalizes that container
+before applying the same scene guards as GLB. The original file is not
+modified and a separate `.bin`, texture, MTL or other external resource is
+never requested. JSON glTF support is for single-file preview; the
+before/after view below is for GLB.
+
+Only the viewer is limited: 8 MiB per original file, 256 KiB of JSON metadata
+(excluding the inline base64 buffer in `.gltf`), an ordinary file of
 at most 16 path components in the repository's own tree, two active native
 preview requests, and a 30-second native hydration deadline. The validated
 scene budget is 128 nodes (16 levels), 64 draw calls, 100,000 vertices and
@@ -56,7 +65,8 @@ or disabling the plugin destroys those frames; if either side is unsupported,
 the other remains available and the original downloads remain unchanged.
 
 The stock integration uses generated geometry and loopback only. To also
-exercise the compiled repository page and the two-revision comparison, first build the web app and install
+exercise both binary and JSON files on the compiled repository page and the
+two-revision GLB comparison, first build the web app and install
 Playwright Chromium, then run from the repository root:
 
 ```sh

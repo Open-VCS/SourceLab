@@ -3,13 +3,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { admitGLB } from './glb-admission.mjs';
 import { isViewpoint } from './glb-viewpoint.mjs';
+import { inlineGLTFContainer } from './gltf-inline-container.mjs';
 
 const canvas = document.querySelector('canvas');
 const controlsBar = document.querySelector('nav');
 let dispose = () => {};
 globalThis.addEventListener('pagehide', () => dispose(), { once: true });
 
-async function openModel(buffer, port, compare) {
+async function openModel(buffer, port, compare, inline) {
   let gltf;
   let renderer;
   let orbit;
@@ -31,10 +32,11 @@ async function openModel(buffer, port, compare) {
     port.close();
   };
   try {
-    const stats = admitGLB(buffer);
+    const admitted = inline ? inlineGLTFContainer(buffer) : buffer;
+    const stats = admitGLB(admitted);
     const manager = new LoadingManager();
     manager.setURLModifier(() => { throw new Error('Model resource URLs are disabled.'); });
-    gltf = await new GLTFLoader(manager).parseAsync(buffer, '');
+    gltf = await new GLTFLoader(manager).parseAsync(admitted, '');
     if (!alive) return;
     const box = new Box3().setFromObject(gltf.scene, true);
     const center = box.getCenter(new Vector3());
@@ -147,10 +149,11 @@ async function openModel(buffer, port, compare) {
 function receive(event) {
   if (event.source !== parent || parent === globalThis || event.ports.length !== 1) return;
   const compare = event.data?.kind === 'open-comparison';
-  const buffer = compare ? event.data.buffer : event.data;
+  const inline = event.data?.kind === 'open-inline-gltf';
+  const buffer = compare || inline ? event.data.buffer : event.data;
   if (!(buffer instanceof ArrayBuffer)) return;
   globalThis.removeEventListener('message', receive);
-  void openModel(buffer, event.ports[0], compare);
+  void openModel(buffer, event.ports[0], compare, inline);
 }
 globalThis.addEventListener('message', receive);
 if (parent !== globalThis) parent.postMessage('sourcelab-glb-frame-ready', '*');

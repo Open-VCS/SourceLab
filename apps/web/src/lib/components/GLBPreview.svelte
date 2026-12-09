@@ -12,6 +12,7 @@ let { repoId, file, showDownload = true, side, onView, onViewpoint }: {
   onViewpoint?: (position: Viewpoint | undefined) => void;
 } = $props();
 const cap = 8 * 1024 * 1024;
+const inline = $derived(/\.gltf$/i.test(file.path));
 const oversized = $derived((file.size ?? 0) > cap);
 let open = $state(false);
 let loading = $state(false);
@@ -78,10 +79,11 @@ function deliver() {
     } else if (event.data?.kind === 'graphics-unavailable') {
       fail('3D graphics are unavailable in this browser.');
     } else if (event.data?.kind === 'unsupported') {
-      fail('This model is not supported. The viewer accepts only simple, untextured static GLB geometry.');
+      fail('This model is not supported. Use an untextured static GLB or glTF with one embedded geometry buffer.');
     }
   };
-  const payload = side ? { kind: 'open-comparison', buffer: queued } : queued;
+  const payload = inline ? { kind: 'open-inline-gltf', buffer: queued }
+    : side ? { kind: 'open-comparison', buffer: queued } : queued;
   frame.contentWindow.postMessage(payload, '*', [pair.port2, queued]);
   queued = undefined;
 }
@@ -113,7 +115,8 @@ async function start() {
     const response = await fetch(`/api/v1/repos/${encodeURIComponent(repoId)}/glb-preview?${query}`, {
       signal: controller.signal, redirect: 'error', credentials: 'same-origin', cache: 'no-store',
     });
-    if (!response.ok || response.headers.get('content-type') !== 'model/gltf-binary' || !response.body) {
+    const expectedType = inline ? 'model/gltf+json' : 'model/gltf-binary';
+    if (!response.ok || response.headers.get('content-type') !== expectedType || !response.body) {
       fail(response.status === 413 ? 'This file exceeds the 8 MiB preview limit.' : 'This pinned geometry is unavailable.');
       return;
     }

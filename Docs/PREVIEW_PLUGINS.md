@@ -1,7 +1,8 @@
 # Built-in preview plugins
 
 Instance administrators can select **Server settings → Plugins** to
-enable or disable raster images, WAV/WebM playback, and GLB geometry independently.
+enable or disable raster images, WAV/WebM playback, and static 3D geometry independently.
+The 3D plugin supports GLB and self-contained glTF.
 All three are off by default, including when upgrading an existing installation.
 Changes made through the settings page apply immediately; no restart is needed.
 The corresponding persistent settings are:
@@ -31,7 +32,7 @@ Ordinary downloads, raw file URLs and repository browsing still work. Those
 routes retain their existing behavior and can use Lore, especially if a user
 chooses to download an original. Raster preview is restricted to pinned
 ordinary file paths and an 8 MiB asset limit. PNG/JPEG comparisons retain their
-dimension and pixel limits. Media and GLB keep their separate preview budgets.
+dimension and pixel limits. Media and 3D geometry keep their separate preview budgets.
 No preview plugin starts any background container process when disabled.
 
 
