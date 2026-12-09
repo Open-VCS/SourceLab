@@ -1,8 +1,8 @@
 <script lang="ts">
   import { addWebhook, listWebhookDeliveries, listWebhooks, pingWebhook, removeWebhook, retryWebhookDelivery,
-    updateWebhookEvents, type Webhook, type WebhookDelivery } from '$lib/api/webhooks';
+    updateWebhookEvents, type Webhook, type WebhookDelivery, type WebhookScope } from '$lib/api/webhooks';
 
-  let { repoId, archived }: { repoId: string; archived: boolean } = $props();
+  let { webhookScope, archived = false }: { webhookScope: WebhookScope; archived?: boolean } = $props();
   import WebhookEventPicker from './WebhookEventPicker.svelte';
 
   let hooks = $state<Webhook[]>([]);
@@ -30,7 +30,7 @@
   }
 
   async function load() {
-    const result = await listWebhooks(repoId);
+    const result = await listWebhooks(webhookScope);
     hooks = result.items;
     allowedEvents = result.events;
     ready = true;
@@ -41,7 +41,7 @@
   async function create(event: SubmitEvent) {
     event.preventDefault();
     await run(async () => {
-      await addWebhook(repoId, url, secret, events);
+      await addWebhook(webhookScope, url, secret, events);
       events = ['release.published'];
       url = '';
       secret = '';
@@ -51,7 +51,7 @@
   }
 
   async function saveSubscriptions(id: string) {
-    const result = await updateWebhookEvents(repoId, id, editedEvents);
+    const result = await updateWebhookEvents(webhookScope, id, editedEvents);
     hooks = hooks.map((hook) => hook.id === id ? result : hook);
     editingId = '';
     message = 'Webhook events saved.';
@@ -60,26 +60,26 @@
   async function showDeliveries(id: string) {
     selected = id;
     deliveries = [];
-    deliveries = (await listWebhookDeliveries(repoId, id)).items;
+    deliveries = (await listWebhookDeliveries(webhookScope, id)).items;
   }
 
   async function testDelivery(id: string) {
-    await pingWebhook(repoId, id);
+    await pingWebhook(webhookScope, id);
     await showDeliveries(id);
     message = 'Test delivery queued. Refresh to check its result.';
   }
 
   async function retryDelivery(hook: string, id: string) {
-    await retryWebhookDelivery(repoId, hook, id);
+    await retryWebhookDelivery(webhookScope, hook, id);
     // Keep the history in view and disable the action immediately, even
     // when reloading it fails after the server has accepted the retry.
     deliveries = deliveries.map((item) => item.id === id ? { ...item, state: 'queued', can_retry: false } : item);
     message = 'Retry queued for the original delivery.';
-    deliveries = (await listWebhookDeliveries(repoId, hook)).items;
+    deliveries = (await listWebhookDeliveries(webhookScope, hook)).items;
   }
 
   async function remove(id: string) {
-    await removeWebhook(repoId, id);
+    await removeWebhook(webhookScope, id);
     if (selected === id) selected = '';
     deleteId = '';
     await load();
@@ -98,8 +98,12 @@
   }
 </script>
 
-<section aria-label="Repository webhooks">
-  <p>Choose which SourceLab events each endpoint receives. Pull request events include the exact Lore source and target revisions. Direct native pushes do not send these events. Test delivery sends a <code>ping</code>.</p>
+<section aria-label={webhookScope.kind === 'repository' ? 'Repository webhooks' : 'Organisation webhooks'}>
+  {#if webhookScope.kind === 'repository'}
+    <p>Choose which SourceLab events each endpoint receives. Pull request events include the exact Lore source and target revisions. Direct native pushes do not send these events. Test delivery sends a <code>ping</code>.</p>
+  {:else}
+    <p>Receive signed <code>release.published</code> events for active repositories in this organisation, including private repositories. Use a receiver you trust with release and repository metadata.</p>
+  {/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if message}<p role="status">{message}</p>{/if}
   {#if !ready}
@@ -112,7 +116,7 @@
         <label>Public HTTPS endpoint <input bind:value={url} type="url" required placeholder="https://ci.example.com/sourcelab" /></label>
         <label>Signing secret <input bind:value={secret} type="password" minlength="32" maxlength="256" autocomplete="new-password" required /></label>
         <small>Use the same strong random secret on your receiver. SourceLab will not display it again.</small>
-        <WebhookEventPicker options={allowedEvents} bind:selected={events} disabled={busy} />
+        {#if webhookScope.kind === 'repository'}<WebhookEventPicker options={allowedEvents} bind:selected={events} disabled={busy} />{/if}
         <button type="submit" disabled={busy || !events.length}>Add webhook</button>
       </form>
     {/if}
@@ -128,14 +132,15 @@
             <button type="button" disabled={busy} onclick={() => { editingId = ''; }}>Cancel editing events</button>
           </div>
         {/if}
+        {#if hook.paused}<p>Paused because the owner who configured this webhook no longer has access. Remove it and add a new endpoint to resume.</p>{/if}
         {#if hook.dropped}<p>{hook.dropped} events could not be queued because delivery capacity was full.</p>{/if}
         <div class="actions">
           <button type="button" disabled={busy} onclick={() => run(() => showDeliveries(hook.id))}>{selected === hook.id ? 'Refresh deliveries' : 'View deliveries'}</button>
           {#if !archived}
-            {#if editingId !== hook.id}
+            {#if webhookScope.kind === 'repository' && editingId !== hook.id}
               <button type="button" disabled={busy} onclick={() => { editingId = hook.id; editedEvents = [...hook.events]; }}>Edit events</button>
             {/if}
-            <button type="button" disabled={busy} onclick={() => run(() => testDelivery(hook.id))}>Send test delivery</button>
+            {#if !hook.paused}<button type="button" disabled={busy} onclick={() => run(() => testDelivery(hook.id))}>Send test delivery</button>{/if}
             {#if deleteId === hook.id}
               <button type="button" disabled={busy} onclick={() => run(() => remove(hook.id))}>Confirm remove webhook</button>
               <button type="button" disabled={busy} onclick={() => { deleteId = ''; }}>Cancel</button>
