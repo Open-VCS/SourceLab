@@ -1,6 +1,9 @@
 <script lang="ts">
-  import { type HighlightFence, renderMarkdown } from '$lib/markdown';
+  import { tick } from 'svelte';
+  import type { ElementContent } from 'hast';
+  import { type HighlightFence, renderMarkdown, repositoryMarkdownNodes } from '$lib/markdown';
   import { previewPlugins } from '$lib/preview-plugins.svelte';
+  import { fragmentText, repositoryHeadingId, safeDOMAttributes } from '$lib/repositories/readme-html';
   import type { RepositoryMarkdownContext } from '$lib/repositories/markdown-links';
 
   type Props = { readonly source: string; readonly compact?: boolean; readonly repository?: RepositoryMarkdownContext };
@@ -15,13 +18,53 @@
     }).catch(() => {});
     return () => { active = false; };
   });
-  const context = $derived(repository && !previewPlugins.visible('raster')
-    ? { ...repository, repositoryId: undefined } : repository);
-  const html = $derived(renderMarkdown(source, scope, context, highlighter));
+  const context = $derived(repository ? {
+    ...repository,
+    repositoryId: previewPlugins.visible('raster') ? repository.repositoryId : undefined,
+    allowTrustedBadges: previewPlugins.visible('raster'),
+  } : undefined);
+  const nodes = $derived(context ? repositoryMarkdownNodes(source, scope, context, highlighter) : undefined);
+  const html = $derived(context ? '' : renderMarkdown(source, scope, undefined, highlighter));
+  let body: HTMLElement;
+  $effect(() => {
+    if (!context || !nodes?.length) return;
+    const scrollToUnscopedHeading = () => {
+      const hash = fragmentText(window.location.hash.slice(1));
+      if (!hash) return;
+      const heading = document.getElementById(repositoryHeadingId(scope, hash));
+      if (heading && body?.contains(heading)) heading.scrollIntoView();
+    };
+    void tick().then(scrollToUnscopedHeading);
+    window.addEventListener('hashchange', scrollToUnscopedHeading);
+    return () => window.removeEventListener('hashchange', scrollToUnscopedHeading);
+  });
 </script>
 
-<article class="markdown-body syntax-code" class:compact={compact}>
-  {@html html}
+{#snippet repositoryNode(node: ElementContent)}
+  {#if node.type === 'text'}
+    {node.value}
+  {:else if node.type === 'element'}
+    {@const attributes = safeDOMAttributes(node.properties)}
+    {#if ['img', 'br', 'hr', 'input'].includes(node.tagName)}
+      <svelte:element this={node.tagName} {...attributes} />
+    {:else}
+      <svelte:element this={node.tagName} {...attributes}>
+        {#each node.children as child}
+          {@render repositoryNode(child)}
+        {/each}
+      </svelte:element>
+    {/if}
+  {/if}
+{/snippet}
+
+<article bind:this={body} class="markdown-body syntax-code" class:compact={compact}>
+  {#if nodes}
+    {#each nodes as node}
+      {@render repositoryNode(node)}
+    {/each}
+  {:else}
+    {@html html}
+  {/if}
 </article>
 
 <style>
