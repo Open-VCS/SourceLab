@@ -1,9 +1,8 @@
 # Built-in preview plugins
 
 Instance administrators can select **Server settings → Plugins** to
-enable or disable raster images, WAV/WebM playback, GLB geometry, and
-[Unreal package metadata](UNREAL_METADATA_PREVIEW.md) independently.
-All are off by default, including when upgrading an existing installation.
+enable or disable raster images, WAV/WebM playback, and GLB geometry independently.
+All three are off by default, including when upgrading an existing installation.
 Changes made through the settings page apply immediately; no restart is needed.
 The corresponding persistent settings are:
 
@@ -14,6 +13,9 @@ media = false
 glb = false
 unreal = false
 ```
+
+[Unreal package metadata](UNREAL_METADATA_PREVIEW.md) is another independent
+preview and is also off by default.
 
 The usual environment override rules apply to `SOURCELAB_PREVIEW_RASTER`,
 `SOURCELAB_PREVIEW_MEDIA`, `SOURCELAB_PREVIEW_GLB` and `SOURCELAB_PREVIEW_UNREAL`. Turn on only the previews
