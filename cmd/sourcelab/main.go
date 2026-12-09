@@ -1000,7 +1000,7 @@ func authenticationGate(db *sql.DB, managers ...*instanceconfig.Manager) func(ht
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if authenticationExemptPath(r.URL.Path) {
+			if authenticationExemptPath(r.URL.Path) || repoapi.RepositoryMetadataCapabilityRoute(r) {
 				next.ServeHTTP(w, r)
 				return
 			}
