@@ -4205,6 +4205,21 @@ const openAPISpecJSON = `{
     "/api/v1/repos/{repo_id}/pulls/{id}/refresh-mirror": {
       "post": {"tags": ["work"],"summary": "Refresh the pinned revision of a mirror resolution pull request","operationId": "refreshMirrorResolution","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string","format": "uuid"}},{"$ref": "#/components/parameters/CSRFToken"}],"responses": {"200": {"description": "Refresh the pinned revision of a mirror resolution pull request","content": {"application/json": {"schema": {"type": "object","properties": {"state": {"type": "string","enum": ["ready","blocked","pending","merged"]},"reason": {"type": "string"},"revision": {"type": "string"},"head_revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"}}}}}},"400": {"description": "Malformed request."},"401": {"description": "Authentication required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Not found."},"409": {"description": "Repository, mirror or native branch changed."},"422": {"description": "Invalid inputs."}}}
     },
+    "/api/v1/repos/{repo_id}/pulls/{id}/source-status": {
+      "get": {
+        "tags": ["work"],
+        "summary": "Observe the native source tip of an ordinary pull request",
+        "description": "Compares the exact remote source branch tip with the stored source pin without changing pins, reviews, or branches. A moved tip is not proof of continuous history.",
+        "operationId": "getPullSourceStatus",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "Point-in-time comparison with the pinned source revision.", "content": { "application/json": { "schema": { "type": "object", "required": ["state"], "properties": { "state": { "type": "string", "enum": ["current", "moved", "unavailable", "not_applicable"] }, "head_revision": { "type": "string", "description": "The stored pull request source pin, not the current native tip." } } } } } },
+          "401": { "description": "Sign-in required." },
+          "404": { "description": "Pull request or repository unavailable to this caller." },
+          "503": { "description": "Unable to read the pull request for comparison." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/pulls/{id}/refresh-source": {
       "post": {
         "tags": ["work"],

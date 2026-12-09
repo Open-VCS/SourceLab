@@ -550,3 +550,75 @@ test('production surface requires a fresh background status before offering anot
   await expect(merge.getByRole('status')).toContainText('Background merge failed');
   await expect(merge.getByRole('button', { name: 'Queue merge' })).toBeEnabled();
 });
+
+for (const [width, theme, canMerge] of [[390, 'dark', false], [1440, 'light', true]] as const) {
+  test(`production surface observes native source movement without changing reviews at ${width}px`, async ({ page, context, baseURL }) => {
+    if (!baseURL) throw Error('Preview URL required');
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    await context.addCookies([{ name: 'sourcelab_csrf', value: 'observation-csrf', url: baseURL }]);
+    const runtime = await workspace(page, canMerge);
+    let releaseObservation = () => {};
+    const hold = new Promise<void>((resolve) => { releaseObservation = resolve; });
+    let status: 'current' | 'moved' | 'unavailable' = 'moved';
+    let pin = source;
+    let posts = 0;
+    const compared: (string | null)[] = [];
+    await page.route(`**/api/v1/repos/${repositoryId}/pulls/${pullId}/source-status`, async (route) => {
+      expect(route.request().method()).toBe('GET');
+      await hold;
+      return route.fulfill({ json: { state: status, head_revision: pin } });
+    });
+    await page.route(mergeURL, (route) => {
+      expect(route.request().method()).toBe('GET');
+      return route.fulfill({ json: { state: 'blocked', can_refresh_source: true } });
+    });
+    await page.route(`**/api/v1/repos/${repositoryId}/pulls/${pullId}/refresh-source`, (route) => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().headers()['x-csrf-token']).toBe('observation-csrf');
+      expect(route.request().postDataJSON()).toEqual({ head_revision: source });
+      posts++;
+      status = 'current';
+      pin = revision;
+      runtime.repin();
+      return route.fulfill({ json: { head_revision: revision } });
+    });
+    await page.route(`**/api/v1/repos/${repositoryId}/compare?*`, (route) => {
+      const pins = new URL(route.request().url()).searchParams;
+      compared.push(pins.get('head'));
+      return route.fulfill({ json: { base: pins.get('base'), head: pins.get('head'), files: [], files_changed: 0, additions: 0, deletions: 0 } });
+    });
+    await page.goto(location);
+    await expect(page.getByRole('heading', { name: details.title })).toBeVisible();
+    const observation = page.getByRole('complementary', { name: 'Pull request source branch' });
+    await expect(observation.getByRole('status')).toContainText('Checking');
+    await page.getByRole('button', { name: 'Changes', exact: true }).click();
+    await expect.poll(() => [...compared]).toEqual([source]);
+    releaseObservation();
+    await expect(observation.getByRole('status')).toContainText('The source branch has moved.');
+    await expect(observation.getByRole('link', { name: 'View repository branches' })).toHaveAttribute('href', '/river/sourcelab/branches');
+    expect(posts).toBe(0);
+    const refreshOptions = observation.getByRole('button', { name: 'Review refresh options' });
+    if (canMerge) {
+      await refreshOptions.click();
+      const merge = page.getByRole('region', { name: 'Merge', exact: true });
+      await expect(merge).toBeFocused();
+      await expect(page.getByRole('region', { name: 'Discussion' }).getByText('1 approved', { exact: true })).toBeVisible();
+      await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
+      await merge.getByRole('button', { name: 'Refresh source revision' }).click();
+      await expect(observation.getByRole('status')).toContainText('matched this pull request');
+      await expect(page.getByRole('region', { name: 'Discussion' }).getByText('0 approved', { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Changes', exact: true }).click();
+      await expect.poll(() => [...compared]).toEqual([source, revision]);
+      expect(posts).toBe(1);
+    } else {
+      await expect(refreshOptions).toHaveCount(0);
+      status = 'unavailable';
+      await observation.getByRole('button', { name: 'Check source again' }).click();
+      await expect(observation.getByRole('status')).toContainText('could not verify');
+      expect(compared).toEqual([source]);
+      expect(posts).toBe(0);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
