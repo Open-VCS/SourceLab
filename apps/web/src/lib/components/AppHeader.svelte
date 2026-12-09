@@ -2,7 +2,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { fetchOwnedOrganisations, type Organisation } from '$lib/api/organisations';
   import WorkIcon from '$lib/dashboard/WorkIcon.svelte';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
@@ -15,6 +15,10 @@
   let menuOpen = $state(false);
   let showCreateMenu = $state(false);
   let searchTerm = $state('');
+  let searchOpen = $state(false);
+  let searchTrigger = $state<HTMLButtonElement>();
+  let searchPanel = $state<HTMLDivElement>();
+  let searchInput = $state<HTMLInputElement>();
   let menuButton: HTMLButtonElement;
   let createButton = $state<HTMLButtonElement>();
   let ownedOrganisations = $state<Organisation[]>([]);
@@ -27,7 +31,14 @@
   ] as const;
 
   initialiseAuth();
-  onMount(() => { void refreshInstanceInfo(); });
+  onMount(() => {
+    void refreshInstanceInfo();
+    if (typeof window.matchMedia !== 'function') return;
+    const viewport = window.matchMedia('(max-width: 640px)');
+    const reset = (): void => { if (!viewport.matches) searchOpen = false; };
+    viewport.addEventListener('change', reset);
+    return () => viewport.removeEventListener('change', reset);
+  });
 
   $effect(() => {
     if (!showCreateMenu || !authState.user?.id) return;
@@ -64,30 +75,56 @@
     if (returnFocus) menuButton?.focus();
   };
 
+  const closeSearch = (returnFocus = false): void => {
+    searchOpen = false;
+    if (returnFocus) searchTrigger?.focus({ preventScroll: true });
+  };
+
+  async function toggleSearch(): Promise<void> {
+    if (searchOpen) {
+      closeSearch(true);
+      return;
+    }
+    closeMenu();
+    showCreateMenu = false;
+    searchOpen = true;
+    await tick();
+    if (searchOpen) searchInput?.focus({ preventScroll: true });
+  }
+
   const handleSearch = (event: SubmitEvent): void => {
     event.preventDefault();
     const term = searchTerm.trim();
     closeMenu();
+    closeSearch();
     goto(term === '' ? '/search' : `/search?q=${encodeURIComponent(term)}`);
   };
 
-  const closeCreateOutside = (event: MouseEvent): void => {
-    if (showCreateMenu && event.target instanceof Node && !createDropdown?.contains(event.target)) showCreateMenu = false;
+  const closeOutside = (event: MouseEvent): void => {
+    if (!(event.target instanceof Node)) return;
+    if (showCreateMenu && !createDropdown?.contains(event.target)) showCreateMenu = false;
+    if (searchOpen && !searchTrigger?.contains(event.target) && !searchPanel?.contains(event.target)) closeSearch();
   };
 
   const handleKeydown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && menuOpen) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (searchOpen) {
+      event.preventDefault();
+      closeSearch(true);
+      return;
+    }
+    if (menuOpen) {
       event.preventDefault();
       closeMenu(true);
     }
-    if (event.key === 'Escape' && showCreateMenu) {
+    if (showCreateMenu) {
       showCreateMenu = false;
       createButton?.focus();
     }
   };
 </script>
 
-<svelte:window onkeydown={handleKeydown} onclick={closeCreateOutside} />
+<svelte:window onkeydown={handleKeydown} onclick={closeOutside} />
 
 <header class="app-header" class:workspace={authState.isAuthenticated}>
   <div class="app-header__inner">
@@ -114,22 +151,31 @@
       {/if}
     </nav>
     <div class="app-header__actions">
-      <!-- biome-ignore lint/a11y/useSemanticElements: <form role="search"> is a valid search landmark; wrapping it in <search> would only duplicate the landmark. -->
-      <form class="header-search" role="search" onsubmit={handleSearch}>
-        <label class="sr-only" for="header-search-input">Search repositories</label>
-        <input
-          id="header-search-input"
-          name="q"
-          type="search"
-          bind:value={searchTerm}
-          maxlength="100"
-          placeholder="Search"
-          autocomplete="off"
-        />
-        <button type="submit" aria-label="Search repositories">
-          <Icon name="search" />
-        </button>
-      </form>
+      <button type="button" class="header-search-trigger" bind:this={searchTrigger}
+        aria-label="Repository search" aria-controls="header-search-panel" aria-expanded={searchOpen}
+        onclick={() => void toggleSearch()}>
+        <Icon name="search" /><span>Search</span>
+      </button>
+      <div class="header-search-panel" class:search-open={searchOpen} class:overlay-glass={searchOpen}
+        id="header-search-panel" bind:this={searchPanel}>
+        <!-- biome-ignore lint/a11y/useSemanticElements: <form role="search"> is a valid search landmark; wrapping it in <search> would only duplicate the landmark. -->
+        <form class="header-search" role="search" onsubmit={handleSearch}>
+          <label class="sr-only" for="header-search-input">Search repositories</label>
+          <input
+            bind:this={searchInput}
+            id="header-search-input"
+            name="q"
+            type="search"
+            bind:value={searchTerm}
+            maxlength="100"
+            placeholder="Search"
+            autocomplete="off"
+          />
+          <button type="submit" aria-label="Search repositories">
+            <Icon name="search" />
+          </button>
+        </form>
+      </div>
       {#if authState.isAuthenticated}
         <div class="create-dropdown" bind:this={createDropdown}>
           <button
@@ -141,6 +187,7 @@
             aria-label="Create"
             onclick={() => {
               closeMenu();
+              closeSearch();
               showCreateMenu = !showCreateMenu;
             }}
           >
@@ -172,7 +219,7 @@
         <a class="work-reviews" href="/dashboard?view=pulls&pulls=review_requested" aria-label="Review requests" title="Review requests">
           <WorkIcon kind="pull" />
         </a>
-        <UserMenu onopen={() => { closeMenu(); showCreateMenu = false; }} />
+        <UserMenu onopen={() => { closeMenu(); closeSearch(); showCreateMenu = false; }} />
       {:else if authState.status === 'anonymous'}
         <a class="auth-link auth-link--desktop" href={resolve('/sign-in')}>Sign in</a>
         {#if instanceInfo.allowPublicRegistration}
@@ -186,7 +233,7 @@
         aria-expanded={menuOpen}
         aria-controls="primary-navigation"
         aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-        onclick={() => { showCreateMenu = false; menuOpen = !menuOpen; }}
+        onclick={() => { closeSearch(); showCreateMenu = false; menuOpen = !menuOpen; }}
       >
         {#if menuOpen}
           <Icon name="close" />
@@ -267,6 +314,9 @@
     gap: var(--space-2);
     min-width: 0;
   }
+
+  .header-search-panel { min-width: 0; }
+  .header-search-trigger { display: none; }
 
   .header-search {
     min-width: 0;
@@ -380,14 +430,33 @@
   @media (max-width: 640px) {
     .app-header__inner, .workspace .app-header__inner { width: calc(100% - var(--space-3) * 2); gap: var(--space-2); }
     .app-header__actions { gap: var(--space-1); }
-    .header-search { gap: 0; padding: 0 var(--space-1); }
-    .header-search input { width: clamp(0px, calc(100vw - 296px), 120px); }
-    .header-search button { width: 28px; height: 36px; padding: 0; }
+    .header-search-trigger {
+      display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
+      min-height: 40px; min-width: 40px; flex: none; padding: var(--space-1) var(--space-2);
+      border: 1px solid var(--color-line-1); border-radius: var(--radius-control);
+      font: 500 var(--type-body) var(--font-ui); color: var(--color-ink-2);
+      background: var(--color-surface-1); cursor: pointer;
+    }
+    .header-search-trigger:hover, .header-search-trigger[aria-expanded='true'] {
+      border-color: var(--color-signal-1); color: var(--color-signal-1);
+    }
+    .header-search-panel { display: none; }
+    .header-search-panel.search-open {
+      position: absolute; inset-inline: 0; top: calc(100% + var(--space-1));
+      z-index: var(--z-popover); display: block; padding: var(--space-2);
+    }
+    .header-search { gap: var(--space-1); padding: 0 var(--space-1) 0 var(--space-2); }
+    .header-search input { flex: 1; width: 100%; font-size: 16px; }
+    .header-search button { width: 36px; height: 36px; padding: 0; }
     .menu-button { padding-inline: var(--space-2); }
     .create-dropdown { position: static; }
     .create-menu { top: calc(100% + var(--space-1)); }
     .create-button span { display: none; }
     .create-button { padding: var(--space-2); }
+  }
+
+  @media (max-width: 360px) {
+    .header-search-trigger span { display: none; }
   }
 
   .sr-only {
