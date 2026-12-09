@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { unrealGraphsSchema } from '../repositories/unreal-graphs';
+import { unrealMaterialInstanceSchema } from '../repositories/unreal-material-instance';
 
 export const unrealPreviewByteLimit = 4 * 1024 * 1024;
 const row = z.object({ name: z.string().max(360), class: z.string().max(360) });
@@ -20,6 +22,8 @@ const validated = z.object({
   nameCount: z.number().int().nonnegative(), importCount: z.number().int().nonnegative(), exportCount: z.number().int().nonnegative(),
   imports: z.array(row.extend({ package: z.string().max(360) })).max(64), exports: z.array(row).max(64),
   dependencies, properties,
+  graphs: z.unknown().optional().transform((input) => input == null ? undefined : unrealGraphsSchema.safeParse(input).data ?? { complete: false, entries: [] }),
+  materialInstance: z.unknown().optional().transform((input) => input == null ? undefined : unrealMaterialInstanceSchema.safeParse(input).data ?? { complete: false, parent: null, parameters: [] }),
 });
 
 export type UnrealPreview = z.infer<typeof validated>;
@@ -54,7 +58,7 @@ async function readBytes(url: string, limit: number, signal: AbortSignal): Promi
 }
 
 export async function inspectUnrealPackage(
-  repoId: string, file: { path: string; revision: string }, signal: AbortSignal, includeProperties = false,
+  repoId: string, file: { path: string; revision: string }, signal: AbortSignal, includeProperties = false, includeGraphs = false,
 ): Promise<UnrealPreview> {
   const query = new URLSearchParams({ path: file.path, revision: file.revision });
   const transfer = AbortSignal.any([signal, AbortSignal.timeout(32_000)]);
@@ -78,7 +82,7 @@ export async function inspectUnrealPackage(
       };
       worker.onerror = () => { finish(); reject(new Error('Unreal parser failed')); };
       try {
-        worker.postMessage({ asset, wasm, includeProperties }, [asset, wasm]);
+        worker.postMessage({ asset, wasm, includeProperties, includeGraphs }, [asset, wasm]);
       } catch (error) {
         finish();
         reject(error);

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { inspectUnrealPackage } from '$lib/api/unreal-preview';
+  import UnrealGraphViewer from './UnrealGraphViewer.svelte';
+  import UnrealMaterialInstance from './UnrealMaterialInstance.svelte';
+  import { inspectUnrealPackage, type UnrealPreview } from '$lib/api/unreal-preview';
   import { compareUnrealProperties, type UnrealPropertyChange } from '$lib/repositories/unreal-properties';
   import type { PinnedAssetSides } from '$lib/repositories/asset-comparison';
   import {
@@ -10,6 +12,7 @@
   let { sides, expanded, onToggle }: { sides: PinnedAssetSides; expanded: boolean; onToggle: () => void } = $props();
   let changes = $state<UnrealDependencyChange[]>();
   let propertyChanges = $state<UnrealPropertyChange[]>();
+  let snapshots = $state.raw<{ before?: UnrealPreview; after?: UnrealPreview }>();
   let pending = $state(false);
   let error = $state('');
   let request: AbortController | undefined;
@@ -19,6 +22,7 @@
     request = undefined;
     changes = undefined;
     propertyChanges = undefined;
+    snapshots = undefined;
     pending = false;
     error = '';
   }
@@ -43,9 +47,10 @@
     try {
       // Sequential transfers keep at most one Lore hydration and WASM worker
       // active per panel; no missing or forbidden response is treated as empty.
-      const before = sides.before && await inspectUnrealPackage(sides.repoId, sides.before, controller.signal, true);
-      const after = sides.after && await inspectUnrealPackage(sides.repoId, sides.after, controller.signal, true);
+      const before = sides.before && await inspectUnrealPackage(sides.repoId, sides.before, controller.signal, true, true);
+      const after = sides.after && await inspectUnrealPackage(sides.repoId, sides.after, controller.signal, true, true);
       if (request !== controller) return;
+      snapshots = { before, after };
       changes = compareUnrealDependencies(before?.dependencies, after?.dependencies);
       propertyChanges = compareUnrealProperties(before?.properties, after?.properties);
     } catch {
@@ -60,7 +65,7 @@
 </script>
 
 <section class="comparison" aria-label="Unreal package comparison">
-  <button type="button" aria-expanded={expanded} onclick={toggle}>{expanded ? 'Close Unreal comparison' : 'Compare Unreal dependencies and properties'}</button>
+  <button type="button" aria-expanded={expanded} onclick={toggle}>{expanded ? 'Close Unreal comparison' : 'Compare Unreal asset'}</button>
   {#if expanded}
     <p class="pins">
       {#if sides.before}Before <code title={sides.before.revision}>{sides.before.revision.slice(0, 12)}</code>{/if}
@@ -72,6 +77,14 @@
     {:else if error}
       <p role="status">{error}</p>
     {:else}
+      {#if snapshots?.before?.graphs || snapshots?.after?.graphs}
+        <UnrealGraphViewer comparison before={snapshots?.before?.graphs} after={snapshots?.after?.graphs}
+          beforeMissing={!sides.before} afterMissing={!sides.after} />
+      {/if}
+      {#if snapshots?.before?.materialInstance || snapshots?.after?.materialInstance}
+        <UnrealMaterialInstance comparison before={snapshots?.before?.materialInstance} after={snapshots?.after?.materialInstance}
+          beforeMissing={!sides.before} afterMissing={!sides.after} />
+      {/if}
       <h4>Recorded package dependencies</h4>
       <p>Shows package imports and soft references recorded in these headers.</p>
       {#if !changes}
@@ -90,7 +103,7 @@
         </ul>
       {/if}
       <h4>Selected serialized properties</h4>
-      <p>Supported scalar fields and object references only. This does not compare graphs, nested values, or inherited defaults.</p>
+      <p>Supported scalar fields and object references only. Graph and material overrides are shown separately when supported. Nested values and inherited defaults are not included here.</p>
       {#if !propertyChanges}
         <p role="status">At least one package could not be fully inspected for supported scalar fields. No property diff is shown.</p>
       {:else if propertyChanges.length === 0}
