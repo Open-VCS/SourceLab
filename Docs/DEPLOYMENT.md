@@ -493,6 +493,42 @@ The final image should not include frontend development dependencies, the Go too
 
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up --build` builds and starts this image from a source checkout. The base `docker-compose.yml` alone runs the published image, so it also works without the source tree.
 
+### Build with pre-staged official Lore archives
+
+By default, the Dockerfile fetches the pinned Epic release. To avoid reaching
+GitHub for the Lore inputs at build time, keep the official archives in
+operator-controlled storage outside the repository being built. Stage the
+original files under an `archives/` directory in a dedicated BuildKit context.
+On a connected preparation host you can populate that directory with:
+
+```sh
+scripts/lore-release-archives.sh download amd64 /srv/sourcelab-input/archives
+scripts/lore-release-archives.sh download arm64 /srv/sourcelab-input/archives
+```
+
+For a single-architecture build, only that architecture's two archives are
+required. Copy or mount the staged context on the builder, then run:
+
+```sh
+docker buildx build --platform linux/amd64 --load \
+  --build-context lore-archives=/srv/sourcelab-input \
+  -t sourcelab:staged .
+```
+
+The [named build context](https://docs.docker.com/build/concepts/context/#named-contexts)
+replaces the download stage. Installation has no build networking and fails
+if an archive is missing or fails its pinned SHA-256 check. The final image
+contains the unmodified official binaries, not the archives. The full image
+still needs its base images, system packages and Go, npm and Rust dependencies
+from reachable registries or prepared mirrors/caches. This is not a fully
+offline build.
+
+To test only installation from staged inputs, use the same build context with
+`--target lore-bin --no-cache --network=none --output type=local,dest=./lore-stage`
+instead of `--load -t sourcelab:staged`. The outputs are in `lore-stage/out/`.
+This disables networking inside build commands; BuildKit may still need to
+resolve the Dockerfile frontend and base image outside those commands.
+
 CI builds and publishes the same image for `linux/amd64` and `linux/arm64` to `ghcr.io/open-vcs/sourcelab` on pushes to the default branch and on `v*` tags. Pull the published image instead of building it locally:
 
 ```bash
