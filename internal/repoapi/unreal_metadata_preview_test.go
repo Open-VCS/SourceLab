@@ -1,0 +1,120 @@
+package repoapi
+
+import (
+	"bytes"
+	"encoding/hex"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/previewplugins"
+	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/google/uuid"
+)
+
+func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
+	fixtures := os.Getenv("SOURCELAB_TEST_UNREAL_FIXTURES")
+	if fixtures == "" {
+		t.Skip("download Unreal fixtures with scripts/fetch-unreal-metadata-fixtures.sh")
+	}
+	read := func(name string) []byte {
+		t.Helper()
+		bytes, err := os.ReadFile(filepath.Join(fixtures, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes
+	}
+	before, after, level := read("DT_MyTable1.uasset"), read("MEC_Visualization.uasset"), read("NewMap_UE51.umap")
+	f := newNativeMergeTrial(t)
+	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "unreal.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	cli, err := lore.Open(f.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := seedBase(t, db)
+	id, storage := uuid.NewString(), uuid.NewString()
+	work := filepath.Join(f.root, storage)
+	if err := os.Mkdir(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.run(work, "repository", "create", f.remoteURL)
+	identity, err := os.ReadFile(filepath.Join(work, ".lore", "id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO repositories (id,project_id,storage_id,owner_id,slug,visibility,lore_repository_id,lore_remote_name,provisioning_state,created_at)
+		VALUES (?,?,?,?,'native-merge','private',?,'owner/native-merge','active',?)`,
+		id, seed.ProjectID, storage, seed.OwnerID, hex.EncodeToString(identity), nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	f.commit(work, "asset.uasset", string(before))
+	old := f.get(work, "main", false)
+	for name, data := range map[string][]byte{"asset.uasset": after, "world.umap": level, "wrong.uasset": []byte("inert file, not an Unreal package")} {
+		if err := os.WriteFile(filepath.Join(work, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	large := filepath.Join(work, "large.umap")
+	if err := os.WriteFile(large, level, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(large, maxUnrealMetadataBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	f.run(work, "stage", "asset.uasset", "world.umap", "wrong.uasset", "large.umap")
+	f.run(work, "commit", "pinned Unreal fixture revisions")
+	f.run(work, "push")
+	head, err := (&Server{lore: cli}).actualMergeBranch(t.Context(), work, "", old.ID)
+	if err != nil || head == old.Latest {
+		t.Fatalf("did not advance fixture branch: %v", err)
+	}
+
+	t.Setenv("HOME", f.home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
+	manager := testPreviewManager(t, previewplugins.Unreal)
+	mux := http.NewServeMux()
+	RegisterWithOptions(mux, db, testUserID, cli, Options{Configuration: manager, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	endpoint := func(route, name, revision string) string {
+		return "/api/v1/repos/" + id + "/" + route + "?" + url.Values{"path": {name}, "revision": {revision}}.Encode()
+	}
+	for _, item := range []struct {
+		actor, name, pin string
+		want             []byte
+		status           int
+	}{
+		{seed.OwnerID, "asset.uasset", old.Latest, before, 200},
+		{seed.OwnerID, "asset.uasset", head, after, 200},
+		{seed.OwnerID, "world.umap", head, level, 200},
+		{seed.OutsiderID, "world.umap", head, nil, 404},
+		{seed.OwnerID, "world.umap", "main", nil, 422},
+		{seed.OwnerID, "large.umap", head, nil, 413},
+		{seed.OwnerID, "wrong.uasset", head, nil, 415},
+	} {
+		got := request(t, mux, http.MethodGet, endpoint("unreal-metadata-preview", item.name, item.pin), item.actor, nil)
+		if got.Code != item.status ||
+			(item.want != nil && (!bytes.Equal(item.want, got.Body.Bytes()) || got.Header().Get("Cache-Control") != "private, no-store" ||
+				got.Header().Get("Content-Type") != "application/octet-stream" || got.Header().Get("X-Content-Type-Options") != "nosniff")) {
+			t.Fatalf("%s preview: %d, want %d (headers %v)", item.name, got.Code, item.status, got.Header())
+		}
+	}
+	setTestPlugin(t, manager, previewplugins.Unreal, false)
+	if got := request(t, mux, http.MethodGet, endpoint("unreal-metadata-preview", "world.umap", head), seed.OwnerID, nil); got.Code != 404 {
+		t.Fatalf("disabled preview endpoint: %d", got.Code)
+	}
+	if got := request(t, mux, http.MethodGet, endpoint("raw", "world.umap", head)+"&download=1", seed.OwnerID, nil); got.Code != 200 || !bytes.Equal(got.Body.Bytes(), level) {
+		t.Fatal("disabled viewer altered the original download")
+	}
+}

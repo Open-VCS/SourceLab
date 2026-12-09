@@ -4,7 +4,7 @@ import "testing"
 
 func TestBuiltinsAreKnownAndStable(t *testing.T) {
 	descriptors := All()
-	if len(descriptors) != 3 {
+	if len(descriptors) != 4 {
 		t.Fatalf("builtin count = %d", len(descriptors))
 	}
 	for i, expected := range []struct {
@@ -12,6 +12,7 @@ func TestBuiltinsAreKnownAndStable(t *testing.T) {
 		key, env string
 	}{
 		{Raster, "preview_plugins.raster", "SOURCELAB_PREVIEW_RASTER"},
+		{Unreal, "preview_plugins.unreal", "SOURCELAB_PREVIEW_UNREAL"},
 		{Media, "preview_plugins.media", "SOURCELAB_PREVIEW_MEDIA"},
 		{GLB, "preview_plugins.glb", "SOURCELAB_PREVIEW_GLB"},
 	} {
@@ -31,7 +32,7 @@ func TestBuiltinsAreKnownAndStable(t *testing.T) {
 
 func TestLookupPreviewEntryPoints(t *testing.T) {
 	for surface, id := range map[Surface]ID{
-		RasterFile: Raster, RasterComparison: Raster, MediaPlayback: Media, GLBGeometry: GLB,
+		RasterFile: Raster, RasterComparison: Raster, MediaPlayback: Media, GLBGeometry: GLB, UnrealMetadata: Unreal,
 		"": "", "unknown": "",
 	} {
 		if got := ForSurface(surface); got != id {
