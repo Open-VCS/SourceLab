@@ -54,6 +54,7 @@ func (s *server) register(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/organisations/{org_id}/projects/{project_id}", s.deleteProject)
 
 	mux.HandleFunc("GET /api/v1/user/projects", s.listUserProjects)
+	mux.HandleFunc("GET /api/v1/user/repository-destinations", s.listRepositoryDestinations)
 	mux.HandleFunc("GET /api/v1/user/default-project", s.getOrCreateDefaultProject)
 }
 

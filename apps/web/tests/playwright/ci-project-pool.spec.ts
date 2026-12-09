@@ -147,3 +147,54 @@ test('production surface denies CI management to a non-admin on a direct visit',
     await expect(page.getByRole('button', { name: 'Register runner' })).toHaveCount(0);
   }
 });
+
+test('cancels queued and running pipelines from history', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw Error('Preview URL is required');
+  await page.setViewportSize({ width: 390, height: 850 });
+  await context.addCookies([{ name: 'sourcelab_csrf', value: csrf, url: baseURL }]);
+  await routeRepository(page, true);
+  const runningId = '00000000-0000-4000-8000-000000000056';
+  const doneId = '00000000-0000-4000-8000-000000000057';
+  let rows = [
+    run,
+    { ...run, id: runningId, state: 'running', attempts: 1, runner_id: runner.id },
+    { ...run, id: doneId, state: 'success', attempts: 1, finished_at: 1799990100 },
+  ];
+  let requests = 0;
+  await page.route(`${api}/ci-pipelines`, (route) => route.fulfill({ json: rows }));
+  await page.route(`${api}/ci-pipelines/*/cancel`, (route) => {
+    const request = route.request();
+    expect(request.method()).toBe('POST');
+    expect(request.headers()['x-csrf-token']).toBe(csrf);
+    const id = new URL(request.url()).pathname.split('/').at(-2);
+    const chosen = rows.find((item) => item.id === id);
+    if (!chosen) throw Error('Unexpected pipeline ID');
+    requests++;
+    const cancelled = { ...chosen, state: 'cancelled', finished_at: 1799990200 };
+    rows = rows.map((item) => item.id === id ? cancelled : item);
+    return route.fulfill({ json: cancelled });
+  });
+
+  await page.goto(`${repoHref}/pipelines`);
+  const history = page.getByRole('region', { name: 'Pipeline history' });
+  const queued = history.getByRole('listitem').filter({ hasText: 'Attempts 0' });
+  const running = history.getByRole('listitem').filter({ hasText: 'Running' });
+  const finished = history.getByRole('listitem').filter({ hasText: 'Passed' });
+  await expect(finished).toBeVisible();
+  await expect(finished.getByRole('button', { name: 'Cancel pipeline' })).toHaveCount(0);
+  await queued.getByRole('button', { name: 'Cancel pipeline' }).click();
+  await queued.getByRole('button', { name: 'Keep pipeline' }).click();
+  expect(requests).toBe(0);
+  await queued.getByRole('button', { name: 'Cancel pipeline' }).click();
+  await queued.getByRole('button', { name: 'Confirm cancellation' }).click();
+  await expect(queued.getByText('Cancelled', { exact: true })).toBeVisible();
+  await running.getByRole('button', { name: 'Cancel pipeline' }).click();
+  await running.getByRole('button', { name: 'Confirm cancellation' }).click();
+  await expect(history.getByRole('status')).toContainText('when it next checks in');
+  await expect(history.getByText('Cancelled', { exact: true })).toHaveCount(2);
+  expect(requests).toBe(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.reload();
+  await expect(history.getByText('Cancelled', { exact: true })).toHaveCount(2);
+  await expect(history.getByRole('button', { name: 'Cancel pipeline' })).toHaveCount(0);
+});

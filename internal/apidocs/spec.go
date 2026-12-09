@@ -2692,6 +2692,28 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/user/repository-destinations": {
+      "get": {
+        "tags": ["projects"],
+        "summary": "List projects where the caller can create repositories",
+        "description": "Includes only projects in organisations where the caller is a maintainer or owner. If the caller has no projects, the personal default project is created.",
+        "operationId": "listRepositoryDestinations",
+        "responses": {
+          "200": { "description": "Available destinations.", "content": { "application/json": { "schema": { "type": "array", "items": {
+            "allOf": [
+              { "$ref": "#/components/schemas/Project" },
+              { "type": "object", "required": ["organisation_name", "organisation_slug", "personal_default"], "properties": {
+                "organisation_name": { "type": "string" },
+                "organisation_slug": { "type": "string" },
+                "personal_default": { "type": "boolean" }
+              } }
+            ]
+          } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/api/v1/user/default-project": {
       "get": {
         "tags": ["projects"],

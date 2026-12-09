@@ -1,6 +1,7 @@
 package projectapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -81,6 +82,7 @@ func TestUnauthenticatedRoutes(t *testing.T) {
 		{http.MethodGet, "/api/v1/organisations/00000000-0000-4000-8000-000000000000/members"},
 		{http.MethodGet, "/api/v1/organisations/00000000-0000-4000-8000-000000000000/projects"},
 		{http.MethodGet, "/api/v1/user/projects"},
+		{http.MethodGet, "/api/v1/user/repository-destinations"},
 		{http.MethodGet, "/api/v1/user/default-project"},
 	}
 	for _, tc := range cases {
@@ -349,5 +351,51 @@ func TestUserProjectsAndDefaultProject(t *testing.T) {
 	desiredSlug := "default-" + simpleUUID(userA)
 	if len(orgs) != 1 || orgs[0]["slug"] != desiredSlug {
 		t.Fatalf("default orgs = %#v, want slug %s", orgs, desiredSlug)
+	}
+}
+
+func TestRepositoryDestinationsMatchCreationPermissions(t *testing.T) {
+	st := newFakeStore()
+	mux := newTestMux(st)
+	ctx := context.Background()
+	const path = "/api/v1/user/repository-destinations"
+	first := decodeArray(t, do(t, mux, http.MethodGet, path, userA, ""))
+	if len(first) != 1 || first[0]["personal_default"] != true || first[0]["name"] != "Default Project" {
+		t.Fatalf("default destination = %#v", first)
+	}
+	for _, permission := range []role{roleGuest, roleReporter, roleDeveloper, roleMaintainer} {
+		slug := string(permission)
+		orgID := createOrg(t, mux, userB, slug)["id"].(string)
+		if err := st.CreateMembership(ctx, membership{ID: newUUID(), OrganisationID: orgID, UserID: userA, Role: permission, CreatedAt: nowUTC()}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.CreateProject(ctx, project{ID: newUUID(), OrganisationID: orgID, Slug: "game", Name: "Game", CreatedAt: nowUTC()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := decodeArray(t, do(t, mux, http.MethodGet, path, userA, ""))
+	if len(out) != 2 {
+		t.Fatalf("destinations = %#v; want personal default and maintainer project", out)
+	}
+	byOrg := map[any]map[string]any{out[0]["organisation_slug"]: out[0], out[1]["organisation_slug"]: out[1]}
+	if byOrg["maintainer"]["name"] != "Game" || byOrg["maintainer"]["organisation_name"] != "maintainer name" || byOrg["default-"+simpleUUID(userA)]["id"] != first[0]["id"] {
+		t.Fatalf("destinations = %#v", out)
+	}
+}
+
+func TestRepositoryDestinationsWithoutCreatePermission(t *testing.T) {
+	st := newFakeStore()
+	mux := newTestMux(st)
+	ctx := context.Background()
+	orgID := createOrg(t, mux, userA, "studio")["id"].(string)
+	if err := st.CreateMembership(ctx, membership{ID: newUUID(), OrganisationID: orgID, UserID: userB, Role: roleGuest, CreatedAt: nowUTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateProject(ctx, project{ID: newUUID(), OrganisationID: orgID, Slug: "game", Name: "Game", CreatedAt: nowUTC()}); err != nil {
+		t.Fatal(err)
+	}
+	out := decodeArray(t, do(t, mux, http.MethodGet, "/api/v1/user/repository-destinations", userB, ""))
+	if len(out) != 0 {
+		t.Fatalf("guest destinations = %#v, want empty", out)
 	}
 }
