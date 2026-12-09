@@ -298,6 +298,17 @@ type repositoryPackageBlobModel struct {
 
 func (repositoryPackageBlobModel) TableName() string { return "repository_package_blobs" }
 
+// RemotePackageWrite is the durable authorization to collect an S3 payload
+// after a failed publish or an explicit removal. It deliberately survives
+// repository deletion. Objects with no matching record are never collected.
+type RemotePackageWrite struct {
+	ID           string `gorm:"column:id;type:varchar(36);primaryKey"`
+	Scope        string `gorm:"column:scope;type:varchar(64);not null;index:idx_remote_package_gc,priority:1"`
+	CollectAfter int64  `gorm:"column:collect_after;not null;index:idx_remote_package_gc,priority:2"`
+}
+
+func (RemotePackageWrite) TableName() string { return "repository_package_remote_writes" }
+
 type repositoryCollaboratorModel struct {
 	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
 	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;uniqueIndex:idx_collaborators_repository_user,priority:1"`
@@ -416,6 +427,7 @@ func schemaModels() []any {
 		&repositoryhook.Delivery{},
 		&repositoryPackageModel{},
 		&repositoryPackageBlobModel{},
+		&RemotePackageWrite{},
 		&loreTokenModel{},
 		&repositoryLoreTokenModel{},
 		&deviceCodeModel{},

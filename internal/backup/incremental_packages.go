@@ -18,6 +18,9 @@ import (
 const packageIncrementalVersion = 2
 
 func checkIncrementalPackageInputs(ctx context.Context, opts CreateOptions, scope Scope) error {
+	if opts.PackageS3.Enabled() {
+		return errors.New("backup: S3 packages require a full tar archive; restic incremental package backups are not supported")
+	}
 	if strings.TrimSpace(opts.PackageRoot) != "" {
 		if scope != ScopeFull {
 			return errors.New("backup: filesystem packages require a full-scope incremental backup; use the independent database tar backup for database-only snapshots")
@@ -64,7 +67,7 @@ func (m incrementalSnapshot) validatePackageSnapshot() error {
 		}
 	}
 	for i, obj := range m.PackageObjects {
-		if !obj.valid() || obj.Size > 1<<30 || (i > 0 && m.PackageObjects[i-1].ID >= obj.ID) {
+		if obj.Backend != "" || !obj.valid() || obj.Size > 1<<30 || (i > 0 && m.PackageObjects[i-1].ID >= obj.ID) {
 			return errors.New("backup: invalid incremental package object reference")
 		}
 	}
@@ -106,6 +109,10 @@ func startIncrementalPackages(ctx context.Context, opts CreateOptions, scope Sco
 	if err != nil {
 		release()
 		return nil, nil, noop, err
+	}
+	if hasS3PackageObjects(objects) {
+		release()
+		return nil, nil, noop, errors.New("backup: S3 packages require a full tar archive and configured S3 package storage")
 	}
 	for _, object := range objects {
 		f, err := blobs.OpenVerified(ctx, object.ID, object.Size, object.SHA256)

@@ -89,6 +89,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			version_key TEXT NOT NULL, filename TEXT NOT NULL, sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL,
 			created_at TEXT NOT NULL, removed_at TEXT NULL, storage_backend TEXT NOT NULL DEFAULT 'database', UNIQUE(repository_id, name, version_key))`,
 		`CREATE TABLE repository_package_blobs (package_id TEXT PRIMARY KEY, payload BLOB NOT NULL)`,
+		`CREATE TABLE repository_package_remote_writes (id TEXT PRIMARY KEY, scope TEXT NOT NULL, collect_after INTEGER NOT NULL)`,
 		`CREATE TABLE repository_collaborators (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, user_id TEXT NOT NULL,
 			role TEXT NOT NULL, created_at TEXT NOT NULL,

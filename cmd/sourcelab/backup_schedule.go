@@ -37,6 +37,7 @@ func scheduledBackup(cfg config) backup.Schedule {
 			CompressionLevel:  backup.CompressionLevel(values["backups.full_compression_level"].(string)),
 			Roots:             backupRoots(cfg),
 			PackageRoot:       cfg.packageRoot,
+			PackageS3:         cfg.packageS3,
 			DatabaseURL:       cfg.databaseURL,
 			SourceLabVersion:  version,
 			LoreVersion:       appconfig.LoreVersion(),

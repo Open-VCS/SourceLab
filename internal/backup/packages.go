@@ -21,14 +21,29 @@ import (
 // PackageObject is a live external payload reference in the database snapshot.
 // The logical ID is the entire filename; no package name or raw host path is stored.
 type PackageObject struct {
-	ID     string `json:"id"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
+	ID      string `json:"id"`
+	Size    int64  `json:"size"`
+	SHA256  string `json:"sha256"`
+	Backend string `json:"backend,omitempty"`
 }
 
 func (object PackageObject) valid() bool {
 	id, err := uuid.Parse(object.ID)
-	return err == nil && id != uuid.Nil && id.String() == object.ID && object.Size > 0 && sha256Pattern.MatchString(object.SHA256)
+	return err == nil && id != uuid.Nil && id.String() == object.ID && object.Size > 0 && (object.Backend == "" || object.Backend == "s3" && object.Size <= 1<<30) && sha256Pattern.MatchString(object.SHA256)
+}
+
+func hasS3PackageObjects(objects []PackageObject) bool {
+	return slices.ContainsFunc(objects, func(object PackageObject) bool { return object.Backend == "s3" })
+}
+
+func openVerifiedPackageObject(ctx context.Context, blobs *packageblob.Store, remote *packageblob.S3Store, object PackageObject) (packageblob.VerifiedFile, error) {
+	if object.Backend == "s3" {
+		if remote == nil {
+			return nil, errors.New("configure the matching S3 package bucket and prefix")
+		}
+		return remote.OpenVerified(ctx, blobs, object.ID, object.Size, object.SHA256)
+	}
+	return blobs.OpenVerified(ctx, object.ID, object.Size, object.SHA256)
 }
 
 // Check the entire package store, not just objects/: staging and the lock
@@ -107,7 +122,7 @@ func readPackageObjects(ctx context.Context, db *sql.DB, dialect store.Dialect) 
 		// Archives and deployments before filesystem-backed packages have no references.
 		return nil, nil
 	}
-	rows, err := db.QueryContext(ctx, "SELECT id, size_bytes, sha256 FROM repository_packages WHERE storage_backend = 'filesystem' AND removed_at IS NULL ORDER BY id")
+	rows, err := db.QueryContext(ctx, "SELECT id, size_bytes, sha256, storage_backend FROM repository_packages WHERE storage_backend IN ('filesystem', 's3') AND removed_at IS NULL ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("backup: cannot read package references: %w", err)
 	}
@@ -115,11 +130,15 @@ func readPackageObjects(ctx context.Context, db *sql.DB, dialect store.Dialect) 
 	var objects []PackageObject
 	for rows.Next() {
 		var object PackageObject
-		if err := rows.Scan(&object.ID, &object.Size, &object.SHA256); err != nil {
+		if err := rows.Scan(&object.ID, &object.Size, &object.SHA256, &object.Backend); err != nil {
 			return nil, err
 		}
+		if object.Backend == "filesystem" {
+			// Preserve existing v3 manifests byte-for-byte in meaning.
+			object.Backend = ""
+		}
 		if !object.valid() || len(objects) >= 30000 {
-			return nil, errors.New("backup: invalid or excessive filesystem package references")
+			return nil, errors.New("backup: invalid or excessive external package references")
 		}
 		objects = append(objects, object)
 	}
@@ -143,7 +162,7 @@ func checkSQLitePackageSnapshot(ctx context.Context, snapshot string, expected [
 		return err
 	}
 	if !slices.Equal(expected, observed) {
-		return errors.New("backup: filesystem package references in the SQLite snapshot do not match the archive")
+		return errors.New("backup: external package references in the SQLite snapshot do not match the archive")
 	}
 	return nil
 }
@@ -171,12 +190,12 @@ func checkExtractedPackageDatabase(ctx context.Context, staging string, manifest
 	return errors.New("backup: extracted database snapshot does not match the verified archive")
 }
 
-func (w *archiveWriter) addPackageObjects(ctx context.Context, blobs *packageblob.Store, objects []PackageObject) (int, int64, error) {
+func (w *archiveWriter) addPackageObjects(ctx context.Context, blobs *packageblob.Store, remote *packageblob.S3Store, objects []PackageObject) (int, int64, error) {
 	var size int64
 	for _, object := range objects {
-		file, err := blobs.OpenVerified(ctx, object.ID, object.Size, object.SHA256)
+		file, err := openVerifiedPackageObject(ctx, blobs, remote, object)
 		if err != nil {
-			return 0, 0, fmt.Errorf("backup: filesystem package %s is missing or failed integrity verification: %w", object.ID, err)
+			return 0, 0, fmt.Errorf("backup: package object %s is missing or failed integrity verification: %w", object.ID, err)
 		}
 		name := path.Join(ArchivePackageObjects, object.ID)
 		entry, err := w.addOpenFile(ctx, name, file, 0o600)
@@ -185,7 +204,7 @@ func (w *archiveWriter) addPackageObjects(ctx context.Context, blobs *packageblo
 			return 0, 0, err
 		}
 		if entry.SHA256 != object.SHA256 || entry.Size != object.Size {
-			return 0, 0, fmt.Errorf("backup: filesystem package %s changed during archiving", object.ID)
+			return 0, 0, fmt.Errorf("backup: package object %s changed during archiving", object.ID)
 		}
 		size += entry.Size
 		w.manifest.Entries = append(w.manifest.Entries, entry)
@@ -193,11 +212,11 @@ func (w *archiveWriter) addPackageObjects(ctx context.Context, blobs *packageblo
 	return len(objects), size, nil
 }
 
-func installPackageObjects(ctx context.Context, blobs *packageblob.Store, staging string, objects []PackageObject) error {
+func installPackageObjects(ctx context.Context, blobs *packageblob.Store, remote *packageblob.S3Store, staging string, objects []PackageObject) error {
 	for _, object := range objects {
 		// Existing verified objects can be reused. Never replace an object that
 		// was previously visible; use an empty package root to repair corruption.
-		existing, err := blobs.OpenVerified(ctx, object.ID, object.Size, object.SHA256)
+		existing, err := openVerifiedPackageObject(ctx, blobs, remote, object)
 		if err == nil {
 			_ = existing.Close()
 			continue
@@ -209,16 +228,20 @@ func installPackageObjects(ctx context.Context, blobs *packageblob.Store, stagin
 		if err != nil {
 			return err
 		}
-		err = publishRestoredPackage(ctx, blobs, object, input)
+		err = publishRestoredPackageTo(ctx, blobs, remote, object, input)
 		_ = input.Close()
 		if err != nil {
-			return fmt.Errorf("backup: install filesystem package %s: %w", object.ID, err)
+			return fmt.Errorf("backup: install package object %s: %w", object.ID, err)
 		}
 	}
 	return nil
 }
 
 func publishRestoredPackage(ctx context.Context, blobs *packageblob.Store, object PackageObject, source io.Reader) error {
+	return publishRestoredPackageTo(ctx, blobs, nil, object, source)
+}
+
+func publishRestoredPackageTo(ctx context.Context, blobs *packageblob.Store, remote *packageblob.S3Store, object PackageObject, source io.Reader) error {
 	staged, err := blobs.Stage(ctx, source, object.Size)
 	if err != nil {
 		return err
@@ -226,6 +249,12 @@ func publishRestoredPackage(ctx context.Context, blobs *packageblob.Store, objec
 	defer staged.Close()
 	if staged.Size != object.Size || staged.SHA256 != object.SHA256 {
 		return errors.New("package bytes do not match the verified archive")
+	}
+	if object.Backend == "s3" {
+		if remote == nil {
+			return errors.New("configure the destination S3 package bucket and prefix")
+		}
+		return remote.Publish(ctx, staged, object.ID)
 	}
 	return blobs.Publish(staged, object.ID)
 }
@@ -239,14 +268,20 @@ func verifySeparatePackageVolume(ctx context.Context, opts RestoreOptions, manif
 		return nil, errors.New("backup: external SQL package recovery requires a dedicated empty database; --overwrite is not allowed")
 	}
 	if opts.PackageRoot == "" {
-		return nil, errors.New("backup: configure the existing package volume or restore a full archive instead")
+		return nil, errors.New("backup: configure the package staging volume and matching external storage, or restore a full archive instead")
 	}
 	if err := checkPackageStoreOverlap(opts.PackageRoot, opts.ArchivePath, dbPath); err != nil {
 		return nil, err
 	}
-	blobs, err := packageblob.OpenExisting(opts.PackageRoot)
+	open := packageblob.OpenExisting
+	if !opts.DryRun && !slices.ContainsFunc(manifest.PackageObjects, func(object PackageObject) bool { return object.Backend == "" }) {
+		// S3-only recovery does not require a previously initialized local
+		// volume, but mixed recovery must reuse its existing local objects.
+		open = packageblob.Open
+	}
+	blobs, err := open(opts.PackageRoot)
 	if err != nil {
-		return nil, fmt.Errorf("backup: open existing package volume: %w", err)
+		return nil, fmt.Errorf("backup: open package staging volume: %w", err)
 	}
 	unlock, err := blobs.Acquire(ctx, true)
 	if err != nil {
@@ -256,8 +291,16 @@ func verifySeparatePackageVolume(ctx context.Context, opts RestoreOptions, manif
 		unlock()
 		_ = blobs.Close()
 	}
+	var remote *packageblob.S3Store
+	if hasS3PackageObjects(manifest.PackageObjects) {
+		remote, err = packageblob.NewS3(opts.PackageS3)
+		if err != nil || remote == nil {
+			release()
+			return nil, errors.New("backup: configure the separately recovered S3 package bucket and prefix")
+		}
+	}
 	for _, object := range manifest.PackageObjects {
-		file, err := blobs.OpenVerified(ctx, object.ID, object.Size, object.SHA256)
+		file, err := openVerifiedPackageObject(ctx, blobs, remote, object)
 		if err == nil {
 			err = file.Close()
 		}

@@ -490,29 +490,93 @@ storage_root = ''
 destination = '.'
 
 [packages]
-# Private local storage for new repository package payloads. Empty keeps database-only storage. Existing database payloads stay readable and are not migrated.
+# Private local package volume for filesystem payloads and S3 transfer staging. Empty keeps database-only storage. Existing payloads are not migrated.
 # Default: ''. Restart required: yes.
 # Supported: A dedicated canonical absolute directory, or empty.
 # Environment: SOURCELAB_PACKAGE_STORAGE_ROOT.
 storage_root = ''
 
-# Maximum bytes per new upload when the filesystem package backend is enabled. Database-only deployments retain the 8 MiB limit.
+# Maximum bytes per new upload when filesystem or S3 package storage is enabled. Database-only deployments retain the 8 MiB limit.
 # Default: 268435456. Restart required: yes.
 # Supported: 1–1073741824 bytes; no larger than the repository quota.
 # Environment: SOURCELAB_PACKAGE_MAX_FILE_BYTES.
 max_file_bytes = 268435456
 
-# Maximum total active package bytes in one repository when the filesystem backend is enabled, including legacy database payloads. Lowering this does not remove existing packages.
+# Maximum total active package bytes in one repository when filesystem or S3 package storage is enabled, including legacy database payloads. Lowering this does not remove existing packages.
 # Default: 2147483648. Restart required: yes.
 # Supported: 1–1099511627776 bytes.
 # Environment: SOURCELAB_PACKAGE_MAX_REPOSITORY_BYTES.
 max_repository_bytes = 2147483648
 
-# Time budget for upload and download in filesystem package mode. Database-only deployments retain their existing timeouts.
+# Time budget for upload and download in filesystem or S3 package mode. Database-only deployments retain their existing timeouts.
 # Default: 600. Restart required: yes.
 # Supported: 30–3600 seconds.
 # Environment: SOURCELAB_PACKAGE_TRANSFER_TIMEOUT_SECONDS.
 transfer_timeout_seconds = 600
+
+# Private, pre-provisioned S3-compatible bucket for new package payloads. Empty disables the S3 backend.
+# Default: ''. Restart required: yes.
+# Supported: 3–63 lowercase letters, digits and hyphens, or empty; no dots.
+# Environment: SOURCELAB_PACKAGE_S3_BUCKET.
+s3_bucket = ''
+
+# Dedicated prefix reserved exclusively for this SourceLab database and shared staging volume.
+# Default: ''. Restart required: yes.
+# Supported: Safe nonempty slash-separated path segments; no trailing slash.
+# Environment: SOURCELAB_PACKAGE_S3_PREFIX.
+s3_prefix = ''
+
+# Signing region for the configured bucket.
+# Default: 'us-east-1'. Restart required: yes.
+# Environment: SOURCELAB_PACKAGE_S3_REGION.
+s3_region = 'us-east-1'
+
+# Optional custom S3-compatible HTTPS origin. Empty uses the AWS endpoint for the selected region.
+# Default: ''. Restart required: yes.
+# Supported: HTTPS origin without userinfo, path, query, or fragment.
+# Environment: SOURCELAB_PACKAGE_S3_ENDPOINT.
+s3_endpoint = ''
+
+# Use origin/bucket/object rather than bucket.origin/object. Enable if the provider requires it.
+# Default: false. Restart required: yes.
+# Environment: SOURCELAB_PACKAGE_S3_PATH_STYLE.
+s3_path_style = false
+
+# Prefix-scoped credential identifier. Prefer a mounted secret file.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: packages.s3_access_key_file.
+# Environment: SOURCELAB_PACKAGE_S3_ACCESS_KEY.
+s3_access_key = ''
+
+# Mounted file containing the S3 access key ID.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+s3_access_key_file = ''
+
+# Prefix-scoped signing secret. Prefer a mounted secret file.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: packages.s3_secret_key_file.
+# Environment: SOURCELAB_PACKAGE_S3_SECRET_KEY.
+s3_secret_key = ''
+
+# Mounted file containing the S3 signing secret.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+s3_secret_key_file = ''
+
+# Optional session token for temporary credentials. Configure credential rotation before expiry.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: packages.s3_session_token_file.
+# Environment: SOURCELAB_PACKAGE_S3_SESSION_TOKEN.
+s3_session_token = ''
+
+# Mounted file containing an optional S3 session token.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+s3_session_token_file = ''
 
 [preview_plugins]
 # Preview supported raster images, including PNG and JPEG revision comparisons.
