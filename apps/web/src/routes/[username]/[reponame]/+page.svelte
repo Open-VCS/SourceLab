@@ -312,7 +312,7 @@ async function toggleStar(): Promise<void> {
                   <a href={fileHref(readme.path, readme.revision || revision)} aria-label={`Open ${readme.path}`}>Open file</a>
                 </header>
                 <div class="readme__content"><MarkdownView source={readme.content} repository={{
-                  repositoryHref, path: readme.path, revision: readme.revision || revision, branch: selectedBranch,
+                  repositoryHref, repositoryId: repository.id, path: readme.path, revision: readme.revision || revision, branch: selectedBranch,
                 }} /></div>
               </section>
             {/if}

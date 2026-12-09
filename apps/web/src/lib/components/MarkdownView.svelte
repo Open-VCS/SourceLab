@@ -1,5 +1,6 @@
 <script lang="ts">
   import { type HighlightFence, renderMarkdown } from '$lib/markdown';
+  import { previewPlugins } from '$lib/preview-plugins.svelte';
   import type { RepositoryMarkdownContext } from '$lib/repositories/markdown-links';
 
   type Props = { readonly source: string; readonly compact?: boolean; readonly repository?: RepositoryMarkdownContext };
@@ -14,7 +15,9 @@
     }).catch(() => {});
     return () => { active = false; };
   });
-  const html = $derived(renderMarkdown(source, scope, repository, highlighter));
+  const context = $derived(repository && !previewPlugins.visible('raster')
+    ? { ...repository, repositoryId: undefined } : repository);
+  const html = $derived(renderMarkdown(source, scope, context, highlighter));
 </script>
 
 <article class="markdown-body syntax-code" class:compact={compact}>
@@ -33,6 +36,7 @@
   .markdown-body :global(h1) { margin-top: 0; font-size: 2rem; }
   .markdown-body :global(h2) { padding-bottom: .35em; border-bottom: 1px solid var(--color-line-1); font-size: 1.5rem; }
   .markdown-body :global(p) { margin: 0 0 1em; }
+  .markdown-body :global(img) { max-width: 100%; height: auto; vertical-align: middle; }
   .markdown-body :global(a) { color: var(--color-signal-1); text-underline-offset: .2em; }
   .markdown-body :global(code), .markdown-body :global(pre) { font-family: var(--font-mono); }
   .markdown-body :global(code) { padding: .12em .35em; border-radius: 4px; background: var(--color-surface-3); font-size: .9em; }

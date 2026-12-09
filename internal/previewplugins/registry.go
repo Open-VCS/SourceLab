@@ -37,7 +37,7 @@ func (d Descriptor) EnvironmentVariable() string {
 }
 
 var builtins = [...]Descriptor{
-	{Raster, "Raster image preview", "Preview supported raster images, including PNG and JPEG revision comparisons.", [2]Surface{RasterFile, RasterComparison}},
+	{Raster, "Raster image preview", "Preview supported raster images, PNG and JPEG revision comparisons, and pinned repository Markdown images (including passive SVG).", [2]Surface{RasterFile, RasterComparison}},
 	{Unreal, "Unreal Engine Asset Inspector", "Inspect supported Unreal editor packages, recorded dependencies, graphs, widget hierarchies, and material overrides in a bounded browser worker.", [2]Surface{UnrealMetadata}},
 	{Media, "Audio and video preview", "Play pinned WAV audio and WebM video files in the repository viewer.", [2]Surface{MediaPlayback}},
 	{GLB, "3D geometry preview", "Inspect pinned static, untextured GLB, self-contained glTF and OBJ geometry in the isolated repository viewer.", [2]Surface{GLBGeometry}},
