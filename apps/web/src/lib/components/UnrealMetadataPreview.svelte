@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import UnrealGraphViewer from './UnrealGraphViewer.svelte';
   import UnrealMaterialInstance from './UnrealMaterialInstance.svelte';
+  import UnrealSavedThumbnail from './UnrealSavedThumbnail.svelte';
+  import UnrealTexturePreview from './UnrealTexturePreview.svelte';
   import UnrealWidgetTree from './UnrealWidgetTree.svelte';
   import type { FileResponse } from '$lib/api/lore';
   import { unrealDependencyLabel } from '$lib/repositories/unreal-dependencies';
@@ -34,7 +36,7 @@
     result = null;
     error = '';
     try {
-      const value = await inspectUnrealPackage(repoId, file, controller.signal, false, true);
+      const value = await inspectUnrealPackage(repoId, file, controller.signal, false, true, true);
       if (active === controller) result = value;
     } catch {
       if (active === controller)
@@ -54,6 +56,13 @@
     <header>
       <h4>Unreal Engine Asset Inspector</h4>
     </header>
+    {#if result.blueprint}
+      <section aria-label="Blueprint preview" class="blueprint-preview">
+        <h5>Blueprint · {result.blueprint.name}</h5>
+        <UnrealSavedThumbnail name={result.blueprint.name} thumbnail={result.blueprint.thumbnail} bytes={result.thumbnailBytes} />
+      </section>
+    {/if}
+    {#if result.texture}<UnrealTexturePreview texture={result.texture} bytes={result.thumbnailBytes} />{/if}
     <dl>
       <dt>Saved by</dt><dd>{result.savedBy ? `Unreal Engine ${result.savedBy}` : 'Not recorded in this package'}</dd>
       {#if result.packageName}<dt>Package</dt><dd><code>{result.packageName}</code></dd>{/if}
@@ -91,7 +100,8 @@
 
 <style>
   .metadata { display: grid; gap: var(--space-3); min-width: 0; overflow-wrap: anywhere; padding: var(--space-3) var(--space-4); }
-  h4, p, dl { margin: 0; }
+  h4, h5, p, dl { margin: 0; }
+  .blueprint-preview { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); min-width: 0; }
   header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
   dl { display: grid; grid-template-columns: minmax(5rem, max-content) minmax(0, 1fr); gap: var(--space-2); }
   dd { margin: 0; color: var(--color-ink-2); }

@@ -18,7 +18,22 @@ export const unrealPropertyKey = (entry: z.infer<typeof property>) => JSON.strin
 const properties = z.object({ complete: z.boolean(), entries: z.array(property).max(128) }).transform(({ complete, entries }) => ({
   complete: complete && new Set(entries.map(unrealPropertyKey)).size === entries.length, entries,
 }));
+const thumbnailInfo = z.object({
+  width: z.number().int().min(1).max(512), height: z.number().int().min(1).max(512), mime: z.enum(['image/png', 'image/jpeg']),
+});
+const textureInfo = z.object({
+  name: z.string().min(1).max(120),
+  sourceSize: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(),
+  sourceFormat: z.string().max(48).optional(),
+  pixelFormat: z.string().max(48).optional(),
+  compressionSettings: z.string().max(48).optional(),
+  sourceCompression: z.string().max(48).optional(),
+  srgb: z.boolean().optional(),
+  thumbnail: thumbnailInfo.optional(),
+});
 const validated = z.object({
+  texture: textureInfo.optional(),
+  blueprint: z.object({ name: z.string().min(1).max(120), thumbnail: thumbnailInfo }).optional(),
   savedBy: z.string().min(1).max(32).nullable(), packageName: z.string().max(360), objectVersion: z.number().int(),
   nameCount: z.number().int().nonnegative(), importCount: z.number().int().nonnegative(), exportCount: z.number().int().nonnegative(),
   imports: z.array(row.extend({ package: z.string().max(360) })).max(64), exports: z.array(row).max(64),
@@ -28,7 +43,9 @@ const validated = z.object({
   materialInstance: z.unknown().optional().transform((input) => input == null ? undefined : unrealMaterialInstanceSchema.safeParse(input).data ?? { complete: false, parent: null, parameters: [] }),
 });
 
-export type UnrealPreview = z.infer<typeof validated>;
+export type UnrealPreview = z.infer<typeof validated> & { thumbnailBytes?: ArrayBuffer };
+export type UnrealThumbnail = z.infer<typeof thumbnailInfo>;
+export type UnrealTexture = z.infer<typeof textureInfo>;
 export type UnrealDependency = z.infer<typeof dependency>;
 export type UnrealProperty = z.infer<typeof property>;
 
@@ -60,7 +77,7 @@ async function readBytes(url: string, limit: number, signal: AbortSignal): Promi
 }
 
 export async function inspectUnrealPackage(
-  repoId: string, file: { path: string; revision: string }, signal: AbortSignal, includeProperties = false, includeGraphs = false,
+  repoId: string, file: { path: string; revision: string }, signal: AbortSignal, includeProperties = false, includeGraphs = false, includeThumbnail = false,
 ): Promise<UnrealPreview> {
   const query = new URLSearchParams({ path: file.path, revision: file.revision });
   const transfer = AbortSignal.any([signal, AbortSignal.timeout(32_000)]);
@@ -78,13 +95,16 @@ export async function inspectUnrealPackage(
       inspection.addEventListener('abort', abort, { once: true });
       worker.onmessage = (event: MessageEvent<unknown>) => {
         finish();
-        const parsed = z.object({ ok: z.literal(true), value: validated }).safeParse(event.data);
-        if (parsed.success) resolve(parsed.data.value);
+        const parsed = z.object({
+          ok: z.literal(true), value: validated,
+          image: z.instanceof(ArrayBuffer).refine((image) => image.byteLength > 0 && image.byteLength <= 256 * 1024).optional(),
+        }).safeParse(event.data);
+        if (parsed.success) resolve({ ...parsed.data.value, thumbnailBytes: parsed.data.image });
         else reject(new Error('Unsupported Unreal package'));
       };
       worker.onerror = () => { finish(); reject(new Error('Unreal parser failed')); };
       try {
-        worker.postMessage({ asset, wasm, includeProperties, includeGraphs }, [asset, wasm]);
+        worker.postMessage({ asset, wasm, includeProperties, includeGraphs, includeThumbnail }, [asset, wasm]);
       } catch (error) {
         finish();
         reject(error);
