@@ -18,6 +18,10 @@
   let scanError = $state('');
   let checkingAccess = $state(true);
   let calculating = $state(false);
+  let view = $state<'location' | 'types'>('location');
+  let pageError = $state('');
+  let paging = $state(false);
+  let pagingRequest: AbortController | undefined;
 
   $effect(() => {
     const status = authState.status;
@@ -26,6 +30,7 @@
     repositoryId = '';
     accessError = '';
     usage = null;
+    view = 'location';
     checkingAccess = true;
     if (status === 'loading' || !username || !repository) return;
     if (!authState.isAuthenticated) {
@@ -57,6 +62,8 @@
     const id = repositoryId;
     scanError = '';
     calculating = false;
+    pageError = '';
+    paging = false;
     if (!id) return;
     const controller = new AbortController();
     calculating = true;
@@ -69,8 +76,34 @@
     }).finally(() => {
       if (!controller.signal.aborted) calculating = false;
     });
-    return () => { controller.abort(); };
+    return () => {
+      controller.abort();
+      pagingRequest?.abort();
+    };
   });
+
+  async function changeTypePage(next: number) {
+    const current = usage;
+    const measurement = current?.file_types?.measurement_id;
+    if (!current || !repositoryId || !measurement || paging || calculating) return;
+    const controller = new AbortController();
+    pagingRequest = controller;
+    paging = true;
+    pageError = '';
+    try {
+      const result = await fetchRepositoryUsage(repositoryId, controller.signal, { measurement, page: next });
+      if (controller.signal.aborted) return;
+      if (result.file_types?.measurement_id !== measurement || result.revision !== current.revision || result.file_types.page !== next) {
+        throw new Error('The file-type page did not match this measurement. Recalculate usage to try again.');
+      }
+      usage = result;
+    } catch (cause) {
+      if (!controller.signal.aborted) pageError = cause instanceof Error ? cause.message : 'Unable to load more file types.';
+    } finally {
+      if (!controller.signal.aborted) paging = false;
+      if (pagingRequest === controller) pagingRequest = undefined;
+    }
+  }
 
   const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
   const files = (count: number) => `${number.format(count)} ${count === 1 ? 'file' : 'files'}`;
@@ -99,7 +132,7 @@
       <p>See how much data is tracked on the default Lore branch.</p>
     </div>
     {#if repositoryId}
-      <button type="button" onclick={() => { scan += 1; }} disabled={calculating}>
+      <button class="control" type="button" onclick={() => { scan += 1; }} disabled={calculating}>
         {calculating ? 'Calculating…' : 'Recalculate usage'}
       </button>
     {/if}
@@ -128,7 +161,13 @@
         <div><strong title={`${number.format(usage.bytes)} bytes`}>{formatBytes(usage.bytes)}</strong> total tracked size</div>
         <span>{files(usage.files)}</span>
       </div>
-      {#if usage.groups.length > 0}
+      <nav class="views" aria-label="Breakdown views">
+        <button class="control" type="button" aria-pressed={view === 'location'} onclick={() => { view = 'location'; }}>Locations</button>
+        <button class="control" type="button" aria-pressed={view === 'types'} onclick={() => { view = 'types'; }}>File types</button>
+      </nav>
+      {#if usage.files === 0}
+        <p class="notice">This revision has no regular tracked files.</p>
+      {:else if view === 'location'}
         {#if usage.bytes > 0}
           <div class="chart" aria-hidden="true">
             {#each usage.groups as group, index (`${group.kind}:${group.name}`)}
@@ -151,8 +190,38 @@
             {/each}
           </tbody>
         </table>
+      {:else if usage.file_types}
+        <div aria-busy={paging}>
+          <p class="types-description">Grouped by the last filename extension, regardless of letter case. Shares refer to this entire revision.</p>
+          {#if pageError}<p class="notice" role="alert">{pageError}</p>{/if}
+          <table aria-label="Tracked usage by file type">
+            <thead>
+              <tr><th scope="col">Extension</th><th scope="col">Files</th><th scope="col">Size</th><th scope="col">Share</th></tr>
+            </thead>
+            <tbody>
+              {#each usage.file_types.groups as group (group.extension)}
+                <tr>
+                  <th scope="row">{#if group.extension}<code>{group.extension}</code>{:else}No extension{/if}</th>
+                  <td>{number.format(group.files)}</td>
+                  <td title={`${number.format(group.bytes)} bytes`}>{formatBytes(group.bytes)}</td>
+                  <td>{formatShare(group.bytes, usage.bytes)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+          {#if usage.file_types.pages > 1}
+            {@const current = usage.file_types.page}
+            <nav class="pagination" aria-label="File types pagination">
+              <button class="control" type="button" disabled={paging || calculating || current <= 1}
+                onclick={() => void changeTypePage(current - 1)}>Previous</button>
+              <span role="status">Page {current} of {usage.file_types.pages} · {number.format(usage.file_types.total)} file types</span>
+              <button class="control" type="button" disabled={paging || calculating || current >= usage.file_types.pages}
+                onclick={() => void changeTypePage(current + 1)}>Next</button>
+            </nav>
+          {/if}
+        </div>
       {:else}
-        <p class="notice">This revision has no regular tracked files.</p>
+        <p class="notice">File type data is not available in this report. Recalculate usage or check your SourceLab version.</p>
       {/if}
       <footer>
         <p>Last measured <time datetime={usage.measured_at}>{date.format(new Date(usage.measured_at))}</time>.</p>
@@ -168,9 +237,12 @@
 <style>
   .usage { padding-block: var(--space-4); }
   .usage-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-5); }
-  .usage-heading button { background: var(--color-surface-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); cursor: pointer; padding: var(--space-2) var(--space-3); min-height: 40px; font: 600 var(--type-body) var(--font-ui); }
-  .usage-heading button:hover:enabled { background: var(--color-surface-selected); border-color: var(--color-signal-1); }
-  .usage-heading button:disabled { color: var(--color-ink-2); cursor: wait; }
+  .control { background: var(--color-surface-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); cursor: pointer; padding: var(--space-2) var(--space-3); min-height: 40px; font: 600 var(--type-body) var(--font-ui); }
+  .control:hover:enabled, .control[aria-pressed="true"] { background: var(--color-surface-selected); border-color: var(--color-signal-1); }
+  .control:disabled { color: var(--color-ink-2); opacity: 0.65; cursor: not-allowed; }
+  .views, .pagination { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block: var(--space-3); }
+  .pagination span, .types-description { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  .types-description { margin-bottom: var(--space-2); }
   h1, h2, p { margin: 0; }
   h1 { font: 650 var(--type-title) var(--font-ui); }
   h2 { font: 650 var(--type-subheading) var(--font-ui); }
