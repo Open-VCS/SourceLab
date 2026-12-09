@@ -227,3 +227,78 @@ func TestCatalogRejectsTamperingAndExtensionConflictsAtomically(t *testing.T) {
 	}
 	aliases(t, s, "notes", "unique")
 }
+
+func TestVersionSwitchPreservesStateAndRollsBackConflictingAliases(t *testing.T) {
+	s := openCatalog(t)
+	ctx := t.Context()
+	key, priv := signingKey(t)
+	if err := s.Trust(ctx, key, "Example publisher"); err != nil {
+		t.Fatal(err)
+	}
+	m := fixtureManifest()
+	old := m
+	m.Version, m.Extensions = "2.0.0", []string{"newnotes", "blocked"}
+	block := fixtureManifest()
+	block.ID, block.Extensions = "blocking", []string{"blocked"}
+	ids := map[string]Bundle{}
+	for _, item := range []Manifest{old, m, block} {
+		if err := s.Import(ctx, sign(t, key, priv, item)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, item := range readCatalog(t, s).Bundles {
+		ids[item.Manifest.ID+item.Manifest.Version] = item
+	}
+	first, target, blocker := ids["notes1.0.0"], ids["notes2.0.0"], ids["blocking1.0.0"]
+	apply := func(id string, actions ...string) {
+		t.Helper()
+		for _, action := range actions {
+			if err := s.Apply(ctx, id, action); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	apply(first.ID, "install", "enable")
+	apply(blocker.ID, "install", "enable")
+	enabled := true
+	review := VersionReview{CurrentID: first.ID, CurrentDigest: first.ManifestDigest, TargetDigest: target.ManifestDigest, Enabled: &enabled}
+	if err := s.SwitchVersion(ctx, target.ID, review); !errors.Is(err, ErrConflict) {
+		t.Fatalf("conflicting switch: %v", err)
+	}
+	aliases(t, s, "blocked", "notes")
+	for _, item := range readCatalog(t, s).Bundles {
+		if item.ID == first.ID && (!item.Installed || !item.Enabled) || item.ID == target.ID && (item.Installed || item.Enabled) {
+			t.Fatalf("conflict changed the installed state: %+v", item)
+		}
+	}
+	apply(blocker.ID, "disable")
+	apply(first.ID, "disable")
+	if err := s.SwitchVersion(ctx, target.ID, review); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale enabled switch: %v", err)
+	}
+	enabled = false
+	apply(target.ID, "forget")
+	m.Description = "Replacement with the same version number"
+	if err := s.Import(ctx, sign(t, key, priv, m)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SwitchVersion(ctx, target.ID, review); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale manifest switch: %v", err)
+	}
+	for _, item := range readCatalog(t, s).Bundles {
+		if item.ID == target.ID {
+			review.TargetDigest = item.ManifestDigest
+		}
+	}
+	if err := s.SwitchVersion(ctx, target.ID, review); err != nil {
+		t.Fatal(err)
+	}
+	aliases(t, s)
+	if err := s.Revoke(ctx, first.PublisherID); err != nil {
+		t.Fatal(err)
+	}
+	rollback := VersionReview{CurrentID: target.ID, CurrentDigest: review.TargetDigest, TargetDigest: first.ManifestDigest, Enabled: &enabled}
+	if err := s.SwitchVersion(ctx, first.ID, rollback); !errors.Is(err, ErrUntrusted) {
+		t.Fatalf("revoked rollback: %v", err)
+	}
+}

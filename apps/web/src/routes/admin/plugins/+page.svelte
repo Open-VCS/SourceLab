@@ -3,7 +3,7 @@
   import { untrack } from 'svelte';
   import {
     type AdminPreviewCatalog, type PreviewBundleAction, changePreviewPackage, forgetPreviewPublisher, importPreviewPackage, importPreviewPackageURL,
-    listPreviewCatalog, revokePreviewPublisher, trustPreviewPublisher,
+    listPreviewCatalog, revokePreviewPublisher, switchPreviewPackageVersion, trustPreviewPublisher,
   } from '$lib/api/plugin-catalog';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { refreshPreviewPlugins } from '$lib/preview-plugins.svelte';
@@ -21,6 +21,8 @@
   let search = $state('');
   let pendingRevoke = $state('');
   let pendingForget = $state('');
+  type Bundle = AdminPreviewCatalog['bundles'][number];
+  let pendingSwitch = $state<{ from: Bundle; to: Bundle }>();
   let pendingForgetPublisher = $state('');
   const trustedPublishers = $derived(current?.publishers.filter((publisher) => publisher.trusted) ?? []);
   const publishers = $derived(new Map(current?.publishers.map((publisher) => [publisher.fingerprint, publisher])));
@@ -95,6 +97,15 @@
     }, 'Revoked publisher record removed.');
   }
 
+  function confirmVersionSwitch() {
+    const review = pendingSwitch;
+    if (!review) return;
+    void run(async () => {
+      await switchPreviewPackageVersion(review.to, review.from);
+      pendingSwitch = undefined;
+    }, `Switched to ${review.to.manifest.version}. The previous version is still in the catalog.`);
+  }
+
   const outcomes: Record<PreviewBundleAction, string> = {
     install: 'Package installed and ready to enable.',
     enable: 'Preview profile enabled.',
@@ -126,7 +137,7 @@
   {:else}
     {#if error}
       <p class="error" role="alert">{error}</p>
-      <button type="button" onclick={() => run(async () => { current = await listPreviewCatalog(); })}>Reload catalog</button>
+      <button type="button" onclick={() => run(async () => { pendingSwitch = undefined; current = await listPreviewCatalog(); })}>Reload catalog</button>
     {/if}
     {#if notice}<p role="status">{notice}</p>{/if}
     {#if !current && busy}<p role="status">Loading catalog…</p>{/if}
@@ -141,7 +152,7 @@
         {/if}
         {#each filtered as bundle (bundle.id)}
           {@const publisher = publishers.get(bundle.publisher_id)}
-          {@const otherVersion = current.bundles.some((entry) => entry.id !== bundle.id && entry.publisher_id === bundle.publisher_id &&
+          {@const otherVersion = current.bundles.find((entry) => entry.id !== bundle.id && entry.publisher_id === bundle.publisher_id &&
             entry.manifest.id === bundle.manifest.id && entry.installed)}
           <article>
             <div class="package-header">
@@ -150,13 +161,17 @@
             </div>
             <p>{bundle.manifest.description}</p>
             <p class="meta">{publisher?.name ?? 'Unknown publisher'} · Markdown preview</p>
+            <p class="meta">Capability: add a Markdown preview to readable text files with these suffixes. No code execution, repository access, or network access.</p>
             <div class="extensions">{#each bundle.manifest.extensions as extension (extension)}<code>.{extension}</code>{/each}</div>
             {#if !publisher?.trusted}<p class="meta">Publisher trust was revoked. This package cannot be installed or enabled.</p>{/if}
-            {#if otherVersion}<p class="meta">Uninstall the other version before installing this one.</p>{/if}
+            {#if otherVersion}<p class="meta">Version {otherVersion.manifest.version} is currently installed.</p>{/if}
             <div class="actions">
               {#if !bundle.installed}
                 {#if publisher?.trusted && !otherVersion}
                   <button type="button" disabled={busy} onclick={() => apply(bundle.id, 'install')}>Install</button>
+                {/if}
+                {#if otherVersion && publisher?.trusted}
+                  <button type="button" disabled={busy} onclick={() => { pendingSwitch = { from: otherVersion, to: bundle }; }}>Review version switch…</button>
                 {/if}
                 {#if pendingForget === bundle.id}
                   <button type="button" disabled={busy} onclick={() => apply(bundle.id, 'forget')}>Remove package</button>
@@ -173,6 +188,22 @@
                 <button type="button" disabled={busy} onclick={() => apply(bundle.id, 'uninstall')}>Uninstall</button>
               {/if}
             </div>
+            {#if pendingSwitch?.to.id === bundle.id}
+              {@const from = pendingSwitch.from}
+              {@const to = pendingSwitch.to}
+              {@const added = to.manifest.extensions.filter((extension) => !from.manifest.extensions.includes(extension))}
+              {@const removed = from.manifest.extensions.filter((extension) => !to.manifest.extensions.includes(extension))}
+              <section class="version-review" aria-label="Review version switch">
+                <h4>Switch from {from.manifest.version} to {to.manifest.version}?</h4>
+                <p>{from.enabled ? 'The new version will remain enabled.' : 'The new version will remain disabled.'} The previous version is kept for rollback.</p>
+                <p>Added Markdown preview suffixes: {added.map((extension) => `.${extension}`).join(', ') || 'none'}.</p>
+                <p>Removed Markdown preview suffixes: {removed.map((extension) => `.${extension}`).join(', ') || 'none'}.</p>
+                <div class="actions">
+                  <button type="button" disabled={busy} onclick={confirmVersionSwitch}>Switch version</button>
+                  <button type="button" disabled={busy} onclick={() => { pendingSwitch = undefined; }}>Cancel</button>
+                </div>
+              </section>
+            {/if}
           </article>
         {/each}
       </section>
@@ -246,7 +277,7 @@
 </section>
 
 <style>
-  .catalog, .panel, form, article, label { display: grid; min-width: 0; gap: var(--space-3); }
+  .catalog, .panel, form, article, label, .version-review { display: grid; min-width: 0; gap: var(--space-3); }
   .catalog { max-width: 62rem; margin: auto; padding: var(--space-5); }
   .panel, form, article { padding: var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); }
   .panel, article { background: var(--color-surface-2); }
