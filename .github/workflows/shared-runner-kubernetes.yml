@@ -31,7 +31,7 @@ jobs:
           cache: true
       - name: Build exact Runner and gate with official Lore binaries
         env:
-          RUNNER_REVISION: be8ab1ee4c6a239508baba7a039bff8daade927c
+          RUNNER_REVISION: 23c9ee57960cce3a7f009817a41b3ef4b2cb5872
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/kubernetes-runner"
