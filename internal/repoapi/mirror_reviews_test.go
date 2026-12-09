@@ -325,7 +325,7 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	}
 	job := decode[mirrorView](t, created)
 	last := int64(0)
-	finish := func(status string, queue bool) mirrorjob.Job {
+	finishWithin := func(status string, queue bool, timeout time.Duration, requireLaterRun bool) mirrorjob.Job {
 		t.Helper()
 		if queue {
 			rec := request(t, mux, http.MethodPost, path+"/"+job.ID+"/run", local.actor, nil)
@@ -333,13 +333,13 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 				t.Fatalf("run returned %d %s", rec.Code, rec.Body)
 			}
 		}
-		until := time.Now().Add(15 * time.Second)
+		until := time.Now().Add(timeout)
 		for time.Now().Before(until) {
 			var got mirrorjob.Job
 			if err := db.First(&got, "id=?", job.ID).Error; err != nil {
 				t.Fatal(err)
 			}
-			if (got.LastRun > last || got.LastRun == last && got.NextDue > time.Now().Unix()) && got.LeaseUntil == 0 {
+			if (got.LastRun > last || !requireLaterRun && got.LastRun == last && got.NextDue > time.Now().Unix()) && got.LeaseUntil == 0 {
 				if got.Status != status {
 					t.Fatalf("want %s, job=%+v", status, got)
 				}
@@ -350,6 +350,9 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		}
 		t.Fatalf("mirror did not reach %s", status)
 		return mirrorjob.Job{}
+	}
+	finish := func(status string, queue bool) mirrorjob.Job {
+		return finishWithin(status, queue, 15*time.Second, false)
 	}
 	run := func(status string) mirrorjob.Job { return finish(status, true) }
 	finish("synced", false) // startup worker creates previously absent Git branch
@@ -397,16 +400,89 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 			if got["common.txt"] != "local conflict" {
 				t.Fatalf("native conflict resolution not propagated: %v", got)
 			}
-			for _, name := range []string{"git-incoming.txt", "local-second.txt", "git-second.txt"} {
+			for _, name := range []string{"git-incoming.md", "local-second.txt", "git-second.txt"} {
 				if got[name] != name {
 					t.Fatalf("missing resolved change %s in Git: %v", name, got)
 				}
 			}
 		}
 	}
-	gitSide("git-incoming.txt")
-	pulled := run("synced") // authenticated Git back into native Lore
+	// Rehearse an existing pull mirror switching to Lore-first without
+	// deleting its mapping or resetting its common snapshot.
+	editMapping := func(direction string) {
+		t.Helper()
+		rec := request(t, mux, http.MethodPatch, path+"/"+job.ID, local.actor, map[string]any{
+			"direction": direction, "overwrite": false, "interval_minutes": 1, "enabled": true,
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("edit mirror returned %d %s", rec.Code, rec.Body)
+		}
+		edited := decode[mirrorView](t, rec)
+		if edited.ID != job.ID || edited.LocalBranch != local.branch || edited.PeerBranch != cfg.Branch ||
+			string(edited.Direction) != direction || edited.Overwrite || !edited.Enabled {
+			t.Fatalf("mapping changed unexpectedly: %+v", edited)
+		}
+		finish("synced", false)
+	}
+	editMapping("pull")
+	gitSide("old-pull.md")
+	prior := run("synced")
+	loreWriter := f.clone("cutover-lore-writer", "main")
+	f.commit(loreWriter, "lore-first.md", "authored in Lore")
+	// The sides are already different. Without the existing checkpoint,
+	// this edit would open a conflict instead of exporting the Lore push.
+	editMapping("two_way")
+	gitOutput := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, git, append([]string{"-C", dir,
+			"-c", "user.name=Mirror fixture", "-c", "user.email=fixture@example.invalid",
+			"-c", "commit.gpgSign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_LFS_SKIP_SMUDGE=1",
+			"GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("Git %v: %v: %s", args, err, out)
+		}
+		return string(out)
+	}
+	if got := gitOutput(bare, "show", "refs/heads/main:lore-first.md"); got != "authored in Lore" {
+		t.Fatalf("Lore change not exported: %q", got)
+	}
+	if got := gitOutput(bare, "show", "refs/heads/main:old-pull.md"); got != "old-pull.md" {
+		t.Fatalf("existing pull mirror content lost: %q", got)
+	}
+	// Simulate a contributor branch and real two-parent PR merge on the
+	// destination. The mirror itself still fetches through authenticated TLS.
+	contributor := filepath.Join(root, "contributor")
+	gitOutput(root, "clone", "-b", "main", bare, contributor)
+	gitOutput(contributor, "checkout", "-b", "contributor-change")
+	if err := os.WriteFile(filepath.Join(contributor, "git-incoming.md"), []byte("git-incoming.md"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gitOutput(contributor, "add", "--", "git-incoming.md")
+	gitOutput(contributor, "commit", "-m", "contributor change")
+	gitOutput(contributor, "checkout", "main")
+	gitOutput(contributor, "merge", "--no-ff", "-m", "merge contributor PR", "contributor-change")
+	if fields := strings.Fields(gitOutput(contributor, "rev-list", "--parents", "-n", "1", "HEAD")); len(fields) != 3 {
+		t.Fatalf("expected a two-parent Git merge: %v", fields)
+	}
+	gitOutput(contributor, "push", "origin", "main")
+	// Wait for the configured one-minute schedule rather than Sync now.
+	pulled := finishWithin("synced", false, 100*time.Second, true)
 	fresh := f.clone("scheduled-local-writer", "main")
+	for name, want := range map[string]string{
+		"old-pull.md": "old-pull.md", "lore-first.md": "authored in Lore", "git-incoming.md": "git-incoming.md",
+	} {
+		got, err := os.ReadFile(filepath.Join(fresh, name))
+		if err != nil || string(got) != want {
+			t.Fatalf("native checkout %s = %q, want %q: %v", name, got, want, err)
+		}
+	}
+	if pulled.CommonLocalRevision == prior.CommonLocalRevision ||
+		pulled.CommonLocalRevision != f.get(fresh, "main", false).Latest {
+		t.Fatalf("scheduled import did not advance to the verified Lore tip: %+v", pulled)
+	}
+	t.Log("existing pull mapping switched to two-way; native Lore file reached Git, then the scheduled worker imported a real two-parent Git merge")
 	f.commit(fresh, "local-second.txt", "local-second.txt")
 	f.commit(fresh, "common.txt", "local conflict")
 	gitSide("git-second.txt")
