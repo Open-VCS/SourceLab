@@ -1,9 +1,9 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { untrack, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import {
     addOrganisationMember, changeOrganisationMemberRole, editableOrganisationRoles, fetchOrganisation,
-    fetchOrganisationMembers, removeOrganisationMember, type EditableOrganisationRole, type Organisation, type OrganisationMembership,
+    fetchOrganisationMembers, removeOrganisationMember, transferOrganisationOwnership, type EditableOrganisationRole, type Organisation, type OrganisationMembership,
   } from '$lib/api/organisations';
   import { authState } from '$lib/auth.svelte';
   import DashboardSubpage from './DashboardSubpage.svelte';
@@ -24,6 +24,10 @@
   let role = $state<EditableOrganisationRole>('guest');
   let edits = $state<Record<string, EditableOrganisationRole>>({});
   let removal = $state<string>();
+  let transfer = $state<string>();
+  let confirmation = $state('');
+  let transferInput = $state<HTMLInputElement>();
+  let returnFocus: HTMLButtonElement | undefined;
   let generation = 0;
   const currentRole = $derived(members.find(({ user_id }) => user_id === authState.user?.id)?.role);
   const canManage = $derived(currentRole === 'owner');
@@ -58,6 +62,9 @@
     section = 'repositories';
     edits = {};
     removal = undefined;
+    transfer = undefined;
+    returnFocus = undefined;
+    confirmation = '';
     actionError = '';
     message = '';
     teamNotice = '';
@@ -137,6 +144,45 @@
       return `Removed ${label(entry)} from the organisation.`;
     });
   }
+
+  async function startTransfer(entry: OrganisationMembership, trigger: HTMLButtonElement) {
+    removal = undefined;
+    confirmation = '';
+    transfer = entry.id;
+    returnFocus = trigger;
+    await tick();
+    if (transfer === entry.id) transferInput?.focus();
+  }
+
+  async function cancelTransfer(restoreFocus = false) {
+    const trigger = returnFocus;
+    transfer = undefined;
+    confirmation = '';
+    returnFocus = undefined;
+    if (restoreFocus && trigger) {
+      await tick();
+      document.getElementById(trigger.id)?.focus();
+    }
+  }
+
+  async function transferOwnership(event: SubmitEvent, entry: OrganisationMembership) {
+    event.preventDefault();
+    if (!entry.username || confirmation !== entry.username) return;
+    const epoch = generation;
+    await mutate(async () => {
+      const { previous_owner, new_owner } = await transferOrganisationOwnership(id, entry.id, confirmation);
+      if (epoch === generation) {
+        members = members.map((member) => {
+          if (member.id === previous_owner.id) return { ...member, ...previous_owner };
+          if (member.id === new_owner.id) return { ...member, ...new_owner };
+          return member;
+        });
+        edits = {};
+        void cancelTransfer();
+      }
+      return `Transferred organisation ownership to ${label(new_owner)}. Your organisation role is now guest.`;
+    });
+  }
 </script>
 
 <DashboardSubpage title={org?.name ?? 'Organisation'} intro={org ? `${org.slug}${currentRole ? ` · Your role: ${currentRole}` : ''}` : undefined}>
@@ -201,11 +247,27 @@
                     <button type="button" disabled={busy} onclick={() => void change(entry)}>Save role</button>
                   {/if}
                   {#if removal !== entry.id}
-                    <button type="button" disabled={busy} onclick={() => { removal = entry.id; }}>Remove {who}</button>
+                    <button type="button" disabled={busy} onclick={() => { void cancelTransfer(); removal = entry.id; }}>Remove {who}</button>
                   {:else}
                     <p class="confirm">Remove access granted through this organisation?</p>
                     <button type="button" disabled={busy} onclick={() => { removal = undefined; }}>Cancel</button>
                     <button type="button" class="danger" disabled={busy} onclick={() => void remove(entry)}>Confirm removal</button>
+                  {/if}
+                  {#if entry.username && entry.active !== false && removal !== entry.id}
+                    {#if transfer === entry.id}
+                      <form class="ownership" aria-label={`Transfer ownership to ${who}`} onsubmit={(event) => transferOwnership(event, entry)}>
+                        <p><strong>{who}</strong> will become an organisation owner. You’ll become a guest. Existing team grants, direct repository access and repository ownership do not change.</p>
+                        <label>Type <strong>{who}</strong> to confirm
+                          <input bind:this={transferInput} bind:value={confirmation} disabled={busy} maxlength="255" required spellcheck="false" autocomplete="off" />
+                        </label>
+                        <div class="fields">
+                          <button type="button" disabled={busy} onclick={() => void cancelTransfer(true)}>Cancel transfer</button>
+                          <button type="submit" class="danger" disabled={busy || confirmation !== entry.username}>Confirm ownership transfer</button>
+                        </div>
+                      </form>
+                    {:else}
+                      <button type="button" disabled={busy} id={`transfer-ownership-${entry.id}`} onclick={(event) => void startTransfer(entry, event.currentTarget)}>Transfer ownership to {who}</button>
+                    {/if}
                   {/if}
                 </div>
               {:else}
@@ -240,6 +302,8 @@
   .you, .role { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); border: 1px solid var(--color-line-1); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-2); }
   .you { margin-inline-start: var(--space-2); }
   .confirm { margin: 0; }
+  .ownership { flex: 1 1 100%; min-width: 0; display: grid; gap: var(--space-2); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-3); }
+  .ownership label { display: grid; gap: var(--space-1); }
   button, select, input { max-width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-ink-1); background: var(--color-surface-1); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; padding: var(--space-2) var(--space-3); }
   button { cursor: pointer; }
   button:disabled { opacity: .6; cursor: not-allowed; }

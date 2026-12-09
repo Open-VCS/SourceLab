@@ -4,8 +4,10 @@
 package projectapi
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"log"
 	"net/http"
 	"time"
 
@@ -37,6 +39,7 @@ func (s *server) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/organisations/{org_id}", s.getOrganisation)
 	mux.HandleFunc("PUT /api/v1/organisations/{org_id}", s.updateOrganisation)
 	mux.HandleFunc("DELETE /api/v1/organisations/{org_id}", s.deleteOrganisation)
+	mux.HandleFunc("POST /api/v1/organisations/{org_id}/ownership-transfer", s.transferOwnership)
 
 	mux.HandleFunc("GET /api/v1/organisations/{org_id}/members", s.listMemberships)
 	mux.HandleFunc("POST /api/v1/organisations/{org_id}/members", s.addMembership)
@@ -180,21 +183,20 @@ func (s *server) updateOrganisation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errInvalidOperation("name must be between 1 and 255 characters"))
 		return
 	}
-	m, ok := s.callerMembership(w, r, orgID, callerID)
-	if !ok {
-		return
-	}
-	if !m.Role.allows(permissionManageOrganisation) {
-		writeError(w, errPermissionDenied("insufficient permissions to manage organisation"))
-		return
-	}
-	org, err := s.store.UpdateOrganisation(r.Context(), orgID, body.Slug, body.Name)
-	if err != nil {
-		if errors.Is(err, errStoreNotFound) {
-			writeError(w, errNotFound("organisation "+orgID))
-		} else {
-			writeInternal(w, err)
-		}
+	var org *organisation
+	err := s.organisationWrite(r.Context(), orgID, callerID, permissionManageOrganisation, "insufficient permissions to manage organisation",
+		func(tx dataStore, _ *membership) error {
+			var err error
+			org, err = tx.UpdateOrganisation(r.Context(), orgID, body.Slug, body.Name)
+			if errors.Is(err, errStoreNotFound) {
+				return errNotFound("organisation " + orgID)
+			}
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				return errConflict("organisation slug is already in use")
+			}
+			return err
+		})
+	if writeOrganisationError(w, err) {
 		return
 	}
 	writeJSON(w, http.StatusOK, org.response())
@@ -210,23 +212,64 @@ func (s *server) deleteOrganisation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errInvalidOperation("invalid organisation ID"))
 		return
 	}
-	m, ok := s.callerMembership(w, r, orgID, callerID)
-	if !ok {
-		return
-	}
-	if !m.Role.allows(permissionManageOrganisation) {
-		writeError(w, errPermissionDenied("insufficient permissions to delete organisation"))
-		return
-	}
-	if err := s.store.DeleteOrganisation(r.Context(), orgID); err != nil {
-		if errors.Is(err, errStoreNotFound) {
-			writeError(w, errNotFound("organisation "+orgID))
-		} else {
-			writeInternal(w, err)
-		}
+	err := s.organisationWrite(r.Context(), orgID, callerID, permissionManageOrganisation, "insufficient permissions to delete organisation",
+		func(tx dataStore, _ *membership) error {
+			err := tx.DeleteOrganisation(r.Context(), orgID)
+			if errors.Is(err, errStoreNotFound) {
+				return errNotFound("organisation " + orgID)
+			}
+			return err
+		})
+	if writeOrganisationError(w, err) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// organisationWrite couples current authority with the mutation. In particular,
+// an old ownership view cannot race a transfer, member deletion, or demotion.
+func (s *server) organisationWrite(ctx context.Context, orgID, actor string, allowed permission, denied string, run func(dataStore, *membership) error) error {
+	return s.store.OrganisationTransaction(ctx, orgID, func(tx dataStore) error {
+		member, err := tx.FindMembershipByOrgAndUser(ctx, orgID, actor)
+		if errors.Is(err, errStoreNotFound) {
+			return errPermissionDenied("not a member of this organisation")
+		}
+		if err != nil {
+			return err
+		}
+		if !member.Role.allows(allowed) {
+			return errPermissionDenied(denied)
+		}
+		_, username, err := tx.FindActiveAccount(ctx, actor, "")
+		if err != nil {
+			if errors.Is(err, errStoreNotFound) {
+				return errPermissionDenied(denied)
+			}
+			return err
+		}
+		if _, err := tx.GetOrganisation(ctx, orgID); err != nil {
+			if errors.Is(err, errStoreNotFound) {
+				return errNotFound("organisation")
+			}
+			return err
+		}
+		member.Username = username
+		return run(tx, member)
+	})
+}
+
+func writeOrganisationError(w http.ResponseWriter, err error) bool {
+	var expected *apiError
+	if err == nil {
+		return false
+	}
+	if errors.As(err, &expected) {
+		writeError(w, expected)
+	} else {
+		log.Printf("sourcelab: organisation mutation failed: %v", err)
+		writeError(w, errInternal("could not update the organisation"))
+	}
+	return true
 }
 
 func nowUTC() time.Time {

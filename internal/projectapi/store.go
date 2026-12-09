@@ -8,6 +8,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // errStoreNotFound is returned by the store when a lookup or mutation affects no row.
@@ -16,6 +17,7 @@ var errStoreNotFound = errors.New("projectapi: not found")
 // dataStore is the persistence seam used by the HTTP handlers. Register wires a
 // GORM-backed implementation; focused tests inject an in-memory fake.
 type dataStore interface {
+	OrganisationTransaction(ctx context.Context, orgID string, run func(dataStore) error) error
 	ListOrganisationsForUser(ctx context.Context, userID string, ownerOnly bool) ([]organisation, error)
 	GetOrganisation(ctx context.Context, id string) (*organisation, error)
 	CreateOrganisation(ctx context.Context, org organisation, ownerID string) error
@@ -57,6 +59,7 @@ type membershipRow struct {
 	OrganisationID string `gorm:"column:organisation_id"`
 	UserID         string `gorm:"column:user_id"`
 	Username       string `gorm:"column:username;->"`
+	Active         *bool  `gorm:"column:active;->"`
 	Role           string `gorm:"column:role"`
 	CreatedAt      string `gorm:"column:created_at"`
 }
@@ -89,6 +92,17 @@ func newSQLStore(db *sql.DB) *sqlStore {
 		panic(fmt.Errorf("projectapi: initialize gorm store: %w", err))
 	}
 	return &sqlStore{db: db, orm: orm}
+}
+
+// OrganisationTransaction serializes membership and organisation writes with team
+// mutations. Start with a write on every engine: SQLite has no SELECT FOR UPDATE.
+func (s *sqlStore) OrganisationTransaction(ctx context.Context, orgID string, run func(dataStore) error) error {
+	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("UPDATE organisations SET id=id WHERE id=?", orgID).Error; err != nil {
+			return err
+		}
+		return run(&sqlStore{db: s.db, orm: tx})
+	})
 }
 
 func (s *sqlStore) ListOrganisationsForUser(ctx context.Context, userID string, ownerOnly bool) ([]organisation, error) {
@@ -186,7 +200,7 @@ func (s *sqlStore) ListMembershipsForOrganisation(ctx context.Context, orgID str
 	var rows []membershipRow
 	if err := s.orm.WithContext(ctx).
 		Model(&membershipRow{}).
-		Select("memberships.*, COALESCE(users.username, '') AS username").
+		Select("memberships.*, COALESCE(users.username, '') AS username, CASE WHEN users.id IS NOT NULL AND users.suspended=FALSE THEN TRUE ELSE FALSE END AS active").
 		Joins("LEFT JOIN users ON users.id = memberships.user_id").
 		Where("memberships.organisation_id = ?", orgID).
 		Order("memberships.role ASC, users.username ASC, memberships.id ASC").
@@ -244,7 +258,7 @@ func (s *sqlStore) FindMembershipByID(ctx context.Context, id string) (*membersh
 // FindActiveAccount resolves a known account without exposing a user directory.
 func (s *sqlStore) FindActiveAccount(ctx context.Context, id, username string) (string, string, error) {
 	var account struct{ ID, Username string }
-	query := s.orm.WithContext(ctx).Table("users").Select("id, username").Where("suspended = FALSE")
+	query := s.orm.WithContext(ctx).Table("users").Clauses(clause.Locking{Strength: "UPDATE"}).Select("id, username").Where("suspended = FALSE")
 	if id != "" {
 		query = query.Where("id = ?", id)
 	} else {
@@ -384,6 +398,7 @@ func membershipFromRow(row membershipRow) (membership, error) {
 		OrganisationID: row.OrganisationID,
 		UserID:         row.UserID,
 		Username:       row.Username,
+		Active:         row.Active,
 		Role:           r,
 		CreatedAt:      parseTimeValue(row.CreatedAt),
 	}, nil
