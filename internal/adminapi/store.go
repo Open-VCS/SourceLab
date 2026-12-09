@@ -208,6 +208,8 @@ func (s *server) removeUser(ctx context.Context, id string) error {
 		statements := []string{
 			"DELETE FROM sessions WHERE user_id = ?",
 			"DELETE FROM web_totp WHERE user_id = ?",
+			"DELETE FROM web_oidc_identities WHERE user_id = ?",
+			"DELETE FROM web_oidc_flows WHERE user_id = ?",
 			"DELETE FROM lore_tokens WHERE user_id = ?",
 			"DELETE FROM repository_lore_tokens WHERE user_id = ?",
 			"DELETE FROM repository_collaborators WHERE user_id = ?",

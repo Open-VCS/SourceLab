@@ -26,12 +26,13 @@ type userRecord struct {
 }
 
 type sessionRecord struct {
-	id            string
-	userID        string
-	csrfDigest    string
-	createdAt     time.Time
-	expiresAt     time.Time
-	lastRotatedAt time.Time
+	id                 string
+	userID             string
+	csrfDigest         string
+	createdAt          time.Time
+	expiresAt          time.Time
+	lastRotatedAt      time.Time
+	externalIdentityID string
 }
 
 func (s *server) emailExists(ctx context.Context, email string) (bool, error) {
@@ -134,14 +135,19 @@ func errSessionStore() *Error {
 }
 
 func (s *server) createSession(ctx context.Context, userID, session, csrf string, now time.Time) error {
+	return s.createSessionUntil(ctx, userID, session, csrf, "", now, now.Add(sessionDuration))
+}
+
+func (s *server) createSessionUntil(ctx context.Context, userID, session, csrf, identityID string, now, expiry time.Time) error {
 	row := sessionRow{
-		ID:            uuid.NewString(),
-		UserID:        userID,
-		SessionDigest: websession.IDDigest(session),
-		CSRFDigest:    websession.CSRFDigest(csrf),
-		CreatedAt:     formatDBTime(now),
-		ExpiresAt:     formatDBTime(now.Add(sessionDuration)),
-		LastRotatedAt: formatDBTime(now),
+		ID:                 uuid.NewString(),
+		UserID:             userID,
+		SessionDigest:      websession.IDDigest(session),
+		CSRFDigest:         websession.CSRFDigest(csrf),
+		CreatedAt:          formatDBTime(now),
+		ExpiresAt:          formatDBTime(expiry),
+		ExternalIdentityID: identityID,
+		LastRotatedAt:      formatDBTime(now),
 	}
 	if err := s.sessionStore(ctx).Create(&row).Error; err != nil {
 		return errSessionStore()
@@ -180,12 +186,13 @@ func (s *server) findSessionByToken(ctx context.Context, token string) (sessionR
 		return sessionRecord{}, errSessionStore()
 	}
 	return sessionRecord{
-		id:            row.ID,
-		userID:        row.UserID,
-		csrfDigest:    row.CSRFDigest,
-		createdAt:     createdAt,
-		expiresAt:     expiresAt,
-		lastRotatedAt: lastRotatedAt,
+		id:                 row.ID,
+		userID:             row.UserID,
+		csrfDigest:         row.CSRFDigest,
+		createdAt:          createdAt,
+		expiresAt:          expiresAt,
+		lastRotatedAt:      lastRotatedAt,
+		externalIdentityID: row.ExternalIdentityID,
 	}, nil
 }
 
