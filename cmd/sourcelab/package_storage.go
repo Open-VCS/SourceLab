@@ -49,6 +49,39 @@ func openPackageStore(ctx context.Context, db *sql.DB, cfg config) (*packageblob
 	return blobs, nil
 }
 
+func openRemotePackageStore(ctx context.Context, db *sql.DB, cfg config) (*packageblob.S3Store, error) {
+	var id, digest string
+	var size int64
+	err := db.QueryRowContext(ctx, "SELECT id, size_bytes, sha256 FROM repository_packages WHERE storage_backend = 's3' AND removed_at IS NULL LIMIT 1").Scan(&id, &size, &digest)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.New("could not check S3 package storage references")
+	}
+	if !cfg.packageS3.Enabled() {
+		if err == nil {
+			return nil, errors.New("active S3 packages require their configured bucket and private prefix")
+		}
+		return nil, nil
+	}
+	if cfg.packageRoot == "" {
+		return nil, errors.New("S3 packages require a dedicated private staging volume")
+	}
+	remote, err := packageblob.NewS3(cfg.packageS3)
+	if err != nil {
+		return nil, err
+	}
+	probe, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := remote.Check(probe); err != nil {
+		return nil, errors.New("cannot access the configured S3 package bucket prefix")
+	}
+	if id != "" {
+		if err := remote.CheckObject(probe, id, size, digest); err != nil {
+			return nil, errors.New("S3 package objects unavailable; check the existing bucket and package prefix")
+		}
+	}
+	return remote, nil
+}
+
 // Do not accept an empty replacement volume for an existing registry. Each
 // requested object still undergoes full checksum verification at download.
 func verifyExistingPackageMount(root, object string, size int64) error {
@@ -128,7 +161,7 @@ func startPackageCleanup(ctx context.Context, clean func(context.Context) error,
 			err := clean(bounded)
 			release()
 			if err != nil && ctx.Err() == nil {
-				fmt.Fprintln(status, "sourcelab: filesystem package cleanup did not complete; it will retry")
+				fmt.Fprintln(status, "sourcelab: package storage cleanup did not complete; it will retry")
 			}
 			select {
 			case <-ctx.Done():

@@ -1,6 +1,8 @@
 package instanceconfig
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,5 +57,58 @@ func TestFilesystemPackageConfigurationDefaultsAndLimits(t *testing.T) {
 				t.Fatalf("got %v; expected %q", err, scenario.want)
 			}
 		})
+	}
+}
+
+func TestS3PackagesUseExplicitMountedSecretsWithoutDisclosure(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sourcelab.toml")
+	mountedPath := filepath.Join(dir, "fixture-s3-private-key")
+	const fixtureSecret = "fixture-local-s3-credential-do-not-show"
+	const fixtureAccess = "fixture-local-s3-access"
+	if err := os.WriteFile(mountedPath, []byte(fixtureSecret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	vars := map[string]string{
+		"SOURCELAB_PACKAGE_STORAGE_ROOT":       filepath.Join(dir, "spool"),
+		"SOURCELAB_PACKAGE_S3_BUCKET":          "private-fixture",
+		"SOURCELAB_PACKAGE_S3_PREFIX":          "forge/packages",
+		"SOURCELAB_PACKAGE_S3_ENDPOINT":        "https://s3.example.test:9443",
+		"SOURCELAB_PACKAGE_S3_PATH_STYLE":      "true",
+		"SOURCELAB_PACKAGE_S3_ACCESS_KEY":      fixtureAccess,
+		"SOURCELAB_PACKAGE_S3_SECRET_KEY_FILE": mountedPath,
+	}
+	resolve := func() (*Manager, error) {
+		return Open(path, Options{Validate: ValidateRuntime, Getenv: func(k string) (string, bool) {
+			value, ok := vars[k]
+			return value, ok
+		}})
+	}
+	manager, err := resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := PackageS3Config(manager.Values())
+	if !cfg.Enabled() || cfg.SecretKey != fixtureSecret || cfg.AccessKey != fixtureAccess || !cfg.PathStyle {
+		t.Fatal("explicit environment and mounted secret did not configure the S3 backend")
+	}
+	wire, err := json.Marshal(manager.Snapshot())
+	disk, diskErr := os.ReadFile(path)
+	if err != nil || diskErr != nil {
+		t.Fatalf("read configuration: %v %v", err, diskErr)
+	}
+	for _, private := range []string{fixtureSecret, fixtureAccess, mountedPath} {
+		if strings.Contains(string(wire), private) || strings.Contains(string(disk), private) {
+			t.Fatal("S3 credentials escaped private configuration")
+		}
+	}
+	vars["SOURCELAB_PACKAGE_S3_ENDPOINT"] = "http://s3.example.test"
+	if _, err := resolve(); err == nil || !strings.Contains(err.Error(), "HTTPS origin") {
+		t.Fatalf("insecure endpoint was accepted: %v", err)
+	}
+	vars["SOURCELAB_PACKAGE_S3_ENDPOINT"] = "https://s3.example.test:9443"
+	vars["SOURCELAB_BACKUPS_ENABLED"], vars["SOURCELAB_BACKUPS_MODE"] = "true", "incremental"
+	if _, err := resolve(); err == nil || !strings.Contains(err.Error(), "full tar archives") {
+		t.Fatalf("S3 with unfinished incremental support was accepted: %v", err)
 	}
 }

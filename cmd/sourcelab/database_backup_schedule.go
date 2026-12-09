@@ -47,6 +47,7 @@ func independentDatabaseBackup(cfg config) (backup.Schedule, bool, error) {
 			// them before constructing a database-scoped archive.
 			Roots:             backupRoots(cfg),
 			PackageRoot:       cfg.packageRoot,
+			PackageS3:         cfg.packageS3,
 			CompressionFormat: backup.CompressionFormat(values["database_backups.full_compression"].(string)),
 			CompressionLevel:  backup.CompressionLevel(values["database_backups.full_compression_level"].(string)),
 			DatabaseURL:       cfg.databaseURL,

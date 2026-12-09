@@ -157,7 +157,7 @@ func (s Schedule) Status(now time.Time) (ScheduleStatus, error) {
 			result.Message += " Older archives could not all be removed; check the backup runner logs."
 		}
 		if s.Policy.Scope == ScopeDatabase && s.CreateOptions.PackageRoot != "" {
-			result.Message += " Filesystem package payloads require a full archive."
+			result.Message += " External package payloads require a full archive."
 		}
 	}
 	if s.Policy.Enabled {

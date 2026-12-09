@@ -36,6 +36,7 @@ type CreateOptions struct {
 	DatabaseURL       string
 	Roots             []Root
 	PackageRoot       string // private package store; the staging and lock directories are never archived
+	PackageS3         packageblob.S3Config
 	OutputPath        string
 	SourceLabVersion  string
 	LoreVersion       string
@@ -52,6 +53,7 @@ type RestoreOptions struct {
 	DatabaseURL  string
 	Roots        []Root
 	PackageRoot  string
+	PackageS3    packageblob.S3Config
 	Confirm      bool
 	Overwrite    bool
 	DryRun       bool
@@ -255,12 +257,22 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 	if len(objects) > 0 && opts.PackageRoot == "" {
 		return nil, errors.New("backup: filesystem package references require the configured package store")
 	}
+	var remote *packageblob.S3Store
+	if hasS3PackageObjects(objects) {
+		remote, err = packageblob.NewS3(opts.PackageS3)
+		if err != nil || remote == nil {
+			return nil, errors.New("backup: S3 package references require the configured bucket and prefix")
+		}
+	}
 	if (opts.PackageRoot != "" && opts.Scope != ScopeDatabase) || len(objects) != 0 {
 		manifest.FormatVersion = PackageFormatVersion
 		manifest.PackageObjects = objects
+		if remote != nil {
+			manifest.FormatVersion = ObjectPackageFormatVersion
+		}
 	}
 	if opts.Scope == ScopeDatabase && len(objects) > 0 {
-		manifest.Notes = append(manifest.Notes, "Database-only backup contains filesystem package references, not payloads. Restore with the matching package volume (external SQL requires a dedicated empty database), or use a paired full backup.")
+		manifest.Notes = append(manifest.Notes, "Database-only backup contains external package references, not payloads. Restore with the matching filesystem volume or recovered S3 objects (external SQL requires a dedicated empty database), or use a paired full backup.")
 	}
 	for _, root := range roots {
 		if !root.exists {
@@ -348,7 +360,7 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 		var files int
 		var bytes int64
 		if root.kind == RootKindPackageObjects {
-			files, bytes, err = writer.addPackageObjects(ctx, blobs, objects)
+			files, bytes, err = writer.addPackageObjects(ctx, blobs, remote, objects)
 			unlockPackages()
 		} else {
 			files, bytes, err = writer.addTree(ctx, root.abs, prefix)
@@ -567,6 +579,17 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 		return nil, err
 	}
 	separatePackageVolume := manifest.Scope == ScopeDatabase && len(manifest.PackageObjects) > 0
+	hasS3 := hasS3PackageObjects(manifest.PackageObjects)
+	var remote *packageblob.S3Store
+	if hasS3 && !separatePackageVolume {
+		if opts.PackageRoot == "" {
+			return nil, errors.New("backup: configure the private package staging volume before restoring S3 packages")
+		}
+		remote, err = packageblob.NewS3(opts.PackageS3)
+		if err != nil || remote == nil {
+			return nil, errors.New("backup: configure the destination S3 package bucket and prefix")
+		}
+	}
 	if separatePackageVolume {
 		if !opts.DryRun && (!opts.Confirm || !opts.DatabaseOnly) {
 			return nil, errors.New("backup: database-only restore requires --confirm and --database-only")
@@ -627,7 +650,10 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("backup: inspect SQLite database: %w", err)
 		}
-	} else if separatePackageVolume {
+	} else if separatePackageVolume || hasS3 {
+		if opts.Overwrite {
+			return nil, errors.New("backup: external SQL package recovery requires a dedicated empty database; --overwrite is not allowed")
+		}
 		if err := checkEmptyPackageSQLTarget(ctx, opts.DatabaseURL, dialect); err != nil {
 			return nil, err
 		}
@@ -690,7 +716,7 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 	if err := extractArchive(ctx, opts.ArchivePath, staging); err != nil {
 		return nil, err
 	}
-	if manifest.FormatVersion == PackageFormatVersion {
+	if manifest.isPackageArchive() {
 		if err := checkExtractedPackageDatabase(ctx, staging, manifest); err != nil {
 			return nil, err
 		}
@@ -701,9 +727,9 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 		}
 	}
 	// Restore immutable package objects before exposing referencing DB rows.
-	// Unreferenced objects left after an interrupted restore are handled by GC.
+	// An interrupted restore can reuse verified objects on its next attempt.
 	if blobs != nil {
-		if err := installPackageObjects(ctx, blobs, staging, manifest.PackageObjects); err != nil {
+		if err := installPackageObjects(ctx, blobs, remote, staging, manifest.PackageObjects); err != nil {
 			return nil, err
 		}
 	}
@@ -721,12 +747,12 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 	default:
 		staged := filepath.Join(staging, filepath.FromSlash(manifest.Database.Path))
 		if err := restoreLogicalDatabase(ctx, dialect, opts.DatabaseURL, staged, runner); err != nil {
-			if separatePackageVolume {
+			if separatePackageVolume || hasS3 {
 				return nil, fmt.Errorf("backup: dedicated SQL recovery failed; discard or empty this fresh destination before retrying: %w", err)
 			}
 			return nil, err
 		}
-		if separatePackageVolume {
+		if separatePackageVolume || hasS3 {
 			imported, err := snapshotPackageObjects(ctx, opts.DatabaseURL)
 			if err != nil || !slices.Equal(imported, manifest.PackageObjects) {
 				return nil, errors.New("backup: imported package references do not match the archive; do not use this dedicated SQL database, discard it before retrying")
@@ -810,7 +836,7 @@ func (w *archiveWriter) addFile(ctx context.Context, name, source string, mode f
 	return w.addOpenFile(ctx, name, file, mode)
 }
 
-func (w *archiveWriter) addOpenFile(ctx context.Context, name string, file *os.File, mode fs.FileMode) (EntryManifest, error) {
+func (w *archiveWriter) addOpenFile(ctx context.Context, name string, file packageblob.VerifiedFile, mode fs.FileMode) (EntryManifest, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return EntryManifest{}, fmt.Errorf("backup: stat %q: %w", name, err)

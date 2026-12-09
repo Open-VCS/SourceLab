@@ -31,6 +31,7 @@ func configFromManager(manager *instanceconfig.Manager, path string) config {
 		webDir:             str("server.web_directory"),
 		repoRoot:           str("repositories.root"),
 		packageRoot:        str("packages.storage_root"),
+		packageS3:          instanceconfig.PackageS3Config(manager.Values()),
 		packageMaxFile:     manager.Value("packages.max_file_bytes").(int64),
 		packageMaxRepo:     manager.Value("packages.max_repository_bytes").(int64),
 		packageTimeout:     time.Duration(manager.Value("packages.transfer_timeout_seconds").(int64)) * time.Second,

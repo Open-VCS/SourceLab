@@ -93,6 +93,7 @@ type Options struct {
 	PublicRemoteBaseURL string
 
 	PackageBlobs      *packageblob.Store
+	PackageS3         *packageblob.S3Store
 	PackageMaxFile    int64
 	PackageMaxRepo    int64
 	PackageTimeout    time.Duration
@@ -105,6 +106,7 @@ type Server struct {
 	mergeQueueWorker     bool
 	hooks                *repositoryhook.Service
 	packageBlobs         *packageblob.Store
+	packageS3            *packageblob.S3Store
 	packageMaxFile       int64
 	packageMaxRepo       int64
 	packageTimeout       time.Duration
@@ -187,6 +189,7 @@ func RegisterWithOptions(
 		configuration:        opts.Configuration,
 		issueRepositoryToken: opts.IssueRepositoryToken,
 		packageBlobs:         opts.PackageBlobs,
+		packageS3:            opts.PackageS3,
 		packageMaxFile:       opts.PackageMaxFile,
 		packageMaxRepo:       opts.PackageMaxRepo,
 		packageTimeout:       opts.PackageTimeout,
