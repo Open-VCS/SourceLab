@@ -106,6 +106,7 @@ function clearLastChanges(): void {
 let entries = $state<readonly TreeEntry[]>([]);
 let selectedFile = $state<FileResponse | null>(null);
 let assetMetadata = $state<AssetMetadata | null>(null);
+let sourceRequested = $state(false);
 let currentFile = $derived(selectedFile ?? assetMetadata);
 let rasterFailed = $state(false);
 
@@ -190,6 +191,7 @@ const loadTree = async (path: string): Promise<void> => {
 
 const loadFile = async (path: string, treePin?: string, contentsOnly = false): Promise<void> => {
   const request = ++requestNumber;
+  sourceRequested = contentsOnly;
   clearLastChanges();
   selectedFile = null;
   assetMetadata = null;
@@ -488,18 +490,18 @@ onMount(() => {
             <UnrealMetadataPreview {repoId} file={assetMetadata} />
           {/key}
         {/if}
-      {:else if selectedFile?.is_binary && previewPlugins.visible('raster') && imageMime}
+      {:else if !sourceRequested && selectedFile?.is_binary && previewPlugins.visible('raster') && imageMime}
         {@render rasterPreview(selectedFile)}
         <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
-      {:else if selectedFile && previewPlugins.visible('glb') && /\.(glb|gltf|obj)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+      {:else if !sourceRequested && selectedFile && previewPlugins.visible('glb') && /\.(glb|gltf|obj)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
           <GLBPreview {repoId} file={selectedFile} />
         {/key}
-      {:else if selectedFile?.is_binary && previewPlugins.visible('media') && /\.(wav|webm)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+      {:else if !sourceRequested && selectedFile?.is_binary && previewPlugins.visible('media') && /\.(wav|webm)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
           <MediaAssetPreview {repoId} file={selectedFile} />
         {/key}
-      {:else if selectedFile?.is_binary && previewPlugins.visible('unreal') && /\.(uasset|umap)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+      {:else if !sourceRequested && selectedFile?.is_binary && previewPlugins.visible('unreal') && /\.(uasset|umap)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
           <UnrealMetadataPreview {repoId} file={selectedFile} />
         {/key}
