@@ -895,7 +895,7 @@ func (s *Server) commitFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, file := range body.Files {
-		if !validRepositoryPath(file) {
+		if !validRepositoryPath(file) || strings.IndexByte(file, 0) >= 0 || len(file) >= maxWebStagePathBytes {
 			fail(w, r, http.StatusUnprocessableEntity, "invalid file path: "+file)
 			return
 		}
@@ -906,12 +906,10 @@ func (s *Server) commitFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for _, file := range body.Files {
-		if _, err := s.runLore(r.Context(), workspace, true, "stage", file); err != nil {
-			api := loreFailure(err)
-			fail(w, r, api.status, "stage failed: "+api.message)
-			return
-		}
+	if err := s.stageWebCommitPaths(r.Context(), workspace, body.Files); err != nil {
+		api := loreFailure(err)
+		fail(w, r, api.status, "stage failed: "+api.message)
+		return
 	}
 	events, err := s.runLore(r.Context(), workspace, true, "commit", body.Message)
 	if err != nil {
