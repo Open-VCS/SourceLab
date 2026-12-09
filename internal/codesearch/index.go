@@ -29,7 +29,7 @@ var ErrBusy = errors.New("another code search index is being built")
 var ErrNotReady = errors.New("the selected code search index is not ready")
 var ErrQuery = errors.New("search must contain 3–128 characters on one line")
 
-type Key struct{ Actor, Repository, Native, Branch, Revision string }
+type Key struct{ Actor, Repository, Native, Branch, Revision, Folder string }
 
 type Coverage struct {
 	Indexed     int   `json:"indexed"`
@@ -41,6 +41,7 @@ type Coverage struct {
 type Status struct {
 	Stage    string   `json:"stage"`
 	Revision string   `json:"revision"`
+	Folder   string   `json:"folder"`
 	Coverage Coverage `json:"coverage"`
 }
 
@@ -159,7 +160,7 @@ func (m *Manager) Start(key Key, build Builder) (Status, error) {
 		m.drop(oldestKey, oldest)
 	}
 	m.running = true
-	entry := &indexEntry{status: Status{Stage: "building", Revision: key.Revision}}
+	entry := &indexEntry{status: Status{Stage: "building", Revision: key.Revision, Folder: key.Folder}}
 	m.entries[key] = entry
 	initial := entry.status
 	go m.run(key, entry, build)
@@ -206,7 +207,7 @@ func (m *Manager) Status(key Key) Status {
 	if value := m.entries[key]; value != nil && (value.status.Stage == "building" || time.Now().Before(value.until)) {
 		return value.status
 	}
-	return Status{Stage: "missing", Revision: key.Revision}
+	return Status{Stage: "missing", Revision: key.Revision, Folder: key.Folder}
 }
 
 func Validate(query string) error {

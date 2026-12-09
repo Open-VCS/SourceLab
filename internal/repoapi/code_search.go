@@ -19,7 +19,11 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/codesearch"
 )
 
-const codeSearchManifestLimit = 8000
+const (
+	codeSearchManifestLimit  = 8000
+	codeSearchFolderMaxBytes = 256
+	codeSearchFolderMaxDepth = 8
+)
 
 var codeSearchReads = make(chan struct{}, 3)
 var codeSearchAdmission = struct {
@@ -42,16 +46,28 @@ func codeSearchProbeAllowed() bool {
 }
 
 var errCodeSearchPin = errors.New("the selected active branch no longer has this revision")
+var errCodeSearchFolder = errors.New("the selected folder is not an ordinary folder in this repository")
 var errCodeSearchScope = errors.New("code search scope is unavailable")
 
 type codeSearchPin struct {
 	Branch   string `json:"branch_id"`
 	Revision string `json:"revision"`
+	Folder   string `json:"folder,omitempty"`
 }
 
 func (p *codeSearchPin) validate() bool {
 	p.Branch, p.Revision = strings.ToLower(p.Branch), strings.ToLower(p.Revision)
 	return fullMergeHash(p.Branch, 32) && fullMergeHash(p.Revision, 64)
+}
+
+func (p *codeSearchPin) validFolder() bool {
+	if p.Folder == "" {
+		return true
+	}
+	p.Folder = strings.TrimSuffix(p.Folder, "/")
+	return len(p.Folder) <= codeSearchFolderMaxBytes && strings.Count(p.Folder, "/") < codeSearchFolderMaxDepth &&
+		utf8.ValidString(p.Folder) && !strings.ContainsAny(p.Folder, "\x00\r\n") && validRepositoryPath(p.Folder) &&
+		p.Folder != ".lore" && !strings.HasPrefix(p.Folder, ".lore/")
 }
 
 func (s *Server) registerCodeSearch(mux *http.ServeMux) {
@@ -70,6 +86,10 @@ func (s *Server) codeSearchKey(w http.ResponseWriter, r *http.Request, pin *code
 		fail(w, r, 422, "provide an exact native branch and revision")
 		return codesearch.Key{}, false
 	}
+	if !pin.validFolder() {
+		fail(w, r, 422, "choose a repository-relative folder of at most eight levels and 256 bytes")
+		return codesearch.Key{}, false
+	}
 	if s.codeSearch == nil {
 		fail(w, r, 503, "code search is unavailable on this instance")
 		return codesearch.Key{}, false
@@ -84,7 +104,7 @@ func (s *Server) codeSearchKey(w http.ResponseWriter, r *http.Request, pin *code
 		fail(w, r, 422, "code search requires a managed native repository")
 		return codesearch.Key{}, false
 	}
-	return codesearch.Key{Actor: user, Repository: repo.ID, Native: strings.ToLower(*repo.LoreRepositoryID), Branch: pin.Branch, Revision: pin.Revision}, true
+	return codesearch.Key{Actor: user, Repository: repo.ID, Native: strings.ToLower(*repo.LoreRepositoryID), Branch: pin.Branch, Revision: pin.Revision, Folder: pin.Folder}, true
 }
 
 func (s *Server) admitCodeSearch(ctx context.Context, key codesearch.Key) (string, string, error) {
@@ -152,7 +172,7 @@ func codeSearchFailure(w http.ResponseWriter, r *http.Request, err error) {
 
 func (s *Server) startCodeSearch(w http.ResponseWriter, r *http.Request) {
 	var pin codeSearchPin
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&pin) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) {
 		fail(w, r, 400, "invalid code search pin")
@@ -178,7 +198,7 @@ func (s *Server) startCodeSearch(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) readCodeSearch(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	pin := codeSearchPin{Branch: query.Get("branch_id"), Revision: query.Get("revision")}
+	pin := codeSearchPin{Branch: query.Get("branch_id"), Revision: query.Get("revision"), Folder: query.Get("folder")}
 	key, ok := s.codeSearchKey(w, r, &pin)
 	if !ok {
 		return
@@ -240,6 +260,8 @@ func parseCodeSearchManifest(events []loreEvent, key codesearch.Key) ([]searchNo
 	nodes := map[string]searchNode{}
 	began, ended, success := false, false, false
 	invalid := errors.New("incomplete or mismatched native tree")
+	folderBase := path.Base(key.Folder)
+	folderParent := path.Dir(key.Folder)
 	for _, ev := range events {
 		switch ev.TagName {
 		case "repositoryDumpBegin":
@@ -254,6 +276,17 @@ func parseCodeSearchManifest(events []loreEvent, key codesearch.Key) ([]searchNo
 				return nil, 0, invalid
 			}
 			name := strings.TrimSuffix(node.Name, "/")
+			if key.Folder != "" {
+				// Lore names a scoped dump relative to the scope's parent.
+				// Require its exact starting node and never join/clean an
+				// unvalidated native path.
+				if len(nodes) == 0 && (name != folderBase || !ownSearchDirectory(node)) {
+					return nil, 0, errCodeSearchFolder
+				}
+				if name != folderBase && !strings.HasPrefix(name, folderBase+"/") {
+					return nil, 0, invalid
+				}
+			}
 			if !validRepositoryPath(name) || !utf8.ValidString(name) || len(name) > 1024 || strings.ContainsAny(name, "\r\n\x00") {
 				return nil, 0, invalid
 			}
@@ -293,6 +326,9 @@ func parseCodeSearchManifest(events []loreEvent, key codesearch.Key) ([]searchNo
 	if !began || !ended || !success {
 		return nil, 0, invalid
 	}
+	if key.Folder != "" && !ownSearchDirectory(nodes[folderBase]) {
+		return nil, 0, errCodeSearchFolder
+	}
 	files := make([]searchNode, 0)
 	excluded := 0
 	for name, node := range nodes {
@@ -315,6 +351,9 @@ func parseCodeSearchManifest(events []loreEvent, key codesearch.Key) ([]searchNo
 			excluded++
 			continue
 		}
+		if key.Folder != "" && folderParent != "." {
+			node.Name = folderParent + "/" + node.Name
+		}
 		files = append(files, node)
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
@@ -330,7 +369,27 @@ func (s *Server) buildCodeSearch(ctx context.Context, key codesearch.Key, add fu
 	if err != nil {
 		return codesearch.Coverage{}, err
 	}
-	events, err := s.runMirrorLore(ctx, dir, token, false, "--remote", "repository", "dump", "--revision", key.Revision)
+	dump := []string{"--remote", "repository", "dump", "--revision", key.Revision}
+	if key.Folder != "" {
+		parts := strings.Split(key.Folder, "/")
+		// Lore may resolve a path inside a linked repository without
+		// reporting the link in the resulting dump. Verify each ancestor
+		// from the outside in before asking for its descendants.
+		for i := 1; i < len(parts); i++ {
+			ancestor := key
+			ancestor.Folder = strings.Join(parts[:i], "/")
+			probe, err := s.runMirrorLore(ctx, dir, token, false,
+				append(append([]string{}, dump...), "--path="+ancestor.Folder, "--max-depth=1")...)
+			if err != nil {
+				return codesearch.Coverage{}, err
+			}
+			if _, _, err := parseCodeSearchManifest(probe, ancestor); err != nil {
+				return codesearch.Coverage{}, err
+			}
+		}
+		dump = append(dump, "--path="+key.Folder)
+	}
+	events, err := s.runMirrorLore(ctx, dir, token, false, dump...)
 	if err != nil {
 		return codesearch.Coverage{}, err
 	}
