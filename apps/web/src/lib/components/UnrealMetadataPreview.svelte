@@ -1,105 +1,44 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { z } from 'zod';
   import type { AssetMetadata } from '$lib/api/lore';
+  import { unrealDependencyLabel } from '$lib/repositories/unreal-dependencies';
+  import { inspectUnrealPackage, type UnrealPreview, unrealPreviewByteLimit } from '$lib/api/unreal-preview';
 
   let { repoId, file }: { repoId: string; file: AssetMetadata } = $props();
-  const assetLimit = 4 * 1024 * 1024;
-  const row = z.object({ name: z.string().max(360), class: z.string().max(360) });
-  const validated = z.object({
-    savedBy: z.string().min(1).max(32).nullable(), packageName: z.string().max(360), objectVersion: z.number().int(),
-    nameCount: z.number().int().nonnegative(), importCount: z.number().int().nonnegative(), exportCount: z.number().int().nonnegative(),
-    imports: z.array(row.extend({ package: z.string().max(360) })).max(64), exports: z.array(row).max(64),
-  });
-
-  let result = $state<z.infer<typeof validated> | null>(null);
+  let result = $state<UnrealPreview | null>(null);
   let error = $state('');
   let busy = $state(false);
   let active: AbortController | null = null;
-  let worker: Worker | null = null;
-  let timeout: ReturnType<typeof setTimeout> | null = null;
 
   function cancel() {
     active?.abort();
     active = null;
-    worker?.terminate();
-    worker = null;
-    if (timeout !== null) clearTimeout(timeout);
-    timeout = null;
     busy = false;
   }
 
   onDestroy(cancel);
 
-  async function readBytes(url: string, limit: number, signal: AbortSignal): Promise<ArrayBuffer> {
-    const response = await fetch(url, { signal, mode: 'same-origin', redirect: 'error', cache: 'no-store' });
-    if (!response.ok || !response.body || Number(response.headers.get('content-length')) > limit) throw new Error('Preview unavailable');
-    const stream = response.body.getReader();
-    const chunks: Uint8Array<ArrayBufferLike>[] = [];
-    let size = 0;
-    try {
-      for (;;) {
-        const { done, value } = await stream.read();
-        if (done) break;
-        size += value.byteLength;
-        if (size > limit) throw new Error('Preview exceeds its byte limit');
-        chunks.push(value);
-      }
-    } finally {
-      await stream.cancel().catch(() => undefined);
-    }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    return bytes.buffer;
-  }
-
-  function fail() {
-    cancel();
-    error = 'Could not inspect this editor package. It may use an unsupported format or exceed the preview budget. You can still download the original.';
-  }
-
   async function inspect() {
-    if (busy || file.size > assetLimit) return;
+    if (busy || file.size > unrealPreviewByteLimit) return;
     const controller = new AbortController();
     active = controller;
     busy = true;
     result = null;
     error = '';
-    const query = new URLSearchParams({ path: file.path, revision: file.revision });
-    timeout = setTimeout(fail, 32_000);
     try {
-      const [asset, wasm] = await Promise.all([
-        readBytes(`/api/v1/repos/${encodeURIComponent(repoId)}/unreal-metadata-preview?${query}`, assetLimit, controller.signal),
-        readBytes('/unreal-metadata.wasm', 512 * 1024, controller.signal),
-      ]);
-      if (active !== controller) return;
-      if (timeout !== null) clearTimeout(timeout);
-      timeout = setTimeout(fail, 2_000);
-      worker = new Worker('/unreal-metadata-worker.js');
-      worker.onmessage = (event) => {
-        if (active !== controller) return;
-        const parsed = validated.safeParse(event.data?.value);
-        if (event.data?.ok !== true || !parsed.success) {
-          fail();
-          return;
-        }
-        result = parsed.data;
-        cancel();
-      };
-      worker.onerror = () => { if (active === controller) fail(); };
-      worker.postMessage({ asset, wasm }, [asset, wasm]);
+      const value = await inspectUnrealPackage(repoId, file, controller.signal);
+      if (active === controller) result = value;
     } catch {
-      if (active === controller) fail();
+      if (active === controller)
+        error = 'Could not inspect this editor package. It may use an unsupported format or exceed the preview budget. You can still download the original.';
+    } finally {
+      if (active === controller) cancel();
     }
   }
 </script>
 
 <section aria-label="Unreal package metadata" class="metadata">
-  {#if file.size > assetLimit}
+  {#if file.size > unrealPreviewByteLimit}
     <p>This Unreal package exceeds the 4 MiB metadata preview limit.</p>
   {:else if busy}
     <p role="status">Loading pinned Unreal package metadata…</p>
@@ -117,6 +56,14 @@
       <dt>Imports</dt><dd>{result.importCount}</dd>
       <dt>Exports</dt><dd>{result.exportCount}</dd>
     </dl>
+    <details>
+      <summary>Recorded package dependencies ({result.dependencies.entries.length})</summary>
+      {#if !result.dependencies.complete}<p>Only part of the dependency tables could be inspected.</p>{/if}
+      {#if result.dependencies.entries.length === 0}<p>No supported package references found.</p>{/if}
+      <ul>{#each result.dependencies.entries as entry (entry.path)}
+        <li><code>{entry.path}</code> · {unrealDependencyLabel(entry)}</li>
+      {/each}</ul>
+    </details>
     <details>
       <summary>Imports ({result.importCount})</summary>
       {#if result.importCount > result.imports.length}<p>Showing the first {result.imports.length} entries.</p>{/if}

@@ -2,10 +2,11 @@
   import type { Snippet } from 'svelte';
   import type { CompareFile, CompareResponse } from '$lib/api/lore';
   import { previewPlugins } from '$lib/preview-plugins.svelte';
-  import { glbSides, mediaSides, rasterSides } from '$lib/repositories/asset-comparison';
+  import { glbSides, mediaSides, rasterSides, unrealSides } from '$lib/repositories/asset-comparison';
   import GLBAssetCompare from './GLBAssetCompare.svelte';
   import MediaAssetCompare from './MediaAssetCompare.svelte';
   import RasterAssetCompare from './RasterAssetCompare.svelte';
+  import UnrealAssetCompare from './UnrealAssetCompare.svelte';
   import { type PatchLine, type ReviewSide, reviewPatchLines, splitReviewRows } from '$lib/repositories/review-patch';
 
   import type { DiffSyntax } from '$lib/repositories/syntax-highlight';
@@ -38,6 +39,7 @@
   });
 
   let activeGeometry = $state<string>();
+  let activeUnreal = $state<string>();
 
   function rangeEnd(lines: PatchLine[], current: PatchLine, side: ReviewSide): number {
     const line = current[side] ?? 0;
@@ -90,6 +92,7 @@
       {@const images = previewPlugins.visible('raster') ? rasterSides(file, assetComparison) : undefined}
       {@const media = previewPlugins.visible('media') ? mediaSides(file, assetComparison) : undefined}
       {@const geometry = previewPlugins.visible('glb') ? glbSides(file, assetComparison) : undefined}
+      {@const unreal = previewPlugins.visible('unreal') ? unrealSides(file, assetComparison) : undefined}
       <section class="diff-file" aria-label={file.path} id={fileId?.(file.path)} tabindex="-1">
         <header class="diff-file-header">
           <span class="diff-path">{file.path}</span>
@@ -120,7 +123,13 @@
               onToggle={() => { activeGeometry = activeGeometry === file.path ? undefined : file.path; }} />
           {/key}
         {/if}
-        {#if file.binary && !images && !media && !geometry}
+        {#if unreal}
+          {#key JSON.stringify(unreal)}
+            <UnrealAssetCompare sides={unreal} expanded={activeUnreal === file.path}
+              onToggle={() => { activeUnreal = activeUnreal === file.path ? undefined : file.path; }} />
+          {/key}
+        {/if}
+        {#if file.binary && !images && !media && !geometry && !unreal}
           <p class="diff-binary">Binary file changed; no textual diff.</p>
         {:else if !file.binary}
           {@const patch = patches[fileIndex] ?? { lines: [], total: 0 }}

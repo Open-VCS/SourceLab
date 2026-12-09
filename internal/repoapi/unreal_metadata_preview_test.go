@@ -29,7 +29,7 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 		}
 		return bytes
 	}
-	before, after, level := read("DT_MyTable1.uasset"), read("MEC_Visualization.uasset"), read("NewMap_UE51.umap")
+	before, after, level := read("DT_MyTable1.uasset"), read("BP_GRTManager.uasset"), read("NewWorld.umap")
 	f := newNativeMergeTrial(t)
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "unreal.db"))
 	if err != nil {
