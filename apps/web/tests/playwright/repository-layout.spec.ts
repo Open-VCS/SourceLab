@@ -121,23 +121,41 @@ test('production surface keeps one repository layout through Issues, Branches an
   await expect(expand).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const top = (await workspace.boundingBox())?.y;
-  expect(top).toBeLessThan(180);
-  await code.click();
-  await expect(code).toHaveAttribute('aria-expanded', 'true');
-  await expect(nav.getByRole('link', { name: 'Branches', exact: true })).toBeVisible();
-  await expect(expand).toBeVisible();
-  expect((await workspace.boundingBox())?.y).toBe(top);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  const mobileMenu = page.getByRole('button', { name: /^Repository menu, current section:/ });
+  await expect(mobileMenu).toHaveAccessibleName('Repository menu, current section: Issues');
+  await expect(mobileMenu).toHaveAttribute('aria-expanded', 'false');
+  await expect(nav).toBeHidden();
+  await expect(expand).toBeHidden();
+  expect((await workspace.boundingBox())?.y).toBeLessThan(180);
+
+  await mobileMenu.press('Enter');
+  await expect(mobileMenu).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  await expect(plan).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(mobileMenu).toBeFocused();
+  await expect(nav).toBeHidden();
+
+  await mobileMenu.click();
+  await expect(nav.getByRole('link', { name: 'Issues', exact: true })).toHaveAttribute('aria-current', 'page');
   await nav.getByRole('link', { name: 'Branches', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Branches', exact: true })).toBeVisible();
-  await expect(code).toHaveAttribute('aria-expanded', 'false');
-  await expect(expand).toBeVisible();
+  await expect(mobileMenu).toHaveAccessibleName('Repository menu, current section: Branches');
+  await expect(nav).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   await page.setViewportSize({ width: 320, height: 720 });
+  await mobileMenu.click();
   await settings.click();
   await expect(settings).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'General', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Pipelines', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(expand).toBeVisible();
+  await expect(mobileMenu).toBeHidden();
+  await expect(sidebar).toHaveCSS('width', '44px');
   await expand.click();
   await expect(collapse).toBeVisible();
 });

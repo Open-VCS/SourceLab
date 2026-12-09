@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
   import RepositoryAvatar from '$lib/components/RepositoryAvatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import type { IconName } from '$lib/components/icon';
@@ -43,6 +43,26 @@
     section === 'code' || section === 'pulls' || section === 'branches' || section === 'commits' || section === 'compare'));
 
 
+  let mobile = $state(false);
+  let mobileOpen = $state(false);
+  let mobileTrigger = $state<HTMLButtonElement>();
+  const compact = $derived(collapsed && !mobile);
+  const currentSection = $derived(active === 'settings'
+    ? `Settings / ${repositorySettingsPages.find((item) => item.slug === (settingsPage ?? ''))?.label ?? 'General'}`
+    : repositorySectionLabels[active]);
+
+  onMount(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const viewport = window.matchMedia('(max-width: 840px)');
+    const sync = (): void => {
+      mobile = viewport.matches;
+      mobileOpen = false;
+    };
+    sync();
+    viewport.addEventListener('change', sync);
+    return () => viewport.removeEventListener('change', sync);
+  });
+
   let openCompactGroup = $state<string>();
   let compactTrigger: HTMLButtonElement | undefined;
   let navRoot: HTMLDivElement;
@@ -59,7 +79,7 @@
     expanded: boolean,
     set: (value: boolean) => void,
   ): Promise<void> {
-    if (!collapsed) {
+    if (!compact) {
       set(!expanded);
       return;
     }
@@ -82,12 +102,22 @@
     void repo;
     void active;
     void settingsPage;
-    void collapsed;
+    void compact;
     closeCompact();
+    mobileOpen = false;
   });
 
+  function selectDestination(): void {
+    if (compact) closeCompact(true);
+    mobileOpen = false;
+  }
+
   function closeOnOutsideInteraction(event: PointerEvent | FocusEvent): void {
-    if (!openCompactGroup || !(event.target instanceof Element)) return;
+    if (!(event.target instanceof Element)) return;
+    if (mobileOpen && event.type === 'pointerdown' && !navRoot?.contains(event.target)) {
+      mobileOpen = false;
+    }
+    if (!openCompactGroup) return;
     const group = event.target.closest('[data-repo-group]');
     if (!group || !navRoot?.contains(group) || group.getAttribute('data-repo-group') !== openCompactGroup) {
       closeCompact();
@@ -95,9 +125,15 @@
   }
 
   function onWindowKeydown(event: KeyboardEvent): void {
-    if (!openCompactGroup || event.key !== 'Escape' || event.defaultPrevented) return;
-    event.preventDefault();
-    closeCompact(true);
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (openCompactGroup) {
+      event.preventDefault();
+      closeCompact(true);
+    } else if (mobileOpen && navRoot?.contains(document.activeElement)) {
+      event.preventDefault();
+      mobileOpen = false;
+      mobileTrigger?.focus({ preventScroll: true });
+    }
   }
 
   function href(section: RepositorySection) {
@@ -114,7 +150,7 @@
   {@const counted = count !== undefined && count > 0}
   {@const countId = `${navId}-${section}-count`}
   <a class="repo-tab" class:repo-tab--active={active === section} aria-current={active === section ? 'page' : undefined}
-    aria-describedby={counted ? countId : undefined} href={href(section)} onclick={() => { if (collapsed) closeCompact(true); }}>
+    aria-describedby={counted ? countId : undefined} href={href(section)} onclick={selectDestination}>
     <span>{repositorySectionLabels[section]}</span>
     {#if counted}
       <span class="tab-count" aria-hidden="true">{count}</span>
@@ -124,12 +160,12 @@
 {/snippet}
 
 {#snippet group(id: string, label: string, icon: IconName, expanded: boolean, selected: boolean, count: number | undefined, countLabel: string, set: (value: boolean) => void, children: Snippet)}
-  {@const counted = collapsed && count !== undefined && count > 0}
-  {@const isOpen = collapsed ? openCompactGroup === id : expanded}
+  {@const counted = compact && count !== undefined && count > 0}
+  {@const isOpen = compact ? openCompactGroup === id : expanded}
   <div class="nav-group" data-repo-group={id}>
-    <button class="repo-tab group-toggle" class:repo-tab--active={collapsed && selected}
+    <button class="repo-tab group-toggle" class:repo-tab--active={compact && selected}
       id={`${id}-button`} type="button" aria-expanded={isOpen} aria-controls={id} aria-label={label === 'Code' ? 'Code navigation' : undefined}
-      aria-describedby={counted ? `${id}-badge` : undefined} title={collapsed ? label : undefined}
+      aria-describedby={counted ? `${id}-badge` : undefined} title={compact ? label : undefined}
       onclick={(event) => void toggleGroup(event, id, expanded, set)}>
       <Icon name={icon} />
       <span class="rail-label">{label}</span>
@@ -139,17 +175,24 @@
         <span id={`${id}-badge`} class="visually-hidden" aria-hidden="true">{count} open {count === 1 ? countLabel : `${countLabel}s`}</span>
       {/if}
     </button>
-    <ul class="group-pages" class:overlay-glass={collapsed} {id} hidden={!isOpen} aria-labelledby={collapsed ? `${id}-button` : undefined}>
+    <ul class="group-pages" class:overlay-glass={compact} {id} hidden={!isOpen} aria-labelledby={compact ? `${id}-button` : undefined}>
       {@render children()}
     </ul>
   </div>
 {/snippet}
 
-<div class="repository-nav" class:collapsed bind:this={navRoot}>
+<div class="repository-nav" class:collapsed={compact} class:mobile-expanded={mobileOpen} bind:this={navRoot}>
   <span class="repo-sidebar-label">Project</span>
-  <a class="repo-sidebar-project" href={repositoryHref} title={collapsed ? repo : undefined}>
+  <a class="repo-sidebar-project" href={repositoryHref} title={compact ? repo : undefined}>
     <span class="repo-sidebar-project-icon" aria-hidden="true"><RepositoryAvatar slug={repo} {repositoryId} version={iconVersion} /></span><span class="rail-label">{repo}</span>
   </a>
+  <button class="mobile-navigation-toggle" type="button" aria-controls={navId} aria-expanded={mobileOpen}
+    aria-label={`Repository menu, current section: ${currentSection}`} bind:this={mobileTrigger}
+    onclick={() => { mobileOpen = !mobileOpen; }}>
+    <Icon name={mobileOpen ? 'panel-left-close' : 'panel-left-open'} />
+    <span class="mobile-navigation-copy"><span>Repository menu</span><strong>{currentSection}</strong></span>
+    <span class="mobile-navigation-chevron" aria-hidden="true"><Icon name="chevron-down" /></span>
+  </button>
   <nav class="repo-tabs" id={navId} aria-label="Repository navigation">
     {#if planTabs.length > 0}
       {#snippet planLinks()}
@@ -167,7 +210,7 @@
     {@render group(`${navId}-code`, 'Code', 'folder', codeExpanded, codeTabs.some((section) => section === active), openPullsCount, 'pull request', (value) => { codeExpanded = value; }, codeLinks)}
     {#if canAdmin}
       <a class="repo-tab" class:repo-tab--active={active === 'pipelines'} aria-current={active === 'pipelines' ? 'page' : undefined}
-        href={href('pipelines')} title={collapsed ? 'Pipelines' : undefined}>
+        href={href('pipelines')} title={compact ? 'Pipelines' : undefined} onclick={selectDestination}>
         <Icon name="branch" /><span class="rail-label">Pipelines</span>
       </a>
       {#snippet settingsLinks()}
@@ -175,12 +218,12 @@
           {@const selected = active === 'settings' && (settingsPage ?? '') === item.slug}
           <li>
             <a class="repo-tab" class:repo-tab--active={selected} aria-current={selected ? 'page' : undefined}
-              href={`${repositoryHref}/settings${item.slug ? `/${item.slug}` : ''}`} onclick={() => { if (collapsed) closeCompact(true); }}>{item.label}</a>
+              href={`${repositoryHref}/settings${item.slug ? `/${item.slug}` : ''}`} onclick={selectDestination}>{item.label}</a>
           </li>
         {/each}
       {/snippet}
       {@render group(`${navId}-settings`, 'Settings', 'settings', settingsExpanded, active === 'settings', undefined, '', (value) => { expandedOverride = value; }, settingsLinks)}
-      <a class="repo-tab" class:repo-tab--active={active === 'usage'} aria-current={active === 'usage' ? 'page' : undefined} href={href('usage')} title={collapsed ? 'Usage' : undefined}>
+      <a class="repo-tab" class:repo-tab--active={active === 'usage'} aria-current={active === 'usage' ? 'page' : undefined} href={href('usage')} title={compact ? 'Usage' : undefined} onclick={selectDestination}>
         <Icon name="file-text" /><span class="rail-label">Usage</span>
       </a>
     {/if}
@@ -234,22 +277,29 @@
   }
   .collapsed .repo-tabs :global(svg) { flex: none; font-size: 17px; }
   .rail-count { position: absolute; inset-block-start: 1px; inset-inline-end: 0; min-width: 14px; padding-inline: 2px; border-radius: var(--radius-pill); background: var(--color-signal-subtle); color: var(--color-signal-1); text-align: center; font: 9px / 14px var(--font-mono); }
+  .mobile-navigation-toggle { display: none; }
   @media (max-width: 840px) {
-    .repository-nav { gap: 0; min-height: 0; }
-    .repo-sidebar-label { display: none; }
-    .repository-nav:not(.collapsed) .repo-sidebar-project { display: none; }
-    .sidebar-actions { align-self: flex-start; padding-block-start: var(--space-1); }
-    .collapsed .sidebar-actions { margin: 0; padding: 0; }
-    .repository-nav.collapsed, .collapsed .repo-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-    .repository-nav.collapsed { flex-direction: row; position: relative; }
-    .collapsed .nav-group { position: static; }
-    .collapsed .group-pages {
-      inset-block-start: calc(100% + var(--space-1)); inset-inline: 0; width: auto; max-height: min(240px, 50dvh);
-      display: grid;
+    .repository-nav { gap: var(--space-2); min-height: 0; }
+    .repository-nav .repo-sidebar-label, .repository-nav .repo-sidebar-project, .sidebar-actions { display: none; }
+    .mobile-navigation-toggle {
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2);
+      width: 100%; min-height: 42px; padding: var(--space-1) var(--space-3);
+      border: 1px solid var(--color-line-1); border-radius: var(--radius-control);
+      color: var(--color-ink-2); background: var(--color-surface-1); font: var(--type-body) var(--font-ui);
+      text-align: start; cursor: pointer;
     }
-    .collapsed .group-pages[hidden] { display: none; }
-    .repo-tabs { grid-template-columns: minmax(0, 1fr); }
+    .mobile-navigation-toggle:hover { color: var(--color-ink-1); background: var(--color-surface-2); }
+    .mobile-navigation-copy { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-2); min-width: 0; }
+    .mobile-navigation-copy span { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+    .mobile-navigation-copy strong { color: var(--color-ink-1); overflow-wrap: anywhere; }
+    .mobile-navigation-chevron { display: grid; place-items: center; }
+    .mobile-navigation-toggle[aria-expanded="true"] .mobile-navigation-chevron { transform: rotate(180deg); }
+    .repository-nav:not(.mobile-expanded) .repo-tabs { display: none; }
+    .repo-tabs {
+      grid-template-columns: minmax(0, 1fr); min-width: 0; padding: var(--space-2);
+      border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1);
+    }
+    .repo-tabs .repo-tab { min-height: 40px; }
     .group-pages { display: flex; flex-wrap: wrap; }
-    .group-toggle { width: 100%; }
   }
 </style>
