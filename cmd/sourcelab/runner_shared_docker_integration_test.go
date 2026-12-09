@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"syscall"
@@ -133,6 +134,17 @@ timeout_seconds = 60
 		cancel()
 		<-done
 	}()
+	report := func() string {
+		log := output.String()
+		files, _ := filepath.Glob(filepath.Join(dir, "state", "*.log"))
+		for _, file := range files {
+			if bytes, err := os.ReadFile(file); err == nil && len(bytes) < 16384 {
+				log += "\n" + string(bytes)
+			}
+		}
+		log = strings.ReplaceAll(log, token, "[redacted]")
+		return regexp.MustCompile(`eyJ[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+`).ReplaceAllString(log, "[redacted-jwt]")
+	}
 	deadline := time.Now().Add(90 * time.Second)
 	for time.Now().Before(deadline) {
 		status, body := d.owner.request(t, http.MethodGet, path+"/ci-pipelines", nil)
@@ -149,11 +161,11 @@ timeout_seconds = 60
 					}
 					return
 				case "failure", "cancelled":
-					t.Fatalf("real shared runner %s: %s", run.State, strings.ReplaceAll(output.String(), token, "[redacted]"))
+					t.Fatalf("real shared runner %s: %s", run.State, report())
 				}
 			}
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	t.Fatalf("real shared runner never finished: %s", strings.ReplaceAll(output.String(), token, "[redacted]"))
+	t.Fatalf("real shared runner never finished: %s", report())
 }
