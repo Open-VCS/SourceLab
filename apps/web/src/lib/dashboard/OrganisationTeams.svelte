@@ -1,20 +1,25 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import Icon from '$lib/components/Icon.svelte';
   import SharedRunnerRegistry from '$lib/ci/SharedRunnerRegistry.svelte';
   import {
-    deleteOrganisationTeam, fetchOrganisationTeams, saveOrganisationTeam, type OrganisationMembership,
+    deleteOrganisationTeam, fetchOrganisationTeams, renameOwnedOrganisationTeam, saveOrganisationTeam, type OrganisationMembership,
     type OrganisationTeam, type OrganisationTeamRepository,
   } from '$lib/api/organisations';
 
-  let { id, members, createTeam = false, onCreateRequestHandled }:
-    { id: string; members: OrganisationMembership[]; createTeam?: boolean; onCreateRequestHandled?: () => void } = $props();
+  let { id, members, ownedOnly = false, createTeam = false, onCreateRequestHandled }:
+    { id: string; members: OrganisationMembership[]; ownedOnly?: boolean; createTeam?: boolean; onCreateRequestHandled?: () => void } = $props();
   let teams = $state<OrganisationTeam[]>([]);
   let repositories = $state<OrganisationTeamRepository[]>([]);
-  let editing = $state<OrganisationTeam>();
-  let runnerTeam = $state('');
-  let removing = $state<OrganisationTeam>();
-  let form = $state(false);
+  const sections = ['Members', 'Repositories', 'Runners', 'Settings'] as const;
+  type Section = typeof sections[number];
+  let selectedId = $state('');
+  let section = $state<Section>('Members');
+  let creating = $state(false);
+  let removing = $state(false);
+  const selected = $derived(teams.find((team) => team.id === selectedId));
   let name = $state('');
+  let ownerId = $state('');
   let membershipIds = $state<string[]>([]);
   let repositoryIds = $state<string[]>([]);
   let memberFilter = $state('');
@@ -23,16 +28,16 @@
   let loaded = $state(false);
   let busy = $state(false);
   let error = $state('');
-  let status = $state('');
+  let teamNotice = $state('');
   let heading = $state<HTMLHeadingElement>();
   let nameInput = $state<HTMLInputElement>();
   let generation = 0;
 
-  async function load(orgId: string, epoch: number) {
+  async function load(orgId: string, epoch: number, owned = ownedOnly) {
     loading = true;
     error = '';
     try {
-      const result = await fetchOrganisationTeams(orgId);
+      const result = await fetchOrganisationTeams(orgId, owned);
       if (epoch === generation) {
         teams = result.teams;
         repositories = result.repositories;
@@ -49,7 +54,12 @@
   }
 
   $effect(() => {
-    runnerTeam = '';
+    selectedId = '';
+    creating = false;
+    removing = false;
+    busy = false;
+    loaded = false;
+    teamNotice = '';
     const epoch = ++generation;
     void load(id, epoch);
     return () => { generation++; };
@@ -58,8 +68,7 @@
   $effect(() => {
     if (!createTeam || !loaded || loading) return;
     untrack(() => {
-      // Preserve a draft already open in this organisation.
-      if (!form) open();
+      if (!creating) openCreate();
       void tick().then(() => {
         nameInput?.focus();
         onCreateRequestHandled?.();
@@ -67,38 +76,70 @@
     });
   });
 
-  function open(item?: OrganisationTeam) {
-    editing = item;
-    removing = undefined;
-    name = item?.name ?? '';
-    membershipIds = [...(item?.membership_ids ?? [])];
-    repositoryIds = [...(item?.repository_ids ?? [])];
-    memberFilter = '';
-    repoFilter = '';
+  function openCreate() {
+    selectedId = '';
+    creating = true;
+    name = '';
     error = '';
-    status = '';
-    form = true;
+    teamNotice = '';
     void tick().then(() => nameInput?.focus());
   }
 
-  function closeForm() {
-    form = false;
-    heading?.focus();
+  function openTeam(team: OrganisationTeam, view: Section = 'Members', confirmDelete = false) {
+    selectedId = team.id;
+    section = ownedOnly ? 'Settings' : view;
+    creating = false;
+    name = team.name;
+    ownerId = team.owner_membership_id ?? '';
+    membershipIds = [...team.membership_ids];
+    repositoryIds = [...team.repository_ids];
+    memberFilter = '';
+    repoFilter = '';
+    removing = confirmDelete;
+    error = '';
+    teamNotice = '';
+    void tick().then(() => heading?.focus());
+  }
+
+  function showList() {
+    selectedId = '';
+    creating = false;
+    removing = false;
+    error = '';
+    void tick().then(() => heading?.focus());
   }
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (busy || !name.trim()) return;
+    if (busy || ((creating || section === 'Settings') && (!name || invalidName))) return;
+    const team = selected;
+    const view = section;
+    if (!team && !creating) return;
     const epoch = generation;
     busy = true;
     error = '';
-    status = '';
+    teamNotice = '';
     try {
-      const saved = await saveOrganisationTeam(id, name.trim(), membershipIds, repositories.filter(({ id }) => repositoryIds.includes(id)), editing);
+      const assignment = team && view === 'Settings' && ownerId !== (team.owner_membership_id ?? '') ? ownerId : undefined;
+      const nextMembers = !team ? [] : view === 'Members' ? membershipIds : team.membership_ids;
+      const saved = ownedOnly && team ? await renameOwnedOrganisationTeam(id, name, team) : await saveOrganisationTeam(
+        id,
+        !team || view === 'Settings' ? name : team.name,
+        assignment && !nextMembers.includes(assignment) ? [...nextMembers, assignment] : nextMembers,
+        repositories.filter(({ id }) => team && (view === 'Repositories' ? repositoryIds : team.repository_ids).includes(id)),
+        team,
+        assignment,
+      );
       if (epoch !== generation) return;
       teams = [...teams.filter(({ id }) => id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name));
-      status = editing ? `Saved ${saved.name}.` : `Created ${saved.name}.`;
-      closeForm();
+      if (!team) openTeam(saved);
+      else {
+        name = saved.name;
+        ownerId = saved.owner_membership_id ?? '';
+        membershipIds = [...saved.membership_ids];
+        repositoryIds = [...saved.repository_ids];
+      }
+      teamNotice = team ? `Saved ${saved.name}.` : `Created ${saved.name}.`;
     } catch (cause) {
       if (epoch === generation) error = cause instanceof Error ? cause.message : 'Could not save this team.';
     } finally {
@@ -107,25 +148,50 @@
   }
 
   async function remove() {
-    if (busy || !removing) return;
-    const selected = removing;
+    if (busy || !removing || !selected) return;
+    const team = selected;
     const epoch = generation;
     busy = true;
     error = '';
-    status = '';
+    teamNotice = '';
     try {
-      await deleteOrganisationTeam(id, selected);
+      await deleteOrganisationTeam(id, team);
       if (epoch !== generation) return;
-      teams = teams.filter(({ id }) => id !== selected.id);
-      removing = undefined;
-      if (runnerTeam === selected.id) runnerTeam = '';
-      status = `Deleted ${selected.name}.`;
-      heading?.focus();
+      teams = teams.filter(({ id }) => id !== team.id);
+      showList();
+      teamNotice = `Deleted ${team.name}.`;
     } catch (cause) {
       if (epoch === generation) error = cause instanceof Error ? cause.message : 'Could not delete this team.';
     } finally {
       if (epoch === generation) busy = false;
     }
+  }
+
+  function unchanged(before: string[], after: string[]) {
+    return before.length === after.length && before.every((id) => after.includes(id));
+  }
+
+  const invalidName = $derived(name !== selected?.name && /\p{White_Space}/u.test(name));
+  const dirty = $derived(selected && (!unchanged(selected.membership_ids, membershipIds)
+    || !unchanged(selected.repository_ids, repositoryIds) || name !== selected.name
+    || ownerId !== (selected.owner_membership_id ?? '')));
+
+  function resetEdits() {
+    if (!selected) return;
+    name = selected.name;
+    ownerId = selected.owner_membership_id ?? '';
+    membershipIds = [...selected.membership_ids];
+    repositoryIds = [...selected.repository_ids];
+  }
+
+  function ownerName(team: OrganisationTeam) {
+    if (!team.owner_membership_id) return 'Not assigned';
+    return members.find(({ id }) => id === team.owner_membership_id)?.username ?? 'Unavailable account';
+  }
+
+  function creatorName(team: OrganisationTeam) {
+    if (!team.creator_user_id) return 'Not recorded';
+    return members.find(({ user_id }) => user_id === team.creator_user_id)?.username ?? 'Former organisation member';
   }
 
   const filteredMembers = $derived(members.filter((item) =>
@@ -134,118 +200,260 @@
     repositoryIds.includes(item.id) || `${item.project}/${item.slug}`.toLowerCase().includes(repoFilter.trim().toLowerCase())));
 </script>
 
+{#snippet teamName()}
+  <div class="field">
+    <label for="organisation-team-name">Team name</label>
+    <input id="organisation-team-name" bind:this={nameInput} bind:value={name} required maxlength="80"
+      aria-invalid={invalidName} aria-describedby="organisation-team-name-help" />
+    <small id="organisation-team-name-help" class:error={invalidName}>
+      {invalidName ? 'Remove whitespace from the team name.' : 'New or changed names cannot contain spaces. Use hyphens to separate words.'}
+    </small>
+  </div>
+{/snippet}
+
 <section class="teams" aria-labelledby="organisation-teams-heading">
-  <header>
+  {#if creating || selected}
+    <button class="back" type="button" onclick={showList} disabled={busy || !!dirty}>
+      <Icon name="arrow-left" /> All teams
+    </button>
+  {/if}
+  <header class="page-heading">
     <div>
-      <h2 id="organisation-teams-heading" tabindex="-1" bind:this={heading}>Organisation teams</h2>
-      <p>Give existing organisation members write access to selected repositories. Their organisation-wide read access and any direct permissions stay the same. Teams do not grant administrator rights or bypass protected branches.</p>
+      <h2 id="organisation-teams-heading" tabindex="-1" bind:this={heading}>
+        {creating ? 'New team' : selected?.name ?? 'Organisation teams'}
+      </h2>
+      <p>{creating
+        ? 'Create a team, then choose its members and repository access.'
+        : selected
+          ? ownedOnly ? 'Rename your team. Organisation owners manage access, ownership and CI runners.' : 'Manage team access and CI runners.'
+          : 'Use teams to give organisation members write access to selected repositories.'}</p>
     </div>
-    {#if loaded && !form}
-      <button type="button" onclick={() => open()} disabled={busy}>New team</button>
+    {#if loaded && !creating && !selected && !ownedOnly}
+      <button class="control primary" type="button" onclick={openCreate} disabled={busy}>
+        <Icon name="plus" /> New team
+      </button>
     {/if}
   </header>
 
   {#if loading}
     <p role="status">Loading teams…</p>
   {/if}
-  {#if status}
-    <p role="status">{status}</p>
+  {#if teamNotice}
+    <p class="notice success" role="status">{teamNotice}</p>
   {/if}
   {#if error}
-    <p role="alert">{error}</p>
-    <button type="button" disabled={busy || loading} onclick={() => {
-      form = false; removing = undefined; void load(id, generation);
-    }}>Reload teams</button>
+    <p class="notice error" role="alert">{error}</p>
+    <button class="control retry" type="button" disabled={loading || busy} onclick={() => {
+      showList();
+      void load(id, generation);
+    }}>{dirty ? 'Discard changes and reload teams' : 'Reload teams'}</button>
   {/if}
 
-  {#if form}
-    <form onsubmit={save}>
-      <h3>{editing ? `Edit ${editing.name}` : 'Create team'}</h3>
-      <p>Archiving or transferring a repository removes its team grants. Re-adding someone to the organisation does not restore previous team assignments.</p>
+  {#if creating}
+    <form class="panel" onsubmit={save}>
       <fieldset disabled={busy}>
-        <label for="organisation-team-name">Team name</label>
-        <input id="organisation-team-name" bind:this={nameInput} bind:value={name} required maxlength="80" />
-        <div class="choices">
-          <fieldset>
-            <legend>Members ({membershipIds.length})</legend>
-            <label>Find members <input type="search" bind:value={memberFilter} /></label>
-            <div class="options">
-              {#each filteredMembers as member (member.id)}
-                <label><input type="checkbox" value={member.id} bind:group={membershipIds} /> {member.username ?? 'Unavailable account'} <small>{member.role}</small></label>
-              {:else}
-                <p>No matching organisation members.</p>
-              {/each}
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>Repositories with write access ({repositoryIds.length})</legend>
-            <label>Find repositories <input type="search" bind:value={repoFilter} /></label>
-            <div class="options">
-              {#each filteredRepositories as repository (repository.id)}
-                <label><input type="checkbox" value={repository.id} bind:group={repositoryIds} /> {repository.project}/{repository.slug}</label>
-              {:else}
-                <p>No matching active repositories.</p>
-              {/each}
-            </div>
-          </fieldset>
-        </div>
+        {@render teamName()}
         <div class="actions">
-          <button type="submit">{editing ? 'Save team' : 'Create team'}</button>
-          <button type="button" onclick={closeForm}>Cancel</button>
+          <button class="control primary" type="submit" disabled={!name || invalidName}>Create team</button>
+          <button class="control" type="button" onclick={showList}>Cancel</button>
         </div>
       </fieldset>
     </form>
-  {/if}
+  {:else if selected}
+    <div class="workspace">
+      <p class="identity">Owner: <strong>{ownerName(selected)}</strong> · Created by: <strong>{creatorName(selected)}</strong></p>
+      {#if !ownedOnly}
+      <nav class="sections" aria-label="Team sections">
+        {#each sections as view (view)}
+          <button class="section" type="button" aria-pressed={section === view} disabled={busy || !!dirty && view !== section}
+            onclick={() => { section = view; removing = false; error = ''; teamNotice = ''; }}>{view}</button>
+        {/each}
+      </nav>
+      {/if}
 
-  {#if loaded}
-    {#if teams.length === 0 && !form}
-      <p>No teams yet.</p>
-    {/if}
-    <ul>
-      {#each teams as team (team.id)}
-        <li>
-          <div><strong>{team.name}</strong><small>{team.membership_ids.length} {team.membership_ids.length === 1 ? 'member' : 'members'} · {team.repository_ids.length} {team.repository_ids.length === 1 ? 'repository' : 'repositories'}</small></div>
-          <div class="actions">
-            {#if removing?.id === team.id}
-              <span>Remove this team and its write grants?</span>
-              <button type="button" onclick={() => void remove()} disabled={busy}>Confirm deletion</button>
-              <button type="button" onclick={() => { removing = undefined; }} disabled={busy}>Cancel deletion</button>
+      {#if section === 'Runners'}
+        <section class="panel" aria-labelledby="team-runners-heading">
+          <h3 id="team-runners-heading">Runners for {selected.name}</h3>
+          {#key selected.id}
+            <SharedRunnerRegistry registrationScope={{ kind: 'team', organisationId: id, teamId: selected.id }} />
+          {/key}
+        </section>
+      {:else}
+        <form class="panel" onsubmit={save}>
+          <fieldset disabled={busy}>
+            {#if section === 'Members'}
+              <div>
+                <h3>Team members</h3>
+                <p>Add existing organisation members to this team. Their organisation roles do not change.</p>
+              </div>
+              <label class="field">
+                <span>Find members</span>
+                <input type="search" placeholder="Search by username" bind:value={memberFilter} />
+              </label>
+              <ul class="options" aria-label="Organisation members">
+                {#each filteredMembers as member (member.id)}
+                  <li>
+                    <label class="option">
+                      <input type="checkbox" value={member.id} bind:group={membershipIds} disabled={member.id === selected.owner_membership_id} />
+                      <span>{member.username ?? 'Unavailable account'}</span>
+                      {#if member.id === selected.owner_membership_id}
+                        <small class="badge owner-badge">Team owner</small>
+                      {/if}
+                      <small class="badge">Organisation {member.role}</small>
+                    </label>
+                  </li>
+                {:else}
+                  <li class="empty">No matching organisation members.</li>
+                {/each}
+              </ul>
+            {:else if section === 'Repositories'}
+              <div>
+                <h3>Repository access</h3>
+                <p>Team members get write access to selected repositories. This does not grant admin rights or bypass branch protection.</p>
+              </div>
+              <label class="field">
+                <span>Find repositories</span>
+                <input type="search" placeholder="Search by project or repository" bind:value={repoFilter} />
+              </label>
+              <ul class="options" aria-label="Organisation repositories">
+                {#each filteredRepositories as repository (repository.id)}
+                  <li>
+                    <label class="option">
+                      <input type="checkbox" value={repository.id} bind:group={repositoryIds} />
+                      <span>{repository.project}/{repository.slug}</span>
+                    </label>
+                  </li>
+                {:else}
+                  <li class="empty">No matching active repositories.</li>
+                {/each}
+              </ul>
             {:else}
-              <button type="button" aria-label={`Runners for ${team.name}`} aria-expanded={runnerTeam === team.id}
-                onclick={() => { runnerTeam = runnerTeam === team.id ? '' : team.id; }} disabled={busy}>Runners</button>
-              <button type="button" aria-label={`Edit ${team.name}`} onclick={() => open(team)} disabled={busy}>Edit</button>
-              <button type="button" aria-label={`Delete ${team.name}`} onclick={() => { removing = team; form = false; }} disabled={busy}>Delete</button>
+              <h3>General settings</h3>
+              {@render teamName()}
+              {#if !ownedOnly}
+                <label class="field">
+                  <span>Team owner</span>
+                  <select bind:value={ownerId} aria-describedby="team-owner-help">
+                    {#if !selected.owner_membership_id}<option value="" disabled>Choose an organisation member</option>{/if}
+                    {#each members.filter((member) => member.active !== false || member.id === selected?.owner_membership_id) as member (member.id)}
+                      <option value={member.id}>{member.username ?? 'Unavailable account'}</option>
+                    {/each}
+                  </select>
+                </label>
+                <p id="team-owner-help">{selected.owner_membership_id
+                  ? 'To remove the current owner, transfer ownership first. The new owner is added to the team if needed.'
+                  : 'This older team has no recorded owner. Choose one explicitly to assign ownership and add them to the team.'}</p>
+              {/if}
             {/if}
-          </div>
-          {#if runnerTeam === team.id}
-            <div class="team-runners">
-              <h3>Runners for {team.name}</h3>
-              <SharedRunnerRegistry registrationScope={{ kind: 'team', organisationId: id, teamId: team.id }} />
+            <div class="actions">
+              <button class="control primary" type="submit" disabled={!dirty || section === 'Settings' && (!name || invalidName) || section === 'Members' && !membershipIds.length}>
+                {section === 'Members' ? 'Save members' : section === 'Repositories' ? 'Save repository access' : 'Save team'}
+              </button>
+              {#if dirty}
+                <p class="draft-notice">Save or discard changes before switching sections.</p>
+                <button class="control" type="button" onclick={resetEdits}>Discard changes</button>
+              {/if}
             </div>
-          {/if}
-        </li>
-      {/each}
-    </ul>
+          </fieldset>
+        </form>
+        {#if section === 'Settings' && !ownedOnly}
+          <section class="panel danger-zone" aria-labelledby="team-delete-heading">
+            <div>
+              <h3 id="team-delete-heading">Delete team</h3>
+              <p>Deleting this team removes its repository write grants. It does not remove organisation memberships or delete repositories.</p>
+            </div>
+            <div class="actions">
+              {#if removing}
+                <button class="control danger" type="button" onclick={() => void remove()} disabled={busy}>Confirm deletion</button>
+                <button class="control" type="button" onclick={() => { removing = false; }} disabled={busy}>Cancel deletion</button>
+              {:else}
+                <button class="control danger" type="button" onclick={() => { removing = true; }} disabled={busy || !!dirty}>
+                  Delete {selected.name}
+                </button>
+              {/if}
+            </div>
+          </section>
+        {/if}
+      {/if}
+    </div>
+  {:else if loaded}
+    {#if teams.length === 0}
+      <div class="panel empty">
+        <h3>No teams yet</h3>
+        <p>Create a team to manage repository access for a group of members.</p>
+      </div>
+    {:else}
+      <ul class="team-list" aria-label="Organisation teams">
+        {#each teams as team (team.id)}
+          <li>
+            <button class="team-name" type="button" onclick={() => openTeam(team)} disabled={busy}>{team.name}</button>
+            {#if !ownedOnly}
+            <div class="team-meta">
+              <span>{team.membership_ids.length} {team.membership_ids.length === 1 ? 'member' : 'members'}</span>
+              <span>{team.repository_ids.length} {team.repository_ids.length === 1 ? 'repository' : 'repositories'}</span>
+            </div>
+            {/if}
+            <span class="team-meta">Owner: {ownerName(team)}</span>
+            {#if !ownedOnly}
+            <button class="control" type="button" aria-label={`Runners for ${team.name}`} onclick={() => openTeam(team, 'Runners')} disabled={busy}>
+              Runners
+            </button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/if}
 </section>
 
 <style>
-  .teams { display: grid; gap: 0.85rem; min-width: 0; overflow-wrap: anywhere; }
-  header, li, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
-  header { justify-content: space-between; }
-  header > div { flex: 1 1 25rem; }
+  .teams, .workspace, fieldset, .panel { display: grid; gap: var(--space-4); min-width: 0; }
+  .teams { overflow-wrap: anywhere; }
+  .page-heading, .actions, .team-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  .page-heading { justify-content: space-between; }
+  .page-heading > div { flex: 1 1 18rem; }
   h2, h3, p, ul { margin: 0; }
-  small { display: block; color: var(--color-ink-2); }
-  form, li { padding: 0.9rem; border: 1px solid var(--color-line-1); border-radius: 0.6rem; }
-  form, fieldset, label, ul { display: grid; gap: 0.55rem; min-width: 0; }
-  form > fieldset { padding: 0; border: 0; margin: 0; }
-  li { justify-content: space-between; }
-  ul { padding: 0; }
-  .team-runners { width: 100%; min-width: 0; display: grid; gap: var(--space-3); }
-  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0.7rem; }
-  .choices fieldset { margin: 0; border: 1px solid var(--color-line-1); border-radius: 0.45rem; align-content: start; }
-  .options { max-height: 15rem; overflow: auto; }
-  .options label { display: flex; align-items: start; padding-block: 0.35rem; }
-  input:not([type="checkbox"]) { box-sizing: border-box; width: 100%; min-height: 2.4rem; }
-  button { min-height: 2.35rem; }
+  h3 { font-size: 1rem; }
+  h2:focus { outline: none; }
+  p, .team-meta { color: var(--color-ink-2); }
+  h2 + p, h3 + p { margin-block-start: var(--space-1); }
+  fieldset { border: 0; padding: 0; margin: 0; }
+  .panel, .team-list, .options { border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
+  .panel, .notice { padding: var(--space-4); }
+  .notice { border: 1px solid currentColor; border-radius: var(--radius-control); }
+  .success { color: var(--color-signal-1); }
+  .error, .danger { color: var(--color-teamNotice-error); }
+  .danger-zone { border-inline-start: 2px solid var(--color-teamNotice-error); }
+  .team-list, .options { padding: 0; list-style: none; }
+  .options { max-block-size: 20rem; overflow: auto; }
+  .team-list li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+  .team-list li + li, .options li + li { border-block-start: 1px solid var(--color-line-1); }
+  .team-name { flex: 1 1 9rem; text-align: start; font-weight: 650; }
+  .team-meta { font-size: 0.88rem; }
+  .draft-notice { flex-basis: 100%; font-size: 0.88rem; }
+  .option { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 2.75rem; padding: var(--space-2) var(--space-3); cursor: pointer; }
+  .option:hover { background: var(--color-surface-selected); }
+  .option input { flex: none; inline-size: 1rem; block-size: 1rem; accent-color: var(--color-signal-1); }
+  .option span { flex: 1 1 10rem; min-width: 0; }
+  .badge { border: 1px solid var(--color-line-2); border-radius: 100vw; color: var(--color-ink-2); padding: 0 var(--space-2); }
+  .empty { padding: var(--space-4); }
+  .field { display: grid; gap: var(--space-1); max-width: 30rem; font-weight: 600; }
+  .field input, .field select, .control { color: var(--color-ink-1); background: var(--color-surface-1); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); }
+  .field small { font-weight: 400; }
+  .field input, .field select { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-weight: 400; }
+  button { color: inherit; background: none; border: 0; font: inherit; cursor: pointer; }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .control, .back, .section { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 2.5rem; }
+  .back, .retry { justify-self: start; }
+  .primary, .section[aria-pressed='true'] { background: var(--color-surface-selected); color: var(--color-signal-1); font-weight: 650; }
+  .control.danger { color: var(--color-teamNotice-error); border-color: currentColor; }
+  .control:not(:disabled):hover { background: var(--color-surface-selected); border-color: currentColor; }
+  .back:not(:disabled):hover, .team-name:hover { text-decoration: underline; }
+  .back, .team-name { color: var(--color-signal-1); padding: 0; }
+  .sections { display: flex; flex-wrap: wrap; gap: var(--space-1); border-block-end: 1px solid var(--color-line-1); }
+  .section { padding: var(--space-2) var(--space-3); border-block-end: 2px solid transparent; }
+  .section[aria-pressed='true'] { border-block-end-color: currentColor; }
+  .owner-badge { background: var(--color-surface-selected); color: var(--color-signal-1); }
+  .identity { font-size: 0.9rem; }
+  input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
 </style>
