@@ -214,7 +214,29 @@ func readDefaultBranch(events []loreEvent) string {
 	return ""
 }
 
+// A destructive branch operation must not trust a repositoryInfo payload for
+// a different Lore repository, or choose between ambiguous default records.
+func verifiedArchiveDefault(events []loreEvent, repositoryID string) string {
+	defaultID := ""
+	for _, event := range events {
+		if event.TagName != "repositoryData" {
+			continue
+		}
+		var record struct {
+			ID            string `json:"id"`
+			DefaultBranch string `json:"defaultBranch"`
+		}
+		if defaultID != "" || json.Unmarshal(event.Data, &record) != nil ||
+			!strings.EqualFold(record.ID, repositoryID) || !fullMergeHash(record.DefaultBranch, 32) {
+			return ""
+		}
+		defaultID = record.DefaultBranch
+	}
+	return defaultID
+}
+
 func (s *Server) archiveWorkbenchBranch(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	user, repo, ok := s.workbenchRepo(w, r)
 	if !ok || !s.requireLore(w, r) {
 		return
@@ -228,11 +250,12 @@ func (s *Server) archiveWorkbenchBranch(w http.ResponseWriter, r *http.Request) 
 		fail(w, r, http.StatusInternalServerError, "unable to check repository permissions")
 		return
 	}
-	if !allowed || s.remote == "" || repo.Archived || repo.ProvisioningState != "active" {
+	if !allowed || s.remote == "" || repo.Archived || repo.ProvisioningState != "active" ||
+		repo.LoreRepositoryID == nil || !validLoreRemoteName(repo.LoreRemoteName) {
 		fail(w, r, http.StatusForbidden, "branch archive requires an active native repository and repository administration permission")
 		return
 	}
-	id := r.PathValue("branch_id")
+	id := strings.ToLower(r.PathValue("branch_id"))
 	var input struct {
 		Revision string `json:"revision"`
 	}
@@ -243,15 +266,24 @@ func (s *Server) archiveWorkbenchBranch(w http.ResponseWriter, r *http.Request) 
 		fail(w, r, http.StatusUnprocessableEntity, "provide a valid branch and its confirmed revision")
 		return
 	}
+	// Serialize this with web protection changes as well as other web archives
+	// of the same immutable branch. Stock Lore independently enforces default
+	// and protected branch guards for native clients outside this process.
+	key := repo.ID + ":" + id
+	if _, busy := branchProtectionWrites.LoadOrStore(key, true); busy {
+		fail(w, r, http.StatusConflict, "another change is in progress for this branch; refresh before retrying")
+		return
+	}
+	defer branchProtectionWrites.Delete(key)
 	dir, err := s.repositoryWorkspace(r.Context(), repo)
-	if err != nil {
-		fail(w, r, http.StatusInternalServerError, "repository storage is unavailable")
+	if err != nil || !mergeCloneMatches(dir, repo) {
+		fail(w, r, http.StatusConflict, "the managed Lore workspace could not be verified")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	events, err := s.runLoreLimited(ctx, dir, user, false, "--remote", "repository", "info")
-	defaultID := readDefaultBranch(events)
+	defaultID := verifiedArchiveDefault(events, *repo.LoreRepositoryID)
 	if err != nil || defaultID == "" {
 		fail(w, r, http.StatusServiceUnavailable, "unable to verify the default branch")
 		return
@@ -274,8 +306,9 @@ func (s *Server) archiveWorkbenchBranch(w http.ResponseWriter, r *http.Request) 
 		fail(w, r, http.StatusServiceUnavailable, "native Lore credential unavailable")
 		return
 	}
-	tip, err := s.actualMergeBranch(ctx, dir, token, id)
-	if err != nil || !strings.EqualFold(tip, input.Revision) {
+	events, err = s.mergeLore(ctx, dir, token, false, "--remote", "branch", "info", id)
+	branch, active := branchFromInfo(events, id)
+	if err != nil || !active || !strings.EqualFold(branch.Revision, input.Revision) {
 		fail(w, r, http.StatusConflict, "the branch tip changed or is unavailable; refresh and try again")
 		return
 	}
@@ -286,11 +319,11 @@ func (s *Server) archiveWorkbenchBranch(w http.ResponseWriter, r *http.Request) 
 	if err == nil {
 		for _, event := range events {
 			var row struct {
-				ID       string
+				ID, Name string
 				Archived bool
 			}
 			if event.TagName == "branchInfo" && json.Unmarshal(event.Data, &row) == nil &&
-				strings.EqualFold(row.ID, id) && row.Archived {
+				strings.EqualFold(row.ID, id) && row.Name == branch.Name && row.Archived {
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
