@@ -127,6 +127,42 @@ export type WorkPullMergeStatus = z.infer<typeof pullMergeStatus>;
 const pullMergePath = (repositoryId: string, pullId: string): string =>
   `/api/v1/repos/${encodeURIComponent(repositoryId)}/pulls/${encodeURIComponent(pullId)}/merge`;
 
+const mergeJobEnvelope = z.object({
+  enabled: z.boolean(),
+  job: z.object({
+    id: z.string().min(1),
+    state: z.enum(['queued', 'preparing', 'publishing', 'merged', 'cancelled', 'failed', 'indeterminate']),
+    reason: z.string().optional(),
+    revision: z.string().optional(),
+    can_cancel: z.boolean(),
+  }).nullable(),
+});
+export type WorkPullMergeJob = z.infer<typeof mergeJobEnvelope>;
+
+type MergeJobRequest =
+  | { method: 'GET' }
+  | { method: 'POST'; head_revision: string; base_revision: string }
+  | { method: 'DELETE'; job_id: string };
+
+export async function pullMergeJob(
+  repositoryId: string,
+  pullId: string,
+  request: MergeJobRequest,
+  signal: AbortSignal,
+): Promise<WorkPullMergeJob> {
+  const query = request.method === 'DELETE' ? `?job_id=${encodeURIComponent(request.job_id)}` : '';
+  return mergeJobEnvelope.parse(await requestJson(`${pullMergePath(repositoryId, pullId)}-job${query}`, {
+    method: request.method,
+    signal,
+    headers: request.method === 'GET' ? undefined : mutationHeaders(),
+    body: request.method === 'POST'
+      ? JSON.stringify({ head_revision: request.head_revision, base_revision: request.base_revision })
+      : undefined,
+    cache: 'no-store',
+    errorLabel: 'Background merge status',
+  }));
+}
+
 export async function checkPullMerge(
   repositoryId: string,
   pullId: string,

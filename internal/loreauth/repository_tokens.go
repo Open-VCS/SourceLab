@@ -10,9 +10,10 @@ import (
 
 const repositoryTokenPrefix = "repo_"
 const repositoryMirrorTokenPrefix = "repow_"
+const repositoryMergeTokenPrefix = "repom_"
 
 func IsRepositoryTokenJTI(jti string) bool {
-	return strings.HasPrefix(jti, repositoryTokenPrefix) || IsRepositoryMirrorTokenJTI(jti)
+	return strings.HasPrefix(jti, repositoryTokenPrefix) || IsRepositoryMirrorTokenJTI(jti) || isRepositoryMergeTokenJTI(jti)
 }
 
 func RepositoryTokenJTI(id string) string { return repositoryTokenPrefix + id }
@@ -22,8 +23,16 @@ func IsRepositoryMirrorTokenJTI(jti string) bool {
 }
 func RepositoryMirrorTokenJTI(id string) string { return repositoryMirrorTokenPrefix + id }
 
+// RepositoryMergeTokenJTI marks a process-local credential bound to a single
+// repository and an active actor. It is never backed by a stored API token.
+func RepositoryMergeTokenJTI(id string) string { return repositoryMergeTokenPrefix + id }
+
+func isRepositoryMergeTokenJTI(jti string) bool {
+	return strings.HasPrefix(jti, repositoryMergeTokenPrefix)
+}
+
 func repositoryScopes(jti string) string {
-	if IsRepositoryMirrorTokenJTI(jti) {
+	if IsRepositoryMirrorTokenJTI(jti) || isRepositoryMergeTokenJTI(jti) {
 		return ScopeReadWrite
 	}
 	return ScopeRead
@@ -37,6 +46,9 @@ type RepositoryTokenStore struct {
 }
 
 func (s RepositoryTokenStore) FindTokenByJTI(ctx context.Context, jti string) (PersistedToken, bool, error) {
+	if isRepositoryMergeTokenJTI(jti) {
+		return PersistedToken{}, false, nil
+	}
 	if !IsRepositoryTokenJTI(jti) {
 		if s.Personal == nil {
 			return PersistedToken{}, false, nil
@@ -79,13 +91,25 @@ func (s RepositoryTokenStore) FindTokenByJTI(ctx context.Context, jti string) (P
 }
 
 func (s *Service) IssueRepositoryToken(userID, username, jti string, expiresAt time.Time) (string, error) {
-	if !IsRepositoryTokenJTI(jti) {
+	if !IsRepositoryTokenJTI(jti) || isRepositoryMergeTokenJTI(jti) {
 		return "", errTokenRejected
 	}
 	return s.IssueForUser(userID, username, jti, repositoryScopes(jti), expiresAt)
 }
 
 func (s *Service) identityPermissions(ctx context.Context, identity Identity, resourceID string) ([]string, error) {
+	if isRepositoryMergeTokenJTI(identity.JTI) {
+		if identity.ResourceID == "" || resourceID != identity.ResourceID {
+			return nil, nil
+		}
+		access, ok := s.repos.(interface {
+			ScopedMergePermissions(context.Context, string, string, string) ([]string, error)
+		})
+		if !ok || identity.Scopes != ScopeReadWrite {
+			return nil, nil
+		}
+		return access.ScopedMergePermissions(ctx, identity.UserID, identity.RepositoryID, resourceID)
+	}
 	if identity.ResourceID == "" {
 		return s.permissions(ctx, identity.UserID, resourceID)
 	}

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"github.com/Open-VCS/SourceLab/internal/processlease"
 	"io"
 	"io/fs"
 	"math"
@@ -55,6 +56,7 @@ func walkLoreCLI(ctx context.Context, binary, dir string, env []string, offline 
 		fixed = append(fixed, "--offline")
 	}
 	cmd := exec.CommandContext(ctx, binary, append(fixed, args...)...)
+	processlease.Attach(ctx, cmd)
 	cmd.Dir, cmd.Env = dir, env
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

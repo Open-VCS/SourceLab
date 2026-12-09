@@ -12,6 +12,7 @@ const revision =
 const reviewId = '00000000-0000-4000-8000-000000000065';
 const location = `/dashboard/pulls/${pullId}`;
 const mergeURL = `**/api/v1/repos/${repositoryId}/pulls/${pullId}/merge`;
+const mergeJobURL = `${mergeURL}-job`;
 const timestamp = '2026-12-07T13:00:00Z';
 const details = {
   id: pullId,
@@ -36,6 +37,9 @@ const details = {
 };
 
 async function workspace(page: Page, authorized = true) {
+  await page.route(mergeJobURL, (route) =>
+    route.fulfill({ json: { enabled: false, job: null } }),
+  );
   let isDraft = false;
   let merged = false;
   let detailLoads = 0;
@@ -180,6 +184,7 @@ test('production surface checks and confirms a pinned merge, refreshes detail, a
   await page.keyboard.press('Escape');
   expect(writes).toBe(0);
   await merge.getByRole('button', { name: 'Merge pull request' }).click();
+  const initialDetailLoads = runtime.detailLoads();
   await confirmation.getByRole('button', { name: 'Confirm merge' }).click();
   await expect(merge.getByText(revision, { exact: true })).toBeVisible();
   await expect(
@@ -193,7 +198,7 @@ test('production surface checks and confirms a pinned merge, refreshes detail, a
   ).toHaveCount(0);
   expect(checks).toBe(1);
   expect(writes).toBe(1);
-  expect(runtime.detailLoads()).toBe(2);
+  expect(runtime.detailLoads()).toBe(initialDetailLoads + 1);
 });
 
 test('production surface does not expose a merge for blockers or viewers without permission', async ({
@@ -313,7 +318,7 @@ test('production surface explicitly refreshes a mirror resolution branch without
   await expect.poll(() => comparePins.length).toBe(1);
   expect(comparePins[0]).toContain(source);
   await page.getByRole('button', { name: 'Conversation', exact: true }).click();
-  const draft = page.getByRole('textbox', { name: 'Write a comment or review' });
+  const draft = page.getByRole('textbox', { name: /Write a comment/ });
   await draft.fill('**In-progress concern**');
   await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
   await expect(refresh).toBeVisible();
@@ -367,7 +372,7 @@ test('production surface refreshes an ordinary source pin without merging and re
   await page.getByRole('button', { name: 'Changes', exact: true }).click();
   await expect.poll(() => [...compared]).toEqual([source]);
   await page.getByRole('button', { name: 'Conversation', exact: true }).click();
-  const draft = page.getByRole('textbox', { name: 'Write a comment or review' });
+  const draft = page.getByRole('textbox', { name: /Write a comment/ });
   await draft.fill('Keep this draft');
   await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
   await expect(button).toBeVisible();
@@ -447,3 +452,101 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`production surface follows a queued merge across reload at ${width}px`, async ({ page, context, baseURL }) => {
+    if (!baseURL) throw new Error('Preview URL required');
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+    await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+    const runtime = await workspace(page);
+    let job: { id: string; state: string; can_cancel: boolean; revision?: string } | null = null;
+    let posts = 0;
+    await page.route(mergeURL, (route) => {
+      expect(route.request().method()).toBe('GET');
+      return route.fulfill({ json: { state: 'ready' } });
+    });
+    await page.route(mergeJobURL, (route) => {
+      if (route.request().method() !== 'GET') {
+        expect(route.request().method()).toBe('POST');
+        expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
+        expect(route.request().postDataJSON()).toEqual({ head_revision: source, base_revision: target });
+        posts++;
+        job = { id: 'job-001', state: 'queued', can_cancel: true };
+        return route.fulfill({ status: 202, json: { enabled: true, job } });
+      }
+      return route.fulfill({ json: { enabled: true, job } });
+    });
+    await page.goto(location);
+    const merge = page.getByRole('region', { name: 'Merge', exact: true });
+    await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
+    await merge.getByRole('button', { name: 'Queue merge' }).click();
+    await page.getByRole('button', { name: 'Confirm queue' }).click();
+    await expect(merge.getByRole('status')).toContainText('Merge queued');
+    await page.reload();
+    await expect(merge.getByRole('status')).toContainText('Merge queued');
+    const draft = page.getByRole('textbox', { name: /Write a comment/ });
+    await draft.fill('Local review draft');
+    job = { id: 'job-001', state: 'publishing', can_cancel: false };
+    await expect(merge.getByRole('status')).toContainText('publishing');
+    await expect(merge.getByRole('button', { name: 'Cancel queued merge' })).toHaveCount(0);
+    await expect(merge.getByRole('button', { name: 'Queue merge' })).toHaveCount(0);
+    await expect(draft).toHaveValue('Local review draft');
+    runtime.confirm();
+    job = { id: 'job-001', state: 'merged', can_cancel: false, revision };
+    await expect(merge).toContainText('This pull request was merged');
+    await expect(merge).toContainText(revision);
+    await expect(draft).toHaveValue('Local review draft');
+    expect(posts).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}
+
+test('production surface scopes cancellation and refuses retry after an indeterminate outcome', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('Preview URL required');
+  await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+  await workspace(page);
+  let state = 'queued';
+  let deletes = 0;
+  await page.route(`${mergeJobURL}**`, (route) => {
+    if (route.request().method() === 'DELETE') {
+      expect(new URL(route.request().url()).searchParams.get('job_id')).toBe('job-002');
+      expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
+      deletes++;
+      state = 'cancelled';
+    } else expect(route.request().method()).toBe('GET');
+    return route.fulfill({ json: { enabled: false, job: { id: 'job-002', state, can_cancel: state === 'queued' } } });
+  });
+  await page.goto(location);
+  const merge = page.getByRole('region', { name: 'Merge', exact: true });
+  await merge.getByRole('button', { name: 'Cancel queued merge' }).click();
+  await expect(merge.getByRole('status').filter({ hasText: 'Background merge cancelled.' })).toBeVisible();
+  expect(deletes).toBe(1);
+  state = 'indeterminate';
+  await page.reload();
+  await expect(merge.getByRole('status')).toContainText('Do not retry');
+  await expect(merge.getByRole('button')).toHaveCount(0);
+});
+
+test('production surface requires a fresh background status before offering another merge', async ({ page }) => {
+  await workspace(page);
+  await page.route(mergeURL, (route) => {
+    expect(route.request().method()).toBe('GET');
+    return route.fulfill({ json: { state: 'ready' } });
+  });
+  let unavailable = true;
+  await page.route(mergeJobURL, (route) => {
+    expect(route.request().method()).toBe('GET');
+    if (unavailable) return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+    return route.fulfill({ json: { enabled: true, job: { id: 'job-003', state: 'failed', can_cancel: false } } });
+  });
+  await page.goto(location);
+  const merge = page.getByRole('region', { name: 'Merge', exact: true });
+  await expect(merge.getByRole('alert')).toContainText('Could not check background merge status');
+  await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
+  await expect(merge.getByRole('button', { name: 'Merge pull request' })).toBeDisabled();
+  unavailable = false;
+  await merge.getByRole('button', { name: 'Recheck background status' }).click();
+  await expect(merge.getByRole('status')).toContainText('Background merge failed');
+  await expect(merge.getByRole('button', { name: 'Queue merge' })).toBeEnabled();
+});

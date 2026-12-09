@@ -31,7 +31,13 @@ func (s *Server) mergeLore(ctx context.Context, dir, token string, offline bool,
 }
 
 func (s *Server) actualMergeBranch(ctx context.Context, dir, token, id string) (string, error) {
-	events, err := s.mergeLore(ctx, dir, token, false, "--remote", "branch", "info", id)
+	return s.mergeBranchTip(ctx, dir, token, id, s.mergeLore)
+}
+
+type mergeRemoteReader func(context.Context, string, string, bool, ...string) ([]loreEvent, error)
+
+func (s *Server) mergeBranchTip(ctx context.Context, dir, token, id string, read mergeRemoteReader) (string, error) {
+	events, err := read(ctx, dir, token, false, "--remote", "branch", "info", id)
 	if err != nil {
 		return "", err
 	}
@@ -51,14 +57,18 @@ func (s *Server) actualMergeBranch(ctx context.Context, dir, token, id string) (
 }
 
 func (s *Server) hasRemoteMergeHistory(ctx context.Context, dir, token string, pull mergePullRecord) bool {
-	tip, err := s.actualMergeBranch(ctx, dir, token, pull.TargetBranchID)
+	return s.remoteMergeHistory(ctx, dir, token, pull, s.mergeLore)
+}
+
+func (s *Server) remoteMergeHistory(ctx context.Context, dir, token string, pull mergePullRecord, read mergeRemoteReader) bool {
+	tip, err := s.mergeBranchTip(ctx, dir, token, pull.TargetBranchID, read)
 	if err != nil {
 		return false
 	}
 	if strings.EqualFold(tip, pull.MergeRevision) {
 		return true
 	}
-	events, err := s.mergeLore(ctx, dir, token, false, "--remote", "history", "--revision", pull.TargetBranchID+"@"+tip, "--only-branch", "100")
+	events, err := read(ctx, dir, token, false, "--remote", "history", "--revision", pull.TargetBranchID+"@"+tip, "--only-branch", "100")
 	if err != nil {
 		return false
 	}
@@ -83,6 +93,15 @@ func (s *Server) hasRemoteMergeHistory(ctx context.Context, dir, token string, p
 }
 
 func (s *Server) preparePullMerge(ctx context.Context, workspace, user string, repo *repository, pull mergePullRecord, isMirror bool) (string, string, error) {
+	return s.preparePullMergeWithIssuer(ctx, workspace, repo, pull, isMirror, "", func(ctx context.Context) (string, func(), error) {
+		token, err := s.accessToken(ctx, user)
+		return token, func() {}, err
+	})
+}
+
+type mergeStageRead func(context.Context) (string, func(), error)
+
+func (s *Server) preparePullMergeWithIssuer(ctx context.Context, workspace string, repo *repository, pull mergePullRecord, isMirror bool, jobRoot string, issuer mergeStageRead) (string, string, error) {
 	cli, ok := s.lore.(interface {
 		BinaryPath() string
 		MirrorReadEnvironment(string, string) []string
@@ -92,6 +111,9 @@ func (s *Server) preparePullMerge(ctx context.Context, workspace, user string, r
 		return "", "", errors.New("streaming native Lore merges are unavailable")
 	}
 	parent := s.mergeRoot(isMirror)
+	if jobRoot != "" {
+		parent = jobRoot
+	}
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return "", "", errors.New("unable to create an isolated merge directory")
 	}
@@ -104,17 +126,20 @@ func (s *Server) preparePullMerge(ctx context.Context, workspace, user string, r
 	var usage []mirrorbridge.LoreMergeTreeUsage
 	var scratchEstimate uint64
 	for _, pin := range []string{pull.BaseRevision, pull.HeadRevision} {
-		token, err := s.accessToken(ctx, user)
+		token, release, err := issuer(ctx)
 		if err != nil {
 			return "", "", errors.New("native Lore credential unavailable")
 		}
 		env := cli.MirrorReadEnvironment(staging, token)
 		if isMirror {
-			if err := mirrorbridge.VerifyRemoteLoreTree(ctx, cli.BinaryPath(), workspace, pin, env); err != nil {
+			err := mirrorbridge.VerifyRemoteLoreTree(ctx, cli.BinaryPath(), workspace, pin, env)
+			release()
+			if err != nil {
 				return "", "", errors.New("pinned mirror resolution contains an unavailable or unsupported tree")
 			}
 		} else {
 			tree, err := mirrorbridge.InspectRemoteLoreMergeTree(ctx, cli.BinaryPath(), workspace, pin, env)
+			release()
 			if err != nil {
 				return "", "", errors.New("pinned merge revision contains an unavailable or unsupported tree")
 			}
@@ -139,7 +164,7 @@ func (s *Server) preparePullMerge(ctx context.Context, workspace, user string, r
 	}
 	// Pin selection is verified against the actual checkout before any
 	// merge. Use a fresh scoped credential for each long native phase.
-	token, err := s.accessToken(ctx, user)
+	token, release, err := issuer(ctx)
 	if err != nil {
 		return "", "", errors.New("native Lore credential unavailable")
 	}
@@ -150,6 +175,7 @@ func (s *Server) preparePullMerge(ctx context.Context, workspace, user string, r
 		cloneArgs = append(cloneArgs, "--max-size", strconv.FormatUint(scratchEstimate, 10))
 	}
 	err = s.runMirrorTransfer(ctx, staging, token, append(cloneArgs, s.remoteURL(repo), dir)...)
+	release()
 	if err != nil {
 		if errors.Is(context.Cause(ctx), errMergeDisk) {
 			return "", "", errMergeDisk
@@ -174,12 +200,13 @@ func (s *Server) preparePullMerge(ctx context.Context, workspace, user string, r
 	if strings.TrimSpace(message) == "" {
 		return "", "", errors.New("the merge message rendered blank; check the repository template")
 	}
-	token, err = s.accessToken(ctx, user)
+	token, release, err = issuer(ctx)
 	if err != nil {
 		return "", "", errors.New("native Lore credential unavailable")
 	}
 	args := []string{"--cache", "branch", "merge", "start", "--ignore-links", pull.SourceBranchID, "--message=" + message}
 	raw, err := cli.RunMirrorMerge(ctx, dir, token, args...)
+	release()
 	if err != nil {
 		if errors.Is(context.Cause(ctx), errMergeDisk) {
 			return "", "", errMergeDisk
@@ -207,6 +234,9 @@ func (s *Server) preparePullMerge(ctx context.Context, workspace, user string, r
 		}
 	}
 	ready := s.preparedMergePath(pull.ID, candidate, isMirror)
+	if jobRoot != "" {
+		ready = filepath.Join(jobRoot, "prepared")
+	}
 	if err := os.Rename(dir, ready); err != nil {
 		return "", "", errors.New("unable to retain the verified merge for safe retry")
 	}
