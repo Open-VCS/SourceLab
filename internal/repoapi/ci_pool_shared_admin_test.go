@@ -88,6 +88,11 @@ func TestCISharedRunnerAdministration(t *testing.T) {
 
 	valid := ciSharedRunnerInput{Name: "Build", ExpiresInDays: 2, Executor: "docker", OS: "linux", Arch: "arm64", Tags: []string{"fast"}, RunUntagged: true}
 	invalid := valid
+	invalid.Executor = "kubernetes"
+	f.request(t, "POST", team, f.seed.OwnerID, invalid, 422)
+	invalid.Arch = "amd64"
+	f.request(t, "POST", team, f.seed.OwnerID, invalid, 201)
+	invalid = valid
 	invalid.OS = "windows"
 	f.request(t, "POST", team, f.seed.OwnerID, invalid, 422)
 	invalid = valid

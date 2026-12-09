@@ -30,20 +30,37 @@ func TestOfficialSharedRunnerRealDocker(t *testing.T) {
 	if runnerBin == "" {
 		t.Skip("set SOURCELAB_TEST_SHARED_RUNNER to run the real Docker test")
 	}
+	image := os.Getenv("SOURCELAB_TEST_SHARED_DOCKER_IMAGE")
+	docker, err := exec.LookPath("docker")
+	if image == "" || err != nil {
+		t.Fatal("the opted-in Docker test requires Docker and a pinned image")
+	}
+	runOfficialSharedExecutor(t, runnerBin, "docker", runtime.GOARCH, fmt.Sprintf(`
+docker_binary = %q
+image = %q
+cpus = 1
+memory_mib = 512
+work_mib = 128
+timeout_seconds = 75
+`, docker, image))
+}
+
+func runOfficialSharedExecutor(t *testing.T, runnerBin, executor, arch, executorConfig string) {
+	t.Helper()
 	lore, daemon := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
-	root, image := os.Getenv("SOURCELAB_TEST_SHARED_CREDENTIAL_ROOT"), os.Getenv("SOURCELAB_TEST_SHARED_DOCKER_IMAGE")
-	docker, dockerErr := exec.LookPath("docker")
-	if lore == "" || daemon == "" || root == "" || image == "" || dockerErr != nil {
-		t.Fatal("the opted-in test requires both official Lore binaries, real Docker, a pinned image and private no-swap tmpfs")
+	root := os.Getenv("SOURCELAB_TEST_SHARED_CREDENTIAL_ROOT")
+	if lore == "" || daemon == "" || root == "" {
+		t.Fatal("the opted-in test requires both official Lore binaries and a private no-swap tmpfs")
 	}
 	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
 	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")
 	d := startMirrorInstanceWithAuth(t, lore, daemon, true)
 	machineURL, proxyCA := sharedRunnerHTTPSFixture(t, d)
-	repo := d.create(t, "shared-real-docker")
+	repo := d.create(t, "shared-real-"+executor)
+	d.seed(t, repo, "proof-input.txt", []byte("pinned tracked bytes\n"))
 	pipeline := `version: 1
 steps:
-  - [/bin/sh, -ec, 'test -s .sourcelab-ci.yml; test ! -e .lore; printf "verified shared job\n"']
+  - [/bin/sh, -ec, 'test "$(cat proof-input.txt)" = "pinned tracked bytes"; test -s .sourcelab-ci.yml; test ! -e .lore; test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token; test -z "${LORE_TOKEN:-}"; printf "verified shared job\n"']
 `
 	pin := d.seed(t, repo, ".sourcelab-ci.yml", []byte(pipeline))
 	remote := d.loreURL + "/" + repo.Native
@@ -59,7 +76,7 @@ steps:
 	nativeCA := filepath.Join(t.TempDir(), "native-ca.pem")
 	mirrorWrite(t, nativeCA, nativeRoots)
 	ownerHome := filepath.Join(t.TempDir(), "native-owner")
-	mirrorLogin(t, lore, t.TempDir(), ownerHome, nativeCA, d.authURL, remote, d.owner.createManagedToken(t, "real-shared-docker"))
+	mirrorLogin(t, lore, t.TempDir(), ownerHome, nativeCA, d.authURL, remote, d.owner.createManagedToken(t, "real-shared-"+executor))
 	branch := mirrorField(t, mirrorCLI(t, lore, t.TempDir(), ownerHome, nativeCA, "repository", "info", remote), "repositoryData", "defaultBranch")
 
 	path := "/api/v1/repos/" + repo.ID
@@ -74,11 +91,14 @@ steps:
 		return value
 	}
 	token := post("/api/v1/admin/ci-shared-runners", map[string]any{
-		"name": "disposable Linux Docker", "executor": "docker", "os": "linux", "arch": runtime.GOARCH,
-		"tags": []string{"test-docker"}, "run_untagged": false, "expires_in_days": 1,
+		"name": "disposable Linux " + executor, "executor": executor, "os": "linux", "arch": arch,
+		"tags": []string{"test-" + executor}, "run_untagged": false, "expires_in_days": 1,
 	}, "token")
 	_ = post(path+"/ci-shared-runner-grants", map[string]any{"scope": "instance", "scope_id": ""}, "id")
-	id := post(path+"/ci-pipelines", map[string]any{"branch_id": branch, "revision": pin, "tags": []string{"test-docker"}}, "id")
+	id := post(path+"/ci-pipelines", map[string]any{"branch_id": branch, "revision": pin, "tags": []string{"test-" + executor}, "executor": executor}, "id")
+	if tip := d.seed(t, repo, "proof-input.txt", []byte("newer tracked bytes\n")); tip == pin {
+		t.Fatal("fixture did not advance the native branch")
+	}
 
 	dir := t.TempDir()
 	ca, credentials, cfg := filepath.Join(dir, "ca.pem"), filepath.Join(dir, "runner-token"), filepath.Join(dir, "runner.toml")
@@ -93,15 +113,10 @@ sourcelab_url = %q
 lore_auth_url = %q
 lore_url = %q
 lore_binary = %q
-docker_binary = %q
 ca_file = %q
 runner_token_file = %q
-image = %q
-cpus = 1
-memory_mib = 512
-work_mib = 128
-timeout_seconds = 60
-`, filepath.Join(dir, "state"), root, machineURL, d.authURL, d.loreURL, lore, docker, ca, credentials, image)))
+%s
+`, filepath.Join(dir, "state"), root, machineURL, d.authURL, d.loreURL, lore, ca, credentials, executorConfig)))
 	ctx, cancel := context.WithCancel(t.Context())
 	cmd := exec.CommandContext(ctx, runnerBin, "-config", cfg)
 	output := &lockedBuffer{}
@@ -129,7 +144,7 @@ timeout_seconds = 60
 		log = strings.ReplaceAll(log, token, "[redacted]")
 		return regexp.MustCompile(`eyJ[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+`).ReplaceAllString(log, "[redacted-jwt]")
 	}
-	deadline := time.Now().Add(90 * time.Second)
+	deadline := time.Now().Add(150 * time.Second)
 	for time.Now().Before(deadline) {
 		status, body := d.owner.request(t, http.MethodGet, path+"/ci-pipelines", nil)
 		var runs []struct{ ID, State, Revision string }
@@ -142,6 +157,9 @@ timeout_seconds = 60
 				case "success":
 					if run.Revision != pin {
 						t.Fatal("reported completion against wrong Lore pin")
+					}
+					if !strings.Contains(report(), "verified shared job") {
+						t.Fatal("runner reported success without the actual workload marker")
 					}
 					return
 				case "failure", "cancelled":

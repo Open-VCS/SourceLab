@@ -12,20 +12,24 @@ export function parseRunnerTags(input: string) {
   return tags;
 }
 
+export const runnerExecutor = z.enum(['docker', 'kubernetes']);
+export type RunnerExecutor = z.infer<typeof runnerExecutor>;
+export const executorLabels = { docker: 'Docker', kubernetes: 'Kubernetes' } satisfies Record<RunnerExecutor, string>;
+
 const runner = z.object({
   id: z.uuid(), scope: z.enum(['instance', 'team', 'repository']), scope_id: z.union([z.literal(''), z.uuid()]),
-  name: z.string().min(1).max(80), executor: z.literal('docker'), os: z.literal('linux'),
+  name: z.string().min(1).max(80), executor: runnerExecutor, os: z.literal('linux'),
   arch: z.enum(['amd64', 'arm64']), tags: runnerTagsSchema, run_untagged: z.boolean(),
   expires_at: z.number().int().min(0).max(253402300799),
-});
-const registration = runner.extend({ token: z.string().startsWith('sl_shared_runner_').max(256) });
+}).refine((value) => value.executor !== 'kubernetes' || value.arch === 'amd64');
+const registration = runner.safeExtend({ token: z.string().startsWith('sl_shared_runner_').max(256) });
 export type SharedRunner = z.infer<typeof runner>;
 export type RegisteredSharedRunner = z.infer<typeof registration>;
 export type RunnerScope = { kind: 'instance' }
   | { kind: 'team'; organisationId: string; teamId: string }
   | { kind: 'repository'; repositoryId: string };
 type RunnerRequest = {
-  name: string; expires_in_days: number; executor: 'docker'; os: 'linux';
+  name: string; expires_in_days: number; executor: RunnerExecutor; os: 'linux';
   arch: SharedRunner['arch']; tags: string[]; run_untagged: boolean;
 };
 

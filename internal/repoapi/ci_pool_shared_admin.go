@@ -141,7 +141,7 @@ func applySharedRunnerInput(in ciSharedRunnerInput, worker *cijob.SharedPoolRunn
 	}
 	target := cijob.ExecutionTarget{Executor: in.Executor, OS: in.OS, Arch: in.Arch}
 	if !cijob.SupportsJob(cijob.RunnerCapabilities{Target: target, RunUntagged: true}, cijob.JobRequirements{}) {
-		return &apiError{http.StatusUnprocessableEntity, "supported registrations use Docker on Linux (amd64 or arm64)"}
+		return &apiError{http.StatusUnprocessableEntity, "choose Linux Docker (amd64 or arm64) or Kubernetes (amd64)"}
 	}
 	tags, err := cijob.EncodeRunnerTags(in.Tags)
 	if err != nil {

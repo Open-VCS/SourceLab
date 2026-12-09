@@ -47,6 +47,10 @@ func TestSharedPoolSelectsEligibleTaggedWorkAndFencesOldConsent(t *testing.T) {
 		}
 		return r
 	}
+	kubernetes := newRun(`["unreal"]`, 0)
+	if err := db.Model(&cijob.PoolRun{}).Where("id=?", kubernetes.ID).Update("executor", "kubernetes").Error; err != nil {
+		t.Fatal(err)
+	}
 	private := newRun(`["unreal"]`, 1)
 	wrongTag := newRun(`["docs"]`, 2)
 	right := newRun(`["unreal","arm64"]`, 3)
@@ -55,7 +59,7 @@ func TestSharedPoolSelectsEligibleTaggedWorkAndFencesOldConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	grants := make(map[string]string)
-	for _, r := range []cijob.PoolRun{wrongTag, right, wrongPlatform} {
+	for _, r := range []cijob.PoolRun{kubernetes, wrongTag, right, wrongPlatform} {
 		g := cijob.PoolShareGrant{ID: uuid.NewString(), RepositoryID: r.RepositoryID, Scope: ciSharedInstance, NativeID: r.NativeID}
 		if e := db.Create(&g).Error; e != nil {
 			t.Fatal(e)
@@ -95,6 +99,14 @@ func TestSharedPoolSelectsEligibleTaggedWorkAndFencesOldConsent(t *testing.T) {
 		uuid.NewString(), right.RepositoryID, ciSharedInstance, "", right.NativeID)
 	if _, found, err := s.FindRunnerCheckout(t.Context(), assigned.Lease); err != nil || found {
 		t.Fatalf("old consent revived: %v %v", found, err)
+	}
+	kWorker := w
+	kWorker.ID, kWorker.Executor, kWorker.Arch = uuid.NewString(), "kubernetes", "amd64"
+	if err := db.Create(&kWorker).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := claim(kWorker); got.ID != kubernetes.ID || got.GrantID != grants[kubernetes.ID] || got.Lease == "" {
+		t.Fatal("Kubernetes worker did not claim the explicitly matched, consented job")
 	}
 	// Ineligible queued rows remain intact; a different scope can opt into
 	// the exact private repository independently.

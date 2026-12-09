@@ -186,12 +186,21 @@ func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		Branch   string   `json:"branch_id"`
 		Revision string   `json:"revision"`
 		Tags     []string `json:"tags,omitempty"`
+		Executor string   `json:"executor,omitempty"`
 	}
 	if !decodeStatusRequest(w, r, &in) {
 		return
 	}
 	if !fullMergeHash(in.Branch, 32) || !fullMergeHash(in.Revision, 64) || in.Branch != strings.ToLower(in.Branch) || in.Revision != strings.ToLower(in.Revision) {
 		fail(w, r, http.StatusUnprocessableEntity, "choose an exact native branch and immutable revision")
+		return
+	}
+	if !cijob.SupportsExecutorRequirement(in.Executor) {
+		fail(w, r, http.StatusUnprocessableEntity, "choose Docker or Kubernetes, or leave the executor unfiltered")
+		return
+	}
+	if in.Executor != "" && s.issueRunnerCheckoutToken == nil {
+		fail(w, r, http.StatusUnprocessableEntity, "executor filters require the shared runner service")
 		return
 	}
 	tags, err := cijob.EncodeRunnerTags(in.Tags)
@@ -214,7 +223,7 @@ func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	row := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: repo.ID, NativeID: *repo.LoreRepositoryID, Branch: in.Branch,
-		Revision: in.Revision, ActorID: actor, RequiredTags: tags, State: "queued", Created: time.Now().Unix()}
+		Revision: in.Revision, ActorID: actor, RequiredTags: tags, Executor: in.Executor, State: "queued", Created: time.Now().Unix()}
 	err = s.auditMutation(ctx, actor, repo.ID, "queue_ci_pool_run", func(tx *Server) error {
 		if err := s.ciPoolScope(ctx, tx.orm, repo.ID, row.NativeID, actor, false); err != nil {
 			return ciPoolAdminError(err)
