@@ -2,7 +2,7 @@
   import { resolve } from '$app/paths';
   import { untrack } from 'svelte';
   import {
-    type AdminPreviewCatalog, type PreviewBundleAction, changePreviewPackage, forgetPreviewPublisher, importPreviewPackage,
+    type AdminPreviewCatalog, type PreviewBundleAction, changePreviewPackage, forgetPreviewPublisher, importPreviewPackage, importPreviewPackageURL,
     listPreviewCatalog, revokePreviewPublisher, trustPreviewPublisher,
   } from '$lib/api/plugin-catalog';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
@@ -16,10 +16,13 @@
   let publisherName = $state('');
   let publicKey = $state('');
   let envelope = $state('');
+  let remoteURL = $state('');
+  let remotePublisher = $state('');
   let search = $state('');
   let pendingRevoke = $state('');
   let pendingForget = $state('');
   let pendingForgetPublisher = $state('');
+  const trustedPublishers = $derived(current?.publishers.filter((publisher) => publisher.trusted) ?? []);
   const publishers = $derived(new Map(current?.publishers.map((publisher) => [publisher.fingerprint, publisher])));
   const filtered = $derived(current?.bundles.filter((bundle) => {
     const term = search.trim().toLowerCase();
@@ -67,6 +70,15 @@
       await importPreviewPackage(envelope.trim());
       envelope = '';
     }, 'Verified package added to the catalog.');
+  }
+
+  function importRemotePackage(event: SubmitEvent) {
+    event.preventDefault();
+    if (!trustedPublishers.some((publisher) => publisher.fingerprint === remotePublisher)) return;
+    void run(async () => {
+      await importPreviewPackageURL(remoteURL.trim(), remotePublisher);
+      remoteURL = '';
+    }, 'Verified package is in the catalog. Import does not install or enable packages.');
   }
 
   function revoke(id: string) {
@@ -183,6 +195,24 @@
           </label>
           <button type="submit" disabled={busy}>Verify and import</button>
         </form>
+        <form onsubmit={importRemotePackage}>
+          <h3>Import a signed package from HTTPS</h3>
+          <p>Fetch a public signed JSON package once. SourceLab checks the selected publisher before adding it; it never installs or enables it automatically.</p>
+          {#if !trustedPublishers.length}<p>Trust a publisher above before importing from HTTPS.</p>{/if}
+          <label>Trusted publisher
+            <select required disabled={busy || !trustedPublishers.length} bind:value={remotePublisher}>
+              <option value="" disabled>Choose a trusted publisher</option>
+              {#each trustedPublishers as publisher (publisher.fingerprint)}
+                <option value={publisher.fingerprint}>{publisher.name} ({publisher.fingerprint.slice(0, 12)})</option>
+              {/each}
+            </select>
+          </label>
+          <label>Public HTTPS package URL
+            <input type="url" required placeholder="https://publisher.example/preview-package.json" maxlength="2048"
+              spellcheck="false" disabled={busy || !trustedPublishers.length} bind:value={remoteURL} />
+          </label>
+          <button type="submit" disabled={busy || !trustedPublishers.some((publisher) => publisher.fingerprint === remotePublisher)}>Fetch and verify package</button>
+        </form>
         <h3>Publisher keys</h3>
         {#if !current.publishers.length}<p>No trusted publishers yet.</p>{/if}
         {#each current.publishers as publisher (publisher.fingerprint)}
@@ -229,7 +259,7 @@
   .state, .extensions code { justify-self: start; padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); background: var(--color-surface-3); color: var(--color-ink-1); }
   .meta { font: var(--type-caption) var(--font-ui); }
   .error { color: var(--color-status-error); }
-  input, textarea, button { box-sizing: border-box; max-width: 100%; min-width: 0; padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: inherit; }
+  input, textarea, select, button { box-sizing: border-box; max-width: 100%; min-width: 0; padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: inherit; }
   button { justify-self: start; cursor: pointer; }
   button:disabled { cursor: default; opacity: .65; }
   textarea { font-family: var(--font-mono); }
