@@ -118,6 +118,7 @@ func TestDatabaseMatrix(t *testing.T) {
 	request(http.MethodGet, privatePath, "", admin, http.StatusOK)
 	request(http.MethodGet, privatePath, "", member, http.StatusNotFound)
 	request(http.MethodGet, privatePath, "", nil, http.StatusNotFound)
+	checkPreviewCatalogMatrix(t, request, admin, member)
 
 	// Exercise a real correlated final write gate on every CI database. A legacy
 	// issue collaborator may edit an issue board without acquiring repository

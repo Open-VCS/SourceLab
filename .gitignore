@@ -18,3 +18,7 @@
 lcov.info
 /.lore
 /.envsitter/pepper
+
+# Generated optional Unreal metadata parser
+/apps/web/static/unreal-metadata.wasm
+/tools/unreal-metadata/target/

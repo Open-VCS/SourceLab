@@ -2,6 +2,8 @@ module github.com/Open-VCS/SourceLab
 
 go 1.27.4
 
+require filippo.io/edwards25519 v1.2.0
+
 require (
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.9
@@ -44,7 +46,6 @@ require github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.16 // 
 require github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.16 // indirect
 
 require (
-	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/boombuler/barcode v1.0.1-0.20190219062509-6c824513bacc // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -67,4 +68,10 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.64.0 // indirect
+)
+
+require (
+	github.com/coreos/go-oidc/v3 v3.19.0
+	github.com/go-jose/go-jose/v4 v4.1.4
+	golang.org/x/oauth2 v0.37.0
 )

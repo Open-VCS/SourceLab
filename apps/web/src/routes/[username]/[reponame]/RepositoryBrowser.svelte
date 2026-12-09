@@ -7,6 +7,7 @@ import { formatRelativeTime } from '$lib/dashboard/format';
 import { previewPlugins } from '$lib/preview-plugins.svelte';
 import GLBPreview from '$lib/components/GLBPreview.svelte';
 import MediaAssetPreview from '$lib/components/MediaAssetPreview.svelte';
+import UnrealMetadataPreview from '$lib/components/UnrealMetadataPreview.svelte';
 import { fetchFile, fetchFileOrAssetMetadata, fetchTree, findRepositoryFiles, imagePreviewUrl, rawFileUrl } from '$lib/api/lore';
 import CodeLines from '$lib/components/CodeLines.svelte';
 import Icon from '$lib/components/Icon.svelte';
@@ -197,7 +198,7 @@ const loadFile = async (path: string, treePin?: string, contentsOnly = false): P
   rasterFailed = false;
   error = null;
   selectedLines = null;
-  showSource = false;
+  fileView = 'default';
   jumpValue = '';
   jumpError = false;
   status = 'loading';
@@ -217,7 +218,7 @@ const loadFile = async (path: string, treePin?: string, contentsOnly = false): P
       ? null
       : restoreSourceRange(params, hash, visibleLineCount);
     selectedLines = restored;
-    showSource = restored !== null;
+    fileView = restored ? 'source' : 'default';
     if (response.revision && ref !== response.revision) {
       params.set('revision', response.revision);
       window.history.replaceState({}, '', `${window.location.pathname}?${params.toString()}${window.location.hash}`);
@@ -301,8 +302,11 @@ const breadcrumbPath = (index: number): string =>
     .join('/');
 
 const fileName = (path: string): string => path.split('/').at(-1) ?? path;
-let showSource = $state(false);
-const isMarkdown = $derived(/\.md$/i.test(selectedFile?.path ?? ''));
+let fileView = $state<'default' | 'preview' | 'source'>('default');
+const builtInMarkdown = $derived(/\.md$/i.test(selectedFile?.path ?? ''));
+const customMarkdown = $derived(!selectedFile?.truncated && previewPlugins.rendersMarkdown(selectedFile?.path ?? ''));
+const isMarkdown = $derived(builtInMarkdown || customMarkdown);
+const showSource = $derived(fileView === 'source' || (fileView === 'default' && !builtInMarkdown));
 
 $effect(() => {
   if (locationHref) {
@@ -481,6 +485,10 @@ onMount(() => {
           <GLBPreview {repoId} file={assetMetadata} showDownload={false} />
         {:else if assetMetadata.preview_plugin === 'media' && previewPlugins.visible('media')}
           <MediaAssetPreview {repoId} file={assetMetadata} showDownload={false} />
+        {:else if assetMetadata.preview_plugin === 'unreal' && previewPlugins.visible('unreal')}
+          {#key JSON.stringify([repoId, assetMetadata.revision, assetMetadata.path])}
+            <UnrealMetadataPreview {repoId} file={assetMetadata} />
+          {/key}
         {/if}
       {:else if selectedFile?.is_binary && previewPlugins.visible('raster') && imageMime}
         <div class="image-preview"><img src={imagePreviewUrl(repoId, selectedFile.path, selectedFile.revision)} alt={`Preview of ${fileName(selectedFile.path)}`} /></div>
@@ -508,8 +516,8 @@ onMount(() => {
           {#if isMarkdown}
             <!-- biome-ignore lint/a11y/useSemanticElements: role="group" with an accessible name is valid ARIA for the view toggles; <fieldset> implies form-control grouping. -->
             <div class="file-content__views" role="group" aria-label="File view">
-              <button type="button" aria-pressed={!showSource} onclick={() => showSource = false}>Preview</button>
-              <button type="button" aria-pressed={showSource} onclick={() => showSource = true}>Source</button>
+              <button type="button" aria-pressed={!showSource} onclick={() => fileView = 'preview'}>Preview</button>
+              <button type="button" aria-pressed={showSource} onclick={() => fileView = 'source'}>Source</button>
             </div>
           {/if}
         </div>

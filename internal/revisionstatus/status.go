@@ -15,28 +15,30 @@ import (
 )
 
 type Credential struct {
-	ID           string `gorm:"type:varchar(36);primaryKey"`
-	RepositoryID string `gorm:"type:varchar(36);not null;index:idx_status_credentials_repository"`
-	ActorID      string `gorm:"type:varchar(36);not null"`
-	Context      string `gorm:"column:status_context;type:varchar(80);not null"`
-	Digest       string `gorm:"type:varchar(64);not null" json:"-"`
-	CreatedAt    int64  `gorm:"not null;autoCreateTime:false"`
-	ExpiresAt    int64  `gorm:"not null"`
-	RevokedAt    int64  `gorm:"not null;default:0"`
-	LastAttempt  int64  `gorm:"not null;default:0"`
+	ID                string `gorm:"type:varchar(36);primaryKey"`
+	RepositoryID      string `gorm:"type:varchar(36);not null;index:idx_status_credentials_repository"`
+	ActorID           string `gorm:"type:varchar(36);not null"`
+	ServiceIdentityID string `gorm:"type:varchar(36);not null;default:''"`
+	Context           string `gorm:"column:status_context;type:varchar(80);not null"`
+	Digest            string `gorm:"type:varchar(64);not null" json:"-"`
+	CreatedAt         int64  `gorm:"not null;autoCreateTime:false"`
+	ExpiresAt         int64  `gorm:"not null"`
+	RevokedAt         int64  `gorm:"not null;default:0"`
+	LastAttempt       int64  `gorm:"not null;default:0"`
 }
 
 func (Credential) TableName() string { return "revision_status_credentials" }
 
 type Report struct {
-	RepositoryID string `gorm:"type:varchar(36);primaryKey"`
-	Revision     string `gorm:"type:varchar(64);primaryKey"`
-	Context      string `gorm:"column:status_context;type:varchar(80);primaryKey"`
-	State        string `gorm:"type:varchar(16);not null"`
-	Description  string `gorm:"type:varchar(512);not null"`
-	TargetURL    string `gorm:"type:varchar(1024);not null"`
-	CredentialID string `gorm:"type:varchar(36);not null"`
-	UpdatedAt    int64  `gorm:"not null;autoUpdateTime:false"`
+	RepositoryID        string `gorm:"type:varchar(36);primaryKey"`
+	Revision            string `gorm:"type:varchar(64);primaryKey"`
+	Context             string `gorm:"column:status_context;type:varchar(80);primaryKey"`
+	State               string `gorm:"type:varchar(16);not null"`
+	Description         string `gorm:"type:varchar(512);not null"`
+	TargetURL           string `gorm:"type:varchar(1024);not null"`
+	CredentialID        string `gorm:"type:varchar(36);not null"`
+	ServiceIdentityName string `gorm:"type:varchar(48);not null;default:''"`
+	UpdatedAt           int64  `gorm:"not null;autoUpdateTime:false"`
 }
 
 func (Report) TableName() string { return "revision_status_reports" }

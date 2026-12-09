@@ -1,3 +1,4 @@
+import { previewPluginIds } from './preview-plugins';
 import { z } from 'zod';
 import { requestJson } from './request';
 import { mutationHeaders } from './csrf';
@@ -35,7 +36,7 @@ const assetMetadataSchema = z.object({
   path: z.string(),
   revision: z.string().regex(/^[a-f0-9]{64}$/),
   size: z.number().int().nonnegative(),
-  preview_plugin: z.enum(['raster', 'media', 'glb']),
+  preview_plugin: z.enum(previewPluginIds),
 });
 export type AssetMetadata = z.infer<typeof assetMetadataSchema>;
 

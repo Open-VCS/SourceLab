@@ -77,9 +77,13 @@ func TestOfficialLoreRevisionStatusCredentialsAndNativePins(t *testing.T) {
 	}
 
 	client := &http.Client{Timeout: 12 * time.Second}
-	machine := func(secret, pin, state, link string) int {
+	machine := func(secret, pin, state, link string, wantedRepository ...string) int {
 		t.Helper()
-		raw, _ := json.Marshal(map[string]string{"branch_id": branch, "revision": pin, "state": state, "description": "Test result", "target_url": link})
+		post := map[string]string{"branch_id": branch, "revision": pin, "state": state, "description": "Test result", "target_url": link}
+		if len(wantedRepository) > 0 {
+			post["repository_id"] = wantedRepository[0]
+		}
+		raw, _ := json.Marshal(post)
 		req, err := http.NewRequest(http.MethodPost, d.webURL+repoapi.RevisionStatusIngestPath, bytes.NewReader(raw))
 		if err != nil {
 			t.Fatal(err)
@@ -100,7 +104,10 @@ func TestOfficialLoreRevisionStatusCredentialsAndNativePins(t *testing.T) {
 	if code := machine(token.Token, old, "success", "https://ci.example.test/?secret=1"); code != 422 {
 		t.Fatalf("secret-bearing URL accepted: %d", code)
 	}
-	if code := machine(token.Token, old, "success", "https://ci.example.test/build/2"); code != 204 {
+	if code := machine(token.Token, old, "success", "", foreign.ID); code != 401 {
+		t.Fatalf("wrong status repository assertion was accepted: %d", code)
+	}
+	if code := machine(token.Token, old, "success", "https://ci.example.test/build/2", repo.ID); code != 204 {
 		t.Fatalf("pinned older native result rejected: %d", code)
 	}
 	if code := machine(token.Token, old, "pending", ""); code != 429 {

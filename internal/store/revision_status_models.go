@@ -7,3 +7,7 @@ func revisionStatusReportModel() *revisionstatus.Report         { return &revisi
 func requiredRevisionCheckModel() *revisionstatus.RequiredCheck {
 	return &revisionstatus.RequiredCheck{}
 }
+
+func ciServiceIdentityModel() *revisionstatus.ServiceIdentity {
+	return &revisionstatus.ServiceIdentity{}
+}

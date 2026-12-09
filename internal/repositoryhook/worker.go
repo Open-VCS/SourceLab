@@ -125,7 +125,7 @@ func (s *Service) once(ctx context.Context) (bool, error) {
 		reason = "attempts_exhausted"
 	} else {
 		var e Endpoint
-		err := db.Where("id = ? AND EXISTS(SELECT 1 FROM repositories r WHERE r.id=repository_webhooks.repository_id AND r.archived=FALSE AND r.provisioning_state='active')", d.EndpointID).Take(&e).Error
+		err := db.Where("id = ? AND (organisation_id <> '' OR EXISTS(SELECT 1 FROM repositories r WHERE r.id=repository_webhooks.repository_id AND r.archived=FALSE AND r.provisioning_state='active'))", d.EndpointID).Take(&e).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			reason = "endpoint_unavailable"
 		} else if err != nil {
@@ -161,6 +161,9 @@ func (s *Service) once(ctx context.Context) (bool, error) {
 }
 
 func (s *Service) authorizeDelivery(ctx context.Context, db *gorm.DB, e Endpoint, d Delivery) (bool, error) {
+	if e.OrganisationID != "" {
+		return organisationDeliveryAllowed(db.WithContext(ctx), e, d)
+	}
 	if d.Event != BranchTipChanged {
 		return true, nil
 	}

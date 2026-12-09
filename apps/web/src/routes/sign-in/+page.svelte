@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import ExternalSignIn from './ExternalSignIn.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -107,6 +108,8 @@
         {pending ? 'Signing in…' : 'Sign in'}
       </button>
     </form>
+
+    <ExternalSignIn />
 
     <p class="auth-alt">
       {#if instanceInfo.allowPublicRegistration}

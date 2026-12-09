@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -176,6 +177,9 @@ func (s *sqlStore) UpdateOrganisation(ctx context.Context, id, slug, name string
 
 func (s *sqlStore) DeleteOrganisation(ctx context.Context, id string) error {
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := repositoryhook.DeleteOrganisation(tx, id); err != nil {
+			return err
+		}
 		res := tx.Where("id = ?", id).Delete(&organisationRow{})
 		if res.Error != nil {
 			return res.Error

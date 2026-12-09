@@ -36,7 +36,7 @@ test('production surface: instance permissions control anonymous viewer surfaces
   let delayNextCatalog: (() => Promise<void>) | undefined;
   await page.route('**/api/v1/preview-plugins', async (req) => {
     catalogRequests++;
-    const plugins = ['raster', 'media', 'glb'].map((id) => ({ id, name: id, description: id, enabled: enabled.has(id) }));
+    const plugins = ['raster', 'media', 'glb', 'unreal'].map((id) => ({ id, name: id, description: id, enabled: enabled.has(id) }));
     const hold = delayNextCatalog;
     delayNextCatalog = undefined;
     if (!hold) return req.fulfill({ json: { plugins } });

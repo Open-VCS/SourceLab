@@ -2108,6 +2108,21 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/auth/oidc": {
+      "get": {"tags": ["auth"], "summary":"Get external web sign-in availability and caller-owned link status", "operationId":"webOIDCStatus", "security":[], "responses":{"200":{"description":"OIDC availability, link state and, for an authorized browser, its pending step."}}}
+    },
+    "/api/v1/auth/oidc/start": {
+      "post": {"tags": ["auth"], "summary":"Start external web sign-in or link an existing account", "operationId":"webOIDCStart", "security":[], "description":"Same-origin POST. Linking also requires a local session, CSRF token, password and any configured local MFA.","responses":{"200":{"description":"Verified provider authorization URL for this browser."},"404":{"description":"External sign-in disabled."},"429":{"description":"Authentication rate limit."},"503":{"description":"Provider unavailable."}}}
+    },
+    "/api/v1/auth/oidc/callback": {
+      "get": {"tags": ["auth"], "summary":"Verify the browser-bound OIDC authorization response", "operationId":"webOIDCCallback", "security":[], "parameters":[{"name":"state","in":"query","schema":{"type":"string"}},{"name":"code","in":"query","schema":{"type":"string"}}], "responses":{"303":{"description":"Continue or recover in the same-origin sign-in page."}}}
+    },
+    "/api/v1/auth/oidc/complete": {
+      "post": {"tags": ["auth"], "summary":"Complete a verified external web sign-in or account link", "operationId":"webOIDCComplete", "security":[], "description":"Same-origin POST, requiring a pending browser proof. Local MFA applies at sign-in; linking requires the original authenticated session and its CSRF token.","responses":{"204":{"description":"Completed."},"401":{"description":"Invalid or expired proof, or local MFA required."},"429":{"description":"Authentication rate limit."}}}
+    },
+    "/api/v1/auth/oidc/unlink": {
+      "post": {"tags": ["auth"], "summary":"Remove the linked external identity and revoke its SourceLab sessions", "operationId":"webOIDCUnlink", "parameters":[{"$ref":"#/components/parameters/CSRFToken"}], "responses":{"204":{"description":"External identity and derived local sessions removed."},"401":{"description":"Local password and applicable MFA reauthentication required."},"404":{"description":"No external identity linked."}}}
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": ["auth"],
@@ -2573,6 +2588,22 @@ const openAPISpecJSON = `{
     "/api/v1/organisations/{org_id}/teams/{team_id}": {
       "put": {"tags": ["organisations"], "summary": "Replace a team name and grants atomically", "operationId": "replaceOrganisationTeam", "parameters": [{"$ref": "#/components/parameters/OrgID"}, {"name": "team_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/OrganisationTeamWrite"}, {"type": "object", "required": ["revision"]}]}}}}, "responses": {"200": {"description": "Replace a team name and grants atomically", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganisationTeam"}}}}, "400": {"description": "Malformed request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"description": "Authentication or valid mutation session required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "403": {"description": "Only organisation owners may manage teams.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "Duplicate name or stale/ineligible selection; no changes were saved.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "422": {"description": "Invalid inputs.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}},
       "delete": {"tags": ["organisations"], "summary": "Delete a team and revoke its grants", "operationId": "deleteOrganisationTeam", "parameters": [{"$ref": "#/components/parameters/OrgID"}, {"name": "team_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "revision", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/CSRFToken"}], "responses": {"204": {"description": "Delete a team and revoke its grants"}, "400": {"description": "Malformed request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"description": "Authentication or valid mutation session required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "403": {"description": "Only organisation owners may manage teams.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "Duplicate name or stale/ineligible selection; no changes were saved.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "422": {"description": "Invalid inputs.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}
+    },
+    "/api/v1/organisations/{org}/webhooks": {
+      "get":{"tags":["organisations"],"operationId":"listOrganisationWebhooks","summary":"List signed release webhooks for an owned organisation","parameters":[{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"200":{"description":"Webhook endpoints and event names, without secrets."},"404":{"description":"Organisation webhook management unavailable."}}},
+      "post":{"tags":["organisations"],"operationId":"createOrganisationWebhook","summary":"Add an organisation release webhook","parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["url","secret"],"properties":{"url":{"type":"string","format":"uri"},"secret":{"type":"string","minLength":32,"maxLength":256,"writeOnly":true},"events":{"type":"array","items":{"type":"string","enum":["release.published"]}}}}}}},"responses":{"201":{"description":"Endpoint created, without its secret."},"404":{"description":"Organisation webhook management unavailable."},"409":{"description":"Endpoint limit reached."},"422":{"description":"Invalid URL, signing secret or subscription."}}}
+    },
+    "/api/v1/organisations/{org}/webhooks/{hook}": {
+      "delete":{"tags":["organisations"],"operationId":"deleteOrganisationWebhook","summary":"Remove an organisation webhook and its queue","parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"hook","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"204":{"description":"Removed."},"404":{"description":"Webhook not found."}}}
+    },
+    "/api/v1/organisations/{org}/webhooks/{hook}/deliveries": {
+      "get":{"tags":["organisations"],"operationId":"listOrganisationWebhookDeliveries","summary":"List recent organisation delivery outcomes","parameters":[{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"hook","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"200":{"description":"Delivery outcomes without payloads or signing secrets."},"404":{"description":"Webhook not found."}}}
+    },
+    "/api/v1/organisations/{org}/webhooks/{hook}/ping": {
+      "post":{"tags":["organisations"],"operationId":"pingOrganisationWebhook","summary":"Queue a signed test delivery","parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"hook","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"202":{"description":"Queued."},"404":{"description":"Webhook not found."},"409":{"description":"Endpoint paused or queue full."}}}
+    },
+    "/api/v1/organisations/{org}/webhooks/{hook}/deliveries/{delivery}/retry": {
+      "post":{"tags":["organisations"],"operationId":"retryOrganisationWebhookDelivery","summary":"Queue one additional attempt of the same delivery","parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"hook","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"delivery","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"202":{"description":"Queued with the original delivery ID and payload."},"404":{"description":"Delivery not found."},"409":{"description":"Delivery is not eligible for retry."}}}
     },
     "/api/v1/organisations/{org_id}/projects": {
       "get": {
@@ -3423,6 +3454,27 @@ const openAPISpecJSON = `{
           "415": { "description": "Unsupported media or mismatched bytes." },
           "416": { "description": "Range is unavailable or multipart." },
           "422": { "description": "Invalid repository ID, revision, or path." },
+          "503": { "description": "Native read or preview slot is temporarily unavailable." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/unreal-metadata-preview": {
+      "get": {
+        "tags": ["browse"],
+        "summary": "Load a bounded editor package from an exact Lore revision (requires the Unreal preview plugin)",
+        "operationId": "getUnrealMetadataPreview",
+        "security": [],
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "path", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "revision", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" } }
+        ],
+        "responses": {
+          "200": { "description": "Pinned Unreal editor package bytes for isolated browser decoding.", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
+          "404": { "description": "Repository or tracked file is not visible, linked path, or preview is disabled." },
+          "413": { "description": "File exceeds the 4 MiB preview limit." },
+          "415": { "description": "File does not match an Unreal package envelope." },
+          "422": { "description": "Invalid repository ID, full revision or path." },
           "503": { "description": "Native read or preview slot is temporarily unavailable." }
         }
       }

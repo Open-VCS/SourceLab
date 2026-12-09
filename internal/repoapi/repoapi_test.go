@@ -17,6 +17,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/repometadata"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 )
@@ -63,6 +64,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE revision_status_reports (repository_id TEXT NOT NULL, revision TEXT, status_context TEXT, state TEXT)`,
 		`CREATE TABLE required_revision_checks (repository_id TEXT NOT NULL, status_context TEXT NOT NULL)`,
 		`CREATE TABLE revision_status_credentials (repository_id TEXT NOT NULL)`,
+		`CREATE TABLE revision_status_service_identities (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE repository_icons (repository_id TEXT PRIMARY KEY, version TEXT NOT NULL, content_type TEXT NOT NULL, data BLOB NOT NULL)`,
 		`CREATE TABLE repository_creations (
 			repository_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, owner_id TEXT NOT NULL,
@@ -75,10 +77,12 @@ func newTestDB(t *testing.T) *sql.DB {
 			UNIQUE(repository_id, version_key))`,
 		`CREATE TABLE web_merge_jobs (pull_id TEXT PRIMARY KEY,repository_id TEXT NOT NULL)`,
 		`CREATE TABLE repository_webhooks (
+			organisation_id TEXT NOT NULL DEFAULT '', owner_id TEXT NOT NULL DEFAULT '',
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL, dropped INTEGER NOT NULL, subscriptions TEXT NOT NULL DEFAULT 'release.published')`,
 		`CREATE TABLE repository_webhook_branch_subscriptions (endpoint_id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, native_id TEXT NOT NULL, actor_id TEXT NOT NULL, epoch TEXT NOT NULL, lease TEXT NOT NULL, next_scan INTEGER NOT NULL, baseline TEXT NOT NULL)`,
 		`CREATE TABLE repository_webhook_deliveries (
-            retry_from INTEGER NOT NULL DEFAULT 0,
+			source_repository_id TEXT NOT NULL DEFAULT '',
+			retry_from INTEGER NOT NULL DEFAULT 0,
 			branch_epoch TEXT NOT NULL DEFAULT '',
 			id TEXT PRIMARY KEY, endpoint_id TEXT NOT NULL,event TEXT NOT NULL,payload TEXT NOT NULL,state TEXT NOT NULL,
 			attempts INTEGER NOT NULL,due_at INTEGER NOT NULL,created_at INTEGER NOT NULL,lease_until INTEGER NOT NULL,
@@ -135,7 +139,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := orm.AutoMigrate(&mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}); err != nil {
+	if err := orm.AutoMigrate(&mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -33,6 +33,7 @@ var errStatusScope = errors.New("revision status scope expired or changed")
 func (s *Server) registerRevisionStatuses(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+RevisionStatusIngestPath, s.postRevisionStatus)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/revision-statuses", s.listRevisionStatuses)
+	s.registerCIServiceIdentities(mux)
 	const credentials = "/api/v1/repos/{repo_id}/revision-status-credentials"
 	mux.HandleFunc("GET "+credentials, s.listStatusCredentials)
 	mux.HandleFunc("POST "+credentials, s.createStatusCredential)
@@ -40,14 +41,15 @@ func (s *Server) registerRevisionStatuses(mux *http.ServeMux) {
 }
 
 type statusCredentialView struct {
-	ID        string `json:"id"`
-	Context   string `json:"context"`
-	CreatedAt int64  `json:"created_at"`
-	ExpiresAt int64  `json:"expires_at"`
+	ID                string `json:"id"`
+	Context           string `json:"context"`
+	CreatedAt         int64  `json:"created_at"`
+	ExpiresAt         int64  `json:"expires_at"`
+	ServiceIdentityID string `json:"service_identity_id,omitempty"`
 }
 
 func viewStatusCredential(c revisionstatus.Credential) statusCredentialView {
-	return statusCredentialView{ID: c.ID, Context: c.Context, CreatedAt: c.CreatedAt, ExpiresAt: c.ExpiresAt}
+	return statusCredentialView{ID: c.ID, Context: c.Context, CreatedAt: c.CreatedAt, ExpiresAt: c.ExpiresAt, ServiceIdentityID: c.ServiceIdentityID}
 }
 
 func decodeStatusRequest(w http.ResponseWriter, r *http.Request, target any) bool {
@@ -67,7 +69,7 @@ func (s *Server) listStatusCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var rows []revisionstatus.Credential
-	if err := s.orm.WithContext(r.Context()).Select("id", "status_context", "created_at", "expires_at").
+	if err := s.orm.WithContext(r.Context()).Select("id", "status_context", "created_at", "expires_at", "service_identity_id").
 		Where("repository_id = ? AND revoked_at = 0 AND expires_at > ?", repo.ID, time.Now().Unix()).
 		Order("created_at DESC, id ASC").Limit(maxStatusCredentials).Find(&rows).Error; err != nil {
 		fail(w, r, http.StatusInternalServerError, "could not list status-report credentials")
@@ -96,8 +98,9 @@ func (s *Server) createStatusCredential(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var in struct {
-		Context string `json:"context"`
-		Expires int    `json:"expires_in_days"`
+		Context           string `json:"context"`
+		Expires           int    `json:"expires_in_days"`
+		ServiceIdentityID string `json:"service_identity_id"`
 	}
 	if !decodeStatusRequest(w, r, &in) {
 		return
@@ -106,13 +109,21 @@ func (s *Server) createStatusCredential(w http.ResponseWriter, r *http.Request) 
 		fail(w, r, http.StatusUnprocessableEntity, "provide a lowercase status context of up to 80 characters and an expiry from 1 to 365 days")
 		return
 	}
+	if in.ServiceIdentityID != "" && !isUUID(in.ServiceIdentityID) {
+		fail(w, r, http.StatusNotFound, "active CI service identity not found")
+		return
+	}
+	if in.ServiceIdentityID != "" && !s.hasCIServiceReader() {
+		fail(w, r, http.StatusConflict, "scoped native verification is unavailable")
+		return
+	}
 	id, secret, hash, err := revisionstatus.Issue()
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "could not generate a status-report credential")
 		return
 	}
 	now := time.Now().Unix()
-	record := revisionstatus.Credential{ID: id, RepositoryID: repo.ID, ActorID: actor, Context: in.Context, Digest: hash,
+	record := revisionstatus.Credential{ID: id, RepositoryID: repo.ID, ActorID: actor, Context: in.Context, Digest: hash, ServiceIdentityID: in.ServiceIdentityID,
 		CreatedAt: now, ExpiresAt: now + int64(in.Expires)*86400}
 	ctx := r.Context()
 	err = s.auditMutation(ctx, actor, repo.ID, "create_revision_status_credential", func(tx *Server) error {
@@ -122,6 +133,11 @@ func (s *Server) createStatusCredential(w http.ResponseWriter, r *http.Request) 
 		}
 		if active != 1 {
 			return &apiError{http.StatusConflict, "repository is no longer active"}
+		}
+		if _, err := activeCIServiceName(tx.orm, repo.ID, in.ServiceIdentityID); errors.Is(err, gorm.ErrRecordNotFound) {
+			return &apiError{http.StatusNotFound, "active CI service identity not found"}
+		} else if err != nil {
+			return err
 		}
 		var count int64
 		if err := tx.orm.Model(&revisionstatus.Credential{}).Where("repository_id=? AND revoked_at=0 AND expires_at>?", repo.ID, now).Count(&count).Error; err != nil {
@@ -188,11 +204,12 @@ func statusMutationError(w http.ResponseWriter, r *http.Request, err error, fall
 }
 
 type statusReportInput struct {
-	Branch      string `json:"branch_id"`
-	Revision    string `json:"revision"`
-	State       string `json:"state"`
-	Description string `json:"description"`
-	TargetURL   string `json:"target_url"`
+	RepositoryID string `json:"repository_id,omitempty"`
+	Branch       string `json:"branch_id"`
+	Revision     string `json:"revision"`
+	State        string `json:"state"`
+	Description  string `json:"description"`
+	TargetURL    string `json:"target_url"`
 }
 
 func validStatusText(value string, limit int) bool {
@@ -201,7 +218,7 @@ func validStatusText(value string, limit int) bool {
 }
 
 func (in statusReportInput) valid() bool {
-	if !fullMergeHash(in.Branch, 32) || !fullMergeHash(in.Revision, 64) || !validStatusText(in.Description, 512) {
+	if (in.RepositoryID != "" && !isUUID(in.RepositoryID)) || !fullMergeHash(in.Branch, 32) || !fullMergeHash(in.Revision, 64) || !validStatusText(in.Description, 512) {
 		return false
 	}
 	switch in.State {
@@ -225,32 +242,36 @@ func statusDB(db *gorm.DB, ctx context.Context) *gorm.DB {
 	return db.WithContext(ctx).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)})
 }
 
-func (s *Server) checkStatusScope(ctx context.Context, db *gorm.DB, record revisionstatus.Credential, lock bool) (*repository, error) {
+func (s *Server) checkStatusScope(ctx context.Context, db *gorm.DB, record revisionstatus.Credential, lock bool) (*repository, string, error) {
 	var row repositoryRow
 	q := db
 	if lock {
 		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
 	if err := q.Where("id = ?", record.RepositoryID).Take(&row).Error; err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	repo := repositoryFromRow(row)
 	if !s.validStatusRepository(&repo) {
-		return nil, errStatusScope
+		return nil, "", errStatusScope
 	}
 	var active int64
 	if err := db.Table("users").Where("id = ? AND suspended = FALSE", record.ActorID).Count(&active).Error; err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	checked := &Server{orm: db}
 	allowed, err := checked.canAdmin(ctx, &repo, record.ActorID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if !allowed || active != 1 {
-		return nil, errStatusScope
+		return nil, "", errStatusScope
 	}
-	return &repo, nil
+	name, err := activeCIServiceName(db, repo.ID, record.ServiceIdentityID)
+	if err != nil {
+		return nil, "", err
+	}
+	return &repo, name, nil
 }
 
 func (s *Server) postRevisionStatus(w http.ResponseWriter, r *http.Request) {
@@ -283,7 +304,11 @@ func (s *Server) postRevisionStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !in.valid() {
-		fail(w, r, http.StatusUnprocessableEntity, "provide a valid branch ID, exact revision, status and optional credential-free HTTPS details URL")
+		fail(w, r, http.StatusUnprocessableEntity, "provide valid branch and revision IDs, status, and optional repository ID and credential-free HTTPS details URL")
+		return
+	}
+	if in.RepositoryID != "" && !strings.EqualFold(in.RepositoryID, token.RepositoryID) {
+		deny()
 		return
 	}
 	in.Branch, in.Revision = strings.ToLower(in.Branch), strings.ToLower(in.Revision)
@@ -295,7 +320,7 @@ func (s *Server) postRevisionStatus(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusTooManyRequests, "native revision verification is busy; retry in a few seconds")
 		return
 	}
-	repo, err := s.checkStatusScope(ctx, db, token, false)
+	repo, _, err := s.checkStatusScope(ctx, db, token, false)
 	if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
 		deny()
 		return
@@ -317,7 +342,7 @@ func (s *Server) postRevisionStatus(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusTooManyRequests, "wait five seconds between reports per credential")
 		return
 	}
-	valid, err := s.verifyStatusRevision(ctx, repo, token.ActorID, in.Branch, in.Revision)
+	valid, err := s.verifyStatusRevision(ctx, repo, token.ActorID, in.Branch, in.Revision, token.ServiceIdentityID != "")
 	if err != nil {
 		fail(w, r, http.StatusServiceUnavailable, "could not verify the native branch; retry once Lore is reachable")
 		return
@@ -328,7 +353,7 @@ func (s *Server) postRevisionStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	now = time.Now().Unix()
 	err = db.Transaction(func(tx *gorm.DB) error {
-		current, err := s.checkStatusScope(ctx, tx, token, true)
+		current, identityName, err := s.checkStatusScope(ctx, tx, token, true)
 		if err != nil {
 			return err
 		}
@@ -349,10 +374,10 @@ func (s *Server) postRevisionStatus(w http.ResponseWriter, r *http.Request) {
 			return &apiError{http.StatusConflict, "too many check contexts for this revision"}
 		}
 		record := revisionstatus.Report{RepositoryID: repo.ID, Revision: in.Revision, Context: token.Context, State: in.State,
-			Description: in.Description, TargetURL: in.TargetURL, CredentialID: id, UpdatedAt: now}
+			Description: in.Description, TargetURL: in.TargetURL, CredentialID: id, ServiceIdentityName: identityName, UpdatedAt: now}
 		if err := tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "repository_id"}, {Name: "revision"}, {Name: "status_context"}},
-			DoUpdates: clause.AssignmentColumns([]string{"state", "description", "target_url", "credential_id", "updated_at"}),
+			DoUpdates: clause.AssignmentColumns([]string{"state", "description", "target_url", "credential_id", "service_identity_name", "updated_at"}),
 		}).Create(&record).Error; err != nil {
 			return err
 		}
@@ -369,12 +394,25 @@ func (s *Server) postRevisionStatus(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) verifyStatusRevision(ctx context.Context, repo *repository, actor, branch, revision string) (bool, error) {
+func (s *Server) verifyStatusRevision(ctx context.Context, repo *repository, actor, branch, revision string, serviceIdentity bool) (bool, error) {
 	dir, err := s.repositoryWorkspace(ctx, repo)
 	if err != nil || !mergeCloneMatches(dir, repo) {
 		return false, errStatusScope
 	}
-	token, err := s.accessToken(ctx, actor)
+	var token string
+	if serviceIdentity {
+		reader, ok := s.tokens.(branchReadTokens)
+		if !ok || repo.LoreRepositoryID == nil {
+			return false, errStatusScope
+		}
+		var release func()
+		token, release, err = reader.LoreBranchReadToken(ctx, actor, repo.ID, *repo.LoreRepositoryID)
+		if release != nil {
+			defer release()
+		}
+	} else {
+		token, err = s.accessToken(ctx, actor)
+	}
 	if err != nil || token == "" {
 		return false, errStatusScope
 	}
@@ -398,11 +436,12 @@ func (s *Server) verifyStatusRevision(ctx context.Context, repo *repository, act
 }
 
 type revisionStatusView struct {
-	Context     string `gorm:"column:status_context" json:"context"`
-	State       string `json:"state"`
-	Description string `json:"description"`
-	TargetURL   string `json:"target_url"`
-	UpdatedAt   int64  `json:"updated_at"`
+	Context             string `gorm:"column:status_context" json:"context"`
+	State               string `json:"state"`
+	Description         string `json:"description"`
+	TargetURL           string `json:"target_url"`
+	UpdatedAt           int64  `json:"updated_at"`
+	ServiceIdentityName string `json:"service_identity_name,omitempty"`
 }
 
 func (s *Server) listRevisionStatuses(w http.ResponseWriter, r *http.Request) {
@@ -417,7 +456,7 @@ func (s *Server) listRevisionStatuses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := make([]revisionStatusView, 0)
-	if err := statusDB(s.orm, r.Context()).Model(&revisionstatus.Report{}).Select("status_context", "state", "description", "target_url", "updated_at").
+	if err := statusDB(s.orm, r.Context()).Model(&revisionstatus.Report{}).Select("status_context", "state", "description", "target_url", "updated_at", "service_identity_name").
 		Where("repository_id = ? AND revision = ?", repo.ID, revision).Order("status_context ASC").Limit(maxStatusContexts).Scan(&items).Error; err != nil {
 		fail(w, r, http.StatusServiceUnavailable, "could not load revision statuses")
 		return

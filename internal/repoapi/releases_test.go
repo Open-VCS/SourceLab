@@ -164,6 +164,14 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 	if hook.Code != http.StatusCreated {
 		t.Fatalf("configure release webhook: %d %s", hook.Code, hook.Body)
 	}
+	repoHook := decode[repositoryhook.Endpoint](t, hook)
+	orgHookResponse := request(t, mux, http.MethodPost, "/api/v1/organisations/"+seed.OrgID+"/webhooks", seed.OwnerID, map[string]string{
+		"url": "https://ci.example.com/org-events", "secret": strings.Repeat("org-fixture-key", 4),
+	})
+	if orgHookResponse.Code != http.StatusCreated {
+		t.Fatalf("configure organisation release webhook: %d %s", orgHookResponse.Code, orgHookResponse.Body)
+	}
+	orgHook := decode[repositoryhook.Endpoint](t, orgHookResponse)
 	f.commit(workspace, "version.txt", "original release")
 	head := f.get(workspace, "main", true)
 	path := "/api/v1/repos/" + repoID + "/releases"
@@ -176,7 +184,7 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 		t.Fatalf("wrong native pin: %+v", release)
 	}
 	var queued string
-	if err := db.QueryRow("SELECT payload FROM repository_webhook_deliveries WHERE event='release.published'").Scan(&queued); err != nil {
+	if err := db.QueryRow("SELECT payload FROM repository_webhook_deliveries WHERE event='release.published' AND endpoint_id=?", repoHook.ID).Scan(&queued); err != nil {
 		t.Fatal(err)
 	}
 	var event repositoryhook.Payload
@@ -184,6 +192,15 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 		event.Event != repositoryhook.ReleasePublished || event.Release == nil || event.Release.Revision != head.Latest ||
 		event.Release.BranchID != head.ID || event.Release.Version != "v1.0" || event.DeliveryID == "" {
 		t.Fatalf("incorrect webhook release payload: %+v (%v)", event, err)
+	}
+	if err := db.QueryRow("SELECT payload FROM repository_webhook_deliveries WHERE event='release.published' AND endpoint_id=?", orgHook.ID).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	var orgEvent repositoryhook.Payload
+	if err := json.Unmarshal([]byte(queued), &orgEvent); err != nil || orgEvent.OrganisationID != seed.OrgID ||
+		orgEvent.RepositoryID != repoID || orgEvent.Release == nil || orgEvent.Release.Revision != head.Latest ||
+		orgEvent.Release.BranchID != head.ID || orgEvent.DeliveryID == event.DeliveryID {
+		t.Fatalf("incorrect organisation delivery: %+v (%v)", orgEvent, err)
 	}
 	f.commit(workspace, "version.txt", "branch now advanced")
 	result := request(t, mux, http.MethodPost, path, seed.OwnerID, releaseInput("v2.0", head.ID, head.Latest))

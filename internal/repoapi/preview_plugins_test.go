@@ -55,6 +55,7 @@ func TestPreviewPluginsDefaultOffAndToggleLive(t *testing.T) {
 		{previewplugins.Raster, []string{base + "/raw?preview=image", base + "/raw?preview=raster"}},
 		{previewplugins.Media, []string{base + "/media-preview"}},
 		{previewplugins.GLB, []string{base + "/glb-preview"}},
+		{previewplugins.Unreal, []string{base + "/unreal-metadata-preview"}},
 	} {
 		assertAvailability := func(expected bool) {
 			t.Helper()
@@ -65,7 +66,7 @@ func TestPreviewPluginsDefaultOffAndToggleLive(t *testing.T) {
 			got := decode[struct {
 				Plugins []previewPluginAvailability `json:"plugins"`
 			}](t, resp)
-			if len(got.Plugins) != 3 {
+			if len(got.Plugins) != len(previewplugins.All()) {
 				t.Fatalf("unexpected plugin inventory: %+v", got.Plugins)
 			}
 			for _, p := range got.Plugins {

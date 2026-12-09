@@ -20,6 +20,8 @@
     add_collaborator: 'Added a collaborator',
     update_collaborator: 'Changed a collaborator’s role',
     remove_collaborator: 'Removed a collaborator',
+    create_ci_service_identity: 'Created a CI service identity',
+    disable_ci_service_identity: 'Disabled a CI service identity and revoked its credentials',
     create_revision_status_credential: 'Created a status-report credential',
     revoke_revision_status_credential: 'Revoked a status-report credential',
     report_revision_status: 'Credential reported a revision status',
@@ -27,6 +29,8 @@
     create_access_token: 'Created a repository access token',
     revoke_access_token: 'Revoked a repository access token',
     retry_webhook_delivery: 'Queued a retry for a failed webhook delivery',
+    create_metadata_token: 'Created a repository metadata token',
+    revoke_metadata_token: 'Revoked a repository metadata token',
     publish_release: 'Published a release',
     edit_release: 'Edited a release',
   };
