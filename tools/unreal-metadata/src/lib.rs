@@ -1,8 +1,12 @@
 // Small SourceLab ABI around the pinned rust-uasset package-header parser.
-// No filesystem, object deserialization, imports, or network functionality.
-use std::sync::Mutex;
+// No filesystem, host imports, or network functionality.
+use std::{collections::BTreeMap, sync::Mutex};
 
-use rust_uasset::package::{PKG_COOKED, Package};
+use rust_uasset::{
+    object::{Extra, read_object},
+    package::{PKG_COOKED, Package, RF_CLASS_DEFAULT_OBJECT},
+    property::{Property, Value as PropertyValue},
+};
 use serde_json::{Value, json};
 
 const INPUT_LIMIT: usize = 4 * 1024 * 1024;
@@ -27,7 +31,157 @@ fn text(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).take(180).collect()
 }
 
-fn inspect(input: Vec<u8>) -> Option<Value> {
+const DEPENDENCY_LIMIT: usize = 256;
+
+fn long_package_name(value: &str) -> bool {
+    if value.len() > 180 || !value.starts_with('/') {
+        return false;
+    }
+    let mut parts = value[1..].split('/');
+    matches!((parts.next(), parts.next()), (Some(first), Some(second)) if
+        valid_package_segment(first) && valid_package_segment(second) && parts.all(valid_package_segment))
+}
+
+fn valid_package_segment(segment: &str) -> bool {
+    !segment.is_empty() && segment.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+}
+
+fn dependencies(package: &Package) -> Value {
+    let s = &package.summary;
+    let mut complete = s.soft_package_references_count >= 0 &&
+        s.soft_package_references_count as usize == package.soft_package_references.len() &&
+        s.soft_object_paths_count >= 0 && s.soft_object_paths_count as usize == package.soft_object_paths.len();
+    let own_name = package.package_path();
+    let mut entries = BTreeMap::<&str, (bool, bool)>::new();
+    let mut add = |name, soft| {
+        if name == own_name.as_str() || name == "None" || name == "" {
+            return;
+        }
+        if !long_package_name(name) || (entries.len() == DEPENDENCY_LIMIT && !entries.contains_key(name)) {
+            complete = false;
+            return;
+        }
+        let (import, reference) = entries.entry(name).or_default();
+        if soft { *reference = true } else { *import = true }
+    };
+    for import in &package.imports {
+        if import.outer_index == 0 && import.class_name == "Package" {
+            add(import.object_name.as_str(), false);
+        }
+        add(import.package_name.as_str(), false);
+    }
+    for name in &package.soft_package_references {
+        add(name.as_str(), true);
+    }
+    for path in &package.soft_object_paths {
+        // UE serializes a long package name followed by optional ".Asset:Subobject".
+        let name = path.split(['.', ':']).next().unwrap_or_default();
+        add(name, true);
+    }
+    json!({
+        "complete": complete,
+        "entries": entries.into_iter().map(|(path, (imported, soft))|
+            json!({ "path":path, "imported":imported, "soft":soft })
+        ).collect::<Vec<_>>(),
+    })
+}
+
+const PROPERTY_LIMIT: usize = 128;
+
+fn bounded_text(value: &str, limit: usize) -> Option<&str> {
+    (value.len() <= limit && !value.chars().any(char::is_control)).then_some(value)
+}
+
+fn scalar(package: &Package, value: &PropertyValue) -> Option<(&'static str, String)> {
+    let (kind, value) = match value {
+        PropertyValue::Bool(v) => ("Boolean", v.to_string()),
+        PropertyValue::Int(v) => ("Integer", v.to_string()),
+        PropertyValue::UInt(v) => ("Unsigned integer", v.to_string()),
+        PropertyValue::Float(v) if v.is_finite() => ("Float", v.to_string()),
+        PropertyValue::Double(v) if v.is_finite() => ("Double", v.to_string()),
+        PropertyValue::Str(v) => ("String", v.clone()),
+        PropertyValue::Name(v) => ("Name", v.clone()),
+        PropertyValue::Enum(v) => ("Enum", v.clone()),
+        PropertyValue::SoftObject(v) => ("Soft object reference", v.clone()),
+        PropertyValue::Object(v) if *v == 0 ||
+            (*v > 0 && *v as usize <= package.exports.len()) ||
+            (*v < 0 && v.unsigned_abs() as usize <= package.imports.len()) =>
+            ("Object reference", package.ref_string(*v)),
+        // Never claim Struct/array/graph/tail or partially decoded data as a scalar.
+        _ => return None,
+    };
+    Some((kind, value))
+}
+
+fn record_properties(
+    package: &Package, out: &mut Vec<Value>, properties: &[Property], object: &str, class: &str, row: Option<&str>,
+) -> bool {
+    for property in properties {
+        let Some((kind, value)) = scalar(package, &property.value) else { continue };
+        if out.len() >= PROPERTY_LIMIT || bounded_text(&value, 180).is_none() {
+            return false;
+        }
+        let key = property.display_name();
+        let Some(name) = bounded_text(&key, 120) else { return false };
+        out.push(json!({ "object":object, "class":class, "row":row, "name":name, "kind":kind, "value":value }));
+    }
+    true
+}
+
+fn selected_properties(package: &Package) -> Value {
+    let mut entries = Vec::new();
+    let complete = (|| {
+        if package.uses_unversioned_properties() {
+            return false;
+        }
+        let mut objects = 0;
+        for (index, export) in package.exports.iter().enumerate() {
+            if !export.is_asset && export.object_flags & RF_CLASS_DEFAULT_OBJECT == 0 {
+                continue;
+            }
+            objects += 1;
+            if objects > 16 {
+                return false;
+            }
+            let (Ok(start), Ok(size)) = (usize::try_from(export.serial_offset), usize::try_from(export.serial_size)) else {
+                return false;
+            };
+            if size == 0 {
+                continue;
+            }
+            if size > 128 * 1024 || start.checked_add(size).is_none_or(|end| end > package.data.len()) ||
+                export.script_serialization_start_offset < 0 ||
+                export.script_serialization_end_offset > export.serial_size {
+                return false;
+            }
+            let parsed = read_object(package, index);
+            if !parsed.errors.is_empty() {
+                return false;
+            }
+            let path = package.export_rel_path(parsed.index);
+            let (Some(path), Some(class)) = (bounded_text(&path, 120), bounded_text(&parsed.class, 120)) else {
+                return false;
+            };
+            if !record_properties(package, &mut entries, &parsed.properties, path, class, None) {
+                return false;
+            }
+            for extra in &parsed.extras {
+                if let Extra::DataTable(rows) = extra {
+                    for (row, properties) in rows {
+                        let Some(row) = bounded_text(row, 120) else { return false };
+                        if !record_properties(package, &mut entries, properties, path, class, Some(row)) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        true
+    })();
+    json!({ "complete":complete, "entries":entries })
+}
+
+fn inspect(input: Vec<u8>, include_properties: bool) -> Option<Value> {
     let package = Package::from_bytes(input).ok()?;
     let summary = &package.summary;
     let version = &summary.saved_by;
@@ -35,7 +189,7 @@ fn inspect(input: Vec<u8>) -> Option<Value> {
         return None;
     }
     let saved_by = match (version.major, version.minor, summary.file_version_ue5) {
-        (5, 1, 1008) | (5, 4, 1012) | (5, 6, 1017) | (5, 7, 1018) => {
+        (5, 1, 1008) | (5, 4, 1012) | (5, 6, 1017) | (5, 7, 1018) | (5, 8, 1018) => {
             Some(format!("{}.{}.{}", version.major, version.minor, version.patch))
         }
         (0, 0, 1018) if version.patch == 0 && version.changelist == 0 && version.branch.is_empty() => None,
@@ -54,13 +208,23 @@ fn inspect(input: Vec<u8>) -> Option<Value> {
         "exportCount":package.exports.len(),
         "imports":imports,
         "exports":exports,
+        "dependencies":dependencies(&package),
+        "properties":if include_properties { selected_properties(&package) } else { json!({ "complete":false, "entries":[] }) },
     }))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn inspect_package() -> u32 {
+pub extern "C" fn inspect_package(include_properties: u32) -> u32 {
     let input = std::mem::take(&mut *INPUT.lock().unwrap());
-    let bytes = inspect(input).and_then(|value| serde_json::to_vec(&value).ok()).unwrap_or_default();
+    let bytes = inspect(input, include_properties == 1).and_then(|mut value| {
+        let mut encoded = serde_json::to_vec(&value).ok()?;
+        for section in ["properties", "dependencies"] {
+            if encoded.len() <= OUTPUT_LIMIT { break }
+            value[section] = json!({ "complete":false, "entries":[] });
+            encoded = serde_json::to_vec(&value).ok()?;
+        }
+        Some(encoded)
+    }).unwrap_or_default();
     let mut output = OUTPUT.lock().unwrap();
     if bytes.len() > OUTPUT_LIMIT {
         output.clear();
