@@ -37,7 +37,7 @@ func (d Descriptor) EnvironmentVariable() string {
 var builtins = [...]Descriptor{
 	{Raster, "Raster image preview", "Preview supported raster images, including PNG and JPEG revision comparisons.", [2]Surface{RasterFile, RasterComparison}},
 	{Media, "Audio and video preview", "Play pinned WAV audio and WebM video files in the repository viewer.", [2]Surface{MediaPlayback}},
-	{GLB, "3D geometry preview", "Inspect pinned static, untextured GLB and self-contained glTF geometry in the isolated repository viewer.", [2]Surface{GLBGeometry}},
+	{GLB, "3D geometry preview", "Inspect pinned static, untextured GLB, self-contained glTF and OBJ geometry in the isolated repository viewer.", [2]Surface{GLBGeometry}},
 }
 
 // All returns the built-ins in their display order. Callers receive a copy.

@@ -1,9 +1,9 @@
-# Pinned GLB and self-contained glTF previews
+# Pinned GLB, glTF and OBJ geometry previews
 
 Enable the corresponding [preview plugin](PREVIEW_PLUGINS.md) in Server settings first; previews are off by default.
 
 
-Open a tracked `.glb` or self-contained `.gltf` in the repository browser and
+Open a tracked `.glb`, self-contained `.gltf`, or geometry-only `.obj` in the repository browser and
 select **Open 3D preview**.
 Drag to orbit and pinch to zoom, or use the controls below the canvas. Focus
 the canvas and use arrow keys to orbit, plus and minus to zoom, and Home to
@@ -14,7 +14,7 @@ This is a geometry viewer, not a complete glTF renderer. It accepts glTF
 triangles with tightly packed float positions and optional normals. Colors
 show surface direction, not source materials. Use a stripped geometry export.
 Authored materials, UVs, URIs, embedded images, extensions, compression, sparse
-accessors, morphs, skins, animation, OBJ and Unreal assets are not supported.
+accessors, morphs, skins, animation and Unreal assets are not supported.
 
 For JSON `.gltf`, the one geometry buffer must be an inline base64 data URI
 (`application/octet-stream` or `application/gltf-buffer`) containing exactly
@@ -24,7 +24,17 @@ modified and a separate `.bin`, texture, MTL or other external resource is
 never requested. JSON glTF support is for single-file preview; the
 before/after view below is for GLB.
 
-Only the viewer is limited: 8 MiB per original file, 256 KiB of JSON metadata
+Triangulated OBJ is also supported in the single-file viewer. Export geometry
+only: positions, optional normals and UV coordinates, object/group names and
+smoothing flags. Faces must be triangles referencing previously declared
+coordinates; ordinary positive and relative negative references work. Remove
+material and texture statements, and triangulate or remove polygons, curves,
+lines and points. UVs are not displayed as textures. No MTL or other resource
+is fetched. The browser admits at most 4 MiB of UTF-8 text, 128,000 lines of
+up to 512 characters, 100,000 input coordinate records or expanded vertices,
+and bounded groups/draw calls before rendering with Three.js OBJLoader.
+
+Only the viewer is limited: 8 MiB per original GLB or glTF file, 256 KiB of JSON metadata
 (excluding the inline base64 buffer in `.gltf`), an ordinary file of
 at most 16 path components in the repository's own tree, two active native
 preview requests, and a 30-second native hydration deadline. The validated
@@ -65,7 +75,7 @@ or disabling the plugin destroys those frames; if either side is unsupported,
 the other remains available and the original downloads remain unchanged.
 
 The stock integration uses generated geometry and loopback only. To also
-exercise both binary and JSON files on the compiled repository page and the
+exercise GLB, JSON glTF and OBJ on the compiled repository page and the
 two-revision GLB comparison, first build the web app and install
 Playwright Chromium, then run from the repository root:
 

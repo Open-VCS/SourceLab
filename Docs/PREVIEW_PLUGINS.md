@@ -2,7 +2,7 @@
 
 Instance administrators can select **Server settings → Plugins** to
 enable or disable raster images, WAV/WebM playback, and static 3D geometry independently.
-The 3D plugin supports GLB and self-contained glTF.
+The 3D plugin supports GLB, self-contained glTF and geometry-only OBJ.
 All three are off by default, including when upgrading an existing installation.
 Changes made through the settings page apply immediately; no restart is needed.
 The corresponding persistent settings are:

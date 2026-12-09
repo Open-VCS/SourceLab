@@ -16,6 +16,7 @@ import (
 )
 
 const maxGLBPreviewBytes = 8 << 20
+const maxOBJPreviewBytes = 4 << 20
 
 var glbPreviewSlots = make(chan struct{}, 2)
 
@@ -25,6 +26,8 @@ func geometryPreviewMIME(name string) string {
 		return "model/gltf-binary"
 	case ".gltf":
 		return "model/gltf+json"
+	case ".obj":
+		return "model/obj"
 	default:
 		return ""
 	}
@@ -54,7 +57,7 @@ func (s *Server) getGLBPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	mime := geometryPreviewMIME(name)
 	if mime == "" {
-		fail(w, r, http.StatusUnsupportedMediaType, "only GLB and self-contained glTF models are supported")
+		fail(w, r, http.StatusUnsupportedMediaType, "only GLB, self-contained glTF and geometry-only OBJ are supported")
 		return
 	}
 	select {
@@ -77,8 +80,12 @@ func (s *Server) getGLBPreview(w http.ResponseWriter, r *http.Request) {
 		failMediaPreview(w, r, err)
 		return
 	}
-	if size > maxGLBPreviewBytes {
-		fail(w, r, http.StatusRequestEntityTooLarge, "3D preview exceeds 8 MiB")
+	limit := int64(maxGLBPreviewBytes)
+	if mime == "model/obj" {
+		limit = maxOBJPreviewBytes
+	}
+	if size > limit {
+		fail(w, r, http.StatusRequestEntityTooLarge, "3D preview exceeds "+strconv.FormatInt(limit>>20, 10)+" MiB")
 		return
 	}
 	temp, err := s.fetchFileTemp(ctx, workspace, caller, name, revision)
@@ -107,7 +114,7 @@ func (s *Server) getGLBPreview(w http.ResponseWriter, r *http.Request) {
 			fail(w, r, http.StatusUnsupportedMediaType, "pinned file is not a glTF JSON container")
 			return
 		}
-	} else {
+	} else if mime == "model/gltf-binary" {
 		var prefix [20]byte
 		if _, err := io.ReadFull(f, prefix[:]); err != nil || !glbEnvelope(prefix, size) {
 			fail(w, r, http.StatusUnsupportedMediaType, "pinned file is not a supported GLB container")
