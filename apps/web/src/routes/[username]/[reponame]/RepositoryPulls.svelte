@@ -1,5 +1,4 @@
 <script lang="ts">
-import { resolve } from '$app/paths';
 import Icon from '$lib/components/Icon.svelte';
 import { fetchRepositoryPulls } from '$lib/api/lore';
 
@@ -11,7 +10,7 @@ let { repoId, repositoryHref, canCreate, branchStatus, branchTips }: {
   branchTips: readonly string[];
 } = $props();
 const differentTips = $derived(new Set(branchTips.map((tip) => tip.toLowerCase())).size);
-const newPullHref = $derived(`${resolve('/dashboard/pulls/new')}?${new URLSearchParams({ repository: repoId })}`);
+const newPullHref = $derived(`${repositoryHref}/pulls/new`);
 type PullPage = Awaited<ReturnType<typeof fetchRepositoryPulls>>;
 let results = $state<PullPage['items']>([]);
 let nextOffset = $state<number | null>(0);
@@ -60,7 +59,7 @@ async function load(offset: number): Promise<void> {
       {#each results as pull (pull.id)}
         <li>
           <div>
-            <a href={pull.href}>{pull.title}</a>
+            <a href={`${repositoryHref}/pulls/${encodeURIComponent(pull.id)}`}>{pull.title}</a>
             <p><code>{pull.source_branch}</code> → <code>{pull.target_branch}</code></p>
           </div>
           <span>{pull.draft && pull.state === 'open' ? 'Draft' : pull.state}</span>

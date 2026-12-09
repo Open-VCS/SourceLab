@@ -70,7 +70,7 @@
     return `${repoHref}?${new URLSearchParams({ branch: branch.id, revision: branch.revision })}`;
   }
   function pullHref(branch: RepositoryBranch, target: RepositoryBranch): string {
-    return `/dashboard/pulls/new?${new URLSearchParams({ repository: repo?.id ?? '', source: branch.id, target: target.id })}`;
+    return `${repoHref}/pulls/new?${new URLSearchParams({ source: branch.id, target: target.id })}`;
   }
   function compareHref(branch: RepositoryBranch, target: RepositoryBranch): string {
     return `${repoHref}/compare?${new URLSearchParams({ base: target.revision, head: branch.revision, pinned: '1' })}`;
