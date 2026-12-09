@@ -1,6 +1,7 @@
 package projectapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -69,47 +70,29 @@ func (s *server) addMembership(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	m, ok := s.callerMembership(w, r, orgID, callerID)
-	if !ok {
-		return
-	}
-	if !m.Role.allows(permissionManageMemberships) {
-		writeError(w, errPermissionDenied("insufficient permissions to manage memberships"))
-		return
-	}
-
-	userID, username, err := s.store.FindActiveAccount(r.Context(), body.UserID, username)
-	if err != nil {
+	ctx := r.Context()
+	var created membership
+	err := s.organisationWrite(ctx, orgID, callerID, permissionManageMemberships, "insufficient permissions to manage memberships", func(tx dataStore, _ *membership) error {
+		userID, username, err := tx.FindActiveAccount(ctx, body.UserID, username)
 		if errors.Is(err, errStoreNotFound) {
-			writeError(w, errNotFound("active account"))
-		} else {
-			writeInternal(w, err)
+			return errNotFound("active account")
 		}
-		return
-	}
-
-	if _, err := s.store.FindMembershipByOrgAndUser(r.Context(), orgID, userID); err == nil {
-		writeError(w, errInvalidOperation("user is already a member of this organisation"))
-		return
-	} else if !errors.Is(err, errStoreNotFound) {
-		writeInternal(w, err)
-		return
-	}
-
-	created := membership{
-		ID:             newUUID(),
-		OrganisationID: orgID,
-		UserID:         userID,
-		Username:       username,
-		Role:           newRole,
-		CreatedAt:      nowUTC(),
-	}
-	if err := s.store.CreateMembership(r.Context(), created); err != nil {
+		if err != nil {
+			return err
+		}
+		if _, err := tx.FindMembershipByOrgAndUser(ctx, orgID, userID); err == nil {
+			return errInvalidOperation("user is already a member of this organisation")
+		} else if !errors.Is(err, errStoreNotFound) {
+			return err
+		}
+		created = membership{ID: newUUID(), OrganisationID: orgID, UserID: userID, Username: username, Role: newRole, CreatedAt: nowUTC()}
+		err = tx.CreateMembership(ctx, created)
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			writeError(w, errConflict("user is already a member of this organisation"))
-		} else {
-			writeInternal(w, err)
+			return errConflict("user is already a member of this organisation")
 		}
+		return err
+	})
+	if writeOrganisationError(w, err) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, created.response())
@@ -136,48 +119,17 @@ func (s *server) updateMembershipRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	callerMembership, ok := s.callerMembership(w, r, orgID, callerID)
-	if !ok {
-		return
-	}
-	if !callerMembership.Role.allows(permissionManageMemberships) {
-		writeError(w, errPermissionDenied("insufficient permissions to manage memberships"))
-		return
-	}
-
-	target, err := s.store.FindMembershipByID(r.Context(), membershipID)
-	if err != nil {
-		if errors.Is(err, errStoreNotFound) {
-			writeError(w, errNotFound("membership "+membershipID))
-		} else {
-			writeInternal(w, err)
+	ctx := r.Context()
+	var updated *membership
+	err := s.organisationWrite(ctx, orgID, callerID, permissionManageMemberships, "insufficient permissions to manage memberships", func(tx dataStore, _ *membership) error {
+		if err := editableMembership(ctx, tx, orgID, membershipID, "demote"); err != nil {
+			return err
 		}
-		return
-	}
-
-	if target.OrganisationID != orgID {
-		writeError(w, errNotFound("membership"))
-		return
-	}
-	if target.Role == roleOwner {
-		owners, err := s.ownerCount(r, target.OrganisationID)
-		if err != nil {
-			writeInternal(w, err)
-			return
-		}
-		if owners <= 1 {
-			writeError(w, errInvalidOperation("cannot demote the last owner of an organisation"))
-			return
-		}
-	}
-
-	updated, err := s.store.UpdateMembershipRole(r.Context(), membershipID, newRole)
-	if err != nil {
-		if errors.Is(err, errStoreNotFound) {
-			writeError(w, errNotFound("membership "+membershipID))
-		} else {
-			writeInternal(w, err)
-		}
+		var err error
+		updated, err = tx.UpdateMembershipRole(ctx, membershipID, newRole)
+		return err
+	})
+	if writeOrganisationError(w, err) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated.response())
@@ -193,60 +145,39 @@ func (s *server) removeMembership(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errInvalidOperation("invalid membership ID"))
 		return
 	}
-	callerMembership, ok := s.callerMembership(w, r, orgID, callerID)
-	if !ok {
-		return
-	}
-	if !callerMembership.Role.allows(permissionManageMemberships) {
-		writeError(w, errPermissionDenied("insufficient permissions to manage memberships"))
-		return
-	}
-
-	target, err := s.store.FindMembershipByID(r.Context(), membershipID)
-	if err != nil {
-		if errors.Is(err, errStoreNotFound) {
-			writeError(w, errNotFound("membership "+membershipID))
-		} else {
-			writeInternal(w, err)
+	ctx := r.Context()
+	err := s.organisationWrite(ctx, orgID, callerID, permissionManageMemberships, "insufficient permissions to manage memberships", func(tx dataStore, _ *membership) error {
+		if err := editableMembership(ctx, tx, orgID, membershipID, "remove"); err != nil {
+			return err
 		}
-		return
-	}
-	if target.OrganisationID != orgID {
-		writeError(w, errNotFound("membership"))
-		return
-	}
-	if target.Role == roleOwner {
-		owners, err := s.ownerCount(r, target.OrganisationID)
-		if err != nil {
-			writeInternal(w, err)
-			return
-		}
-		if owners <= 1 {
-			writeError(w, errInvalidOperation("cannot remove the last owner of an organisation"))
-			return
-		}
-	}
-	if err := s.store.DeleteMembership(r.Context(), membershipID); err != nil {
-		if errors.Is(err, errStoreNotFound) {
-			writeError(w, errNotFound("membership "+membershipID))
-		} else {
-			writeInternal(w, err)
-		}
+		return tx.DeleteMembership(ctx, membershipID)
+	})
+	if writeOrganisationError(w, err) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *server) ownerCount(r *http.Request, orgID string) (int, error) {
-	members, err := s.store.ListMembershipsForOrganisation(r.Context(), orgID)
-	if err != nil {
-		return 0, err
+func editableMembership(ctx context.Context, tx dataStore, orgID, membershipID, operation string) error {
+	target, err := tx.FindMembershipByID(ctx, membershipID)
+	if errors.Is(err, errStoreNotFound) || err == nil && target.OrganisationID != orgID {
+		return errNotFound("membership")
 	}
-	count := 0
+	if err != nil || target.Role != roleOwner {
+		return err
+	}
+	members, err := tx.ListMembershipsForOrganisation(ctx, orgID)
+	if err != nil {
+		return err
+	}
 	for _, member := range members {
-		if member.Role == roleOwner {
-			count++
+		if member.Role == roleOwner && member.ID != target.ID {
+			if _, _, err := tx.FindActiveAccount(ctx, member.UserID, ""); err == nil {
+				return nil
+			} else if !errors.Is(err, errStoreNotFound) {
+				return err
+			}
 		}
 	}
-	return count, nil
+	return errInvalidOperation("cannot " + operation + " the last active owner of an organisation")
 }

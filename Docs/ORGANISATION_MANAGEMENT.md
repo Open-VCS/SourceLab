@@ -24,6 +24,21 @@ Removing an organisation membership does not remove separately granted
 repository access. Branch rules and repository features still apply within
 the permissions listed above.
 
+## Transfer ownership
+
+Under **Members**, an owner can choose **Transfer ownership to …** on an
+existing active non-owner member, type that account’s exact username, and
+confirm. SourceLab promotes the selected member to owner and makes the
+previous owner a guest in the same transaction. Other owners are unchanged.
+Accounts that are no longer active, stale confirmation names, and members
+from another organisation are rejected. A previously opened browser session
+does not retain organisation administration after the transfer.
+
+Projects and repositories stay in place. Repository ownership, direct
+collaborator grants and any independently assigned team grants are unchanged.
+Only organisation-derived permissions change; existing stock Lore transport
+sessions retain their usual upstream revocation behavior.
+
 ## Teams
 
 Organisation owners can open **Teams**, create a named team, select existing
@@ -59,6 +74,6 @@ checks and optimistic revisions; a stale team or repository selection is
 rejected without partially applying an edit. Native callbacks and guarded web
 writes evaluate current access, not a role snapshot stored in a token.
 
-No email invitations, organisation ownership transfer, nested teams,
+No email invitations, nested teams,
 project-wide team grants, or restrictions on baseline organisation read are
 provided by this workflow.

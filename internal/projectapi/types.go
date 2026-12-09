@@ -23,6 +23,7 @@ type membershipResponse struct {
 	OrganisationID string `json:"organisation_id"`
 	UserID         string `json:"user_id"`
 	Username       string `json:"username,omitempty"`
+	Active         *bool  `json:"active,omitempty"`
 	Role           string `json:"role"`
 	CreatedAt      string `json:"created_at"`
 }
@@ -76,6 +77,7 @@ type organisation struct {
 }
 
 type membership struct {
+	Active         *bool
 	Username       string
 	ID             string
 	OrganisationID string
@@ -102,6 +104,7 @@ func (m membership) response() membershipResponse {
 		OrganisationID: m.OrganisationID,
 		UserID:         m.UserID,
 		Username:       m.Username,
+		Active:         m.Active,
 		Role:           string(m.Role),
 		CreatedAt:      formatTime(m.CreatedAt),
 	}

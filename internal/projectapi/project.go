@@ -1,6 +1,7 @@
 package projectapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 )
@@ -58,17 +59,11 @@ func (s *server) createProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errInvalidOperation("name must be between 1 and 255 characters"))
 		return
 	}
-	m, ok := s.callerMembership(w, r, orgID, callerID)
-	if !ok {
-		return
-	}
-	if !m.Role.allows(permissionManageProject) {
-		writeError(w, errPermissionDenied("insufficient permissions to create projects"))
-		return
-	}
+	ctx := r.Context()
 	p := project{ID: newUUID(), OrganisationID: orgID, Slug: body.Slug, Name: body.Name, CreatedAt: nowUTC()}
-	if err := s.store.CreateProject(r.Context(), p); err != nil {
-		writeInternal(w, err)
+	err := s.organisationWrite(ctx, orgID, callerID, permissionManageProject, "insufficient permissions to create projects",
+		func(tx dataStore, _ *membership) error { return tx.CreateProject(ctx, p) })
+	if writeOrganisationError(w, err) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, p.response())
@@ -121,38 +116,22 @@ func (s *server) updateProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if !validUUID(projectID) {
-		writeError(w, errInvalidOperation("invalid project ID"))
+	if !validUUID(orgID) || !validUUID(projectID) {
+		writeError(w, errInvalidOperation("invalid organisation or project ID"))
 		return
 	}
-	p, err := s.store.GetProject(r.Context(), projectID)
-	if err != nil {
-		if errors.Is(err, errStoreNotFound) {
-			writeError(w, errNotFound("project "+projectID))
-		} else {
-			writeInternal(w, err)
-		}
-		return
-	}
-	m, ok := s.callerMembership(w, r, p.OrganisationID, callerID)
-	if !ok {
-		return
-	}
-	if !m.Role.allows(permissionManageProject) {
-		writeError(w, errPermissionDenied("insufficient permissions to manage projects"))
-		return
-	}
-	if p.OrganisationID != orgID {
-		writeError(w, errNotFound("project "+projectID))
-		return
-	}
-	updated, err := s.store.UpdateProject(r.Context(), projectID, body.Slug, body.Name)
-	if err != nil {
-		if errors.Is(err, errStoreNotFound) {
-			writeError(w, errNotFound("project "+projectID))
-		} else {
-			writeInternal(w, err)
-		}
+	ctx := r.Context()
+	var updated *project
+	err := s.organisationWrite(ctx, orgID, callerID, permissionManageProject, "insufficient permissions to manage projects",
+		func(tx dataStore, _ *membership) error {
+			if err := checkOrganisationProject(ctx, tx, orgID, projectID); err != nil {
+				return err
+			}
+			var err error
+			updated, err = tx.UpdateProject(ctx, projectID, body.Slug, body.Name)
+			return err
+		})
+	if writeOrganisationError(w, err) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated.response())
@@ -165,40 +144,30 @@ func (s *server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	}
 	orgID := r.PathValue("org_id")
 	projectID := r.PathValue("project_id")
-	if !validUUID(projectID) {
-		writeError(w, errInvalidOperation("invalid project ID"))
+	if !validUUID(orgID) || !validUUID(projectID) {
+		writeError(w, errInvalidOperation("invalid organisation or project ID"))
 		return
 	}
-	p, err := s.store.GetProject(r.Context(), projectID)
-	if err != nil {
-		if errors.Is(err, errStoreNotFound) {
-			writeError(w, errNotFound("project "+projectID))
-		} else {
-			writeInternal(w, err)
-		}
-		return
-	}
-	m, ok := s.callerMembership(w, r, p.OrganisationID, callerID)
-	if !ok {
-		return
-	}
-	if !m.Role.allows(permissionManageProject) {
-		writeError(w, errPermissionDenied("insufficient permissions to manage projects"))
-		return
-	}
-	if p.OrganisationID != orgID {
-		writeError(w, errNotFound("project "+projectID))
-		return
-	}
-	if err := s.store.DeleteProject(r.Context(), projectID); err != nil {
-		if errors.Is(err, errStoreNotFound) {
-			writeError(w, errNotFound("project "+projectID))
-		} else {
-			writeInternal(w, err)
-		}
+	ctx := r.Context()
+	err := s.organisationWrite(ctx, orgID, callerID, permissionManageProject, "insufficient permissions to manage projects",
+		func(tx dataStore, _ *membership) error {
+			if err := checkOrganisationProject(ctx, tx, orgID, projectID); err != nil {
+				return err
+			}
+			return tx.DeleteProject(ctx, projectID)
+		})
+	if writeOrganisationError(w, err) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func checkOrganisationProject(ctx context.Context, tx dataStore, orgID, projectID string) error {
+	p, err := tx.GetProject(ctx, projectID)
+	if errors.Is(err, errStoreNotFound) || err == nil && p.OrganisationID != orgID {
+		return errNotFound("project " + projectID)
+	}
+	return err
 }
 
 func (s *server) listUserProjects(w http.ResponseWriter, r *http.Request) {

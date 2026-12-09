@@ -218,6 +218,16 @@ func TestDatabaseMatrix(t *testing.T) {
 	request(http.MethodPut, teamsPath+"/"+team.ID, fmt.Sprintf(`{"name":"Renamed","revision":%q,"membership_ids":[%q],"repositories":[]}`, team.Revision, membership.ID), admin, http.StatusOK)
 	request(http.MethodPatch, boardPath, fmt.Sprintf(`{"revision":2,"operation":"add","issue_id":%q,"lane":"todo"}`, boardIssueID), member, http.StatusForbidden)
 
+	// Transfer is atomic on this database and already-open browser sessions
+	// consult the new membership roles. The repository's direct owner is unchanged.
+	transfer := fmt.Sprintf(`{"membership_id":%q,"confirm_username":"matrix-member"}`, membership.ID)
+	request(http.MethodPost, orgPath+"/ownership-transfer", transfer, member, http.StatusForbidden)
+	request(http.MethodPost, orgPath+"/ownership-transfer", transfer, admin, http.StatusOK)
+	request(http.MethodGet, teamsPath, "", admin, http.StatusForbidden)
+	request(http.MethodGet, teamsPath, "", member, http.StatusOK)
+	request(http.MethodGet, "/api/v1/repos/"+repositoryID+"/settings", "", admin, http.StatusOK)
+	request(http.MethodGet, "/api/v1/repos/"+repositoryID+"/settings", "", member, http.StatusOK)
+
 	// A fresh login after the restart must still find and validate the stored
 	// password. The old session checks above cover stored sessions separately.
 	signIn := request(http.MethodPost, "/api/v1/auth/login",
