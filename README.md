@@ -29,9 +29,9 @@ Open `http://localhost:8080`. Point `SOURCELAB_LORE_BIN` and `SOURCELAB_LORE_SER
 
 External web sign-in is optional and separate from Lore authentication. See the [external OIDC setup and linking guide](Docs/EXTERNAL_WEB_OIDC.md).
 
-## Forgejo parity audit
+## Development roadmap
 
-See [Docs/FORGEJO_GAP_AUDIT.md](Docs/FORGEJO_GAP_AUDIT.md) for a capability-by-capability comparison with Forgejo, including what Lore v0.15.0 supports, genuine upstream limits, and a prioritised roadmap for self-hosted collaboration.
+See the [second-generation roadmap](Docs/ROADMAP.md) for the plan to build, review and release SourceLab on its own Lore-native infrastructure. The [Forgejo gap audit](Docs/FORGEJO_GAP_AUDIT.md) is a historical baseline.
 
 ## Verify
 
