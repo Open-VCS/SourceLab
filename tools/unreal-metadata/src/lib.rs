@@ -5,7 +5,7 @@ mod material_instances;
 mod material_graph;
 mod metasound_graph;
 mod widget_tree;
-mod texture_thumbnail;
+mod asset_thumbnail;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -189,7 +189,7 @@ fn selected_properties(package: &Package) -> Value {
     json!({ "complete":complete, "entries":entries })
 }
 
-fn inspect_with_texture(input: Vec<u8>, include_properties: bool, include_graphs: bool, include_texture: bool) -> Option<Value> {
+fn inspect_with_texture(input: Vec<u8>, include_properties: bool, include_graphs: bool, include_thumbnail: bool) -> Option<Value> {
     let package = Package::from_bytes(input).ok()?;
     let summary = &package.summary;
     let version = &summary.saved_by;
@@ -246,12 +246,18 @@ fn inspect_with_texture(input: Vec<u8>, include_properties: bool, include_graphs
             value["materialInstance"] = instance;
         }
     }
-    if include_texture {
-        if let Some((texture, range)) = texture_thumbnail::inspect_texture(&package) {
+    if include_thumbnail {
+        let range = if let Some((texture, range)) = asset_thumbnail::inspect_texture(&package) {
             value["texture"] = texture;
-            if let Some(bytes) = range.and_then(|range| package.data.get(range)) {
-                THUMBNAIL.lock().ok()?.extend_from_slice(bytes);
-            }
+            range
+        } else if let Some((blueprint, range)) = asset_thumbnail::inspect_blueprint_thumbnail(&package) {
+            value["blueprint"] = blueprint;
+            Some(range)
+        } else {
+            None
+        };
+        if let Some(bytes) = range.and_then(|range| package.data.get(range)) {
+            THUMBNAIL.lock().ok()?.extend_from_slice(bytes);
         }
     }
     Some(value)

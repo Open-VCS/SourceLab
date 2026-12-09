@@ -39,7 +39,7 @@ function thumbnailDimensions(image, mime) {
 // file bytes and the built module. SourceLab serves this worker with no network.
 globalThis.addEventListener('message', async ({ data }) => {
   try {
-    const { asset, wasm, includeProperties, includeGraphs, includeTexture } = data;
+    const { asset, wasm, includeProperties, includeGraphs, includeThumbnail } = data;
     if (!(asset instanceof ArrayBuffer) || asset.byteLength < 4 || asset.byteLength > 4 * 1024 * 1024 ||
       !(wasm instanceof ArrayBuffer) || wasm.byteLength > 512 * 1024) throw Error();
     const compiled = await WebAssembly.compile(wasm);
@@ -48,11 +48,12 @@ globalThis.addEventListener('message', async ({ data }) => {
     const start = runtime.prepare(asset.byteLength);
     if (start <= 0) throw Error();
     new Uint8Array(runtime.memory.buffer, start, asset.byteLength).set(new Uint8Array(asset));
-    const size = runtime.inspect_package((includeProperties === true ? 1 : 0) | (includeGraphs === true ? 2 : 0) | (includeTexture === true ? 4 : 0));
+    const size = runtime.inspect_package((includeProperties === true ? 1 : 0) | (includeGraphs === true ? 2 : 0) | (includeThumbnail === true ? 4 : 0));
     if (size <= 0 || size > 128 * 1024 || runtime.memory.buffer.byteLength > 32 * 1024 * 1024) throw Error();
     const result = new Uint8Array(runtime.memory.buffer, runtime.result_pointer(), size);
     const value = JSON.parse(new TextDecoder().decode(result));
-    const meta = value.texture?.thumbnail;
+    const assetPreview = value.texture ?? value.blueprint;
+    const meta = assetPreview?.thumbnail;
     const length = meta && runtime.thumbnail_size();
     if (length > 0 && length <= 256 * 1024 && meta.width > 0 && meta.width <= 512 &&
       meta.height > 0 && meta.height <= 512) {
@@ -64,7 +65,8 @@ globalThis.addEventListener('message', async ({ data }) => {
         return;
       }
     }
-    if (meta) delete value.texture.thumbnail;
+    if (value.blueprint) delete value.blueprint;
+    else if (meta) delete assetPreview.thumbnail;
     globalThis.postMessage({ ok: true, value });
   } catch {
     globalThis.postMessage({ ok: false });
