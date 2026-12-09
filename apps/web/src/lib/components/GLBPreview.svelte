@@ -1,11 +1,15 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { type FileResponse, rawFileUrl } from '$lib/api/lore';
+import { geometryFacts, geometryViewpoint, type GeometryView, type Viewpoint } from '$lib/repositories/glb-comparison';
 
-let { repoId, file, showDownload = true }: {
+let { repoId, file, showDownload = true, side, onView, onViewpoint }: {
   repoId: string;
   file: Pick<FileResponse, 'path' | 'revision' | 'size'>;
   showDownload?: boolean;
+  side?: 'Before' | 'After';
+  onView?: (view: GeometryView | undefined) => void;
+  onViewpoint?: (position: Viewpoint | undefined) => void;
 } = $props();
 const cap = 8 * 1024 * 1024;
 const oversized = $derived((file.size ?? 0) > cap);
@@ -28,6 +32,8 @@ function clearResources() {
   queued = undefined;
   frameReady = false;
   clearTimeout(deadline);
+  onView?.(undefined);
+  onViewpoint?.(undefined);
 }
 
 function fail(reason: string) {
@@ -55,13 +61,28 @@ function deliver() {
       clearTimeout(deadline);
       loading = false;
       message = 'Geometry ready. Colors show surface direction, not model materials.';
+      if (side) {
+        const stats = geometryFacts(event.data);
+        if (stats) onView?.({
+          facts: stats,
+          setViewpoint(position) {
+            if (open && channel === pair.port1 && geometryViewpoint(position)) {
+              pair.port1.postMessage({ kind: 'set-camera-position', position });
+            }
+          },
+        });
+        onViewpoint?.(geometryViewpoint(event.data.position));
+      }
+    } else if (side && event.data?.kind === 'camera-position') {
+      onViewpoint?.(geometryViewpoint(event.data.position));
     } else if (event.data?.kind === 'graphics-unavailable') {
       fail('3D graphics are unavailable in this browser.');
     } else if (event.data?.kind === 'unsupported') {
       fail('This model is not supported. The viewer accepts only simple, untextured static GLB geometry.');
     }
   };
-  frame.contentWindow.postMessage(queued, '*', [pair.port2, queued]);
+  const payload = side ? { kind: 'open-comparison', buffer: queued } : queued;
+  frame.contentWindow.postMessage(payload, '*', [pair.port2, queued]);
   queued = undefined;
 }
 
@@ -126,21 +147,22 @@ async function start() {
 }
 </script>
 
-<section class="geometry-preview" aria-label="3D geometry preview">
+<section class="geometry-preview" aria-label={side ? `${side} geometry` : '3D geometry preview'} class:compact={side !== undefined}>
   {#if oversized}
     <p>This file exceeds the 8 MiB preview limit. You can still download the original.</p>
   {:else if open}
-    <button type="button" onclick={close}>Close 3D preview</button>
-    <iframe bind:this={frame} title="Isolated 3D geometry viewer" src="/isolated-glb.html" sandbox="allow-scripts" referrerpolicy="no-referrer" aria-busy={loading}></iframe>
+    <button type="button" onclick={close}>{side ? `Close ${side.toLowerCase()} 3D preview` : 'Close 3D preview'}</button>
+    <iframe bind:this={frame} title={side ? `${side} isolated 3D geometry viewer` : 'Isolated 3D geometry viewer'} src="/isolated-glb.html" sandbox="allow-scripts" referrerpolicy="no-referrer" aria-busy={loading}></iframe>
   {:else}
-    <button bind:this={resetButton} type="button" onclick={start}>Open 3D preview</button>
+    <button bind:this={resetButton} type="button" onclick={start}>{side ? `Open ${side.toLowerCase()} 3D preview` : 'Open 3D preview'}</button>
   {/if}
   {#if message}<p role="status">{message}</p>{/if}
-  {#if showDownload}<a href={rawFileUrl(repoId, file.path, file.revision, true)}>Download original</a>{/if}
+  {#if showDownload}<a href={rawFileUrl(repoId, file.path, file.revision, true)}>{side ? `Download ${side.toLowerCase()}` : 'Download original'}</a>{/if}
 </section>
 
 <style>
   .geometry-preview { display: grid; gap: .75rem; justify-items: start; min-width: 0; padding: 1rem; }
+  .compact { padding: 0; }
   iframe { display: block; width: min(100%, 48rem); height: clamp(16rem, 55vh, 35rem); border: 1px solid currentColor; border-radius: .5rem; }
   button { font: inherit; color: inherit; cursor: pointer; }
   p { margin: 0; overflow-wrap: anywhere; }

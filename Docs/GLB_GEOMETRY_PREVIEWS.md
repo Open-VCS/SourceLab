@@ -13,7 +13,7 @@ This is a geometry viewer, not a complete glTF renderer. It accepts a glTF
 triangles with tightly packed float positions and optional normals. Colors
 show surface direction, not source materials. Use a stripped geometry export.
 Authored materials, UVs, URIs, embedded images, extensions, compression, sparse
-accessors, morphs, skins, animation, OBJ, .gltf JSON, Unreal assets and 3D diffs
+accessors, morphs, skins, animation, OBJ, .gltf JSON and Unreal assets
 are not supported.
 
 Only the viewer is limited: 8 MiB per file, 256 KiB of JSON, an ordinary file of
@@ -33,8 +33,30 @@ URL resolver separately refuses asset URLs. There is no CDN, server-side
 scene parser, transcoder or permanent model cache. The viewer renders on
 demand and releases graphics resources on close.
 
+## Compare GLB revisions
+
+With the same plugin enabled, choose **Compare 3D geometry** in a repository
+comparison or in pull request Changes. Open the Before and After viewers
+individually to fetch those exact Lore revisions and paths. Each viewer
+reports admitted scene vertices and triangles (counting instances) and the
+original axis-aligned bounds in model units. A verified rename uses its old
+and new paths; an addition or deletion opens only the side that exists.
+
+Orbit either model, then choose **Match After to Before viewpoint** or the
+reverse to copy just the camera angle and distance. Each isolated frame
+centers and scales its model independently: matching cameras help compare
+shape, not absolute size. Use the original bounds to compare dimensions.
+This does not identify changed faces or compare topology, authored materials,
+textures, or animation.
+
+The changes view allows one open GLB comparison at a time, with up to two
+isolated viewers and the existing per-file and server concurrency budgets.
+Opening the comparison alone does not fetch bytes or open frames. Closing it
+or disabling the plugin destroys those frames; if either side is unsupported,
+the other remains available and the original downloads remain unchanged.
+
 The stock integration uses generated geometry and loopback only. To also
-exercise the compiled repository page, first build the web app and install
+exercise the compiled repository page and the two-revision comparison, first build the web app and install
 Playwright Chromium, then run from the repository root:
 
 ```sh

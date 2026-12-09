@@ -3,7 +3,8 @@ import { rasterPreviewUrl, type CompareFile, type CompareResponse } from '$lib/a
 export type PinnedAssetSide = { path: string; revision: string };
 type Sides<T> = { before?: T; after?: T };
 export type RasterSides = Sides<PinnedAssetSide & { src: string }>;
-export type MediaSides = Sides<PinnedAssetSide> & { repoId: string };
+export type PinnedAssetSides = Sides<PinnedAssetSide> & { repoId: string };
+export type MediaSides = PinnedAssetSides;
 type ComparisonPins = Pick<CompareResponse, 'repository_id' | 'base' | 'head'>;
 
 const raster = (path: string): boolean => /\.(png|jpe?g)$/i.test(path);
@@ -31,8 +32,16 @@ export function rasterSides(file: CompareFile, compare?: ComparisonPins): Raster
   }));
 }
 
-export function mediaSides(file: CompareFile, compare?: ComparisonPins): MediaSides | undefined {
+function filePreviewSides(file: CompareFile, compare: ComparisonPins | undefined, supports: (path: string) => boolean): PinnedAssetSides | undefined {
   if (!compare?.repository_id) return;
-  const sides = pinnedSides(file, compare, (path) => /\.(wav|webm)$/i.test(path), (path, pin) => ({ path, revision: pin }));
+  const sides = pinnedSides(file, compare, supports, (path, pin) => ({ path, revision: pin }));
   return sides && { repoId: compare.repository_id, ...sides };
+}
+
+export function mediaSides(file: CompareFile, compare?: ComparisonPins): MediaSides | undefined {
+  return filePreviewSides(file, compare, (path) => /\.(wav|webm)$/i.test(path));
+}
+
+export function glbSides(file: CompareFile, compare?: ComparisonPins): PinnedAssetSides | undefined {
+  return filePreviewSides(file, compare, (path) => /\.glb$/i.test(path));
 }

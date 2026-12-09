@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 
-const [base, first, second] = process.argv.slice(2);
+const [base, first, second, comparisonHead] = process.argv.slice(2);
 const browser = await chromium.launch({
   ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
 });
@@ -69,6 +69,49 @@ try {
     await page.close();
   }
   assert.notEqual(draws[0], draws[1]);
+  for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']]) {
+    if (!comparisonHead) break;
+    const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+    const received = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith('/glb-preview')) received.push(url);
+    });
+    await page.goto(`${base}/owner/native-merge/compare?${new URLSearchParams({ base: first, head: comparisonHead, pinned: '1' })}`);
+    const change = page.getByRole('region', { name: 'geometry.glb', exact: true });
+    await change.getByRole('button', { name: 'Compare 3D geometry' }).click();
+    const view = change.getByRole('region', { name: '3D geometry comparison' });
+    assert.equal(received.length, 0);
+    await view.getByRole('button', { name: 'Open before 3D preview' }).click();
+    const before = view.frameLocator('iframe[title="Before isolated 3D geometry viewer"]');
+    await expect(before.locator('canvas[data-triangles="1"]')).toBeVisible({ timeout: 30_000 });
+    assert.deepEqual(received.map((url) => url.searchParams.get('revision')), [first]);
+    await view.getByRole('button', { name: 'Open after 3D preview' }).click();
+    const after = view.frameLocator('iframe[title="After isolated 3D geometry viewer"]');
+    await expect(after.locator('canvas[data-triangles="2"]')).toBeVisible({ timeout: 30_000 });
+    assert.deepEqual(received.map((url) => [url.searchParams.get('path'), url.searchParams.get('revision')]), [
+      ['geometry.glb', first], ['geometry.glb', comparisonHead],
+    ]);
+    await expect(view.getByText('2 × 2 × 0')).toBeVisible();
+    await expect(view.getByText('3 × 2 × 0')).toBeVisible();
+    await expect(view.getByRole('link', { name: 'Download before' })).toHaveAttribute('href', new RegExp(`revision=${first}&download=1$`));
+    await expect(view.getByRole('link', { name: 'Download after' })).toHaveAttribute('href', new RegExp(`revision=${comparisonHead}&download=1$`));
+
+    const oldCamera = await before.locator('canvas').getAttribute('data-camera');
+    await before.locator('canvas').press('ArrowLeft');
+    await expect(before.locator('canvas')).not.toHaveAttribute('data-camera', oldCamera);
+    const rotated = await before.locator('canvas').getAttribute('data-camera');
+    await view.getByRole('button', { name: 'Match After to Before viewpoint' }).click();
+    await expect(after.locator('canvas')).toHaveAttribute('data-camera', rotated);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    assert.equal((await page.request.post(`${base}/fixture/glb?enabled=false`)).status(), 204);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(change.getByText('Binary file changed; no textual diff.')).toBeVisible();
+    await expect(change.locator('iframe')).toHaveCount(0);
+    assert.equal((await page.request.post(`${base}/fixture/glb?enabled=true`)).status(), 204);
+    await page.close();
+    console.log(`Stock Lore GLB comparison, matched viewpoints, live teardown: ${width}px ${colorScheme} passed`);
+  }
   const page = await browser.newPage();
   const probes = [];
   page.on('request', (r) => { if (r.url().endsWith('/inert.txt')) probes.push(r.url()); });
