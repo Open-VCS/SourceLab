@@ -10,7 +10,7 @@ const organisation = z.object({
 });
 const membership = z.object({
   id: z.uuid(), organisation_id: z.uuid(), user_id: z.uuid(),
-  username: z.string().optional(), role: z.enum([...editableOrganisationRoles, 'owner']), created_at: z.string(),
+  username: z.string().optional(), active: z.boolean().optional(), role: z.enum([...editableOrganisationRoles, 'owner']), created_at: z.string(),
 });
 export type Organisation = z.infer<typeof organisation>;
 export type OrganisationMembership = z.infer<typeof membership>;
@@ -48,6 +48,12 @@ export async function changeOrganisationMemberRole(id: string, membershipId: str
 
 export async function removeOrganisationMember(id: string, membershipId: string) {
   await requestJson(member(id, membershipId), { method: 'DELETE', cache: 'no-store', headers: mutationHeaders() });
+}
+
+export async function transferOrganisationOwnership(id: string, membershipId: string, username: string) {
+  return z.object({ previous_owner: membership, new_owner: membership }).parse(
+    await requestJson(`${endpoint(id)}/ownership-transfer`, write('POST', { membership_id: membershipId, confirm_username: username })),
+  );
 }
 
 const team = z.object({

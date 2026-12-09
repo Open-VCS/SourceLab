@@ -13,6 +13,7 @@ package apidocs
 import (
 	_ "embed"
 	"net/http"
+	"strings"
 )
 
 const (
@@ -35,9 +36,12 @@ func Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+UIPath, serveUI)
 }
 
+// Keep organisation ownership paths reviewable without moving the baseline spec.
+var openAPISpec = strings.Replace(openAPISpecJSON, `"paths": {`, `"paths": {`+organisationOwnershipSpecPaths, 1)
+
 // Spec returns the raw OpenAPI 3 JSON document.
 func Spec() []byte {
-	return []byte(openAPISpecJSON)
+	return []byte(openAPISpec)
 }
 
 func serveSpec(w http.ResponseWriter, _ *http.Request) {
