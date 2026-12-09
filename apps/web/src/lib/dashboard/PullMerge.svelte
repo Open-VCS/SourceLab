@@ -279,7 +279,7 @@
 </script>
 
 {#if merged || canCheck || result || warning}
-<section class="merge" aria-labelledby="pull-merge-title">
+<section id="pull-merge" class="merge" aria-labelledby="pull-merge-title" tabindex="-1">
   <div class="heading">
     <h2 id="pull-merge-title"><WorkIcon kind="pull" /> Merge</h2>
     {#if merged}<span class="pill success">Merged</span>

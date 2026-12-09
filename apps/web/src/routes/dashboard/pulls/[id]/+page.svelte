@@ -12,6 +12,7 @@
   import PullDiscussion from '$lib/dashboard/PullDiscussion.svelte';
   import RevisionStatuses from '$lib/components/RevisionStatuses.svelte';
   import PullMerge from '$lib/dashboard/PullMerge.svelte';
+  import PullSourceStatus from '$lib/dashboard/PullSourceStatus.svelte';
   import PullPeople from '$lib/dashboard/PullPeople.svelte';
   import TodoAction from '$lib/dashboard/TodoAction.svelte';
 
@@ -102,6 +103,13 @@
     if (next && detail && !changes && !changesLoading) void loadChanges(detail);
   }
 
+  async function openRefreshOptions(): Promise<void> {
+    const request = generation;
+    switchView(false);
+    await tick();
+    if (request === generation) document.getElementById('pull-merge')?.focus();
+  }
+
   async function load(id: string) {
     const request = ++generation;
     pending = true;
@@ -178,6 +186,9 @@
     {#if readinessMessage}<p role="status">{readinessMessage}</p>{/if}
     {#if stateError}<p role="alert">{stateError}</p>{/if}
     <p class="branches"><code>{detail.source_branch}</code> into <code>{detail.target_branch}</code></p>
+    {#key detail.id}
+      <PullSourceStatus pull={detail} showRefreshOptions={openRefreshOptions} />
+    {/key}
     {#if detail.head_revision}
       <RevisionStatuses repoId={detail.repository_id} revision={detail.head_revision} title="Source revision statuses" />
     {/if}
