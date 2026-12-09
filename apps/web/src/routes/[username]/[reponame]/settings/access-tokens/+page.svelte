@@ -11,6 +11,7 @@
   } from '$lib/api/repository-access-tokens';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
+  import MetadataTokenSettings from './MetadataTokenSettings.svelte';
 
   initialiseAuth();
   const workspace = useRepositoryWorkspace();
@@ -212,6 +213,9 @@
         </ul>
       {/if}
     </section>
+    {#key `${context}/${repoId}`}
+      <MetadataTokenSettings {repoId} />
+    {/key}
   {/if}
 </div>
 
