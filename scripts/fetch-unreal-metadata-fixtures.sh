@@ -99,3 +99,20 @@ curl --max-time 30 --max-filesize 524288 -fsSLo ABP_01_01_RootBone.uasset \
 verify 916ad1d7ba422db9a2fb6e4028aa2339c5fb95b386f345a800283beb0e47edc2 ABP_01_01_RootBone.uasset
 curl --max-time 30 --max-filesize 32768 -fsSLo KawaiiPhysics.LICENSE "$kawaii/LICENSE"
 verify 9a06867eeb04a441eb68e6c0e1fb1189691a3cd708c2507d123d369884c1dfdb KawaiiPhysics.LICENSE
+# Original MIT brush Texture2D with a saved editor thumbnail, at two Unreal versions.
+fetch_brush_texture() {
+  local revision="$1" target="$2" hash="$3"
+  curl --max-time 30 --max-filesize 524288 -fsSLo "$target" \
+    "https://media.githubusercontent.com/media/manndevani/RealtimeTerrain/$revision/Plugins/GRT/Content/Textures/T_Brush_Hard.uasset"
+  verify "$hash" "$target"
+}
+fetch_brush_texture 1b8a3d18a72ac3335f7186674d3b4e67e7f301cc TextureBrush_UE57.uasset \
+  a47952963eca7e2eb02ee9e995793978a6f87fa5883019e61f3b1b6c75214149
+fetch_brush_texture "$terrain_commit" TextureBrush_UE58.uasset \
+  3404aaa884bf5b765b852b1ae7384f1cfb98cdcdd01ef2bc5addf0986d17ff8f
+# Author-provided MIT gameplay-ability example authored in Unreal 5.6.1.
+gasam=https://raw.githubusercontent.com/samuellapointe/GASam/d02ce239921eef328e10009c975ec6bf432b7e70
+curl --max-time 30 --max-filesize 32768 -fsSLo GASam.LICENSE "$gasam/LICENSE.txt"
+verify 0911b0d9ff16309e8d279a2d10d946119f30e7682d00a55738f30bb0658cb30e GASam.LICENSE
+curl --max-time 30 --max-filesize 524288 -fsSLo TextureFlame_UE56.uasset "$gasam/Content/Assets/Textures/T_FlameMask.uasset"
+verify 4050dbc2027dd563b10269bbb8d4e03b221b6516e1a1af64f95a831ac9e8e9ee TextureFlame_UE56.uasset
