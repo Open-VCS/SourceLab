@@ -5,6 +5,7 @@ mod material_instances;
 mod material_graph;
 mod metasound_graph;
 mod widget_tree;
+mod asset_thumbnail;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -21,6 +22,7 @@ const ROW_LIMIT: usize = 64;
 
 static INPUT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static OUTPUT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static THUMBNAIL: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
 #[unsafe(no_mangle)]
 pub extern "C" fn prepare(size: u32) -> u32 {
@@ -187,7 +189,7 @@ fn selected_properties(package: &Package) -> Value {
     json!({ "complete":complete, "entries":entries })
 }
 
-fn inspect(input: Vec<u8>, include_properties: bool, include_graphs: bool) -> Option<Value> {
+fn inspect_with_texture(input: Vec<u8>, include_properties: bool, include_graphs: bool, include_thumbnail: bool) -> Option<Value> {
     let package = Package::from_bytes(input).ok()?;
     let summary = &package.summary;
     let version = &summary.saved_by;
@@ -244,13 +246,33 @@ fn inspect(input: Vec<u8>, include_properties: bool, include_graphs: bool) -> Op
             value["materialInstance"] = instance;
         }
     }
+    if include_thumbnail {
+        let range = if let Some((texture, range)) = asset_thumbnail::inspect_texture(&package) {
+            value["texture"] = texture;
+            range
+        } else if let Some((blueprint, range)) = asset_thumbnail::inspect_blueprint_thumbnail(&package) {
+            value["blueprint"] = blueprint;
+            Some(range)
+        } else {
+            None
+        };
+        if let Some(bytes) = range.and_then(|range| package.data.get(range)) {
+            THUMBNAIL.lock().ok()?.extend_from_slice(bytes);
+        }
+    }
     Some(value)
+}
+
+#[cfg(test)]
+fn inspect(input: Vec<u8>, include_properties: bool, include_graphs: bool) -> Option<Value> {
+    inspect_with_texture(input, include_properties, include_graphs, false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn inspect_package(flags: u32) -> u32 {
     let input = std::mem::take(&mut *INPUT.lock().unwrap());
-    let bytes = inspect(input, flags & 1 != 0, flags & 2 != 0).and_then(|mut value| {
+    THUMBNAIL.lock().unwrap().clear();
+    let bytes = inspect_with_texture(input, flags & 1 != 0, flags & 2 != 0, flags & 4 != 0).and_then(|mut value| {
         let mut encoded = serde_json::to_vec(&value).ok()?;
         for section in ["widgetTree", "properties", "dependencies", "graphs", "materialInstance"] {
             if encoded.len() <= OUTPUT_LIMIT { break }
@@ -273,4 +295,14 @@ pub extern "C" fn inspect_package(flags: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn result_pointer() -> u32 {
     OUTPUT.lock().unwrap().as_ptr() as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn thumbnail_size() -> u32 {
+    THUMBNAIL.lock().unwrap().len() as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn thumbnail_pointer() -> u32 {
+    THUMBNAIL.lock().unwrap().as_ptr() as u32
 }
