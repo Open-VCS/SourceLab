@@ -34,6 +34,7 @@ var applicationTables = []string{
 	"repository_metadata_tokens",
 	"revision_status_reports",
 	"required_revision_checks",
+	"revision_status_service_identities",
 	"repository_icons",
 	"repository_creations",
 	"issues",
