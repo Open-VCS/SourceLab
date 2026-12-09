@@ -30,6 +30,8 @@
   },
   "dependencies": {
     "hast-util-to-html": "^9.0.7",
+    "highlight.js": "~11.11.2",
+    "lowlight": "^3.3.0",
     "mdast-util-to-hast": "^13.2.2",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",

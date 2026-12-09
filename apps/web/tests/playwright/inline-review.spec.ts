@@ -43,7 +43,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       expect(new URL(route.request().url()).searchParams.get('review_hunks')).toBe('true');
       return route.fulfill({ json: { base, head, files_changed: 2, additions: 2, deletions: 1, files: [{
         path: 'src/game.cpp', action: 'keep', binary: false, additions: 2, deletions: 1,
-        patch: '--- src/game.cpp@1\n+++ src/game.cpp@2\n@@ -5,3 +6,4 @@\n context\n-old\n+new\n+another\n context\n',
+        patch: '--- src/game.cpp@1\n+++ src/game.cpp@2\n@@ -5,3 +6,4 @@\n context\n-const int old = 1;\n+const int fresh = 2;\n+const char* next = "string";\n context\n',
         review_hunks: [{ base_start: 5, head_start: 6, base_count: 3, head_count: 4 }],
       }, {
         path: 'assets/textures/light #1.png', action: 'add', binary: true, additions: 0, deletions: 0, patch: 'Binary files differ',
@@ -189,6 +189,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     const split = page.getByRole('button', { name: 'Side by side' });
     const unified = page.getByRole('button', { name: 'Unified' });
     await expect(unified).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.diff-line--add .hljs-string')).toHaveText('"string"');
     await expect(page.getByRole('button', { name: 'Comment on src/game.cpp, old line 6' })).toBeVisible();
     await page.getByRole('button', { name: 'Comment on src/game.cpp, new line 7' }).click();
     await expect(page.getByLabel('Inline comment', { exact: true })).toBeFocused();
@@ -196,6 +197,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByLabel('Inline comment', { exact: true }).fill('**Check the new branch**');
     await split.click();
     await expect(split).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.diff-pane--base .hljs-keyword').first()).toHaveText('const');
     await expect(page.getByLabel('Inline comment', { exact: true })).toHaveValue('**Check the new branch**');
     await expect(page.getByLabel('Through line')).toHaveValue('8');
     const replacement = page.locator('.diff-pair').filter({
@@ -219,6 +221,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await item.getByRole('button', { name: 'Show replies' }).click();
     await item.getByLabel('Reply').fill('Adjusted on the branch.');
     await unified.click();
+    await expect(page.locator('.diff-line--add .hljs-string')).toHaveText('"string"');
     await expect(item).toHaveCount(1);
     await item.getByRole('button', { name: 'Show replies' }).click();
     await expect(item.getByLabel('Reply')).toHaveValue('Adjusted on the branch.');
