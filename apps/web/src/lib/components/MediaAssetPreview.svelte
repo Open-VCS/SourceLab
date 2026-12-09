@@ -1,22 +1,49 @@
 <script lang="ts">
-import { type FileResponse, rawFileUrl } from '$lib/api/lore';
+import { type FileResponse, mediaPreviewUrl, rawFileUrl } from '$lib/api/lore';
 
-let { repoId, file, showDownload = true }: {
+let { repoId, file, showDownload = true, side, onPlayer, onPlay }: {
   repoId: string;
   file: Pick<FileResponse, 'path' | 'revision' | 'size'>;
   showDownload?: boolean;
+  side?: 'Before' | 'After';
+  onPlayer?: (player: HTMLMediaElement | undefined) => void;
+  onPlay?: () => void;
 } = $props();
 
 const tooLarge = $derived((file.size ?? 0) > 32 * 1024 * 1024);
 const isAudio = $derived(/\.wav$/i.test(file.path));
-const mediaUrl = $derived(
-  `/api/v1/repos/${encodeURIComponent(repoId)}/media-preview?${new URLSearchParams({ path: file.path, revision: file.revision })}`,
-);
+const mediaUrl = $derived(mediaPreviewUrl(repoId, file.path, file.revision));
 let opened = $state(false);
 let failed = $state(false);
+let metadata = $state<{ duration: number; dimensions: string }>();
+
+function releasePlayer(player: HTMLMediaElement) {
+  return { destroy() {
+    // A detached media element can otherwise keep playing or requesting ranges.
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+  } };
+}
+
+function readMetadata(player: HTMLMediaElement) {
+  if (!side || player.readyState < HTMLMediaElement.HAVE_METADATA) return;
+  metadata = {
+    duration: player.duration,
+    dimensions: player instanceof HTMLVideoElement && player.videoWidth && player.videoHeight
+      ? `${player.videoWidth} × ${player.videoHeight} px` : '',
+  };
+  onPlayer?.(player);
+}
+
+function failPlayback() {
+  metadata = undefined;
+  onPlayer?.(undefined);
+  failed = true;
+}
 </script>
 
-<section class="media-preview" aria-label="Media preview">
+<section class="media-preview" aria-label={side ? `${side} media preview` : 'Media preview'} class:compact={side !== undefined}>
   {#if tooLarge}
     <p>This file exceeds the 32 MiB playback limit. You can still download the original.</p>
   {:else if failed}
@@ -25,16 +52,25 @@ let failed = $state(false);
   {:else if opened}
     {#if isAudio}
       <!-- biome-ignore lint/a11y/useMediaCaption: SourceLab plays repository assets as committed; no caption source is provided. -->
-      <audio src={mediaUrl} controls preload="metadata" aria-label="Audio preview" onerror={() => { failed = true; }}></audio>
+      <audio use:releasePlayer src={mediaUrl} controls preload="metadata" aria-label={side ? `${side} audio` : 'Audio preview'} onloadedmetadata={(event) => readMetadata(event.currentTarget)} ondurationchange={(event) => readMetadata(event.currentTarget)} onplay={onPlay} onerror={failPlayback}></audio>
     {:else}
       <!-- svelte-ignore a11y_media_has_caption (Repository media plays as committed; SourceLab cannot invent captions.) -->
       <!-- biome-ignore lint/a11y/useMediaCaption: SourceLab plays repository assets as committed; no caption source is provided. -->
-      <video src={mediaUrl} controls playsinline preload="metadata" aria-label="Video preview" onerror={() => { failed = true; }}></video>
+      <video use:releasePlayer src={mediaUrl} controls playsinline preload="metadata" aria-label={side ? `${side} video` : 'Video preview'} onloadedmetadata={(event) => readMetadata(event.currentTarget)} ondurationchange={(event) => readMetadata(event.currentTarget)} onplay={onPlay} onerror={failPlayback}></video>
     {/if}
   {:else}
-    <button type="button" onclick={() => { opened = true; }}>Open {isAudio ? 'audio' : 'video'} preview</button>
+    <button type="button" onclick={() => { opened = true; }}>{side ? `Load ${side.toLowerCase()} ${isAudio ? 'audio' : 'video'}` : `Open ${isAudio ? 'audio' : 'video'} preview`}</button>
   {/if}
-  {#if showDownload}<a href={rawFileUrl(repoId, file.path, file.revision, true)}>Download original</a>{/if}
+  {#if side && opened && !failed && !metadata && !tooLarge}
+    <p class="meta" role="status">Loading {side.toLowerCase()} {isAudio ? 'audio' : 'video'}…</p>
+  {/if}
+  {#if side && metadata}
+    <p class="meta">
+      {#if Number.isFinite(metadata.duration)}<span>{metadata.duration.toFixed(2)} s</span>{/if}
+      {#if metadata.dimensions}<span>{metadata.dimensions}</span>{/if}
+    </p>
+  {/if}
+  {#if showDownload}<a href={rawFileUrl(repoId, file.path, file.revision, true)}>{side ? `Download ${side.toLowerCase()}` : 'Download original'}</a>{/if}
 </section>
 
 <style>
@@ -45,8 +81,16 @@ let failed = $state(false);
     min-width: 0;
     padding: 1rem;
   }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .compact { padding: 0; }
+  .compact button {
+    min-height: 2.5rem; padding: var(--space-1) var(--space-3); border-radius: var(--radius-control);
+    border: 1px solid var(--color-line-2); color: var(--color-ink-1); background: var(--color-surface-1);
+    font: var(--type-caption) var(--font-ui);
+  }
+  .compact a { color: var(--color-signal-1); font: var(--type-caption) var(--font-ui); }
+  .meta { display: flex; flex-wrap: wrap; gap: var(--space-2); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   audio, video { width: min(100%, 48rem); max-width: 100%; }
   video { max-height: 65vh; background: #000; }
   p { margin: 0; }
-  button { font: inherit; color: inherit; cursor: pointer; }
 </style>

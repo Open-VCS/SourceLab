@@ -169,6 +169,10 @@ export const imagePreviewUrl = (repoId: string, path: string, revision: string) 
 export const rasterPreviewUrl = (repoId: string, path: string, revision: string) =>
   `${rawFileUrl(repoId, path, revision)}&preview=raster`;
 
+/** A same-origin playback URL; the server verifies the pinned tree and media type. */
+export const mediaPreviewUrl = (repoId: string, path: string, revision: string): string =>
+  `/api/v1/repos/${encodeURIComponent(repoId)}/media-preview?${new URLSearchParams({ path, revision })}`;
+
 /**
  * Fetch commit history for a repository.
  */
