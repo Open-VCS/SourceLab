@@ -517,7 +517,10 @@ const openAPISpecJSON = `{
         "required": ["slug"],
         "properties": {
           "slug": { "type": "string", "minLength": 1, "maxLength": 255 },
-          "visibility": { "type": "string", "enum": ["public", "private"], "description": "Defaults to the instance's default_repository_visibility when omitted." }
+          "visibility": { "type": "string", "enum": ["public", "private"], "description": "Defaults to the instance's default_repository_visibility when omitted." },
+          "description": { "type": "string", "maxLength": 350 },
+          "initialize_readme": { "type": "boolean", "default": false, "description": "Commit a README.md on the initial Lore branch." },
+          "license": { "type": "string", "enum": ["", "MIT", "Apache-2.0", "GPL-3.0-only"], "default": "", "description": "Write the selected SPDX license to LICENSE in the initial commit. Empty omits it." }
         }
       },
       "RepositoryUpdate": {
@@ -2728,6 +2731,8 @@ const openAPISpecJSON = `{
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Repository slug already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository options or unsupported license.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "502": { "description": "Native initialization failed; the repository was not published.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }

@@ -217,3 +217,77 @@ func TestLegacyRepositoryIdentityMismatchDoesNotDeleteOrRebind(t *testing.T) {
 		t.Fatalf("historical row changed: %q %q %v", state, loreID, err)
 	}
 }
+
+func TestOfficialInitialCommitRecoversAfterLostLocalResponse(t *testing.T) {
+	f := newNativeMergeTrial(t)
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	cli, err := lore.Open(f.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", f.home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
+	var lost bool
+	wrapped := creationIntercept{LoreCLI: cli, intercept: func(ctx context.Context, dir string, offline bool, args ...string) (string, error) {
+		out, err := cli.Run(ctx, dir, offline, args...)
+		if !lost && err == nil && strings.Contains(strings.Join(args, " "), "commit "+initialRepositoryCommit) {
+			lost = true
+			return "", errors.New("simulated lost local commit response")
+		}
+		return out, err
+	}}
+	mux := http.NewServeMux()
+	RegisterWithOptions(mux, db, testUserID, wrapped, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	endpoint := "/api/v1/projects/" + seed.ProjectID + "/repos"
+	body := map[string]any{"slug": "bootstrapped", "description": "Existing detail.", "initialize_readme": true, "license": "MIT"}
+	first := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, body)
+	if first.Code != http.StatusBadGateway || !lost {
+		t.Fatalf("first status = %d, body = %s, local response lost = %v", first.Code, first.Body, lost)
+	}
+	var reserved string
+	if err := db.QueryRow("SELECT repository_id FROM repository_creations WHERE slug = 'bootstrapped'").Scan(&reserved); err != nil {
+		t.Fatal(err)
+	}
+	if found := request(t, mux, http.MethodGet, "/api/v1/repos/"+reserved, seed.OwnerID, nil); found.Code != http.StatusNotFound {
+		t.Fatalf("failed initial creation was visible: %d %s", found.Code, found.Body)
+	}
+	changed := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, map[string]any{"slug": "bootstrapped"})
+	if changed.Code != http.StatusConflict {
+		t.Fatalf("retry with changed options = %d %s", changed.Code, changed.Body)
+	}
+	retry := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, body)
+	if retry.Code != http.StatusCreated || decode[repositoryResponse](t, retry).ID != reserved {
+		t.Fatalf("safe retry = %d %s", retry.Code, retry.Body)
+	}
+
+	history := request(t, mux, http.MethodGet, "/api/v1/repos/"+reserved+"/history", seed.OwnerID, nil)
+	if history.Code != http.StatusOK {
+		t.Fatalf("initial history = %d %s", history.Code, history.Body)
+	}
+	got := decode[historyResponse](t, history)
+	if len(got.Entries) != 1 || got.Entries[0].Summary != initialRepositoryCommit {
+		t.Fatalf("initial history = %+v", got)
+	}
+	readme := request(t, mux, http.MethodGet, "/api/v1/repos/"+reserved+"/raw?path=README.md", seed.OwnerID, nil)
+	if readme.Code != http.StatusOK || readme.Body.String() != "# bootstrapped\n\nExisting detail.\n" {
+		t.Fatalf("initial README = %d %q", readme.Code, readme.Body.String())
+	}
+}
+
+func TestInvalidRepositoryInitializationDoesNotReserveOrProvision(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	mux := http.NewServeMux()
+	RegisterWithOptions(mux, db, testUserID, &remoteCLI{}, Options{Root: t.TempDir(), RemoteBaseURL: "lore://127.0.0.1:41337"})
+	endpoint := "/api/v1/projects/" + seed.ProjectID + "/repos"
+	res := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, map[string]any{"slug": "bad-license", "license": "../not-a-license"})
+	if res.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid license = %d %s", res.Code, res.Body)
+	}
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM repository_creations").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("invalid options reserved %d names: %v", count, err)
+	}
+}

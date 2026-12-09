@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
 
   import { createRepository } from '$lib/api/create-repo';
+  import { repositoryLicenses, type RepositoryLicense } from '$lib/api/repository-initialization';
   import { fetchUserDefaultProject } from '$lib/api/projects';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -13,6 +14,8 @@
 
   let projectName = $state('');
   let description = $state('');
+  let initializeReadme = $state(false);
+  let license = $state<RepositoryLicense>('');
   let chosenVisibility = $state<'public' | 'private'>();
   const visibility = $derived(chosenVisibility ?? instanceInfo.defaultRepositoryVisibility);
   let loading = $state(false);
@@ -44,7 +47,7 @@
     loading = true;
     error = null;
     try {
-      const created = await createRepository(defaultProject.id, slug, visibility);
+      const created = await createRepository(defaultProject.id, slug, visibility, description, { initializeReadme, license });
       await goto(`/${created.owner}/${created.slug}`);
     } catch (reason: unknown) {
       error = reason instanceof Error ? reason.message : 'Failed to create repository';
@@ -125,6 +128,30 @@
         </div>
       </section>
 
+      <section class="form-section" aria-labelledby="initialize-heading">
+        <h2 id="initialize-heading">Initialize repository</h2>
+        <div class="config-card initialization-options">
+          <label class="config-row">
+            <span class="config-label">
+              <strong>Add a README</strong>
+              <span>Start with a README.md using the repository name and description.</span>
+            </span>
+            <input type="checkbox" bind:checked={initializeReadme} disabled={loading} />
+          </label>
+          <label class="config-row">
+            <span class="config-label">
+              <strong>License</strong>
+              <span>Add a LICENSE file to the initial commit, or leave it out.</span>
+            </span>
+            <select bind:value={license} aria-label="License" disabled={loading}>
+              {#each repositoryLicenses as option (option.id)}
+                <option value={option.id}>{option.name}</option>
+              {/each}
+            </select>
+          </label>
+        </div>
+      </section>
+
       {#if error}
         <p class="form-error" role="alert">{error}</p>
       {/if}
@@ -158,10 +185,12 @@
   .separator { padding-bottom: var(--space-2); color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
   .form-field input, .form-field textarea { min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .form-field textarea { resize: vertical; }
-  .form-field input:focus, .form-field textarea:focus, .config-row select:focus, .button:focus { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
+  .form-field input:focus, .form-field textarea:focus, .config-row select:focus, .config-row input:focus, .button:focus { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .field-help { margin: var(--space-2) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .char-count { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .config-card { padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .initialization-options { display: grid; gap: var(--space-5); }
+  .config-row input[type="checkbox"] { accent-color: var(--color-signal-1); width: 20px; height: 20px; flex: none; }
   .config-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
   .config-label { display: grid; gap: var(--space-1); }
   .config-label strong { color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); }
