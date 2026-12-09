@@ -1,14 +1,23 @@
 <script lang="ts">
-  import { renderMarkdown } from '$lib/markdown';
+  import { type HighlightFence, renderMarkdown } from '$lib/markdown';
   import type { RepositoryMarkdownContext } from '$lib/repositories/markdown-links';
 
   type Props = { readonly source: string; readonly compact?: boolean; readonly repository?: RepositoryMarkdownContext };
   let { source, compact = false, repository }: Props = $props();
   const scope = $props.id();
-  const html = $derived(renderMarkdown(source, scope, repository));
+  let highlighter = $state.raw<HighlightFence>();
+  $effect(() => {
+    if (!source.includes('```') && !source.includes('~~~')) return;
+    let active = true;
+    void import('$lib/repositories/syntax-highlight').then(({ highlightFence }) => {
+      if (active) highlighter = highlightFence;
+    }).catch(() => {});
+    return () => { active = false; };
+  });
+  const html = $derived(renderMarkdown(source, scope, repository, highlighter));
 </script>
 
-<article class="markdown-body" class:compact={compact}>
+<article class="markdown-body syntax-code" class:compact={compact}>
   {@html html}
 </article>
 
