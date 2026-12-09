@@ -31,7 +31,7 @@ type JobRequirements struct {
 
 // SupportsJob is only the capability selection predicate. It does not grant
 // repository access and must be applied after scope and trust checks.
-// Only the implemented Linux Docker executor is recognised as eligible.
+// Only supported executor and platform combinations are eligible.
 func SupportsJob(worker RunnerCapabilities, job JobRequirements) bool {
 	if !supportedRunnerTarget(worker.Target) || !validRunnerTags(worker.Tags) || !validRunnerTags(job.Tags) {
 		return false
@@ -57,8 +57,23 @@ func SupportsJob(worker RunnerCapabilities, job JobRequirements) bool {
 }
 
 func supportedRunnerTarget(target ExecutionTarget) bool {
-	return target.Executor == "docker" && target.OS == "linux" &&
-		(target.Arch == "amd64" || target.Arch == "arm64")
+	if target.OS != "linux" {
+		return false
+	}
+	switch target.Executor {
+	case "docker":
+		return target.Arch == "amd64" || target.Arch == "arm64"
+	case "kubernetes":
+		return target.Arch == "amd64"
+	default:
+		return false
+	}
+}
+
+// SupportsExecutorRequirement validates an optional executor filter. An empty
+// filter deliberately keeps compatibility with existing runners and history.
+func SupportsExecutorRequirement(executor string) bool {
+	return executor == "" || supportedRunnerTarget(ExecutionTarget{Executor: executor, OS: "linux", Arch: "amd64"})
 }
 
 func validRunnerTags(tags []string) bool {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
-import { runnerTagsSchema } from './shared-ci';
+import { runnerExecutor, runnerTagsSchema, type RunnerExecutor } from './shared-ci';
 
 const nativeId = z.string().regex(/^[a-f0-9]{32}$/).refine((value) => /[1-9a-f]/.test(value));
 const revision = z.string().regex(/^[a-f0-9]{64}$/).refine((value) => /[1-9a-f]/.test(value));
@@ -24,6 +24,7 @@ const pipeline = z.object({
   created_at: epochSeconds,
   finished_at: epochSeconds,
   runner_id: z.uuid().optional(),
+  executor: runnerExecutor.optional(),
 });
 export type ProjectRunner = z.infer<typeof runner>;
 export type RegisteredProjectRunner = z.infer<typeof registeredRunner>;
@@ -65,13 +66,13 @@ export async function fetchManualPipelines(id: string, signal?: AbortSignal) {
   return result.map((row) => assertRepository(id, row));
 }
 
-export async function queueManualPipeline(id: string, branchId: string, pin: string, signal?: AbortSignal, tags: readonly string[] = []) {
+export async function queueManualPipeline(id: string, branchId: string, pin: string, signal?: AbortSignal, tags: readonly string[] = [], executor?: RunnerExecutor) {
   if (!isPipelinePin(branchId, pin)) throw new Error('Choose an exact Lore branch and revision.');
   const requiredTags = runnerTagsSchema.parse(tags);
   const parsed = pipeline.parse(await requestJson(pipelines(id), {
     method: 'POST', cache: 'no-store', signal, headers: mutationHeaders(),
-    body: JSON.stringify({ branch_id: branchId, revision: pin, ...(requiredTags.length ? { tags: requiredTags } : {}) }),
+    body: JSON.stringify({ branch_id: branchId, revision: pin, ...(requiredTags.length ? { tags: requiredTags } : {}), ...(executor ? { executor } : {}) }),
   }));
-  if (parsed.branch_id !== branchId || parsed.revision !== pin) throw new Error('The queued run did not match the selected revision.');
+  if (parsed.branch_id !== branchId || parsed.revision !== pin || parsed.executor !== executor) throw new Error('The queued run did not match the selected revision and executor.');
   return assertRepository(id, parsed);
 }

@@ -46,8 +46,8 @@ const scopes = [
   { scope: 'repository', scopeId: repo.id, path: `${api}/ci-shared-runners`, url: `${origin}/settings/runners` },
 ] as const;
 
-for (const [width, theme] of [[1280, 'light'], [390, 'dark']] as const) {
-  test(`register and revoke Docker workers in all three registry scopes at ${width}px`, async ({ page, context, baseURL }, info) => {
+for (const [width, theme, executor] of [[1280, 'light', 'docker'], [390, 'dark', 'kubernetes']] as const) {
+  test(`register and revoke ${executor} workers in all three registry scopes at ${width}px`, async ({ page, context, baseURL }, info) => {
     test.skip(info.project.name !== 'preview', 'Uses intercepted API contracts against the SourceLab frontend.');
     if (!baseURL) throw new Error('Preview URL is required');
     await page.setViewportSize({ width, height: 850 });
@@ -58,8 +58,8 @@ for (const [width, theme] of [[1280, 'light'], [390, 'dark']] as const) {
 
     for (const { scope, scopeId, path, url } of scopes) {
       const runner = {
-        id: uuid('98'), scope, scope_id: scopeId, name: 'Docker build host', expires_at: 1800000000,
-        executor: 'docker', os: 'linux', arch: 'arm64', tags: ['Build-GPU', 'ue.5'], run_untagged: false,
+        id: uuid('98'), scope, scope_id: scopeId, name: 'Build host', expires_at: 1800000000,
+        executor, os: 'linux', arch: executor === 'docker' ? 'arm64' : 'amd64', tags: ['Build-GPU', 'ue.5'], run_untagged: false,
       };
       let active = false;
       await page.route(`${path}**`, (route) => {
@@ -72,7 +72,7 @@ for (const [width, theme] of [[1280, 'light'], [390, 'dark']] as const) {
           return route.fulfill({ status: 204 });
         }
         expect(request.postDataJSON()).toEqual({
-          name: runner.name, expires_in_days: 90, executor: 'docker', os: 'linux',
+          name: runner.name, expires_in_days: 90, executor, os: 'linux',
           arch: runner.arch, tags: runner.tags, run_untagged: false,
         });
         active = true;
@@ -83,25 +83,27 @@ for (const [width, theme] of [[1280, 'light'], [390, 'dark']] as const) {
         await page.getByRole('button', { name: 'Teams', exact: true }).click();
         await page.getByRole('button', { name: `Runners for ${team.name}` }).click();
       }
-      const panel = scope === 'repository' ? page.getByRole('region', { name: 'Repository Docker runners' }) : page;
-      await expect(panel.getByText('No active Docker runner registrations.')).toBeVisible();
+      const panel = scope === 'repository' ? page.getByRole('region', { name: 'Repository runners' }) : page;
+      await expect(panel.getByText('No active runner registrations.')).toBeVisible();
       await panel.getByLabel('Runner name', { exact: true }).fill(runner.name);
-      await panel.getByLabel('Architecture').selectOption('arm64');
+      await panel.getByRole('combobox', { name: 'Executor', exact: true }).selectOption(executor);
+      if (executor === 'docker') await panel.getByLabel('Architecture').selectOption('arm64');
+      else await expect(panel.getByLabel('Architecture')).toHaveCount(0);
       await panel.getByLabel('Run untagged jobs').uncheck();
       await panel.getByLabel('Runner tags').fill('Build-GPU, Build-GPU');
-      await panel.getByRole('button', { name: 'Register Docker runner' }).click();
+      await panel.getByRole('button', { name: 'Register runner' }).click();
       await expect(panel.getByRole('alert')).toContainText('unique, comma-separated tags');
       await panel.getByLabel('Runner tags').fill('Build-GPU, ue.5');
-      await panel.getByRole('button', { name: 'Register Docker runner' }).click();
+      await panel.getByRole('button', { name: 'Register runner' }).click();
       await expect(panel.getByLabel('Runner token')).toHaveValue(token);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await panel.getByRole('button', { name: 'Hide runner token' }).click();
-      await panel.getByRole('button', { name: 'Refresh Docker runners' }).click();
+      await panel.getByRole('button', { name: 'Refresh runners' }).click();
       await expect(panel.getByLabel('Runner token')).toHaveCount(0);
       await expect(panel.getByText('Tags: Build-GPU, ue.5 · Tagged jobs only')).toBeVisible();
       await panel.getByRole('button', { name: `Revoke ${runner.name}` }).click();
-      await panel.getByRole('button', { name: 'Confirm Docker runner revocation' }).click();
-      await expect(panel.getByText('No active Docker runner registrations.')).toBeVisible();
+      await panel.getByRole('button', { name: 'Confirm runner revocation' }).click();
+      await expect(panel.getByText('No active runner registrations.')).toBeVisible();
     }
   });
 }
@@ -138,10 +140,10 @@ test('repository administrator opts in and out, then submits a manual pipeline w
     const request = route.request();
     if (request.method() === 'GET') return route.fulfill({ json: [] });
     expect(request.headers()['x-csrf-token']).toBe(csrf);
-    expect(request.postDataJSON()).toEqual({ branch_id: branch.id, revision: branch.revision, tags: ['GPU', 'gpu'] });
+    expect(request.postDataJSON()).toEqual({ branch_id: branch.id, revision: branch.revision, tags: ['GPU', 'gpu'], executor: 'kubernetes' });
     return route.fulfill({ status: 201, json: {
       id: uuid('a1'), repository_id: repo.id, branch_id: branch.id, revision: branch.revision,
-      state: 'queued', attempts: 0, created_at: 1799990000, finished_at: 0,
+      state: 'queued', attempts: 0, created_at: 1799990000, finished_at: 0, executor: 'kubernetes',
     } });
   });
 
@@ -156,9 +158,11 @@ test('repository administrator opts in and out, then submits a manual pipeline w
   await expect(panel.getByRole('status')).toHaveText(`Access for Team: ${team.name} removed.`);
   await page.goto(`${origin}/pipelines`);
   await expect(page.getByText(branch.revision, { exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Executor', exact: true }).selectOption('kubernetes');
   await page.getByLabel('Runner tags (optional)').fill('GPU, gpu');
   await page.getByRole('button', { name: 'Run pipeline', exact: true }).click();
   await expect(page.getByText('Pipeline queued.')).toBeVisible();
+  await expect(page.getByText('Executor: Kubernetes')).toBeVisible();
 });
 
 test('non-admin browsing cannot load registry APIs', async ({ page }, info) => {

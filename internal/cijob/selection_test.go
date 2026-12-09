@@ -36,7 +36,15 @@ func TestRunnerCapabilitySelection(t *testing.T) {
 	}
 	worker.Target.Executor = "kubernetes"
 	if SupportsJob(worker, JobRequirements{}) {
-		t.Fatal("unimplemented executor accepted")
+		t.Fatal("unverified Kubernetes arm64 accepted")
+	}
+	worker.Target.Arch = "amd64"
+	if !SupportsJob(worker, JobRequirements{Target: ExecutionTarget{Executor: "kubernetes"}}) {
+		t.Fatal("Kubernetes amd64 rejected")
+	}
+	if SupportsJob(worker, JobRequirements{Target: ExecutionTarget{Executor: "docker"}}) ||
+		SupportsJob(worker, JobRequirements{Target: ExecutionTarget{Arch: "arm64"}}) {
+		t.Fatal("Kubernetes worker matched a different executor or architecture")
 	}
 	worker.Target = linux
 	for i := range maxRunnerTags + 1 {

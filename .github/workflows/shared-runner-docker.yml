@@ -26,7 +26,7 @@ jobs:
           cache: true
       - name: Prepare exact runner and official Lore artifacts
         env:
-          RUNNER_REVISION: 4ea2cda9f891c5d681a984205c4b73afb366ade9
+          RUNNER_REVISION: 40024d2ad246eb4de2eb64dfb4d32d72fb73aaf5
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/shared-runner-source"

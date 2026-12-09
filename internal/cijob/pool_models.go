@@ -32,7 +32,7 @@ type PoolRun struct {
 	ActorID      string `gorm:"type:varchar(36);not null;default:''" json:"-"`
 	GrantID      string `gorm:"type:varchar(36);not null;default:''" json:"-"`
 	RequiredTags string `gorm:"type:varchar(2400);not null;default:''" json:"-"`
-	Executor     string `gorm:"type:varchar(16);not null;default:''" json:"-"`
+	Executor     string `gorm:"type:varchar(16);not null;default:''" json:"executor,omitempty"`
 	OS           string `gorm:"type:varchar(16);not null;default:''" json:"-"`
 	Arch         string `gorm:"type:varchar(16);not null;default:''" json:"-"`
 }

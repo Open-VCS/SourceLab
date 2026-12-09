@@ -9,7 +9,7 @@
 <SettingsPage title="Runners" description="Manage repository runners and choose which shared runners can claim jobs.">
   {#snippet children(session)}
     {@const canRegister = session.settings.repository.provisioning_state === 'active' && !session.settings.repository.archived && Boolean(session.settings.repository.lore_remote_url)}
-    <SettingsSection id="repository-docker-runners" title="Repository Docker runners">
+    <SettingsSection id="repository-docker-runners" title="Repository runners">
       <SharedRunnerRegistry registrationScope={{ kind: 'repository', repositoryId: session.repositoryId }} {canRegister} />
     </SettingsSection>
     <SettingsSection id="shared-runner-access" title="Shared runner access">

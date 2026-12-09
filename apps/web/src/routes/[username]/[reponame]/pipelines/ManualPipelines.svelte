@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fetchManualPipelines, isPipelinePin, queueManualPipeline, type ManualPipeline } from '$lib/api/ci-pool';
-  import { parseRunnerTags } from '$lib/api/shared-ci';
+  import { executorLabels, parseRunnerTags, type RunnerExecutor } from '$lib/api/shared-ci';
   import { fetchBranchCatalog, fetchBranchTip, type RepositoryBranch } from '$lib/api/lore';
   import { branchName } from '$lib/repositories/branches';
   import SettingsSection from '../settings/SettingsSection.svelte';
@@ -11,6 +11,7 @@
   let branches = $state<RepositoryBranch[]>([]);
   let selection = $state('');
   let tagsText = $state('');
+  let executor = $state<RunnerExecutor | ''>('');
   let pin = $state<{ branchId: string; revision: string }>();
   let branchError = $state('');
   let pinError = $state('');
@@ -108,7 +109,7 @@
     runError = '';
     notice = '';
     try {
-      const result = await queueManualPipeline(repoId, ready.branchId, ready.revision, current.signal, parseRunnerTags(tagsText));
+      const result = await queueManualPipeline(repoId, ready.branchId, ready.revision, current.signal, parseRunnerTags(tagsText), executor || undefined);
       if (current.signal.aborted) return;
       historyVersion++;
       historyLoading = false;
@@ -144,8 +145,13 @@
           <label>Branch <select bind:value={selection} disabled={submitting}>
             {#each branches as item (item.id)}<option value={item.id}>{branchName(item)}</option>{/each}
           </select></label>
+          <label for="pipeline-executor">Executor <select id="pipeline-executor" bind:value={executor} disabled={submitting}>
+            <option value="">Any eligible runner</option>
+            <option value="docker">Docker</option>
+            <option value="kubernetes">Kubernetes</option>
+          </select></label>
           <label>Runner tags (optional) <input bind:value={tagsText} aria-describedby="pipeline-runner-tags-help" disabled={submitting} /></label>
-          <p class="pool-help" id="pipeline-runner-tags-help">Separate tags with commas. Tags are case-sensitive, and a runner must match all requested tags. Legacy runners cannot take tagged jobs.</p>
+          <p class="pool-help" id="pipeline-runner-tags-help">Separate tags with commas. Tags are case-sensitive, and a runner must match all requested tags. Legacy runners cannot take tagged jobs or jobs with an executor filter.</p>
           <button type="submit" disabled={!ready || submitting || Boolean(branchError)}>{submitting ? 'Queuing…' : 'Run pipeline'}</button>
         </form>
         {#if pinLoading}<p role="status">Verifying the selected Lore revision…</p>{/if}
@@ -169,6 +175,7 @@
               <strong>{branchLabel(item.branch_id)}</strong>
               <a href={revisionHref(item)} aria-label={`Open revision ${item.revision}`}><code>{item.revision.slice(0, 12)}</code></a>
               <span class="pool-detail">Queued {date.format(new Date(item.created_at * 1000))} · Attempts {item.attempts}</span>
+              {#if item.executor}<span class="pool-detail">Executor: {executorLabels[item.executor]}</span>{/if}
               {#if item.finished_at}<span class="pool-detail">Finished {date.format(new Date(item.finished_at * 1000))}</span>{/if}
             </div>
             <span class={`pool-state pool-state--${item.state}`}>{states[item.state]}</span>
