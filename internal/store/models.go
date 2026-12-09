@@ -410,6 +410,7 @@ func schemaModels() []any {
 		revisionStatusReportModel(),
 		ciRunnerModel(),
 		ciJobModel(),
+		ciOutputModel(),
 		requiredRevisionCheckModel(),
 		ciServiceIdentityModel(),
 		&mirrorjob.Job{},
