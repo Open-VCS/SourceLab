@@ -471,11 +471,11 @@ onMount(() => {
       {#if assetMetadata}
         <div class="file-content__toolbar asset-toolbar">
           <span class="file-meta">{assetMetadata.path} · {assetMetadata.size} bytes · {assetMetadata.revision.slice(0, 12)}</span>
-          <div class="asset-actions" role="group" aria-label="File actions">
+          <fieldset class="asset-actions" aria-label="File actions">
             <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision)}>Raw</a>
             <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision, true)}>Download original</a>
             <button class="browse-button" type="button" onclick={() => assetMetadata && loadFile(assetMetadata.path, assetMetadata.revision, true)}>View file contents</button>
-          </div>
+          </fieldset>
         </div>
         {#if assetMetadata.preview_plugin === 'raster' && previewPlugins.visible('raster')}
           {@render rasterPreview(assetMetadata)}
@@ -656,7 +656,7 @@ onMount(() => {
   :global(.file-meta) { margin-right: auto; }
   .asset-toolbar { row-gap: var(--space-2); }
   .asset-toolbar .file-meta { margin-right: 0; overflow-wrap: anywhere; }
-  .asset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+  .asset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
   .asset-actions .browse-button { text-decoration: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   :global(.image-preview) { padding: var(--space-6); text-align: center; background: var(--color-surface-2); }
   :global(.image-preview img) { max-width: 100%; max-height: 70vh; object-fit: contain; }
