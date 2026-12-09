@@ -1,15 +1,19 @@
 import { Box3, Group, LoadingManager, MeshNormalMaterial, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { admitGLB } from './glb-admission.mjs';
+import { isViewpoint } from './glb-viewpoint.mjs';
+import { inlineGLTFContainer } from './gltf-inline-container.mjs';
+import { admitOBJ, checkOBJScene } from './obj-admission.mjs';
 
 const canvas = document.querySelector('canvas');
 const controlsBar = document.querySelector('nav');
 let dispose = () => {};
 globalThis.addEventListener('pagehide', () => dispose(), { once: true });
 
-async function openModel(buffer, port) {
-  let gltf;
+async function openModel(buffer, port, compare, inline, obj) {
+  let geometry;
   let renderer;
   let orbit;
   let resize;
@@ -22,7 +26,7 @@ async function openModel(buffer, port) {
     resize?.disconnect();
     orbit?.dispose();
     const geometries = new Set();
-    gltf?.scene.traverse((object) => { if (object.isMesh) geometries.add(object.geometry); });
+    geometry?.traverse((object) => { if (object.isMesh) geometries.add(object.geometry); });
     for (const geometry of geometries) geometry.dispose();
     material?.dispose();
     renderer?.dispose();
@@ -30,21 +34,31 @@ async function openModel(buffer, port) {
     port.close();
   };
   try {
-    const stats = admitGLB(buffer);
     const manager = new LoadingManager();
     manager.setURLModifier(() => { throw new Error('Model resource URLs are disabled.'); });
-    gltf = await new GLTFLoader(manager).parseAsync(buffer, '');
+    let stats;
+    if (obj) {
+      const admitted = admitOBJ(buffer);
+      // parse() consumes only the inline text; no MTLLoader, load(), or
+      // material creator is involved. The admission policy rejects materials.
+      geometry = new OBJLoader(manager).parse(admitted.text);
+      stats = checkOBJScene(geometry, admitted);
+    } else {
+      const admitted = inline ? inlineGLTFContainer(buffer) : buffer;
+      stats = admitGLB(admitted);
+      geometry = (await new GLTFLoader(manager).parseAsync(admitted, '')).scene;
+    }
     if (!alive) return;
-    const box = new Box3().setFromObject(gltf.scene, true);
+    const box = new Box3().setFromObject(geometry, true);
     const center = box.getCenter(new Vector3());
     const size = box.getSize(new Vector3());
     const span = Math.max(size.x, size.y, size.z);
     if (!Number.isFinite(span) || span < 1e-8 || span > 1e8 || center.toArray().some((x) => !Number.isFinite(x) || Math.abs(x) > 1e8)) throw new Error('Unsupported model bounds.');
     material = new MeshNormalMaterial();
     const removed = new Set();
-    gltf.scene.traverse((object) => {
+    geometry.traverse((object) => {
       if (!object.isMesh) return;
-      removed.add(object.material);
+      for (const previous of Array.isArray(object.material) ? object.material : [object.material]) removed.add(previous);
       object.geometry.computeBoundingBox();
       object.geometry.computeBoundingSphere();
       if (!object.geometry.hasAttribute('normal')) object.geometry.computeVertexNormals();
@@ -52,7 +66,7 @@ async function openModel(buffer, port) {
     });
     for (const old of removed) old.dispose();
     const model = new Group();
-    model.add(gltf.scene);
+    model.add(geometry);
     model.position.copy(center).multiplyScalar(-1 / span);
     model.scale.setScalar(1 / span);
     const scene = new Scene();
@@ -72,6 +86,7 @@ async function openModel(buffer, port) {
     orbit.maxDistance = 7;
     orbit.update();
     orbit.saveState();
+    let lastCamera = '';
     const paint = () => {
       if (!alive || frame) return;
       frame = requestAnimationFrame(() => {
@@ -85,7 +100,13 @@ async function openModel(buffer, port) {
         camera.updateProjectionMatrix();
         renderer.render(scene, camera);
         canvas.dataset.triangles = String(renderer.info.render.triangles);
-        canvas.dataset.camera = camera.position.toArray().map((coordinate) => coordinate.toFixed(5)).join(',');
+        const position = camera.position.toArray();
+        const currentCamera = position.map((coordinate) => coordinate.toFixed(5)).join(',');
+        canvas.dataset.camera = currentCamera;
+        if (compare && currentCamera !== lastCamera && isViewpoint(position)) {
+          lastCamera = currentCamera;
+          port.postMessage({ kind: 'camera-position', position });
+        }
       });
     };
     const action = (key) => {
@@ -116,11 +137,20 @@ async function openModel(buffer, port) {
         dispose();
       }
     }, { once: true });
+    if (compare) {
+      port.onmessage = (event) => {
+        const command = event.data;
+        if (!alive || command?.kind !== 'set-camera-position' || !isViewpoint(command.position)) return;
+        camera.position.set(...command.position);
+        orbit.update();
+        paint();
+      };
+    }
     orbit.addEventListener('change', paint);
     resize = new ResizeObserver(paint);
     resize.observe(canvas);
     paint();
-    port.postMessage({ kind: 'ready', ...stats });
+    port.postMessage({ kind: 'ready', ...stats, bounds: size.toArray(), position: camera.position.toArray() });
   } catch {
     port.postMessage({ kind: 'unsupported' });
     dispose();
@@ -128,9 +158,14 @@ async function openModel(buffer, port) {
 }
 
 function receive(event) {
-  if (event.source !== parent || parent === globalThis || event.ports.length !== 1 || !(event.data instanceof ArrayBuffer)) return;
+  if (event.source !== parent || parent === globalThis || event.ports.length !== 1) return;
+  const compare = event.data?.kind === 'open-comparison';
+  const inline = event.data?.kind === 'open-inline-gltf';
+  const obj = event.data?.kind === 'open-obj';
+  const buffer = compare || inline || obj ? event.data.buffer : event.data;
+  if (!(buffer instanceof ArrayBuffer)) return;
   globalThis.removeEventListener('message', receive);
-  void openModel(event.data, event.ports[0]);
+  void openModel(buffer, event.ports[0], compare, inline, obj);
 }
 globalThis.addEventListener('message', receive);
 if (parent !== globalThis) parent.postMessage('sourcelab-glb-frame-ready', '*');

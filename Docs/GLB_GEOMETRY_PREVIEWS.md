@@ -1,22 +1,41 @@
-# Pinned GLB geometry preview
+# Pinned GLB, glTF and OBJ geometry previews
 
 Enable the corresponding [preview plugin](PREVIEW_PLUGINS.md) in Server settings first; previews are off by default.
 
 
-Open a tracked .glb in the repository browser and select **Open 3D preview**.
+Open a tracked `.glb`, self-contained `.gltf`, or geometry-only `.obj` in the repository browser and
+select **Open 3D preview**.
 Drag to orbit and pinch to zoom, or use the controls below the canvas. Focus
 the canvas and use arrow keys to orbit, plus and minus to zoom, and Home to
 reset. **Download original** still downloads the exact selected revision.
 
-This is a geometry viewer, not a complete glTF renderer. It accepts a glTF
-2.0 binary container with one embedded buffer, one static scene, and ordinary
+This is a geometry viewer, not a complete glTF renderer. It accepts glTF
+2.0 with one embedded buffer, one static scene, and ordinary
 triangles with tightly packed float positions and optional normals. Colors
 show surface direction, not source materials. Use a stripped geometry export.
 Authored materials, UVs, URIs, embedded images, extensions, compression, sparse
-accessors, morphs, skins, animation, OBJ, .gltf JSON, Unreal assets and 3D diffs
-are not supported.
+accessors, morphs, skins, animation and Unreal assets are not supported.
 
-Only the viewer is limited: 8 MiB per file, 256 KiB of JSON, an ordinary file of
+For JSON `.gltf`, the one geometry buffer must be an inline base64 data URI
+(`application/octet-stream` or `application/gltf-buffer`) containing exactly
+the declared bytes. The isolated browser frame normalizes that container
+before applying the same scene guards as GLB. The original file is not
+modified and a separate `.bin`, texture, MTL or other external resource is
+never requested. JSON glTF support is for single-file preview; the
+before/after view below is for GLB.
+
+Triangulated OBJ is also supported in the single-file viewer. Export geometry
+only: positions, optional normals and UV coordinates, object/group names and
+smoothing flags. Faces must be triangles referencing previously declared
+coordinates; ordinary positive and relative negative references work. Remove
+material and texture statements, and triangulate or remove polygons, curves,
+lines and points. UVs are not displayed as textures. No MTL or other resource
+is fetched. The browser admits at most 4 MiB of UTF-8 text, 128,000 lines of
+up to 512 characters, 100,000 input coordinate records or expanded vertices,
+and bounded groups/draw calls before rendering with Three.js OBJLoader.
+
+Only the viewer is limited: 8 MiB per original GLB or glTF file, 256 KiB of JSON metadata
+(excluding the inline base64 buffer in `.gltf`), an ordinary file of
 at most 16 path components in the repository's own tree, two active native
 preview requests, and a 30-second native hydration deadline. The validated
 scene budget is 128 nodes (16 levels), 64 draw calls, 100,000 vertices and
@@ -33,8 +52,31 @@ URL resolver separately refuses asset URLs. There is no CDN, server-side
 scene parser, transcoder or permanent model cache. The viewer renders on
 demand and releases graphics resources on close.
 
+## Compare GLB revisions
+
+With the same plugin enabled, choose **Compare 3D geometry** in a repository
+comparison or in pull request Changes. Open the Before and After viewers
+individually to fetch those exact Lore revisions and paths. Each viewer
+reports admitted scene vertices and triangles (counting instances) and the
+original axis-aligned bounds in model units. A verified rename uses its old
+and new paths; an addition or deletion opens only the side that exists.
+
+Orbit either model, then choose **Match After to Before viewpoint** or the
+reverse to copy just the camera angle and distance. Each isolated frame
+centers and scales its model independently: matching cameras help compare
+shape, not absolute size. Use the original bounds to compare dimensions.
+This does not identify changed faces or compare topology, authored materials,
+textures, or animation.
+
+The changes view allows one open GLB comparison at a time, with up to two
+isolated viewers and the existing per-file and server concurrency budgets.
+Opening the comparison alone does not fetch bytes or open frames. Closing it
+or disabling the plugin destroys those frames; if either side is unsupported,
+the other remains available and the original downloads remain unchanged.
+
 The stock integration uses generated geometry and loopback only. To also
-exercise the compiled repository page, first build the web app and install
+exercise GLB, JSON glTF and OBJ on the compiled repository page and the
+two-revision GLB comparison, first build the web app and install
 Playwright Chromium, then run from the repository root:
 
 ```sh

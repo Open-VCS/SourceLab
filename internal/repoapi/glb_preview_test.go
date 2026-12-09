@@ -2,9 +2,11 @@ package repoapi
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -60,6 +62,24 @@ func previewModelFixture(t *testing.T, positions []float32, uri string) []byte {
 	return out
 }
 
+func jsonGLTFFixture(t *testing.T, glb []byte, external string) []byte {
+	t.Helper()
+	jsonSize := int(binary.LittleEndian.Uint32(glb[12:]))
+	var model map[string]any
+	if err := json.Unmarshal(glb[20:20+jsonSize], &model); err != nil {
+		t.Fatal(err)
+	}
+	if external == "" {
+		external = "data:application/octet-stream;base64," + base64.StdEncoding.EncodeToString(glb[28+jsonSize:])
+	}
+	model["buffers"].([]any)[0].(map[string]any)["uri"] = external
+	data, err := json.Marshal(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 func TestGLBEnvelopeValidation(t *testing.T) {
 	asset := previewModelFixture(t, []float32{0, 0, 0, 1, 0, 0, 0, 1, 0}, "")
 	if !glbEnvelope([20]byte(asset[:20]), int64(len(asset))) {
@@ -103,17 +123,42 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 		t.Fatal(err)
 	}
 	triangle := []float32{-1, -1, 0, 1, -1, 0, 0, 1, 0}
-	square := []float32{-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0}
+	square := []float32{-1.5, -1, 0, 1.5, -1, 0, 1.5, 1, 0, -1.5, -1, 0, 1.5, 1, 0, -1.5, 1, 0}
 	baseBytes, headBytes := previewModelFixture(t, triangle, ""), previewModelFixture(t, square, "")
 	f.commit(workspace, "geometry.glb", string(baseBytes))
 	base := f.get(workspace, "main", false)
-	if err := os.WriteFile(filepath.Join(workspace, "geometry.glb"), headBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	f.commit(workspace, "geometry.glb", string(headBytes))
+	pair := f.get(workspace, "main", false).Latest
 	if err := os.WriteFile(filepath.Join(workspace, "network.glb"), previewModelFixture(t, triangle, "/inert.txt"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(workspace, "wrong.glb"), []byte("<html>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inlineJSON := jsonGLTFFixture(t, headBytes, "")
+	for name, data := range map[string][]byte{
+		"geometry.gltf": inlineJSON, "external.gltf": jsonGLTFFixture(t, headBytes, "/inert.txt"), "wrong.gltf": []byte("<html>not a model</html>"),
+	} {
+		if err := os.WriteFile(filepath.Join(workspace, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	obj := []byte("# A triangulated geometry fixture\no Square\nv -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nf 1 2 3\nf -4 -2 -1\n")
+	for name, data := range map[string][]byte{
+		"geometry.obj": obj, "external.obj": append([]byte("mtllib /inert.txt\n"), obj...),
+	} {
+		if err := os.WriteFile(filepath.Join(workspace, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	largeOBJ, err := os.Create(filepath.Join(workspace, "oversize.obj"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := largeOBJ.Truncate(maxOBJPreviewBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := largeOBJ.Close(); err != nil {
 		t.Fatal(err)
 	}
 	oversize, err := os.Create(filepath.Join(workspace, "oversize.glb"))
@@ -126,7 +171,7 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 	if err := oversize.Close(); err != nil {
 		t.Fatal(err)
 	}
-	f.run(workspace, "stage", "geometry.glb", "network.glb", "wrong.glb", "oversize.glb")
+	f.run(workspace, "stage", "network.glb", "wrong.glb", "oversize.glb", "geometry.gltf", "external.gltf", "wrong.gltf", "geometry.obj", "external.obj", "oversize.obj")
 	f.run(workspace, "commit", "test pinned model variants")
 	f.run(workspace, "push")
 	head, err := (&Server{lore: cli}).actualMergeBranch(t.Context(), workspace, "", base.ID)
@@ -150,7 +195,7 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 		want       []byte
 		status     int
 	}{
-		{seed.OwnerID, base.Latest, baseBytes, 200}, {seed.OwnerID, head, headBytes, 200},
+		{seed.OwnerID, base.Latest, baseBytes, 200}, {seed.OwnerID, pair, headBytes, 200}, {seed.OwnerID, head, headBytes, 200},
 		{seed.OutsiderID, head, nil, 404}, {seed.OwnerID, "main", nil, 422},
 	} {
 		result := request(t, mux, http.MethodGet, previewURL("geometry.glb", c.pin), c.actor, nil)
@@ -162,22 +207,70 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 			t.Fatalf("did not serve expected pinned GLB: %v", result.Header())
 		}
 	}
-	for name, want := range map[string]int{"wrong.glb": 415, "oversize.glb": 413, "geometry.gltf": 415} {
+	for name, want := range map[string]int{"wrong.glb": 415, "oversize.glb": 413, "wrong.gltf": 415, "geometry.ply": 415, "oversize.obj": 413} {
 		got := request(t, mux, http.MethodGet, previewURL(name, head), seed.OwnerID, nil)
 		if got.Code != want {
 			t.Fatalf("%s: expected %d, got %d", name, want, got.Code)
 		}
 	}
+	response := request(t, mux, http.MethodGet, previewURL("geometry.gltf", head), seed.OwnerID, nil)
+	if response.Code != 200 || response.Header().Get("Content-Type") != "model/gltf+json" ||
+		response.Header().Get("Content-Length") != fmt.Sprint(len(inlineJSON)) ||
+		!bytes.Equal(response.Body.Bytes(), inlineJSON) {
+		t.Fatalf("pinned JSON glTF preview: %d %v", response.Code, response.Header())
+	}
+	metadataPath := "/api/v1/repos/" + repoID + "/file?" + url.Values{
+		"path": {"geometry.gltf"}, "revision": {head}, "view": {"asset-metadata"},
+	}.Encode()
+	meta := request(t, mux, http.MethodGet, metadataPath, seed.OwnerID, nil)
+	if meta.Code != 200 || !strings.Contains(meta.Body.String(), `"preview_plugin":"glb"`) ||
+		!strings.Contains(meta.Body.String(), `"view":"asset-metadata"`) || strings.Contains(meta.Body.String(), "data:application") {
+		t.Fatalf("glTF metadata should not hydrate bytes: %d %s", meta.Code, meta.Body)
+	}
+	if got := request(t, mux, http.MethodGet, previewURL("geometry.gltf", head), seed.OutsiderID, nil); got.Code != 404 {
+		t.Fatalf("unrelated actor could access GLTF: %d", got.Code)
+	}
+	objResponse := request(t, mux, http.MethodGet, previewURL("geometry.obj", head), seed.OwnerID, nil)
+	if objResponse.Code != 200 || objResponse.Header().Get("Content-Type") != "model/obj" ||
+		objResponse.Header().Get("Content-Length") != fmt.Sprint(len(obj)) || !bytes.Equal(objResponse.Body.Bytes(), obj) {
+		t.Fatalf("pinned OBJ preview: %d %v", objResponse.Code, objResponse.Header())
+	}
+	objMeta := request(t, mux, http.MethodGet, strings.Replace(metadataPath, "geometry.gltf", "geometry.obj", 1), seed.OwnerID, nil)
+	if objMeta.Code != 200 || !strings.Contains(objMeta.Body.String(), `"preview_plugin":"glb"`) ||
+		!strings.Contains(objMeta.Body.String(), `"view":"asset-metadata"`) || strings.Contains(objMeta.Body.String(), "triangulated geometry fixture") {
+		t.Fatalf("OBJ metadata should not materialize source: %d %s", objMeta.Code, objMeta.Body)
+	}
+	if got := request(t, mux, http.MethodGet, previewURL("geometry.obj", head), seed.OutsiderID, nil); got.Code != 404 {
+		t.Fatalf("unrelated actor could access OBJ: %d", got.Code)
+	}
 	setTestPlugin(t, manager, previewplugins.GLB, false)
 	if got := request(t, mux, http.MethodGet, previewURL("geometry.glb", head), seed.OwnerID, nil); got.Code != 404 {
 		t.Fatalf("disabled glb endpoint: %d", got.Code)
 	}
-	original := "/api/v1/repos/" + repoID + "/raw?" + url.Values{"path": {"geometry.glb"}, "revision": {head}, "download": {"1"}}.Encode()
-	if got := request(t, mux, http.MethodGet, original, seed.OwnerID, nil); got.Code != 200 ||
-		!bytes.Equal(got.Body.Bytes(), headBytes) || !strings.HasPrefix(got.Header().Get("Content-Disposition"), "attachment") {
-		t.Fatalf("disabled plugin changed the original download: %d %v", got.Code, got.Header())
+	if got := request(t, mux, http.MethodGet, previewURL("geometry.gltf", head), seed.OwnerID, nil); got.Code != 404 {
+		t.Fatalf("disabled glTF endpoint: %d", got.Code)
+	}
+	if got := request(t, mux, http.MethodGet, previewURL("geometry.obj", head), seed.OwnerID, nil); got.Code != 404 {
+		t.Fatalf("disabled OBJ endpoint: %d", got.Code)
+	}
+	for name, content := range map[string][]byte{"geometry.glb": headBytes, "geometry.gltf": inlineJSON, "geometry.obj": obj} {
+		original := "/api/v1/repos/" + repoID + "/raw?" + url.Values{"path": {name}, "revision": {head}, "download": {"1"}}.Encode()
+		if got := request(t, mux, http.MethodGet, original, seed.OwnerID, nil); got.Code != 200 ||
+			!bytes.Equal(got.Body.Bytes(), content) || !strings.HasPrefix(got.Header().Get("Content-Disposition"), "attachment") {
+			t.Fatalf("disabled plugin changed the original download for %s: %d %v", name, got.Code, got.Header())
+		}
 	}
 	setTestPlugin(t, manager, previewplugins.GLB, true)
+	compareURL := "/api/v1/repos/" + repoID + "/compare?base=" + base.Latest + "&head=" + pair
+	diff := request(t, mux, http.MethodGet, compareURL, seed.OwnerID, nil)
+	if diff.Code != http.StatusOK {
+		t.Fatalf("native GLB diff: %d %s", diff.Code, diff.Body)
+	}
+	selection := decode[compareResponse](t, diff)
+	if selection.RepositoryID != repoID || selection.Base != base.Latest || selection.Head != pair ||
+		len(selection.Files) != 1 || selection.Files[0].Path != "geometry.glb" || !selection.Files[0].Binary {
+		t.Fatalf("expected a native binary change at the exact pins: %+v", selection)
+	}
 	if script := os.Getenv("SOURCELAB_TEST_GLB_BROWSER"); script != "" {
 		root := os.Getenv("SOURCELAB_TEST_GLB_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
@@ -192,12 +285,27 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 			http.ServeFile(w, r, filepath.Join(root, "isolated-glb.html"))
 		})
 		mux.HandleFunc("GET /owner/native-merge", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, filepath.Join(root, "index.html")) })
+		mux.HandleFunc("GET /owner/native-merge/compare", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, filepath.Join(root, "index.html")) })
+		mux.HandleFunc("POST /fixture/glb", func(w http.ResponseWriter, r *http.Request) {
+			enabled := r.URL.Query().Get("enabled")
+			if enabled != "true" && enabled != "false" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{
+				"preview_plugins.glb": json.RawMessage(enabled),
+			}); err != nil {
+				http.Error(w, "unable to change fixture plugin", http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set("X-Test-User", seed.OwnerID)
 			mux.ServeHTTP(w, r)
 		}))
 		defer server.Close()
-		cmd := exec.CommandContext(t.Context(), "node", script, server.URL, base.Latest, head)
+		cmd := exec.CommandContext(t.Context(), "node", script, server.URL, base.Latest, head, pair)
 		cmd.Stderr, cmd.Stdout = os.Stderr, os.Stdout
 		if err := cmd.Run(); err != nil {
 			t.Fatal(err)

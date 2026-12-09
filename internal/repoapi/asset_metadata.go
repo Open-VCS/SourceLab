@@ -3,7 +3,6 @@ package repoapi
 import (
 	"context"
 	"net/http"
-	"path"
 	"strings"
 	"time"
 
@@ -24,7 +23,7 @@ func assetCandidatePlugin(name string) previewplugins.ID {
 	switch {
 	case isImagePath(name):
 		return previewplugins.Raster
-	case strings.EqualFold(path.Ext(name), ".glb"):
+	case geometryPreviewMIME(name) != "":
 		return previewplugins.GLB
 	case mediaPreviewMIME(name) != "":
 		return previewplugins.Media
