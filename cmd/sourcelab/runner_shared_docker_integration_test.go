@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/internaltls"
 )
 
 // This optional gate requires real preloaded Docker and an operator-provided
@@ -40,7 +42,24 @@ func TestOfficialSharedRunnerRealDocker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(target))
+	reverse := httputil.NewSingleHostReverseProxy(target)
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+	reverse.Transport = &http.Transport{Protocols: protocols}
+	proxy := httptest.NewUnstartedServer(reverse)
+	proxy.EnableHTTP2 = true
+	certDir := t.TempDir()
+	tlsConfig, proxyCA, err := internaltls.Prepare(certDir, []string{"127.0.0.1", "localhost"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := tls.LoadX509KeyPair(filepath.Join(certDir, "server.crt"), filepath.Join(certDir, "server.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsConfig.Certificates = []tls.Certificate{cert}
+	proxy.TLS = tlsConfig
+	proxy.StartTLS()
 	defer proxy.Close()
 	repo := d.create(t, "shared-real-docker")
 	pipeline := `version: 1
@@ -77,7 +96,7 @@ steps:
 	if err != nil {
 		t.Fatal(err)
 	}
-	roots = append(roots, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: proxy.Certificate().Raw})...)
+	roots = append(roots, proxyCA...)
 	mirrorWrite(t, ca, roots)
 	mirrorWrite(t, credentials, []byte(token))
 	mirrorWrite(t, cfg, []byte(fmt.Sprintf(`
