@@ -63,6 +63,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE revision_status_reports (repository_id TEXT NOT NULL, revision TEXT, status_context TEXT, state TEXT)`,
 		`CREATE TABLE required_revision_checks (repository_id TEXT NOT NULL, status_context TEXT NOT NULL)`,
 		`CREATE TABLE revision_status_credentials (repository_id TEXT NOT NULL)`,
+		`CREATE TABLE revision_status_service_identities (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE repository_icons (repository_id TEXT PRIMARY KEY, version TEXT NOT NULL, content_type TEXT NOT NULL, data BLOB NOT NULL)`,
 		`CREATE TABLE repository_creations (
 			repository_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, owner_id TEXT NOT NULL,
