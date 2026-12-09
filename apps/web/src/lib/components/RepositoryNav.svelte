@@ -166,6 +166,10 @@
     {/snippet}
     {@render group(`${navId}-code`, 'Code', 'folder', codeExpanded, codeTabs.some((section) => section === active), openPullsCount, 'pull request', (value) => { codeExpanded = value; }, codeLinks)}
     {#if canAdmin}
+      <a class="repo-tab" class:repo-tab--active={active === 'pipelines'} aria-current={active === 'pipelines' ? 'page' : undefined}
+        href={href('pipelines')} title={collapsed ? 'Pipelines' : undefined}>
+        <Icon name="branch" /><span class="rail-label">Pipelines</span>
+      </a>
       {#snippet settingsLinks()}
         {#each repositorySettingsPages as item (item.slug)}
           {@const selected = active === 'settings' && (settingsPage ?? '') === item.slug}

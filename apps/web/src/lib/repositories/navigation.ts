@@ -12,6 +12,7 @@ export const repositorySections = [
   'branches',
   'commits',
   'compare',
+  'pipelines',
   'settings',
   'usage',
 ] as const;
@@ -26,6 +27,7 @@ export const repositorySectionLabels: Record<RepositorySection, string> = {
   branches: 'Branches',
   commits: 'Commits',
   compare: 'Compare',
+  pipelines: 'Pipelines',
   settings: 'Settings',
   usage: 'Usage',
 };
@@ -44,6 +46,8 @@ const sectionFromSegment = (segment: string | undefined): RepositorySection => {
       return 'commits';
     case 'compare':
       return 'compare';
+    case 'pipelines':
+      return 'pipelines';
     case 'settings':
       return 'settings';
     case 'usage':
@@ -74,6 +78,7 @@ export const repositorySettingsPages = [
   { slug: 'access', label: 'Collaborators' },
   { slug: 'access-tokens', label: 'Access tokens' },
   { slug: 'revision-status', label: 'Revision status' },
+  { slug: 'runners', label: 'Runners' },
   { slug: 'mirrors', label: 'Mirrors' },
   { slug: 'webhooks', label: 'Webhooks' },
   { slug: 'pulls', label: 'Pull request rules' },
