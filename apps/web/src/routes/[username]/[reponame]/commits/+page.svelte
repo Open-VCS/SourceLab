@@ -13,6 +13,9 @@ const workspace = useRepositoryWorkspace();
 
 const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
+const historyHref = $derived(`/${encodeURIComponent(username ?? '')}/${encodeURIComponent(reponame ?? '')}/commits`);
+const detailHref = (revision: string) => `${historyHref}/${encodeURIComponent(revision.toLowerCase())}`;
+const isExact = (revision: string) => /^[a-f0-9]{64}$/i.test(revision);
 const selectedRevision = $derived(
   page.url.searchParams.get('revision') ?? '',
 );
@@ -96,10 +99,14 @@ $effect(() => {
           <li class="commit-row" class:commit-row--selected={isSelected(commit.revision)}>
             <a
               class="commit-revision"
-              href={`?revision=${encodeURIComponent(commit.revision)}`}
+              href={isExact(commit.revision) ? detailHref(commit.revision) : `?revision=${encodeURIComponent(commit.revision)}`}
               aria-current={isSelected(commit.revision) ? 'true' : undefined}
             >{commit.revision.slice(0, 8)}</a>
-            <span class="commit-summary">{commit.summary}</span>
+            {#if isExact(commit.revision)}
+              <a class="commit-summary" href={detailHref(commit.revision)}>{commit.summary}</a>
+            {:else}
+              <span class="commit-summary">{commit.summary}</span>
+            {/if}
           </li>
         {/each}
       </ol>
@@ -121,8 +128,9 @@ $effect(() => {
   .commit-row--selected { background: var(--color-surface-selected); }
   .commit-revision { color: var(--color-signal-1); font: var(--type-caption) var(--font-mono); text-decoration: none; }
   .commit-revision:hover { text-decoration: underline; text-underline-offset: var(--space-1); }
-  .commit-summary { overflow-wrap: anywhere; color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
+  .commit-summary { text-decoration: none; overflow-wrap: anywhere; color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
+  a.commit-summary:hover { text-decoration: underline; text-underline-offset: var(--space-1); }
   .commits-empty { margin-top: var(--space-5); padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
-  .commits-status a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
+  a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
   @media (max-width: 640px) { .commits-header { align-items: flex-start; flex-direction: column; } .commit-row { grid-template-columns: 1fr; gap: var(--space-1); } }
 </style>

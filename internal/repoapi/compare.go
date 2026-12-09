@@ -108,9 +108,13 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	includeReviewHunks := r.URL.Query().Get("review_hunks") == "true"
+	writeJSON(w, http.StatusOK, s.comparison(r.Context(), workspace, callerID, repoID, base, head, events, includeReviewHunks))
+}
+
+func (s *Server) comparison(ctx context.Context, workspace, callerID, repoID, base, head string, events []loreEvent, includeReviewHunks bool) compareResponse {
 	files := make([]compareFileResponse, 0)
 	totalAdditions, totalDeletions := 0, 0
-	includeReviewHunks := r.URL.Query().Get("review_hunks") == "true"
 	review := callerID != "" && includeReviewHunks
 	var previousPaths map[string]string
 	for _, event := range events {
@@ -119,7 +123,7 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 		}
 		var change loreFileDiff
 		if json.Unmarshal(event.Data, &change) == nil && change.Action == "move" {
-			previousPaths = s.comparisonMovePaths(r.Context(), workspace, callerID, base, head)
+			previousPaths = s.comparisonMovePaths(ctx, workspace, callerID, base, head)
 			break
 		}
 	}
@@ -157,7 +161,7 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 	if review {
 		s.reviewFiles.add(reviewFilesKey{repoID, base, head}, reviewPaths)
 	}
-	writeJSON(w, http.StatusOK, compareResponse{
+	return compareResponse{
 		RepositoryID: repoID,
 		Base:         base,
 		Head:         head,
@@ -165,7 +169,7 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 		FilesChanged: len(files),
 		Additions:    totalAdditions,
 		Deletions:    totalDeletions,
-	})
+	}
 }
 
 // Stock Lore fileDiff gives only a textual patch for moved files. Use
