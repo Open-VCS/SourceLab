@@ -27,6 +27,8 @@
     create_access_token: 'Created a repository access token',
     revoke_access_token: 'Revoked a repository access token',
     retry_webhook_delivery: 'Queued a retry for a failed webhook delivery',
+    create_metadata_token: 'Created a repository metadata token',
+    revoke_metadata_token: 'Revoked a repository metadata token',
     publish_release: 'Published a release',
     edit_release: 'Edited a release',
   };

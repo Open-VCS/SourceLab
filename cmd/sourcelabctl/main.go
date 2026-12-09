@@ -1,7 +1,7 @@
-// Command sourcelabctl performs operator-only SourceLab maintenance tasks
-// against the configured database.
+// Command sourcelabctl performs local maintenance and scoped SourceLab API tasks.
 //
 //	sourcelabctl passwd <username>
+//	sourcelabctl metadata <https-origin> <repository-id>
 //
 // The passwd command reads a replacement password twice from the terminal
 // without echo, hashes it with the same Argon2id parameters as registration,
@@ -29,6 +29,7 @@ var errUsage = errors.New("usage")
 func usage() string {
 	return fmt.Sprintf(`Usage:
   sourcelabctl passwd <username>
+  sourcelabctl metadata <https-origin> <repository-id>
 
 Reset a SourceLab account password. The identifier is matched
 case-insensitively against usernames and email addresses. The new password is
@@ -37,6 +38,9 @@ an argument or environment variable. Existing sessions for the account are
 invalidated.
 
 The database is selected by SOURCELAB_DATABASE_URL (default %s).
+
+Read one repository’s metadata over HTTPS with a repository metadata token.
+Supply the token via stdin or enter it without echo at the terminal prompt.
 `, store.DefaultDatabaseURL)
 }
 
@@ -61,6 +65,8 @@ func run(ctx context.Context, args []string, stdin *os.File, stdout, stderr io.W
 		return nil
 	case "passwd":
 		return cmdPasswd(ctx, args[1:], stdin, stdout, stderr)
+	case "metadata":
+		return cmdMetadata(ctx, args[1:], stdin, stdout, stderr)
 	default:
 		return fmt.Errorf("%w: unknown command %q", errUsage, args[0])
 	}
