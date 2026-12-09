@@ -19,6 +19,7 @@ func (s *server) registerPreviewCatalog(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+root+"/packages", s.importPreviewPackage)
 	mux.HandleFunc("POST /api/v1/admin/preview-catalog/packages/import-url", s.importRemotePreviewPackage)
 	mux.HandleFunc("PATCH "+root+"/packages/{id}", s.changePreviewPackage)
+	mux.HandleFunc("POST "+root+"/packages/{id}/switch-version", s.switchPreviewPackageVersion)
 }
 
 func decodePreviewCatalog(w http.ResponseWriter, r *http.Request, body any) bool {
@@ -145,5 +146,24 @@ func (s *server) changePreviewPackage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("sourcelab: preview_catalog actor=%s action=%s", actor, body.Action)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) switchPreviewPackageVersion(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	actor, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var review plugincatalog.VersionReview
+	if !decodePreviewCatalog(w, r, &review) {
+		return
+	}
+	id := r.PathValue("id")
+	if err := plugincatalog.New(s.orm).SwitchVersion(r.Context(), id, review); err != nil {
+		previewCatalogError(w, err)
+		return
+	}
+	log.Printf("sourcelab: preview_catalog actor=%s action=switch_version from=%s to=%s", actor, review.CurrentID, id)
 	w.WriteHeader(http.StatusNoContent)
 }

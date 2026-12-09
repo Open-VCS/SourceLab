@@ -16,7 +16,13 @@ third-party scripts, or give packages access to repositories.
    **Enable**. Installing never enables it. Switch it off or uninstall it at
    any time without restarting. Uninstalling retains the signed catalog entry;
    **Remove from catalog** deletes it. To install another version of the same
-   package from that publisher, uninstall the current one first.
+   package from the same publisher, choose **Review version switch** on the
+   imported version. Check the added and removed Markdown suffixes, then
+   confirm. The old version remains in the catalog for rollback; use the
+   same workflow to switch back. The new version keeps the old version’s
+   enabled/disabled state. A stale review, revoked publisher, or conflict with
+   an active suffix leaves the installed version and all active previews
+   unchanged. Reload the catalog if another administrator changed it.
 4. Revoke a key if you no longer trust it. This immediately disables all of
    its profiles on the server. Open repository pages see the updated profile
    list when the page becomes visible again or on navigation. Trusting that
@@ -99,3 +105,11 @@ ambient proxies, or contact private networks. The destination sees the
 instance's outbound request. SourceLab does not store the URL or fetch it
 again. This is not a public plugin directory, remote updater, or package
 runtime.
+
+For API clients, the administrator catalog includes `manifest_digest` for
+each bundle. `POST /api/v1/admin/preview-catalog/packages/{target-id}/switch-version`
+requires the normal administrator session and CSRF protection. Send the
+reviewed `current_id`, `current_digest`, `target_digest`, and `enabled` (the
+installed version's observed state). A successful switch returns 204; 409
+means the state changed or the target cannot claim its suffixes. Reload and
+review again instead of blindly retrying a stale request.
