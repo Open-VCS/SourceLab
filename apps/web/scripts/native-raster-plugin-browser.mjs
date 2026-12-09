@@ -19,7 +19,17 @@ try {
     const set = async (enabled) => assert.equal((await change(enabled)).status(), 204);
     const fileURL = `${root}?file=texture.PNG&revision=${head}`;
     await set(false);
+    const metadataOnly = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith('/file') && url.searchParams.get('view') === 'asset-metadata';
+    });
     await page.goto(fileURL);
+    const payload = await (await metadataOnly).json();
+    assert.equal(payload.view, 'asset-metadata');
+    assert.equal(payload.revision, head);
+    assert.equal(payload.path, 'texture.PNG');
+    assert.equal(payload.preview_plugin, 'raster');
+    assert.equal(Object.hasOwn(payload, 'content'), false);
     await expect(page.getByRole('link', { name: 'Download original' })).toBeVisible();
     await expect(page.getByRole('img', { name: 'Preview of texture.PNG' })).toHaveCount(0);
     assert.equal(previewRequests.length, 0);
@@ -27,6 +37,11 @@ try {
     await set(true);
     await page.reload();
     const filePreview = page.getByRole('img', { name: 'Preview of texture.PNG' });
+    const launch = page.getByRole('button', { name: 'Open image preview' });
+    await expect(launch).toBeVisible();
+    await expect(filePreview).toHaveCount(0);
+    assert.equal(previewRequests.length, 0);
+    await launch.click();
     await expect(filePreview).toBeVisible();
     await expect.poll(() => filePreview.evaluate((node) => [node.naturalWidth, node.naturalHeight])).toEqual([4, 3]);
     const fileRequest = previewRequests.find((entry) => new URL(entry).searchParams.get('preview') === 'image');

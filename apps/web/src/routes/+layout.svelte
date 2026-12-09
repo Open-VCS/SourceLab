@@ -25,20 +25,21 @@
       /^\/(?!(?:admin|dashboard|repositories|@me)(?:\/|$))[^/]+\/[^/]+(?:\/compare)?\/?$/.test(path);
   }
 
-  function refreshViewerRoute() {
-    if (isViewerRoute()) refreshPreviewPlugins();
+  function refreshViewerRoute(force = false) {
+    if (isViewerRoute()) void refreshPreviewPlugins({ force });
   }
 
-  afterNavigate(refreshViewerRoute);
+  // Hydration has one read. A later navigation or tab return may follow an
+  // administrator change elsewhere, so do not join a pre-transition read.
+  afterNavigate(({ type }) => refreshViewerRoute(type !== 'enter'));
 
   onMount(() => {
     favicon = document.querySelector('link[rel="icon"]');
     touchIcon = document.querySelector('link[rel="apple-touch-icon"]');
     defaultFavicon = favicon?.href ?? '';
     defaultTouch = touchIcon?.href ?? '';
-    refreshViewerRoute();
     function refreshOnReturn() {
-      if (document.visibilityState === 'visible') refreshViewerRoute();
+      if (document.visibilityState === 'visible') refreshViewerRoute(true);
     }
     document.addEventListener('visibilitychange', refreshOnReturn);
     return () => document.removeEventListener('visibilitychange', refreshOnReturn);

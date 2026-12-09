@@ -247,6 +247,13 @@ func TestOfficialRemotePinnedRasterComparison(t *testing.T) {
 	if got.Code != 404 {
 		t.Fatalf("linked texture preview was not refused: %d", got.Code)
 	}
+	linkedFile := prefix + "/file?" + url.Values{"path": {"mount/texture.PNG"}, "revision": {linkedPin}}.Encode()
+	legacy := request(t, mux, http.MethodGet, linkedFile, seed.OwnerID, nil)
+	opted := request(t, mux, http.MethodGet, linkedFile+"&view=asset-metadata", seed.OwnerID, nil)
+	if opted.Code != legacy.Code || bytes.Contains(opted.Body.Bytes(), []byte(`"view":"asset-metadata"`)) ||
+		(legacy.Code == http.StatusOK && !bytes.Equal(legacy.Body.Bytes(), opted.Body.Bytes())) {
+		t.Fatalf("metadata widened linked access or changed legacy file fallback: legacy=%d opted=%d %s", legacy.Code, opted.Code, opted.Body)
+	}
 }
 
 func TestOversizedRasterIsNotHydrated(t *testing.T) {

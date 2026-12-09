@@ -1,13 +1,13 @@
 <script lang="ts">
 import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 import { onMount, type Snippet, tick } from 'svelte';
-import type { FileResponse, TreeEntry } from '$lib/api/lore';
+import type { AssetMetadata, FileResponse, TreeEntry } from '$lib/api/lore';
 import { fetchLastChanges, type LastChange } from '$lib/api/last-changes';
 import { formatRelativeTime } from '$lib/dashboard/format';
 import { previewPlugins } from '$lib/preview-plugins.svelte';
 import GLBPreview from '$lib/components/GLBPreview.svelte';
 import MediaAssetPreview from '$lib/components/MediaAssetPreview.svelte';
-import { fetchFile, fetchTree, findRepositoryFiles, imagePreviewUrl, rawFileUrl } from '$lib/api/lore';
+import { fetchFile, fetchFileOrAssetMetadata, fetchTree, findRepositoryFiles, imagePreviewUrl, rawFileUrl } from '$lib/api/lore';
 import CodeLines from '$lib/components/CodeLines.svelte';
 import Icon from '$lib/components/Icon.svelte';
 import NativeFileLock from '$lib/components/NativeFileLock.svelte';
@@ -103,6 +103,17 @@ function clearLastChanges(): void {
 
 let entries = $state<readonly TreeEntry[]>([]);
 let selectedFile = $state<FileResponse | null>(null);
+let assetMetadata = $state<AssetMetadata | null>(null);
+let currentFile = $derived(selectedFile ?? assetMetadata);
+let rasterOpen = $state(false);
+let rasterFailed = $state(false);
+
+$effect(() => {
+  if (!previewPlugins.visible('raster')) {
+    rasterOpen = false;
+    rasterFailed = false;
+  }
+});
 let status = $state<'loading' | 'ready' | 'error'>('loading');
 let error = $state<string | null>(null);
 let requestNumber = 0;
@@ -139,8 +150,13 @@ const locationQuery = (path: string, file?: string, retainCurrentRevision = true
   return query ? `?${query}` : '?';
 };
 
-const setLocation = (path: string, file?: string): void => {
-  const query = locationQuery(path, file);
+const setLocation = (path: string, file?: string, pin?: string): void => {
+  let query = locationQuery(path, file);
+  if (pin) {
+    const params = new URLSearchParams(query);
+    params.set('revision', pin);
+    query = `?${params}`;
+  }
   window.history.pushState({}, '', query === '?' ? window.location.pathname : query);
 };
 
@@ -149,6 +165,7 @@ const loadTree = async (path: string): Promise<void> => {
   clearLastChanges();
   currentPath = path;
   selectedFile = null;
+  assetMetadata = null;
   onFileSelection?.(false);
   error = null;
   status = 'loading';
@@ -171,10 +188,13 @@ const loadTree = async (path: string): Promise<void> => {
   }
 };
 
-const loadFile = async (path: string): Promise<void> => {
+const loadFile = async (path: string, treePin?: string, contentsOnly = false): Promise<void> => {
   const request = ++requestNumber;
   clearLastChanges();
   selectedFile = null;
+  assetMetadata = null;
+  rasterOpen = false;
+  rasterFailed = false;
   error = null;
   selectedLines = null;
   showSource = false;
@@ -183,13 +203,19 @@ const loadFile = async (path: string): Promise<void> => {
   status = 'loading';
   try {
     const params = new URLSearchParams(window.location.search);
-    const ref = revision ?? params.get('revision') ?? undefined;
-    const response = await fetchFile(repoId, path, ref);
+    const ref = contentsOnly ? treePin : revision ?? params.get('revision') ?? treePin;
+    const hash = window.location.hash;
+    const hasLineIntent = params.has('line') || params.has('end') || /^#L/i.test(hash);
+    const fullPin = ref && /^[a-f0-9]{64}$/i.test(ref) ? ref.toLowerCase() : undefined;
+    const response = !contentsOnly && !hasLineIntent && fullPin
+      ? await fetchFileOrAssetMetadata(repoId, path, fullPin)
+      : await fetchFile(repoId, path, ref);
     if (request !== requestNumber) return;
-    selectedFile = response;
-    const restored = response.is_binary
+    if ('view' in response) assetMetadata = response;
+    else selectedFile = response;
+    const restored = 'view' in response || response.is_binary
       ? null
-      : restoreSourceRange(params, window.location.hash, visibleLineCount);
+      : restoreSourceRange(params, hash, visibleLineCount);
     selectedLines = restored;
     showSource = restored !== null;
     if (response.revision && ref !== response.revision) {
@@ -248,9 +274,12 @@ const openFile = (path: string, event: MouseEvent): void => {
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
   event.preventDefault();
   const dir = path.split('/').slice(0, -1).join('/') || currentPath;
+  const explicitPin = revision ?? new URLSearchParams(window.location.search).get('revision');
+  const treePin = !explicitPin && status === 'ready' && !currentFile && lastChangeSource?.path === dir &&
+    entries.some((entry) => entry.kind === 'file' && entry.path === path) ? lastChangeSource.revision : undefined;
   currentPath = dir;
-  setLocation(dir, path);
-  void loadFile(path);
+  setLocation(dir, path, treePin);
+  void loadFile(path, treePin);
 };
 
 const restoreLocation = (): void => {
@@ -417,36 +446,59 @@ onMount(() => {
       <p>{error}</p>
       <a href={locationQuery('')} onclick={(event) => openDirectory('', event)}>Back to repository root</a>
     </div>
-  {:else if selectedFile}
+  {:else if currentFile}
     <div class="file-content">
       <div class="file-content__header">
-        <h3>{fileName(selectedFile.path)}</h3>
+        <h3>{fileName(currentFile.path)}</h3>
         <a href={locationQuery(currentPath)} onclick={(event) => openDirectory(currentPath, event)}>
           Back to directory
         </a>
       </div>
-      {#if authState.isAuthenticated && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
-        {#key JSON.stringify([repoId, branch, selectedFile.revision, selectedFile.path])}
-          <NativeFileLock {repoId} branch={branch ?? undefined} revision={selectedFile.revision} path={selectedFile.path} />
+      {#if authState.isAuthenticated && /^[a-f0-9]{64}$/i.test(currentFile.revision)}
+        {#key JSON.stringify([repoId, branch, currentFile.revision, currentFile.path])}
+          <NativeFileLock {repoId} branch={branch ?? undefined} revision={currentFile.revision} path={currentFile.path} />
         {/key}
       {/if}
-      {#if selectedFile.is_binary && previewPlugins.visible('raster') && imageMime}
+      {#if assetMetadata}
+        <div class="file-content__toolbar">
+          <span class="file-meta">{assetMetadata.path} · {assetMetadata.size} bytes · {assetMetadata.revision.slice(0, 12)}</span>
+          <a href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision)}>Raw</a>
+          <a href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision, true)}>Download original</a>
+          <button type="button" onclick={() => assetMetadata && loadFile(assetMetadata.path, assetMetadata.revision, true)}>View file contents</button>
+        </div>
+        {#if assetMetadata.preview_plugin === 'raster' && previewPlugins.visible('raster')}
+          {#if rasterOpen}
+            <button type="button" onclick={() => { rasterOpen = false; rasterFailed = false; }}>Close image preview</button>
+            {#if rasterFailed}
+              <p class="file-status" role="status">This image could not be previewed. You can download the original.</p>
+            {:else}
+              <div class="image-preview"><img src={imagePreviewUrl(repoId, assetMetadata.path, assetMetadata.revision)} alt={`Preview of ${fileName(assetMetadata.path)}`} onerror={() => rasterFailed = true} /></div>
+            {/if}
+          {:else}
+            <button type="button" onclick={() => rasterOpen = true}>Open image preview</button>
+          {/if}
+        {:else if assetMetadata.preview_plugin === 'glb' && previewPlugins.visible('glb')}
+          <GLBPreview {repoId} file={assetMetadata} showDownload={false} />
+        {:else if assetMetadata.preview_plugin === 'media' && previewPlugins.visible('media')}
+          <MediaAssetPreview {repoId} file={assetMetadata} showDownload={false} />
+        {/if}
+      {:else if selectedFile?.is_binary && previewPlugins.visible('raster') && imageMime}
         <div class="image-preview"><img src={imagePreviewUrl(repoId, selectedFile.path, selectedFile.revision)} alt={`Preview of ${fileName(selectedFile.path)}`} /></div>
         <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
-      {:else if selectedFile.is_binary && previewPlugins.visible('glb') && /\.glb$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+      {:else if selectedFile?.is_binary && previewPlugins.visible('glb') && /\.glb$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
           <GLBPreview {repoId} file={selectedFile} />
         {/key}
-      {:else if selectedFile.is_binary && previewPlugins.visible('media') && /\.(wav|webm)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+      {:else if selectedFile?.is_binary && previewPlugins.visible('media') && /\.(wav|webm)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
           <MediaAssetPreview {repoId} file={selectedFile} />
         {/key}
-      {:else if selectedFile.is_binary}
+      {:else if selectedFile?.is_binary}
         <p class="file-status">
           Binary file cannot be displayed in the browser.
           <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
         </p>
-      {:else}
+      {:else if selectedFile}
         <div class="file-content__toolbar">
           <span class="file-meta">{selectedFile.path} · {selectedFile.size ?? new TextEncoder().encode(selectedFile.content).length} bytes · {selectedFile.revision.slice(0, 12)}</span>
           <label><input type="checkbox" bind:checked={wrapLines} /> Wrap lines</label>
