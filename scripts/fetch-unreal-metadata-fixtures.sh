@@ -88,6 +88,10 @@ verify 9b66acb24acfca7cb7680afdfc575a3b08b25cf69f5c7c252411c50899698060 AudioDSP
 curl --max-time 30 --max-filesize 524288 -fsSLo WB_RadialSlider.uasset \
   "$sonic/39ba734492056b5392dcf9728d53ac03269c5f26/sonicBoilerplate/Content/UI/Widgets/WB_RadialSlider.uasset"
 verify 4d001aaa296ca6ff87e77e0c1bbf719c69dc40a738edfc0b1c960a915fbec48e WB_RadialSlider.uasset
+# Authored UMG canvas and nested panels, from the same MIT fixture revision.
+curl --max-time 30 --max-filesize 524288 -fsSLo TackPlayer_HUD.uasset \
+  "$sonic/39ba734492056b5392dcf9728d53ac03269c5f26/sonicBoilerplate/Content/UI/TackPlayer_HUD.uasset"
+verify 6eeedca950d9a780b4d5af86187bc4ef3edd403d1e49e33732e82da760a245aa TackPlayer_HUD.uasset
 # MIT KawaiiPhysics example for an actual UE5.8.4 pose graph, not a template asset.
 kawaii=https://raw.githubusercontent.com/pafuhana1213/KawaiiPhysics/82fd57ec0efd761f38218260de58007f2690206b
 curl --max-time 30 --max-filesize 524288 -fsSLo ABP_01_01_RootBone.uasset \
