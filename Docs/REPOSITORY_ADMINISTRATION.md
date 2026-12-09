@@ -33,10 +33,17 @@ message for the stock Lore merge.
 
 Open **Usage** in the same repository sidebar. SourceLab measures the tracked
 files at the native default branch’s displayed immutable revision. The
-breakdown groups file sizes by top-level folder or root files. The page
-shows file counts, logical bytes, excluded entries and when the measurement
-was taken. **Recalculate** resolves the current default branch and measures
-it again without writing repository data.
+**Locations** view groups sizes by top-level folder or root files.
+**File types** groups the same files by their final filename extension:
+`texture.PNG` and `texture.png` count together, while `archive.tar.gz`
+counts under `.gz`. Names without a suffix and single-dot files such as
+`.gitignore` appear as **No extension**. Each row shows file count, tracked
+bytes and share of that whole revision.
+
+File types appear in size order, 20 at a time, without rescanning or downloading
+file contents. The page also shows excluded entries and the measurement time.
+**Recalculate usage** pins the default branch again without writing repository
+data. Recalculate if a paged measurement has expired or been evicted.
 
 Logical bytes are not a quota or attribution of the shared physical Lore store.
 Deduplicated objects, other branches and revisions, linked repositories, and

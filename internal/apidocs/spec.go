@@ -588,6 +588,29 @@ const openAPISpecJSON = `{
           "bytes": { "type": "integer", "minimum": 0, "description": "Logical bytes of regular tracked files at the measured revision, not physical server storage." },
           "files": { "type": "integer", "minimum": 0 },
           "excluded_entries": { "type": "integer", "minimum": 0, "description": "Lore links or symlinks excluded from the measurement." },
+          "file_types": {
+            "type": "object",
+            "required": ["measurement_id", "page", "pages", "total", "groups"],
+            "properties": {
+              "measurement_id": { "type": "string", "format": "uuid", "description": "Short-lived identifier for the same pinned scan on this server." },
+              "page": { "type": "integer", "minimum": 1 },
+              "pages": { "type": "integer", "minimum": 1 },
+              "total": { "type": "integer", "minimum": 0, "description": "Number of distinct extension groups across all pages." },
+              "groups": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "required": ["extension", "bytes", "files"],
+                  "properties": {
+                    "extension": { "type": "string", "description": "Lowercase final suffix, including the dot. Empty denotes no extension." },
+                    "bytes": { "type": "integer", "minimum": 0 },
+                    "files": { "type": "integer", "minimum": 1 }
+                  }
+                }
+              }
+            }
+          },
           "groups": {
             "type": "array",
             "maxItems": 6,
@@ -3141,16 +3164,20 @@ const openAPISpecJSON = `{
       "get": {
         "tags": ["repositories"],
         "summary": "Measure tracked file usage at the Lore default branch tip",
-        "description": "Repository administrators only. Each request measures fresh tree metadata from a pinned revision and does not alter the repository.",
+        "description": "Repository administrators only. Without query parameters, measure fresh tree metadata from a pinned revision. Pass measurement and page together to read another file-type page from the same scan without rescanning. Does not download file contents or alter the repository.",
         "operationId": "getRepositoryUsage",
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "measurement", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Use the prior response's file_types.measurement_id with page." },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 }, "description": "One-based file type page for that measurement." }
+        ],
         "responses": {
-          "200": { "description": "Logical bytes and file counts partitioned by top-level directory.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryUsage" } } } },
+          "200": { "description": "Logical bytes and file counts by location and by file type.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryUsage" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Repository administration permission required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or measurement no longer available.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Repository is not provisioned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID or usage page parameters.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "No measurable revision or the scan is unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
