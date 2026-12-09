@@ -55,9 +55,9 @@ for (const [device, width, colorScheme] of [
       await expect(input).toBeFocused();
       await expect(dialog).toHaveCount(0);
       await expect(page).not.toHaveURL(/team=new/);
-      await input.fill('Global Tools');
+      await input.fill('Global-Tools');
       await page.getByRole('button', { name: 'Create team', exact: true }).click();
-      await expect(page.getByText('Created Global Tools.')).toBeVisible();
+      await expect(page.getByText('Created Global-Tools.')).toBeVisible();
 
       const second = await create('Second Studio', 'second');
       await shortcut();

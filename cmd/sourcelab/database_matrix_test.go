@@ -165,10 +165,11 @@ func TestDatabaseMatrix(t *testing.T) {
 	// Team grants must work both in the Go ACL preflight and in an atomic
 	// correlated write on this actual database engine.
 	const teamOrgID = "00000000-0000-4000-8000-00000000b001"
+	const teamCreatorMembership = "07be8ba4-65b5-46b8-ae26-91abcb61c4f0"
 	orgPath := "/api/v1/organisations/" + teamOrgID
 	teamsPath := orgPath + "/teams"
 	if _, err := db.Exec("INSERT INTO memberships (id,organisation_id,user_id,role,created_at) VALUES (?,?,?,'owner',?)",
-		"07be8ba4-65b5-46b8-ae26-91abcb61c4f0", teamOrgID, ownerID, aclTime); err != nil {
+		teamCreatorMembership, teamOrgID, ownerID, aclTime); err != nil {
 		t.Fatal(err)
 	}
 	var membership struct {
@@ -197,18 +198,19 @@ func TestDatabaseMatrix(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	grant := fmt.Sprintf(`{"name":"Matrix Team","membership_ids":[%q],"repositories":[{"id":%q,"generation":0}]}`, membership.ID, repositoryID)
+	grant := fmt.Sprintf(`{"name":"Matrix-Team","membership_ids":[%q],"repositories":[{"id":%q,"generation":0}]}`, membership.ID, repositoryID)
 	request(http.MethodGet, teamsPath, "", member, http.StatusForbidden)
 	request(http.MethodPost, teamsPath, grant, nil, http.StatusUnauthorized)
 	badGrant := strings.Replace(grant, repositoryID, otherOrgRepo, 1)
 	request(http.MethodPost, teamsPath, badGrant, admin, http.StatusConflict)
 	created := request(http.MethodPost, teamsPath, grant, admin, http.StatusCreated)
 	var team teamFixtureResponse
-	if err := json.Unmarshal(created.Body.Bytes(), &team); err != nil || team.ID == "" || len(team.Repositories) != 1 {
+	if err := json.Unmarshal(created.Body.Bytes(), &team); err != nil || team.ID == "" || len(team.Repositories) != 1 ||
+		team.OwnerMembershipID != teamCreatorMembership || team.CreatorUserID != ownerID {
 		t.Fatalf("create team: %v %s", err, created.Body.String())
 	}
 	list := request(http.MethodGet, teamsPath, "", admin, http.StatusOK)
-	for _, value := range []string{team.ID, repositoryID, membership.ID} {
+	for _, value := range []string{team.ID, repositoryID, membership.ID, teamCreatorMembership} {
 		if !strings.Contains(list.Body.String(), value) {
 			t.Fatalf("missing %s in persisted team list: %s", value, list.Body.String())
 		}
@@ -216,7 +218,11 @@ func TestDatabaseMatrix(t *testing.T) {
 	request(http.MethodPost, teamsPath, grant, admin, http.StatusConflict)
 	request(http.MethodPatch, boardPath, fmt.Sprintf(`{"revision":1,"operation":"remove","issue_id":%q}`, boardIssueID), member, http.StatusOK)
 	request(http.MethodPost, "/api/v1/repos/"+repositoryID+"/access-tokens", `{"name":"must not mint","mode":"mirror_write","expires_in_days":1}`, member, http.StatusForbidden)
-	request(http.MethodPut, teamsPath+"/"+team.ID, fmt.Sprintf(`{"name":"Renamed","revision":%q,"membership_ids":[%q],"repositories":[]}`, team.Revision, membership.ID), admin, http.StatusOK)
+	// Transfer team ownership and remove the former team owner explicitly.
+	// This preserves the later invitation test: the creator must not already
+	// belong to the team when the new organisation owner sends an invitation.
+	request(http.MethodPut, teamsPath+"/"+team.ID, fmt.Sprintf(`{"name":"Renamed","revision":%q,"owner_membership_id":%q,"membership_ids":[%q],"repositories":[]}`,
+		team.Revision, membership.ID, membership.ID), admin, http.StatusOK)
 	request(http.MethodPatch, boardPath, fmt.Sprintf(`{"revision":2,"operation":"add","issue_id":%q,"lane":"todo"}`, boardIssueID), member, http.StatusForbidden)
 
 	// Transfer is atomic on this database and already-open browser sessions

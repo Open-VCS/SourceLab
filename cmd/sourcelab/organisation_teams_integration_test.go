@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,11 +13,13 @@ import (
 )
 
 type teamFixtureResponse struct {
-	ID           string   `json:"id"`
-	Revision     string   `json:"revision"`
-	Name         string   `json:"name"`
-	Memberships  []string `json:"membership_ids"`
-	Repositories []string `json:"repository_ids"`
+	ID                string   `json:"id"`
+	Revision          string   `json:"revision"`
+	Name              string   `json:"name"`
+	Memberships       []string `json:"membership_ids"`
+	Repositories      []string `json:"repository_ids"`
+	OwnerMembershipID string   `json:"owner_membership_id"`
+	CreatorUserID     string   `json:"creator_user_id"`
 }
 
 func TestOfficialOrganisationTeamStockLoreAndLifecycle(t *testing.T) {
@@ -57,6 +60,7 @@ func TestOfficialOrganisationTeamStockLoreAndLifecycle(t *testing.T) {
 	if !strings.Contains(string(initial), a.ID) || !strings.Contains(string(initial), b.ID) {
 		t.Fatalf("repository selection did not use real organisation repositories: %s", initial)
 	}
+	var ownerMembership string
 	teamInput := func(name, revision, memberID, repoID string, gen int, grant bool) map[string]any {
 		repos := []map[string]any{}
 		if grant {
@@ -65,6 +69,7 @@ func TestOfficialOrganisationTeamStockLoreAndLifecycle(t *testing.T) {
 		payload := map[string]any{"name": name, "membership_ids": []string{memberID}, "repositories": repos}
 		if revision != "" {
 			payload["revision"] = revision
+			payload["membership_ids"] = []string{ownerMembership, memberID}
 		}
 		return payload
 	}
@@ -76,9 +81,14 @@ func TestOfficialOrganisationTeamStockLoreAndLifecycle(t *testing.T) {
 		}
 		return team
 	}
-	team := decode(req(d.owner, http.MethodPost, teamsPath, teamInput("Level Design", "", membership, a.ID, 0, true), 201))
+	team := decode(req(d.owner, http.MethodPost, teamsPath, teamInput("Level-Design", "", membership, a.ID, 0, true), 201))
+	ownerMembership = team.OwnerMembershipID
+	if ownerMembership == "" || team.CreatorUserID == "" || ownerMembership == membership ||
+		!slices.Contains(team.Memberships, ownerMembership) || !slices.Contains(team.Memberships, membership) {
+		t.Fatalf("team did not enroll the creator in addition to the selected member: %+v", team)
+	}
 	teamPath := teamsPath + "/" + team.ID
-	req(d.owner, http.MethodPost, teamsPath, teamInput("level design", "", membership, a.ID, 0, true), 409)
+	req(d.owner, http.MethodPost, teamsPath, teamInput("level-design", "", membership, a.ID, 0, true), 409)
 	check := func(repo mirrorRepo, write bool) {
 		t.Helper()
 		var acl struct {
@@ -148,7 +158,7 @@ func TestOfficialOrganisationTeamStockLoreAndLifecycle(t *testing.T) {
 	req(d.owner, http.MethodPatch, "/api/v1/repos/"+a.ID, map[string]bool{"archived": false}, 200)
 	check(a, false)
 	deny(selected, "push")
-	req(d.owner, http.MethodPut, teamPath, teamInput("stale repository", team.Revision, membership, a.ID, 0, true), 409)
+	req(d.owner, http.MethodPut, teamPath, teamInput("stale-repository", team.Revision, membership, a.ID, 0, true), 409)
 	team = decode(req(d.owner, http.MethodPut, teamPath, teamInput("Engine", team.Revision, membership, a.ID, 1, true), 200))
 	check(a, true)
 	req(d.owner, http.MethodDelete, memberPath+"/"+membership, nil, 204)
@@ -157,7 +167,7 @@ func TestOfficialOrganisationTeamStockLoreAndLifecycle(t *testing.T) {
 		t.Fatal("organisation member ID was reused")
 	}
 	check(a, false)
-	req(d.owner, http.MethodPut, teamPath, teamInput("stale member", team.Revision, membership, a.ID, 1, true), 409)
+	req(d.owner, http.MethodPut, teamPath, teamInput("stale-member", team.Revision, membership, a.ID, 1, true), 409)
 	team = decode(req(d.owner, http.MethodPut, teamPath, teamInput("Engine", team.Revision, replacement, a.ID, 1, true), 200))
 	check(a, true)
 	recipient := newSessionClient(t, d.webURL)
@@ -165,7 +175,7 @@ func TestOfficialOrganisationTeamStockLoreAndLifecycle(t *testing.T) {
 	req(d.owner, http.MethodPost, "/api/v1/repos/"+a.ID+"/transfer", map[string]string{"user_id": recipientID}, 200)
 	check(a, false)
 	deny(selected, "push")
-	req(d.owner, http.MethodPut, teamPath, teamInput("stale owner", team.Revision, replacement, a.ID, 1, true), 409)
+	req(d.owner, http.MethodPut, teamPath, teamInput("stale-owner", team.Revision, replacement, a.ID, 1, true), 409)
 	team = decode(req(d.owner, http.MethodPut, teamPath, teamInput("Engine", team.Revision, replacement, a.ID, 2, true), 200))
 	check(a, true)
 	req(d.owner, http.MethodDelete, teamPath+"?revision="+team.Revision, nil, 204)
