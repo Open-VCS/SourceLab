@@ -2,6 +2,8 @@ module github.com/Open-VCS/SourceLab
 
 go 1.27.4
 
+require filippo.io/edwards25519 v1.2.0
+
 require (
 	github.com/felixge/httpsnoop v1.1.0
 	github.com/glebarez/go-sqlite v1.21.2
@@ -24,7 +26,6 @@ require (
 )
 
 require (
-	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/boombuler/barcode v1.0.1-0.20190219062509-6c824513bacc // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect

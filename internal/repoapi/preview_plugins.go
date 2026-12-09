@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
 	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 )
 
@@ -16,7 +17,7 @@ type previewPluginAvailability struct {
 	Enabled     bool              `json:"enabled"`
 }
 
-func (s *Server) getPreviewPlugins(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) getPreviewPlugins(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	descriptors := previewplugins.All()
 	plugins := make([]previewPluginAvailability, 0, len(descriptors))
@@ -26,9 +27,18 @@ func (s *Server) getPreviewPlugins(w http.ResponseWriter, _ *http.Request) {
 			Enabled: instanceconfig.PreviewPluginEnabled(s.configuration, d.ID),
 		})
 	}
+	aliases := []string{}
+	if s.orm != nil {
+		// If the catalog is temporarily unavailable, custom file previews
+		// fail closed without changing the shipping preview configuration.
+		if enabled, err := plugincatalog.New(s.orm).MarkdownExtensions(r.Context()); err == nil {
+			aliases = enabled
+		}
+	}
 	writeJSON(w, http.StatusOK, struct {
-		Plugins []previewPluginAvailability `json:"plugins"`
-	}{plugins})
+		Plugins            []previewPluginAvailability `json:"plugins"`
+		MarkdownExtensions []string                    `json:"markdown_extensions"`
+	}{plugins, aliases})
 }
 
 // Read the effective runtime value before allocating a native preview slot or
