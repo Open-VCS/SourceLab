@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onDestroy, type Snippet } from 'svelte';
   import type { CompareFile, CompareResponse } from '$lib/api/lore';
   import { previewPlugins } from '$lib/preview-plugins.svelte';
   import { glbSides, mediaSides, rasterSides, unrealSides } from '$lib/repositories/asset-comparison';
@@ -21,8 +21,10 @@
     layout?: 'unified' | 'split';
     fileId?: (path: string) => string;
     fileAction?: Snippet<[string]>;
+    autoUnreal?: boolean;
+    selectedUnreal?: string;
   };
-  let { files, assetComparison, chooseLine, afterLine, layout = 'unified', fileId, fileAction }: Props = $props();
+  let { files, assetComparison, chooseLine, afterLine, layout = 'unified', fileId, fileAction, autoUnreal = false, selectedUnreal }: Props = $props();
 
   const patches = $derived(files.map((file) => file.binary ? { lines: [], total: 0 } : reviewPatchLines(file)));
   let highlighted = $state.raw<DiffSyntax>();
@@ -40,6 +42,58 @@
 
   let activeGeometry = $state<string>();
   let activeUnreal = $state<string>();
+
+  let visibleUnreal = $state<string>();
+  let observer: IntersectionObserver | undefined;
+  const observed = new Map<Element, string>();
+  const visible = new Set<Element>();
+
+  $effect(() => {
+    const selected = selectedUnreal;
+    if (selected && [...visible].some((element) => observed.get(element) === selected)) visibleUnreal = selected;
+  });
+
+  function updateVisibleUnreal() {
+    if (selectedUnreal && [...visible].some((element) => observed.get(element) === selectedUnreal)) {
+      visibleUnreal = selectedUnreal;
+      return;
+    }
+    // Keep a preview mounted while any part of its file is visible, so
+    // scrolling within a long graph doesn't restart the native reads.
+    if ([...visible].some((element) => observed.get(element) === visibleUnreal)) return;
+    let first: Element | undefined;
+    for (const element of visible) {
+      if (!first || (first.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING)) first = element;
+    }
+    visibleUnreal = first && observed.get(first);
+  }
+
+  function observeUnreal(element: HTMLElement, path: string | undefined) {
+    function update(next: string | undefined) {
+      if (next === observed.get(element)) return;
+      if (!next) {
+        observer?.unobserve(element);
+        observed.delete(element);
+        visible.delete(element);
+        updateVisibleUnreal();
+        return;
+      }
+      observer ??= new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (!observed.has(entry.target)) continue;
+          if (entry.isIntersecting) visible.add(entry.target);
+          else visible.delete(entry.target);
+        }
+        updateVisibleUnreal();
+      });
+      observed.set(element, next);
+      observer.observe(element);
+    }
+    update(path);
+    return { update, destroy: () => update(undefined) };
+  }
+
+  onDestroy(() => observer?.disconnect());
 
   function rangeEnd(lines: PatchLine[], current: PatchLine, side: ReviewSide): number {
     const line = current[side] ?? 0;
@@ -93,7 +147,7 @@
       {@const media = previewPlugins.visible('media') ? mediaSides(file, assetComparison) : undefined}
       {@const geometry = previewPlugins.visible('glb') ? glbSides(file, assetComparison) : undefined}
       {@const unreal = previewPlugins.visible('unreal') ? unrealSides(file, assetComparison) : undefined}
-      <section class="diff-file" aria-label={file.path} id={fileId?.(file.path)} tabindex="-1">
+      <section class="diff-file" aria-label={file.path} id={fileId?.(file.path)} tabindex="-1" use:observeUnreal={autoUnreal && unreal ? file.path : undefined}>
         <header class="diff-file-header">
           <span class="diff-path">{file.path}</span>
           <span class="diff-action diff-action--{file.action}">{file.action}</span>
@@ -125,7 +179,7 @@
         {/if}
         {#if unreal}
           {#key JSON.stringify(unreal)}
-            <UnrealAssetCompare sides={unreal} expanded={activeUnreal === file.path}
+            <UnrealAssetCompare sides={unreal} automatic={autoUnreal} expanded={(autoUnreal ? visibleUnreal : activeUnreal) === file.path}
               onToggle={() => { activeUnreal = activeUnreal === file.path ? undefined : file.path; }} />
           {/key}
         {/if}

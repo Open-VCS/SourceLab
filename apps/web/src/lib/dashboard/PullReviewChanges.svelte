@@ -266,6 +266,7 @@
   }
 
   const matches = (path: string, line: PatchLine) => anchor?.path === path && line[anchor.side] === anchor.start_line;
+  let selectedPreviewFile = $state<string>();
 </script>
 
 {#if comparison.files.length}
@@ -339,12 +340,12 @@
       {/if}
       {#if fileError}<p class="review-progress" role="alert">{fileError}</p>{/if}
       {#snippet treeMark(path: string)}{@render reviewControl(path, true)}{/snippet}
-      <PullChangedFiles files={comparison.files} fileHref={reviewFileHref} reviewControl={treeMark} />
+      <PullChangedFiles files={comparison.files} fileHref={reviewFileHref} reviewControl={treeMark} selectFile={(path) => { selectedPreviewFile = path; }} />
     </div>
   {/if}
   <div class="review-diff">
     {#snippet headerMark(path: string)}{@render reviewControl(path, false)}{/snippet}
-    <DiffView files={comparison.files} assetComparison={comparison} chooseLine={canComment ? choose : undefined} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
+    <DiffView autoUnreal selectedUnreal={selectedPreviewFile} files={comparison.files} assetComparison={comparison} chooseLine={canComment ? choose : undefined} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
   </div>
 </div>
 {#if detached.length}
