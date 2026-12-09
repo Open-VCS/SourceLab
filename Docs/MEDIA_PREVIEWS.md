@@ -29,3 +29,36 @@ go test ./internal/repoapi -run TestOfficialPinnedMediaPreviewRanges -v
 ```
 
 Chromium may be installed with Playwright; optionally set `SOURCELAB_TEST_CHROMIUM` to a compatible local executable. The test serves the actual built app and repository API on loopback with a seeded test principal. It asserts actual playback and seeking over real HTTP 206 responses. Do not commit media test output or screenshots.
+
+## Compare revisions
+
+The same **Media playback** plugin adds **Compare media** in the repository
+Compare view and in pull request Changes. Select **Load before** or
+**Load after** to fetch just that revision's WAV or WebM. The two players
+show independent durations and, for video, dimensions. Starting one pauses
+the other. After both load, copy either playback position to the other side
+to compare the same point; if one clip is shorter, the position stops at
+its end. Additions and deletions show just the side that exists, and verified
+renames use the corresponding path on each side. Each side also has its own
+original download.
+
+Opening or scrolling the changes view does not fetch media. The same exact
+Lore revision, repository visibility, supported format, existing 32 MiB
+per-file, and concurrent preview limits apply independently to each
+explicitly loaded player. This compares playback, not waveforms, pixel
+differences, or transcoded media.
+
+To run the stock Lore browser integration locally, build the web app, install
+Playwright Chromium, and point `SOURCELAB_TEST_LORE` and
+`SOURCELAB_TEST_LORESERVER` to the pinned official binaries. From the
+repository root, run:
+
+```sh
+SOURCELAB_TEST_MEDIA_WEB_ROOT="$PWD/apps/web/build" \
+SOURCELAB_TEST_MEDIA_BROWSER="$PWD/apps/web/scripts/check-pinned-media-comparison.mjs" \
+go test -count=1 -v -run '^TestOfficialPinnedMediaPreviewRanges$' ./internal/repoapi
+```
+
+The fixture generates both WAV revisions. For optional WebM checks, provide
+`SOURCELAB_TEST_WEBM` (160 × 120 px, over 8 KiB) and
+`SOURCELAB_TEST_WEBM_AFTER` (256 × 144 px), for example two short VP9 clips.

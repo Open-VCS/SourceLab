@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -36,9 +37,11 @@ func TestMediaPreviewHeaders(t *testing.T) {
 	}
 }
 
-func mediaTrialWave() []byte {
+func mediaTrialWave() []byte { return mediaTrialWaveSeconds(30) }
+
+func mediaTrialWaveSeconds(seconds int) []byte {
 	const sampleRate = 48000
-	const dataSize = sampleRate * 2 * 30
+	dataSize := sampleRate * 2 * seconds
 	out := make([]byte, 44+dataSize)
 	put32 := func(i int, v uint32) { binary.LittleEndian.PutUint32(out[i:], v) }
 	put16 := func(i int, v uint16) { binary.LittleEndian.PutUint16(out[i:], v) }
@@ -53,7 +56,7 @@ func mediaTrialWave() []byte {
 	put16(32, 2)
 	put16(34, 16)
 	copy(out[36:], "data")
-	put32(40, dataSize)
+	put32(40, uint32(dataSize))
 	for i := 44; i < len(out); i += 2 {
 		put16(i, uint16((i%201)*100))
 	}
@@ -125,6 +128,20 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 	f.run(workspace, "commit", "original media assets")
 	f.run(workspace, "push")
 	pin := f.get(workspace, "main", true)
+	newWave := mediaTrialWaveSeconds(12)
+	f.commit(workspace, "asset.wav", string(newWave))
+	var newWebM []byte
+	if secondSample := os.Getenv("SOURCELAB_TEST_WEBM_AFTER"); secondSample != "" {
+		if files["asset.webm"] == nil {
+			t.Fatal("SOURCELAB_TEST_WEBM_AFTER requires SOURCELAB_TEST_WEBM")
+		}
+		newWebM, err = os.ReadFile(secondSample)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.commit(workspace, "asset.webm", string(newWebM))
+	}
+	head := f.get(workspace, "main", false)
 	f.commit(workspace, "asset.wav", "not an audio clip anymore")
 	linked := t.TempDir()
 	linkedURL := strings.TrimSuffix(f.remoteURL, "native-merge") + "linked-media"
@@ -155,6 +172,7 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 		body                              []byte
 	}{
 		{"asset.wav", "bytes=0-43", seed.OwnerID, pin.Latest, 206, wave[:44]},
+		{"asset.wav", "bytes=0-43", seed.OwnerID, head.Latest, 206, newWave[:44]},
 		{"asset.wav", "bytes=120000-120511", seed.OwnerID, pin.Latest, 206, wave[120000:120512]},
 		{"asset.wav", "bytes=0-5,8-10", seed.OwnerID, pin.Latest, 416, nil},
 		{"asset.wav", "bytes=99999999-", seed.OwnerID, pin.Latest, 416, nil},
@@ -203,6 +221,26 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 		t.Fatalf("disabled plugin changed the original download: %d %v", got.Code, got.Header())
 	}
 	setTestPlugin(t, manager, previewplugins.Media, true)
+	diffURL := "/api/v1/repos/" + repoID + "/compare?base=" + pin.Latest + "&head=" + head.Latest
+	res := request(t, mux, http.MethodGet, diffURL, seed.OwnerID, nil)
+	if res.Code != http.StatusOK {
+		t.Fatalf("native media comparison: %d %s", res.Code, res.Body)
+	}
+	comparison := decode[compareResponse](t, res)
+	expected := map[string]bool{"asset.wav": true}
+	if newWebM != nil {
+		expected["asset.webm"] = true
+	}
+	for _, file := range comparison.Files {
+		if !file.Binary || !expected[file.Path] {
+			t.Fatalf("unexpected native media diff: %+v", file)
+		}
+		delete(expected, file.Path)
+	}
+	if comparison.RepositoryID != repoID || comparison.Base != pin.Latest || comparison.Head != head.Latest ||
+		len(expected) != 0 {
+		t.Fatalf("native media comparison did not expose exact pins and binary metadata: %+v", comparison)
+	}
 	if browserScript := os.Getenv("SOURCELAB_TEST_MEDIA_BROWSER"); browserScript != "" {
 		webRoot := os.Getenv("SOURCELAB_TEST_MEDIA_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
@@ -215,8 +253,25 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 				"name": "SourceLab", "allow_public_registration": true, "default_repository_visibility": "private",
 			})
 		})
+		mux.HandleFunc("POST /fixture/media", func(w http.ResponseWriter, r *http.Request) {
+			enabled := r.URL.Query().Get("enabled")
+			if enabled != "true" && enabled != "false" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{
+				"preview_plugins.media": json.RawMessage(enabled),
+			}); err != nil {
+				http.Error(w, "unable to change fixture media", http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
 		mux.HandleFunc("GET /_app/", http.FileServer(http.Dir(webRoot)).ServeHTTP)
 		mux.HandleFunc("GET /owner/native-merge", func(w http.ResponseWriter, r *http.Request) {
+			http.ServeFile(w, r, filepath.Join(webRoot, "index.html"))
+		})
+		mux.HandleFunc("GET /owner/native-merge/compare", func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFile(w, r, filepath.Join(webRoot, "index.html"))
 		})
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +279,11 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 			mux.ServeHTTP(w, r)
 		}))
 		defer server.Close()
-		cmd := exec.CommandContext(t.Context(), "node", browserScript, server.URL, repoID, pin.Latest)
+		args := []string{browserScript, server.URL, repoID, pin.Latest, head.Latest}
+		if newWebM != nil {
+			args = append(args, "webm")
+		}
+		cmd := exec.CommandContext(t.Context(), "node", args...)
 		cmd.Stderr, cmd.Stdout = os.Stderr, os.Stdout
 		if err := cmd.Run(); err != nil {
 			t.Fatal(err)
