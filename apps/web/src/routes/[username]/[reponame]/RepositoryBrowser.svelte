@@ -107,12 +107,10 @@ let entries = $state<readonly TreeEntry[]>([]);
 let selectedFile = $state<FileResponse | null>(null);
 let assetMetadata = $state<AssetMetadata | null>(null);
 let currentFile = $derived(selectedFile ?? assetMetadata);
-let rasterOpen = $state(false);
 let rasterFailed = $state(false);
 
 $effect(() => {
   if (!previewPlugins.visible('raster')) {
-    rasterOpen = false;
     rasterFailed = false;
   }
 });
@@ -195,7 +193,6 @@ const loadFile = async (path: string, treePin?: string, contentsOnly = false): P
   clearLastChanges();
   selectedFile = null;
   assetMetadata = null;
-  rasterOpen = false;
   rasterFailed = false;
   error = null;
   selectedLines = null;
@@ -464,6 +461,13 @@ onMount(() => {
           <NativeFileLock {repoId} branch={branch ?? undefined} revision={currentFile.revision} path={currentFile.path} />
         {/key}
       {/if}
+      {#snippet rasterPreview(file: Pick<FileResponse, 'path' | 'revision'>)}
+        {#if rasterFailed}
+          <p class="file-status" role="status">This image could not be previewed. You can download the original.</p>
+        {:else}
+          <div class="image-preview"><img src={imagePreviewUrl(repoId, file.path, file.revision)} alt={`Preview of ${fileName(file.path)}`} onerror={() => rasterFailed = true} /></div>
+        {/if}
+      {/snippet}
       {#if assetMetadata}
         <div class="file-content__toolbar">
           <span class="file-meta">{assetMetadata.path} · {assetMetadata.size} bytes · {assetMetadata.revision.slice(0, 12)}</span>
@@ -472,16 +476,7 @@ onMount(() => {
           <button type="button" onclick={() => assetMetadata && loadFile(assetMetadata.path, assetMetadata.revision, true)}>View file contents</button>
         </div>
         {#if assetMetadata.preview_plugin === 'raster' && previewPlugins.visible('raster')}
-          {#if rasterOpen}
-            <button type="button" onclick={() => { rasterOpen = false; rasterFailed = false; }}>Close image preview</button>
-            {#if rasterFailed}
-              <p class="file-status" role="status">This image could not be previewed. You can download the original.</p>
-            {:else}
-              <div class="image-preview"><img src={imagePreviewUrl(repoId, assetMetadata.path, assetMetadata.revision)} alt={`Preview of ${fileName(assetMetadata.path)}`} onerror={() => rasterFailed = true} /></div>
-            {/if}
-          {:else}
-            <button type="button" onclick={() => rasterOpen = true}>Open image preview</button>
-          {/if}
+          {@render rasterPreview(assetMetadata)}
         {:else if assetMetadata.preview_plugin === 'glb' && previewPlugins.visible('glb')}
           <GLBPreview {repoId} file={assetMetadata} showDownload={false} />
         {:else if assetMetadata.preview_plugin === 'media' && previewPlugins.visible('media')}
@@ -492,7 +487,7 @@ onMount(() => {
           {/key}
         {/if}
       {:else if selectedFile?.is_binary && previewPlugins.visible('raster') && imageMime}
-        <div class="image-preview"><img src={imagePreviewUrl(repoId, selectedFile.path, selectedFile.revision)} alt={`Preview of ${fileName(selectedFile.path)}`} /></div>
+        {@render rasterPreview(selectedFile)}
         <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
       {:else if selectedFile && previewPlugins.visible('glb') && /\.(glb|gltf|obj)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
@@ -502,6 +497,11 @@ onMount(() => {
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
           <MediaAssetPreview {repoId} file={selectedFile} />
         {/key}
+      {:else if selectedFile?.is_binary && previewPlugins.visible('unreal') && /\.(uasset|umap)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+        {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
+          <UnrealMetadataPreview {repoId} file={selectedFile} />
+        {/key}
+        <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
       {:else if selectedFile?.is_binary}
         <p class="file-status">
           Binary file cannot be displayed in the browser.

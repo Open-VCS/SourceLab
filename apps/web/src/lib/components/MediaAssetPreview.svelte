@@ -14,6 +14,7 @@ const tooLarge = $derived((file.size ?? 0) > 32 * 1024 * 1024);
 const isAudio = $derived(/\.wav$/i.test(file.path));
 const mediaUrl = $derived(mediaPreviewUrl(repoId, file.path, file.revision));
 let opened = $state(false);
+const showPlayer = $derived(opened || (!side && !isAudio));
 let failed = $state(false);
 let metadata = $state<{ duration: number; dimensions: string }>();
 
@@ -49,7 +50,7 @@ function failPlayback() {
   {:else if failed}
     <p role="alert">The preview could not play. The file or its codec may not be supported by this browser.</p>
     <button type="button" onclick={() => { failed = false; }}>Retry playback</button>
-  {:else if opened}
+  {:else if showPlayer}
     {#if isAudio}
       <!-- biome-ignore lint/a11y/useMediaCaption: SourceLab plays repository assets as committed; no caption source is provided. -->
       <audio use:releasePlayer src={mediaUrl} controls preload="metadata" aria-label={side ? `${side} audio` : 'Audio preview'} onloadedmetadata={(event) => readMetadata(event.currentTarget)} ondurationchange={(event) => readMetadata(event.currentTarget)} onplay={onPlay} onerror={failPlayback}></audio>
@@ -61,7 +62,7 @@ function failPlayback() {
   {:else}
     <button type="button" onclick={() => { opened = true; }}>{side ? `Load ${side.toLowerCase()} ${isAudio ? 'audio' : 'video'}` : `Open ${isAudio ? 'audio' : 'video'} preview`}</button>
   {/if}
-  {#if side && opened && !failed && !metadata && !tooLarge}
+  {#if side && showPlayer && !failed && !metadata && !tooLarge}
     <p class="meta" role="status">Loading {side.toLowerCase()} {isAudio ? 'audio' : 'video'}…</p>
   {/if}
   {#if side && metadata}

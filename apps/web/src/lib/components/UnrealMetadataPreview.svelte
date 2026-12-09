@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onMount } from 'svelte';
   import UnrealGraphViewer from './UnrealGraphViewer.svelte';
   import UnrealMaterialInstance from './UnrealMaterialInstance.svelte';
   import UnrealWidgetTree from './UnrealWidgetTree.svelte';
-  import type { AssetMetadata } from '$lib/api/lore';
+  import type { FileResponse } from '$lib/api/lore';
   import { unrealDependencyLabel } from '$lib/repositories/unreal-dependencies';
   import { inspectUnrealPackage, type UnrealPreview, unrealPreviewByteLimit } from '$lib/api/unreal-preview';
 
-  let { repoId, file }: { repoId: string; file: AssetMetadata } = $props();
+  let { repoId, file }: { repoId: string; file: Pick<FileResponse, 'path' | 'revision' | 'size'> } = $props();
   let result = $state<UnrealPreview | null>(null);
   let error = $state('');
   let busy = $state(false);
@@ -19,10 +19,15 @@
     busy = false;
   }
 
-  onDestroy(cancel);
+  const tooLarge = $derived((file.size ?? 0) > unrealPreviewByteLimit);
+
+  onMount(() => {
+    void inspect();
+    return cancel;
+  });
 
   async function inspect() {
-    if (busy || file.size > unrealPreviewByteLimit) return;
+    if (busy || tooLarge) return;
     const controller = new AbortController();
     active = controller;
     busy = true;
@@ -41,15 +46,13 @@
 </script>
 
 <section aria-label="Unreal Engine Asset Inspector" class="metadata">
-  {#if file.size > unrealPreviewByteLimit}
+  {#if tooLarge}
     <p>This Unreal package exceeds the 4 MiB metadata preview limit.</p>
   {:else if busy}
     <p role="status">Inspecting pinned Unreal package…</p>
-    <button type="button" onclick={cancel}>Cancel inspection</button>
   {:else if result}
     <header>
       <h4>Unreal Engine Asset Inspector</h4>
-      <button type="button" onclick={() => { result = null; }}>Close metadata</button>
     </header>
     <dl>
       <dt>Saved by</dt><dd>{result.savedBy ? `Unreal Engine ${result.savedBy}` : 'Not recorded in this package'}</dd>
@@ -80,14 +83,14 @@
       {#if result.exportCount > result.exports.length}<p>Showing the first {result.exports.length} entries.</p>{/if}
       <ul>{#each result.exports as entry}<li>{entry.name} · {entry.class}</li>{/each}</ul>
     </details>
-  {:else}
-    <button type="button" onclick={inspect}>Inspect Unreal package</button>
-    {#if error}<p role="status">{error}</p>{/if}
+  {:else if error}
+    <p role="status">{error}</p>
+    <button type="button" onclick={inspect}>Retry inspection</button>
   {/if}
 </section>
 
 <style>
-  .metadata { display: grid; gap: var(--space-3); min-width: 0; overflow-wrap: anywhere; }
+  .metadata { display: grid; gap: var(--space-3); min-width: 0; overflow-wrap: anywhere; padding: var(--space-3) var(--space-4); }
   h4, p, dl { margin: 0; }
   header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
   dl { display: grid; grid-template-columns: minmax(5rem, max-content) minmax(0, 1fr); gap: var(--space-2); }

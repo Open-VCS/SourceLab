@@ -2,7 +2,7 @@
 
 Enable **Unreal Engine Asset Inspector** in **Server settings → Plugins**, then
 open an ordinary, repository-owned `.uasset` or `.umap` at an exact Lore
-revision and select **Inspect Unreal package**. This shows the recorded
+revision. The inline inspector shows the recorded
 Unreal Editor version (if present), package name, numeric object version,
 and counts and names from the package's import and export tables. At most
 64 import and 64 export entries are shown. The preview also lists recorded
@@ -40,14 +40,13 @@ or oversized files are not inspected. **Raw** and **Download original**
 still use the normal permission-checked repository paths.
 
 The 4 MiB limit applies to preview only. SourceLab verifies access and the
-exact owned Lore file and its size before staging any bytes. The explicit
-action transfers that file and a bounded WASM module to a
-browser worker. The worker's policy allows no network; the module has no
+exact owned Lore file and its size before staging any bytes. Opening an eligible
+file transfers it and a bounded WASM module to a browser worker. The worker's policy allows no network; the module has no
 imports, is limited to 32 MiB of linear memory, and is terminated after
 two seconds of inspection. SourceLab never runs the Unreal parser or a
 Rust runtime on the server. Disabling the plugin prevents new preview
 requests; no browser parser is started or fetched when the preview is off
-or unopened.
+or no eligible file is open.
 
 ## Building and verifying
 
@@ -70,14 +69,22 @@ Download only the pinned
 SHA-256-verified fixtures with
 `scripts/fetch-unreal-metadata-fixtures.sh /absolute/disposable/directory`.
 Set `SOURCELAB_TEST_UNREAL_FIXTURES` to that directory for the browser checks
-and the native Lore integration test. No fixture binaries are committed to
-SourceLab.
+and the native Lore integration test. To run the compiled file view against
+the real repository API, set the native Lore binary variables and run from
+the repository root after building the WASM and web app:
+
+```sh
+SOURCELAB_TEST_UNREAL_WEB_ROOT="$PWD/apps/web/build" \
+SOURCELAB_TEST_UNREAL_BROWSER="$PWD/apps/web/scripts/native-unreal-file-browser.mjs" \
+go test ./internal/repoapi -run TestOfficialUnrealPreviewOwnExactRevision -v
+```
+
+No fixture binaries are committed to SourceLab.
 
 ## Editor graphs and authored material overrides
 
 Enable **Unreal Engine Asset Inspector** in Server settings → Plugins. Open a
-supported Unreal package in the repository browser and select **Inspect
-Unreal package**. In repository Compare or pull request Changes, expand the
+supported Unreal package in the repository browser to see the inspector. In repository Compare or pull request Changes, expand the
 Unreal comparison to view the exact two Lore revisions. The two panes use
 the same zoom and position. Choose a graph, then select a node to inspect
 its pin names, types and saved defaults. Drag the canvas with a mouse or
