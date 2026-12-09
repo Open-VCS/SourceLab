@@ -134,6 +134,16 @@ const exampleSettings: ConfigurationSetting[] = [
   },
   {
     ...base,
+    key: 'preview_plugins.media',
+    section: 'preview_plugins',
+    label: 'Audio and video preview',
+    description: 'Play pinned audio and video files in the repository viewer.',
+    type: 'boolean',
+    value: false,
+    default: false,
+  },
+  {
+    ...base,
     key: 'mirroring.peer_manifest',
     section: 'mirroring',
     label: 'Repository mirror peer manifest',
@@ -580,4 +590,37 @@ test('the instance Mirroring section saves and clears a live catalogue selection
     { 'mirroring.peer_manifest': '' },
   ]);
   await expect(page.getByText('No restart pending', { exact: true })).toBeVisible();
+});
+
+test('production surface: only a successful preview settings save refreshes the preview catalog', async ({ page, context, baseURL }) => {
+  const instance = await mockSignedInInstance(page);
+  if (!baseURL) throw new Error('Preview server URL is required');
+  await context.addCookies([{ name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL }]);
+  let requests = 0;
+  await page.route('**/api/v1/preview-plugins', (route) => {
+    requests++;
+    return route.fulfill({ json: { plugins: [] } });
+  });
+  await page.goto('/admin/settings');
+  const save = page.getByRole('button', { name: 'Save changes' });
+  const saved = page.getByText('Configuration saved and applied.', { exact: true });
+  await page.getByLabel('Instance name').fill('Another Forge');
+  await save.click();
+  await expect(saved).toBeVisible();
+  expect(requests).toBe(0);
+
+  await page.getByLabel('Find a setting').fill('Audio and video preview');
+  const media = page.getByRole('checkbox', { name: 'Audio and video preview' });
+  await media.check();
+  const refreshed = page.waitForResponse('**/api/v1/preview-plugins');
+  await save.click();
+  await refreshed;
+  await expect(saved).toBeVisible();
+  expect(requests).toBe(1);
+
+  instance.conflict();
+  await media.uncheck();
+  await save.click();
+  await expect(page.getByRole('alert')).toHaveText('Configuration changed. Reload before saving.');
+  expect(requests).toBe(1);
 });

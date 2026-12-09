@@ -756,6 +756,17 @@ const openAPISpecJSON = `{
           "mime": { "type": "string", "description": "Safe MIME type; text is always text/plain and only supported raster images report an image type." }
         }
       },
+      "AssetMetadataResponse": {
+        "type": "object",
+        "required": ["view", "path", "revision", "size", "preview_plugin"],
+        "properties": {
+          "view": { "type": "string", "enum": ["asset-metadata"] },
+          "path": { "type": "string" },
+          "revision": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "size": { "type": "integer", "format": "int64", "minimum": 0 },
+          "preview_plugin": { "type": "string", "enum": ["raster", "media", "glb"], "description": "Candidate viewer suggested by the filename only, not verified MIME or binary content." }
+        }
+      },
       "HistoryEntry": {
         "type": "object",
         "required": ["revision", "summary"],
@@ -3301,9 +3312,9 @@ const openAPISpecJSON = `{
         "summary": "Read a repository file",
         "operationId": "getFile",
         "security": [],
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" } ],
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" }, { "name": "view", "in": "query", "description": "Opt in to metadata only for a supported filename at an exact, verified repository-owned revision. Other requests keep the original content response.", "schema": { "type": "string", "enum": ["asset-metadata"] } } ],
         "responses": {
-          "200": { "description": "File contents (binary files are abbreviated, text over 1MB is truncated).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FileResponse" } } } },
+          "200": { "description": "File contents (binary files are abbreviated, text over 1MB is truncated), or opt-in pinned asset metadata without reading bytes.", "content": { "application/json": { "schema": { "oneOf": [{ "$ref": "#/components/schemas/FileResponse" }, { "$ref": "#/components/schemas/AssetMetadataResponse" }] } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Repository not found or private.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or file path.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },

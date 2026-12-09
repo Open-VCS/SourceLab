@@ -2,7 +2,11 @@
 import { onMount } from 'svelte';
 import { type FileResponse, rawFileUrl } from '$lib/api/lore';
 
-let { repoId, file }: { repoId: string; file: FileResponse } = $props();
+let { repoId, file, showDownload = true }: {
+  repoId: string;
+  file: Pick<FileResponse, 'path' | 'revision' | 'size'>;
+  showDownload?: boolean;
+} = $props();
 const cap = 8 * 1024 * 1024;
 const oversized = $derived((file.size ?? 0) > cap);
 let open = $state(false);
@@ -132,7 +136,7 @@ async function start() {
     <button bind:this={resetButton} type="button" onclick={start}>Open 3D preview</button>
   {/if}
   {#if message}<p role="status">{message}</p>{/if}
-  <a href={rawFileUrl(repoId, file.path, file.revision, true)}>Download original</a>
+  {#if showDownload}<a href={rawFileUrl(repoId, file.path, file.revision, true)}>Download original</a>{/if}
 </section>
 
 <style>
