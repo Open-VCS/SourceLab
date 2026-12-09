@@ -1,24 +1,12 @@
-<p align="center">
-  <img src="apps/web/static/branding/sourcelab.svg" width="104" height="104" alt="SourceLab logo">
-</p>
+# SourceLab
 
-<h1 align="center">SourceLab</h1>
+![SourceLab logo](apps/web/static/branding/sourcelab-192.png)
 
-<p align="center"><strong>An open-source, self-hosted Lore forge for software and game teams.</strong></p>
+**An open-source, self-hosted Lore forge for software and game teams.**
 
-<p align="center">
-  <a href="https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml"><img src="https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml/badge.svg?branch=Dev" alt="Dev branch CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="GPLv3 licence"></a>
-  <a href="https://github.com/Open-VCS/SourceLab/pkgs/container/sourcelab"><img src="https://img.shields.io/badge/container-GHCR-2496ED" alt="SourceLab container on GHCR"></a>
-</p>
+[![Dev branch CI](https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml/badge.svg?branch=Dev)](https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml) · [GPLv3](LICENSE) · [Container image](https://github.com/Open-VCS/SourceLab/pkgs/container/sourcelab)
 
-<p align="center">
-  <a href="#get-started">Get started</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#documentation">Documentation</a> ·
-  <a href="https://github.com/Open-VCS/sourcelab-runner">SourceLab Runner</a> ·
-  <a href="#contribute">Contribute</a>
-</p>
+[Deployment guide](Docs/DEPLOYMENT.md) · [Roadmap](Docs/ROADMAP.md) · [SourceLab Runner](https://github.com/Open-VCS/sourcelab-runner) · [Report an issue](https://github.com/Open-VCS/SourceLab/issues)
 
 SourceLab gives [Lore](https://github.com/EpicGames/lore) a web home for browsing code and assets, reviewing changes, tracking work, and running CI. The official Lore CLI and Desktop connect directly to the bundled, unmodified `loreserver`. SourceLab manages accounts, permissions, and collaboration; Lore remains the repository engine.
 
@@ -51,7 +39,11 @@ Want CI? Install [SourceLab Runner](https://github.com/Open-VCS/sourcelab-runner
 
 ## How it fits together
 
-![SourceLab architecture: the web and API use SQL, native clients connect to the official Lore server, and optional Runner and Git mirrors build or sync revisions.](Docs/assets/sourcelab-architecture.svg)
+[![SourceLab architecture diagram](Docs/assets/sourcelab-architecture.svg)](Docs/assets/sourcelab-architecture.svg)
+
+- **Web:** A browser connects over HTTPS to the SourceLab web app and API. SourceLab manages accounts, permissions and collaboration in SQL.
+- **Native Lore:** Lore CLI and Desktop connect to the official Lore server over TCP and UDP. SourceLab supervises that server; Lore stores revisions.
+- **Optional integrations:** Runner polls SourceLab and builds pinned Lore revisions. Git mirroring synchronises tracked content with a remote.
 
 ## Documentation
 
