@@ -192,6 +192,7 @@ func TestOfficialPinnedAssetMetadataDoesNotMaterializeFiles(t *testing.T) {
 		}
 	}
 	if script := os.Getenv("SOURCELAB_TEST_ASSET_METADATA_BROWSER"); script != "" {
+		// The default-off catalog verifies that file selection never hydrates bytes while previews are disabled.
 		root := os.Getenv("SOURCELAB_TEST_ASSET_METADATA_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{

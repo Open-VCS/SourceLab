@@ -23,9 +23,11 @@ The usual environment override rules apply to `SOURCELAB_PREVIEW_RASTER`,
 your users need. These are compiled-in features, not third-party code loading;
 turning off a preview does not shrink the container image.
 
-The repository page and compare views show only enabled controls. GLB, media
-and Unreal inspection require an explicit click; normal repository permissions and exact
-revision checks apply to every preview request. Authorized public repository
+The repository page and compare views show only previews enabled by the instance.
+Opening an eligible repository file shows its raster image, paused WebM player or
+Unreal inspection inline. WAV, 3D geometry and comparisons retain their explicit
+preview controls. Repository permissions and exact revision checks apply to every
+preview request. Authorized public repository
 visitors can use enabled previews without an account. Disabling a plugin
 blocks new requests to its preview endpoints before scheduling preview hydration
 or decoding, and blocks new GLB viewer document or Unreal parser requests. Requests already in
@@ -40,13 +42,15 @@ dimension and pixel limits. Media and 3D geometry keep their separate preview bu
 No preview plugin starts any background container process when disabled.
 
 
-## Opening a file without downloading it
+## How the repository file page loads an asset
 
 For a supported asset filename from a verified repository tree or an exact
 revision link, the file page uses pinned Lore tree metadata for its path,
-revision and size. It does not inspect MIME, sync file data, or materialize the
-original. Open a preview, select **View file contents**, or use **Raw** or
-**Download original** to read bytes deliberately. A filename only suggests a
+revision and size, without materializing the original. After the instance catalog
+confirms a preview is enabled, any inline renderer starts a separate, bounded
+request to the pinned preview endpoint. Without an enabled inline preview, the
+metadata view still transfers no original bytes until you request them. Use
+**View file contents**, **Raw** or **Download original** to access the source. A filename only suggests a
 viewer; it does not prove the file format. Linked, unpinned, unsupported or
 otherwise unverifiable paths still use the existing file view and permissions.
 

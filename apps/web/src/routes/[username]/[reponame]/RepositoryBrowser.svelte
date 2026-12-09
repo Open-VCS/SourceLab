@@ -106,13 +106,12 @@ function clearLastChanges(): void {
 let entries = $state<readonly TreeEntry[]>([]);
 let selectedFile = $state<FileResponse | null>(null);
 let assetMetadata = $state<AssetMetadata | null>(null);
+let sourceRequested = $state(false);
 let currentFile = $derived(selectedFile ?? assetMetadata);
-let rasterOpen = $state(false);
 let rasterFailed = $state(false);
 
 $effect(() => {
   if (!previewPlugins.visible('raster')) {
-    rasterOpen = false;
     rasterFailed = false;
   }
 });
@@ -192,10 +191,10 @@ const loadTree = async (path: string): Promise<void> => {
 
 const loadFile = async (path: string, treePin?: string, contentsOnly = false): Promise<void> => {
   const request = ++requestNumber;
+  sourceRequested = contentsOnly;
   clearLastChanges();
   selectedFile = null;
   assetMetadata = null;
-  rasterOpen = false;
   rasterFailed = false;
   error = null;
   selectedLines = null;
@@ -464,24 +463,24 @@ onMount(() => {
           <NativeFileLock {repoId} branch={branch ?? undefined} revision={currentFile.revision} path={currentFile.path} />
         {/key}
       {/if}
+      {#snippet rasterPreview(file: Pick<FileResponse, 'path' | 'revision'>)}
+        {#if rasterFailed}
+          <p class="file-status" role="status">This image could not be previewed. You can download the original.</p>
+        {:else}
+          <div class="image-preview"><img src={imagePreviewUrl(repoId, file.path, file.revision)} alt={`Preview of ${fileName(file.path)}`} onerror={() => rasterFailed = true} /></div>
+        {/if}
+      {/snippet}
       {#if assetMetadata}
-        <div class="file-content__toolbar">
+        <div class="file-content__toolbar asset-toolbar">
           <span class="file-meta">{assetMetadata.path} · {assetMetadata.size} bytes · {assetMetadata.revision.slice(0, 12)}</span>
-          <a href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision)}>Raw</a>
-          <a href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision, true)}>Download original</a>
-          <button type="button" onclick={() => assetMetadata && loadFile(assetMetadata.path, assetMetadata.revision, true)}>View file contents</button>
+          <fieldset class="asset-actions" aria-label="File actions">
+            <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision)}>Raw</a>
+            <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision, true)}>Download original</a>
+            <button class="browse-button" type="button" onclick={() => assetMetadata && loadFile(assetMetadata.path, assetMetadata.revision, true)}>View file contents</button>
+          </fieldset>
         </div>
         {#if assetMetadata.preview_plugin === 'raster' && previewPlugins.visible('raster')}
-          {#if rasterOpen}
-            <button type="button" onclick={() => { rasterOpen = false; rasterFailed = false; }}>Close image preview</button>
-            {#if rasterFailed}
-              <p class="file-status" role="status">This image could not be previewed. You can download the original.</p>
-            {:else}
-              <div class="image-preview"><img src={imagePreviewUrl(repoId, assetMetadata.path, assetMetadata.revision)} alt={`Preview of ${fileName(assetMetadata.path)}`} onerror={() => rasterFailed = true} /></div>
-            {/if}
-          {:else}
-            <button type="button" onclick={() => rasterOpen = true}>Open image preview</button>
-          {/if}
+          {@render rasterPreview(assetMetadata)}
         {:else if assetMetadata.preview_plugin === 'glb' && previewPlugins.visible('glb')}
           <GLBPreview {repoId} file={assetMetadata} showDownload={false} />
         {:else if assetMetadata.preview_plugin === 'media' && previewPlugins.visible('media')}
@@ -491,17 +490,22 @@ onMount(() => {
             <UnrealMetadataPreview {repoId} file={assetMetadata} />
           {/key}
         {/if}
-      {:else if selectedFile?.is_binary && previewPlugins.visible('raster') && imageMime}
-        <div class="image-preview"><img src={imagePreviewUrl(repoId, selectedFile.path, selectedFile.revision)} alt={`Preview of ${fileName(selectedFile.path)}`} /></div>
+      {:else if !sourceRequested && selectedFile?.is_binary && previewPlugins.visible('raster') && imageMime}
+        {@render rasterPreview(selectedFile)}
         <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
-      {:else if selectedFile && previewPlugins.visible('glb') && /\.(glb|gltf|obj)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+      {:else if !sourceRequested && selectedFile && previewPlugins.visible('glb') && /\.(glb|gltf|obj)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
           <GLBPreview {repoId} file={selectedFile} />
         {/key}
-      {:else if selectedFile?.is_binary && previewPlugins.visible('media') && /\.(wav|webm)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+      {:else if !sourceRequested && selectedFile?.is_binary && previewPlugins.visible('media') && /\.(wav|webm)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
           <MediaAssetPreview {repoId} file={selectedFile} />
         {/key}
+      {:else if !sourceRequested && selectedFile?.is_binary && previewPlugins.visible('unreal') && /\.(uasset|umap)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+        {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
+          <UnrealMetadataPreview {repoId} file={selectedFile} />
+        {/key}
+        <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
       {:else if selectedFile?.is_binary}
         <p class="file-status">
           Binary file cannot be displayed in the browser.
@@ -652,6 +656,10 @@ onMount(() => {
   :global(.file-content__toolbar) { display: flex; justify-content: flex-end; padding: var(--space-2) var(--space-4) 0; }
   :global(.file-content__toolbar) { align-items: center; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-start; color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   :global(.file-meta) { margin-right: auto; }
+  .asset-toolbar { row-gap: var(--space-2); }
+  .asset-toolbar .file-meta { margin-right: 0; overflow-wrap: anywhere; }
+  .asset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+  .asset-actions .browse-button { text-decoration: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   :global(.image-preview) { padding: var(--space-6); text-align: center; background: var(--color-surface-2); }
   :global(.image-preview img) { max-width: 100%; max-height: 70vh; object-fit: contain; }
   :global(.file-content__views) { display: flex; gap: var(--space-1); padding: 3px; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
