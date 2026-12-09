@@ -63,3 +63,28 @@ printf 'Authorization: Bearer %s\n' "$SOURCELAB_STATUS_TOKEN" |
 
 Review statuses are shown under **Source revision statuses** on a pull
 request and on the **Commits** page when you select an exact revision.
+
+## Named CI service identities
+
+Repository administrators can create a named bot in **Settings → Revision
+status → CI service identities**. Give it a non-secret name such as
+`studio-ci`. In **Status-report credentials**, choose that identity in
+**Report as**, then issue a one-time secret for each required context
+(for example, `ci/build` and `ci/test`). The machine reporting endpoint and
+credential format do not change. Previously issued standalone credentials
+continue to work.
+
+A bot is only a repository-scoped identity for this reporting endpoint. It
+has no SourceLab user, web login, API management privileges, or native
+Lore access. It cannot decide merge policy. SourceLab verifies exact native
+branch/revision membership using its own short-lived reader scoped to that
+repository and still requires the credential's issuing user to be an
+active repository administrator. Choose names safe to display to anyone
+who can read the repository. Accepted statuses show the bot's name.
+
+Revoke a single key to rotate that context without disrupting the bot's
+other keys. Permanently disable the bot to atomically revoke all of its
+credentials and stop new reports after the disable commits. A disabled
+identity cannot issue or reactivate keys, even through an owner session.
+Existing accepted statuses and their attribution remain visible. A
+repository can retain up to 64 names including disabled identities.

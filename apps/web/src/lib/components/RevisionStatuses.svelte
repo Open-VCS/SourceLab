@@ -57,6 +57,7 @@
       {#each items as item (item.context)}
         <li>
           <div><strong>{item.context}</strong><span class={item.state}>{labels[item.state]}</span></div>
+          {#if item.service_identity_name}<p>Reported by {item.service_identity_name}</p>{/if}
           {#if item.description}<p>{item.description}</p>{/if}
           {#if item.target_url}
             <a href={item.target_url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Build details <span class="sr-only">for {item.context}</span></a>

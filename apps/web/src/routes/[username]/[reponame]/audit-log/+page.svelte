@@ -20,6 +20,8 @@
     add_collaborator: 'Added a collaborator',
     update_collaborator: 'Changed a collaborator’s role',
     remove_collaborator: 'Removed a collaborator',
+    create_ci_service_identity: 'Created a CI service identity',
+    disable_ci_service_identity: 'Disabled a CI service identity and revoked its credentials',
     create_revision_status_credential: 'Created a status-report credential',
     revoke_revision_status_credential: 'Revoked a status-report credential',
     report_revision_status: 'Credential reported a revision status',
