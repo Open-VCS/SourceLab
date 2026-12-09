@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 )
 
 func TestBranchDivergenceWalksBothParents(t *testing.T) {
@@ -55,7 +57,7 @@ func TestInvalidSnapshotManifestsFailClosed(t *testing.T) {
 		events := parseLoreEvents(fmt.Sprintf(`{"tagName":"repositoryDumpBegin","data":{"revision":"%s"}}
 {"tagName":"repositoryStateDumpNode","data":%s}
 {"tagName":"repositoryDumpEnd","data":{}}`, revision, node))
-		if _, err := branchSnapshotManifest(walkSnapshotTestEvents(events), revision); err == nil {
+		if _, err := branchSnapshotManifest(walkSnapshotTestEvents(events), revision, (*instanceconfig.Manager)(nil).SnapshotDownloads()); err == nil {
 			t.Fatalf("snapshot accepted invalid node %s", node)
 		}
 	}
@@ -68,7 +70,7 @@ func TestSnapshotRejectsPortableAliases(t *testing.T) {
 {"tagName":"repositoryStateDumpNode","data":{"name":%q,"typeData":"addr hash","size":1}}
 {"tagName":"repositoryStateDumpNode","data":{"name":%q,"typeData":"addr hash","size":1}}
 {"tagName":"repositoryDumpEnd","data":{}}`, revision, paths[0], paths[1]))
-		if _, err := branchSnapshotManifest(walkSnapshotTestEvents(events), revision); err == nil {
+		if _, err := branchSnapshotManifest(walkSnapshotTestEvents(events), revision, (*instanceconfig.Manager)(nil).SnapshotDownloads()); err == nil {
 			t.Fatalf("snapshot accepted aliased nodes %v", paths)
 		}
 	}
@@ -85,27 +87,44 @@ func walkSnapshotTestEvents(events []loreEvent) func(func(string, json.RawMessag
 	}
 }
 
-func TestSnapshotManifestBeyondOldEntryLimit(t *testing.T) {
+func TestSnapshotManifestOperatorLimits(t *testing.T) {
 	revision := strings.Repeat("a", 64)
-	for _, count := range []int{5000, branchSnapshotEntries + 1} {
-		files, err := branchSnapshotManifest(func(emit func(string, json.RawMessage) error) error {
-			if err := emit("repositoryDumpBegin", json.RawMessage(fmt.Sprintf(`{"revision":%q}`, revision))); err != nil {
-				return err
-			}
-			for i := range count {
-				if err := emit("repositoryStateDumpNode", json.RawMessage(fmt.Sprintf(`{"name":"%06d.txt","typeData":"addr hash","size":1}`, i))); err != nil {
+	defaults := (*instanceconfig.Manager)(nil).SnapshotDownloads()
+	tests := []struct {
+		name      string
+		count     int
+		perFile   uint64
+		policy    instanceconfig.SnapshotDownloadPolicy
+		wantLarge bool
+	}{
+		{"well below default", 5000, 1, defaults, false},
+		{"default path ceiling", defaults.MaxPaths + 1, 1, defaults, true},
+		{"default byte ceiling", 1, defaults.MaxBytes + 1, defaults, true},
+		{"lowered operator allowance", 3, 2, instanceconfig.SnapshotDownloadPolicy{MaxPaths: 3, MaxBytes: 5}, true},
+		{"raised operator allowance", defaults.MaxPaths + 1, 1, instanceconfig.SnapshotDownloadPolicy{MaxPaths: defaults.MaxPaths + 1, MaxBytes: defaults.MaxBytes}, false},
+		{"ZIP64-sized operator allowance", 1, defaults.MaxBytes + 1, instanceconfig.SnapshotDownloadPolicy{MaxPaths: 2, MaxBytes: defaults.MaxBytes + 1}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshot, err := branchSnapshotManifest(func(emit func(string, json.RawMessage) error) error {
+				if err := emit("repositoryDumpBegin", json.RawMessage(fmt.Sprintf(`{"revision":%q}`, revision))); err != nil {
 					return err
 				}
+				for i := range tc.count {
+					if err := emit("repositoryStateDumpNode", json.RawMessage(fmt.Sprintf(`{"name":"%06d.txt","typeData":"addr hash","size":%d}`, i, tc.perFile))); err != nil {
+						return err
+					}
+				}
+				return emit("repositoryDumpEnd", json.RawMessage(`{}`))
+			}, revision, tc.policy)
+			if tc.wantLarge {
+				if !errors.Is(err, errBranchSnapshotSize) {
+					t.Fatalf("oversized manifest = %v", err)
+				}
+			} else if err != nil || len(snapshot.files) != tc.count || snapshot.paths != tc.count || snapshot.bytes != uint64(tc.count)*tc.perFile {
+				t.Fatalf("unexpected manifest: files=%d paths=%d bytes=%d err=%v", len(snapshot.files), snapshot.paths, snapshot.bytes, err)
 			}
-			return emit("repositoryDumpEnd", json.RawMessage(`{}`))
-		}, revision)
-		if count > branchSnapshotEntries {
-			if !errors.Is(err, errBranchSnapshotSize) {
-				t.Fatalf("oversized manifest = %v", err)
-			}
-		} else if err != nil || len(files) != count {
-			t.Fatalf("accepted manifest = %d, %v", len(files), err)
-		}
+		})
 	}
 }
 
@@ -131,7 +150,7 @@ func TestCancellationDoesNotFinalizeSnapshot(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	w := &cancelSnapshotWrite{cancel: cancel}
-	err := zipBranchSnapshot(ctx, w, dir, []snapshotEntry{{"asset", int64(len(payload))}})
+	err := zipBranchSnapshot(ctx, w, dir, []snapshotEntry{{"asset", int64(len(payload))}}, 1<<20)
 	if !errors.Is(err, context.Canceled) || w.Len() == 0 {
 		t.Fatalf("write did not cancel archive preparation: %d bytes, %v", w.Len(), err)
 	}

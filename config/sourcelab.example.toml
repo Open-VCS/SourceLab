@@ -283,6 +283,24 @@ root = '.data/go-lore/repos'
 # Environment: SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY.
 default_visibility = 'private'
 
+# Maximum tracked file bytes in a pinned branch or release ZIP. Raising this does not change repository storage or native downloads.
+# Default: 4294967296. Restart required: no (live).
+# Supported: 1–68719476736 bytes (64 GiB).
+# Environment: SOURCELAB_SNAPSHOT_MAX_BYTES.
+snapshot_max_bytes = 4294967296
+
+# Maximum file and directory paths in a pinned branch or release ZIP, including implicit directories.
+# Default: 32768. Restart required: no (live).
+# Supported: 1–262144 paths.
+# Environment: SOURCELAB_SNAPSHOT_MAX_PATHS.
+snapshot_max_paths = 32768
+
+# Time budget to read, verify, and stage a pinned branch or release ZIP before sending it. Configure the reverse proxy to allow this preparation time.
+# Default: 600. Restart required: no (live).
+# Supported: 30–3600 seconds.
+# Environment: SOURCELAB_SNAPSHOT_TIMEOUT_SECONDS.
+snapshot_timeout_seconds = 600
+
 [mirroring]
 # Optional catalogue of approved Git and Lore peers. Save a TOML filename from the mirror-manifests folder next to the instance configuration to switch catalogues without restarting. Leave blank if you only use destinations set up under Repository settings → Mirrors.
 # Default: ''. Restart required: no (live).
