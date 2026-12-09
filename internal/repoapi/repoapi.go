@@ -298,6 +298,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/raw", server.getRawFile)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/history", server.getHistory)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/compare", server.getCompare)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/commit-details", server.getCommitChanges)
 	server.registerRevisionStatuses(mux)
 	server.registerCIQueue(mux)
 	if opts.SetRunnerCheckoutLookup != nil {
