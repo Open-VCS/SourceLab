@@ -520,6 +520,11 @@ transfer_timeout_seconds = 600
 # Environment: SOURCELAB_PREVIEW_RASTER.
 raster = false
 
+# Inspect verified editor .uasset and .umap package headers in a bounded browser worker.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_PREVIEW_UNREAL.
+unreal = false
+
 # Play pinned WAV audio and WebM video files in the repository viewer.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_PREVIEW_MEDIA.

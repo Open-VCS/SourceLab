@@ -28,6 +28,8 @@ func assetCandidatePlugin(name string) previewplugins.ID {
 		return previewplugins.GLB
 	case mediaPreviewMIME(name) != "":
 		return previewplugins.Media
+	case unrealPackageExtension(name):
+		return previewplugins.Unreal
 	default:
 		return ""
 	}

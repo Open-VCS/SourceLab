@@ -33,7 +33,7 @@ test('production surface: pinned asset metadata waits for a preview click and pr
     });
   });
   await page.route('**/api/v1/preview-plugins', (req) => req.fulfill({ json: {
-    plugins: ['raster', 'media', 'glb'].map((id) => ({ id, name: id, description: id, enabled: id === 'raster' })),
+    plugins: ['raster', 'media', 'glb', 'unreal'].map((id) => ({ id, name: id, description: id, enabled: id === 'raster' })),
   } }));
   await page.route(`${api}/raw?*`, (req) => {
     const url = new URL(req.request().url());

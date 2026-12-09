@@ -10,6 +10,7 @@ const (
 	Raster ID = "raster"
 	Media  ID = "media"
 	GLB    ID = "glb"
+	Unreal ID = "unreal"
 )
 
 // Surface is an actual built-in preview entry point, not a loadable hook API.
@@ -20,6 +21,7 @@ const (
 	RasterComparison Surface = "raster_comparison"
 	MediaPlayback    Surface = "media_playback"
 	GLBGeometry      Surface = "glb_geometry"
+	UnrealMetadata   Surface = "unreal_metadata"
 )
 
 type Descriptor struct {
@@ -36,6 +38,7 @@ func (d Descriptor) EnvironmentVariable() string {
 
 var builtins = [...]Descriptor{
 	{Raster, "Raster image preview", "Preview supported raster images, including PNG and JPEG revision comparisons.", [2]Surface{RasterFile, RasterComparison}},
+	{Unreal, "Unreal package metadata", "Inspect verified editor .uasset and .umap package headers in a bounded browser worker.", [2]Surface{UnrealMetadata}},
 	{Media, "Audio and video preview", "Play pinned WAV audio and WebM video files in the repository viewer.", [2]Surface{MediaPlayback}},
 	{GLB, "GLB geometry preview", "Inspect pinned static, untextured GLB geometry in the isolated repository viewer.", [2]Surface{GLBGeometry}},
 }
