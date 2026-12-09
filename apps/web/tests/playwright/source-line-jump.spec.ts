@@ -3,7 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 const repoId = '00000000-0000-4000-8000-000000000042';
 const revision = 'abcdef0123456789';
 
-const mockSourceFile = async (page: Page): Promise<void> => {
+const mockSourceFile = async (page: Page, syntax = false): Promise<void> => {
   await page.route('**/api/v1/auth/me', (route) =>
     route.fulfill({
       json: {
@@ -49,8 +49,14 @@ const mockSourceFile = async (page: Page): Promise<void> => {
   await page.route(`**/api/v1/repos/${repoId}/permissions`, (route) =>
     route.fulfill({ status: 403, json: {} }),
   );
-  await page.route(`**/api/v1/repos/${repoId}/file?**`, (route) =>
-    route.fulfill({
+  await page.route(`**/api/v1/repos/${repoId}/file?**`, (route) => {
+    const path = new URL(route.request().url()).searchParams.get('path') ?? 'guide.md';
+    if (syntax) {
+      const content = ['/* comment', 'const still inside */', 'const constraint = "<img src=x>";'].join('\n');
+      const markdown = ['# Guide', '', '~~~js', content, '~~~'].join('\n');
+      return route.fulfill({ json: { path, content: path.endsWith('.md') ? markdown : content, is_binary: false, revision } });
+    }
+    return route.fulfill({
       json: {
         path: 'guide.md',
         content: Array.from({ length: 160 }, (_, index) => {
@@ -61,8 +67,8 @@ const mockSourceFile = async (page: Page): Promise<void> => {
         is_binary: false,
         revision,
       },
-    }),
-  );
+    });
+  });
 };
 
 test('production surface jumps to a source line and restores Markdown range links', async ({
@@ -157,3 +163,25 @@ test('production surface finds literal text without changing the selected line l
   await expect(previous).toBeDisabled();
   await expect(page.locator('.code-view [aria-current]')).toHaveCount(0);
 });
+
+
+for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
+  test(`production surface highlights repository source and Markdown fences at ${width}px in ${colorScheme}`, async ({ page }) => {
+    await mockSourceFile(page, true);
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/alice/demo?file=main.js');
+    await expect(page.locator('#L2 .hljs-comment')).toHaveText('const still inside */');
+    const keyword = page.locator('#L3 .hljs-keyword');
+    await expect(keyword).toHaveText('const');
+    await expect(keyword).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(100, 216, 203)' : 'rgb(7, 94, 88)');
+    await expect(page.locator('#L3 code')).toHaveText('const constraint = "<img src=x>";');
+    await expect(page.locator('.code-view img')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Select line 3', exact: true }).click();
+    await expect(page).toHaveURL(/#L3$/);
+    await page.goto('/alice/demo?file=guide.md');
+    await expect(page.locator('.markdown-body pre .hljs-keyword')).toHaveText('const');
+    await expect(page.locator('.markdown-body img')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}

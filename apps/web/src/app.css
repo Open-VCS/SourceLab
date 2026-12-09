@@ -7,6 +7,9 @@
   --color-ink-1: #f0f3f5;
   --color-ink-2: #b1bcc3;
   --color-ink-3: #7d8992;
+  --syntax-string: #b7d790;
+  --syntax-literal: #e9b872;
+  --syntax-name: #a7c9f2;
   --color-ink-disabled: #56616a;
   --color-line-1: #242b32;
   --color-line-2: #34414a;
@@ -119,6 +122,9 @@ a { color: inherit; }
     --color-ink-1: #15232d;
     --color-ink-2: #334953;
     --color-ink-3: #4c626e;
+    --syntax-string: #326124;
+    --syntax-literal: #844106;
+    --syntax-name: #31558a;
     --color-ink-disabled: #697f8a;
     --color-line-1: #c8d5dc;
     --color-line-2: #a0b5bf;
@@ -159,3 +165,10 @@ a { color: inherit; }
     backdrop-filter: none;
   }
 }
+
+/* Shared syntax scopes for source, review diffs, and Markdown fences. */
+.syntax-code :is(.hljs-keyword, .hljs-selector-tag, .hljs-meta) { color: var(--color-signal-1); font-weight: 600; }
+.syntax-code :is(.hljs-string, .hljs-regexp, .hljs-selector-attr) { color: var(--syntax-string); }
+.syntax-code :is(.hljs-number, .hljs-literal, .hljs-symbol) { color: var(--syntax-literal); }
+.syntax-code :is(.hljs-title, .hljs-built_in, .hljs-type, .hljs-attr, .hljs-attribute) { color: var(--syntax-name); }
+.syntax-code :is(.hljs-comment, .hljs-quote) { color: var(--color-ink-2); font-style: italic; }

@@ -8,6 +8,10 @@
   import RasterAssetCompare from './RasterAssetCompare.svelte';
   import { type PatchLine, type ReviewSide, reviewPatchLines, splitReviewRows } from '$lib/repositories/review-patch';
 
+  import type { DiffSyntax } from '$lib/repositories/syntax-highlight';
+  import { syntaxLanguageForPath } from '$lib/repositories/syntax-language';
+  import SyntaxTokens from './SyntaxTokens.svelte';
+
   type Props = {
     files: readonly CompareFile[];
     assetComparison?: CompareResponse;
@@ -18,6 +22,20 @@
     fileAction?: Snippet<[string]>;
   };
   let { files, assetComparison, chooseLine, afterLine, layout = 'unified', fileId, fileAction }: Props = $props();
+
+  const patches = $derived(files.map((file) => file.binary ? { lines: [], total: 0 } : reviewPatchLines(file)));
+  let highlighted = $state.raw<DiffSyntax>();
+  $effect(() => {
+    const current = files.map((file, index) => ({ path: file.path, lines: patches[index]?.lines ?? [] }));
+    let active = true;
+    highlighted = undefined;
+    if (current.some((file) => file.lines.length && syntaxLanguageForPath(file.path))) {
+      void import('$lib/repositories/syntax-highlight').then(({ highlightDiff }) => {
+        if (active) highlighted = highlightDiff(current);
+      }).catch(() => {});
+    }
+    return () => { active = false; };
+  });
 
   let activeGeometry = $state<string>();
 
@@ -46,6 +64,7 @@
 </script>
 
 {#snippet diffLine(path: string, line: PatchLine, lines: PatchLine[], sides: readonly ReviewSide[])}
+  {@const side = sides.length === 1 ? sides[0] : undefined}
   <div class="diff-line diff-line--{line.kind}">
     {#each sides as side (side)}
       {@const number = line[side]}
@@ -55,7 +74,7 @@
           onclick={() => chooseLine?.(path, side, number, rangeEnd(lines, line, side))}>{number}</button>
       {:else}<span aria-hidden="true" class="diff-number">{number ?? ''}</span>{/if}
     {/each}
-    <span class="diff-marker" aria-hidden="true">{marker(line.kind)}</span><code>{line.text || ' '}</code>
+    <span class="diff-marker" aria-hidden="true">{marker(line.kind)}</span><code><SyntaxTokens text={line.text} tokens={side ? highlighted?.[side].get(line) : highlighted?.head.get(line) ?? highlighted?.base.get(line)} /></code>
   </div>
 {/snippet}
 
@@ -67,7 +86,7 @@
   <p class="diff-empty" role="status">No changes between these revisions.</p>
 {:else}
   <div class="diff-files">
-    {#each files as file (file.path)}
+    {#each files as file, fileIndex (file.path)}
       {@const images = previewPlugins.visible('raster') ? rasterSides(file, assetComparison) : undefined}
       {@const media = previewPlugins.visible('media') ? mediaSides(file, assetComparison) : undefined}
       {@const geometry = previewPlugins.visible('glb') ? glbSides(file, assetComparison) : undefined}
@@ -104,8 +123,8 @@
         {#if file.binary && !images && !media && !geometry}
           <p class="diff-binary">Binary file changed; no textual diff.</p>
         {:else if !file.binary}
-          {@const patch = reviewPatchLines(file)}
-          <div class="diff-body" class:diff-body--split={layout === 'split'}>
+          {@const patch = patches[fileIndex] ?? { lines: [], total: 0 }}
+          <div class="diff-body syntax-code" class:diff-body--split={layout === 'split'}>
             {#if layout === 'split'}
               <div class="diff-pair diff-pair--headings">
                 <span>Before</span><span>After</span>
