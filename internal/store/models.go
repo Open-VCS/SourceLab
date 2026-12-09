@@ -401,6 +401,7 @@ func schemaModels() []any {
 		&RepositoryReport{},
 		&repositoryAuditEventModel{},
 		revisionStatusCredentialModel(),
+		repositoryMetadataCredentialModel(),
 		revisionStatusReportModel(),
 		requiredRevisionCheckModel(),
 		&mirrorjob.Job{},
