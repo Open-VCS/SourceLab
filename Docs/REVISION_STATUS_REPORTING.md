@@ -1,14 +1,18 @@
 # Report a Lore revision status from external CI
 
-This is a reporting endpoint. SourceLab does not run your pipeline, send the
-code to a CI provider, or require these statuses before merging.
+This endpoint receives statuses; the SourceLab server does not run the
+build or send code to a CI provider. Use a custom external CI system or
+[the self-hosted Lore runner](https://github.com/Open-VCS/sourcelab-runner). Repository administrators
+can [require reported statuses for web merges](REQUIRED_REVISION_CHECKS.md).
 
 1. In **Repository Settings → Revision status**, create a credential for a
    check context such as `ci/build`. Use one credential per check context.
    Store the token as a CI secret; SourceLab shows it only once.
 2. After checking out an exact native Lore revision, send its complete
    64-character revision ID and immutable 32-character branch ID. The check
-   context and repository come from the credential, not the request body.
+   context and repository come from the credential. The optional
+   `repository_id` assertion rejects a credential for a different repository
+   rather than changing its scope.
 
 Example `report.json`:
 
