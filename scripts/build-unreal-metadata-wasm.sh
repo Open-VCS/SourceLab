@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the optional browser asset; no native parser or Rust runtime is shipped.
 set -euo pipefail
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 toolchain=1.91.1
 case "$(rustc +"$toolchain" --version)" in
     "rustc $toolchain "*) ;;
@@ -10,7 +10,10 @@ esac
 target_dir="${CARGO_TARGET_DIR:-$root/tools/unreal-metadata/target}"
 # Stable diagnostic paths keep local paths out of the distributed WASM.
 # Cargo's unit separators preserve paths containing spaces as single arguments.
-cargo_home="$(realpath -m -- "${CARGO_HOME:-$HOME/.cargo}")"
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+if [[ -d "$cargo_home" ]]; then
+    cargo_home="$(cd "$cargo_home" && pwd -P)"
+fi
 printf -v flags '%s\x1f%s\x1f%s\x1f%s' '-C' 'link-arg=--max-memory=33554432' \
     "--remap-path-prefix=$root=/source" "--remap-path-prefix=$cargo_home=/cargo"
 CARGO_ENCODED_RUSTFLAGS="$flags" cargo +"$toolchain" build \
