@@ -36,33 +36,37 @@ var ErrCapacity = errors.New("webhook capacity reached")
 var ErrEndpoint = errors.New("use a public HTTPS URL without credentials, query, or fragment")
 
 type Endpoint struct {
-	ID            string   `gorm:"primaryKey;size:36" json:"id"`
-	RepositoryID  string   `gorm:"not null;size:36;index" json:"-"`
-	URL           string   `gorm:"not null;size:2048" json:"url"`
-	Secret        string   `gorm:"not null;type:text" json:"-"`
-	Subscriptions string   `gorm:"not null;size:100;default:release.published" json:"-"`
-	Events        []string `gorm:"-" json:"events"`
-	Dropped       uint64   `gorm:"not null" json:"dropped"`
+	OrganisationID string   `gorm:"not null;size:36;index;default:''" json:"-"`
+	OwnerID        string   `gorm:"not null;size:36;default:''" json:"-"`
+	Paused         bool     `gorm:"-" json:"paused,omitempty"`
+	ID             string   `gorm:"primaryKey;size:36" json:"id"`
+	RepositoryID   string   `gorm:"not null;size:36;index" json:"-"`
+	URL            string   `gorm:"not null;size:2048" json:"url"`
+	Secret         string   `gorm:"not null;type:text" json:"-"`
+	Subscriptions  string   `gorm:"not null;size:100;default:release.published" json:"-"`
+	Events         []string `gorm:"-" json:"events"`
+	Dropped        uint64   `gorm:"not null" json:"dropped"`
 }
 
 func (Endpoint) TableName() string { return "repository_webhooks" }
 
 type Delivery struct {
-	RetryFrom   int    `gorm:"not null;default:0" json:"-"`
-	CanRetry    bool   `gorm:"-" json:"can_retry"`
-	BranchEpoch string `gorm:"not null;size:36;default:''" json:"-"`
-	ID          string `gorm:"primaryKey;size:36" json:"id"`
-	EndpointID  string `gorm:"not null;size:36;index" json:"-"`
-	Event       string `gorm:"not null;size:40" json:"event"`
-	Payload     string `gorm:"not null;type:text" json:"-"`
-	State       string `gorm:"not null;size:16;index:idx_hook_due,priority:1" json:"state"`
-	Attempts    int    `gorm:"not null" json:"attempts"`
-	DueAt       int64  `gorm:"not null;index:idx_hook_due,priority:2" json:"next_attempt_unix"`
-	CreatedAt   int64  `gorm:"not null;autoCreateTime:false" json:"created_unix"`
-	LeaseUntil  int64  `gorm:"not null;index" json:"-"`
-	LeaseID     string `gorm:"not null;size:36" json:"-"`
-	StatusCode  int    `gorm:"not null" json:"status_code"`
-	Error       string `gorm:"not null;size:32" json:"error"`
+	SourceRepositoryID string `gorm:"not null;size:36;default:''" json:"-"`
+	RetryFrom          int    `gorm:"not null;default:0" json:"-"`
+	CanRetry           bool   `gorm:"-" json:"can_retry"`
+	BranchEpoch        string `gorm:"not null;size:36;default:''" json:"-"`
+	ID                 string `gorm:"primaryKey;size:36" json:"id"`
+	EndpointID         string `gorm:"not null;size:36;index" json:"-"`
+	Event              string `gorm:"not null;size:40" json:"event"`
+	Payload            string `gorm:"not null;type:text" json:"-"`
+	State              string `gorm:"not null;size:16;index:idx_hook_due,priority:1" json:"state"`
+	Attempts           int    `gorm:"not null" json:"attempts"`
+	DueAt              int64  `gorm:"not null;index:idx_hook_due,priority:2" json:"next_attempt_unix"`
+	CreatedAt          int64  `gorm:"not null;autoCreateTime:false" json:"created_unix"`
+	LeaseUntil         int64  `gorm:"not null;index" json:"-"`
+	LeaseID            string `gorm:"not null;size:36" json:"-"`
+	StatusCode         int    `gorm:"not null" json:"status_code"`
+	Error              string `gorm:"not null;size:32" json:"error"`
 }
 
 func (Delivery) TableName() string { return "repository_webhook_deliveries" }
@@ -85,13 +89,14 @@ type Pull struct {
 }
 
 type Payload struct {
+	OrganisationID     string     `json:"organisation_id,omitempty"`
 	Branch             *BranchTip `json:"branch,omitempty"`
 	BranchEpoch        string     `json:"-"`
 	NativeRepositoryID string     `json:"native_repository_id,omitempty"`
 	Pull               *Pull      `json:"pull_request,omitempty"`
 	Event              string     `json:"event"`
 	DeliveryID         string     `json:"delivery_id"`
-	RepositoryID       string     `json:"repository_id"`
+	RepositoryID       string     `json:"repository_id,omitempty"`
 	RepositorySlug     string     `json:"repository_slug,omitempty"`
 	OccurredAt         string     `json:"occurred_at"`
 	Release            *Release   `json:"release,omitempty"`
@@ -193,19 +198,29 @@ func (s *Service) Create(tx *gorm.DB, repo, rawURL, secret string, events ...str
 	if !ValidSecret(secret) {
 		return Endpoint{}, errors.New("supply a webhook signing secret of 32–256 bytes")
 	}
+	return s.insertEndpoint(tx, Endpoint{RepositoryID: repo, URL: u, Events: names, Subscriptions: strings.Join(names, ",")}, secret)
+}
+
+func (s *Service) insertEndpoint(tx *gorm.DB, e Endpoint, secret string) (Endpoint, error) {
 	var count int64
-	if err := tx.Model(&Endpoint{}).Where("repository_id = ?", repo).Count(&count).Error; err != nil {
+	q := tx.Model(&Endpoint{})
+	if e.OrganisationID == "" {
+		q = q.Where("repository_id = ?", e.RepositoryID)
+	} else {
+		q = q.Where("organisation_id = ?", e.OrganisationID)
+	}
+	if err := q.Count(&count).Error; err != nil {
 		return Endpoint{}, err
 	}
 	if count >= maxEndpoints {
 		return Endpoint{}, ErrCapacity
 	}
-	e := Endpoint{ID: uuid.NewString(), RepositoryID: repo, URL: u, Events: names, Subscriptions: strings.Join(names, ",")}
+	e.ID = uuid.NewString()
 	nonce := make([]byte, s.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return Endpoint{}, err
 	}
-	e.Secret = base64.RawStdEncoding.EncodeToString(s.aead.Seal(nonce, nonce, []byte(secret), []byte(e.ID+":"+repo)))
+	e.Secret = base64.RawStdEncoding.EncodeToString(s.aead.Seal(nonce, nonce, []byte(secret), endpointAAD(e)))
 	return e, tx.Create(&e).Error
 }
 
@@ -215,7 +230,7 @@ func (s *Service) secret(e Endpoint) ([]byte, error) {
 		return nil, errors.New("signing key unavailable")
 	}
 	n := s.aead.NonceSize()
-	return s.aead.Open(nil, raw[:n], raw[n:], []byte(e.ID+":"+e.RepositoryID))
+	return s.aead.Open(nil, raw[:n], raw[n:], endpointAAD(e))
 }
 
 func (s *Service) Endpoints(ctx context.Context, repo string) ([]Endpoint, error) {
@@ -246,11 +261,15 @@ func (s *Service) MarkRetryable(ctx context.Context, e Endpoint, items []Deliver
 	branchEpochs := make(map[string]bool)
 	for i := range items {
 		d := &items[i]
+		d.CanRetry = false
 		if !d.RetryEligible(e) {
 			continue
 		}
 		d.CanRetry = true
-		if d.Event == BranchTipChanged {
+		if e.OrganisationID != "" {
+			ok, err := s.authorizeDelivery(ctx, s.db.WithContext(ctx), e, *d)
+			d.CanRetry = err == nil && ok
+		} else if d.Event == BranchTipChanged {
 			allowed, checked := branchEpochs[d.BranchEpoch]
 			if !checked {
 				ok, err := s.authorizeDelivery(ctx, s.db.WithContext(ctx), e, *d)
@@ -266,7 +285,7 @@ func (s *Service) MarkRetryable(ctx context.Context, e Endpoint, items []Deliver
 // identity. The caller's transaction owns the repository write fence.
 func (s *Service) Retry(ctx context.Context, tx *gorm.DB, e Endpoint, id string) error {
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("id=? AND repository_id=?", e.ID, e.RepositoryID).Take(&e).Error; err != nil {
+		Where("id=? AND repository_id=? AND organisation_id=?", e.ID, e.RepositoryID, e.OrganisationID).Take(&e).Error; err != nil {
 		return err
 	}
 	var d Delivery
@@ -309,7 +328,15 @@ func (s *Service) Enqueue(tx *gorm.DB, payload Payload, only string) error {
 		return nil
 	}
 	var endpoints []Endpoint
-	q := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("repository_id = ?", payload.RepositoryID)
+	q := tx.Clauses(clause.Locking{Strength: "UPDATE"})
+	if payload.OrganisationID == "" {
+		if payload.RepositoryID == "" {
+			return ErrEndpoint
+		}
+		q = q.Where("repository_id = ?", payload.RepositoryID)
+	} else {
+		q = q.Where("organisation_id = ?", payload.OrganisationID)
+	}
 	if only != "" {
 		q = q.Where("id = ?", only)
 	}
@@ -318,6 +345,15 @@ func (s *Service) Enqueue(tx *gorm.DB, payload Payload, only string) error {
 	}
 	now := s.now().UTC()
 	for _, e := range endpoints {
+		if e.OrganisationID != "" {
+			allowed, err := OrganisationOwner(tx, e.OrganisationID, e.OwnerID)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				continue
+			}
+		}
 		if payload.Event != Ping && !slices.Contains(eventNames(e.Subscriptions), payload.Event) {
 			continue
 		}
@@ -353,6 +389,9 @@ func (s *Service) Enqueue(tx *gorm.DB, payload Payload, only string) error {
 		}
 		job := Delivery{BranchEpoch: payload.BranchEpoch, ID: id, EndpointID: e.ID, Event: payload.Event, Payload: string(body), State: "queued",
 			DueAt: now.Unix(), CreatedAt: now.Unix()}
+		if e.OrganisationID != "" {
+			job.SourceRepositoryID = payload.RepositoryID
+		}
 		if err := tx.Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Create(&job).Error; err != nil {
 			return err
 		}
