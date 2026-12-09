@@ -74,6 +74,6 @@ checks and optimistic revisions; a stale team or repository selection is
 rejected without partially applying an edit. Native callbacks and guarded web
 writes evaluate current access, not a role snapshot stored in a token.
 
-No email invitations, nested teams,
+In-app organisation and team invitations are described in [Organisation invitations](ORGANISATION_INVITATIONS.md). No email invitations, nested teams,
 project-wide team grants, or restrictions on baseline organisation read are
 provided by this workflow.
