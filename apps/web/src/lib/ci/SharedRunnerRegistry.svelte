@@ -152,7 +152,7 @@
       <label>Runner tags <input bind:value={tagsText} aria-describedby={tagId} placeholder="build, gpu" disabled={busy} /></label>
       <p class="pool-help" id={tagId}>Separate tags with commas. A runner must have all tags requested by a run; tag matching is case-sensitive.</p>
       <label class="pool-check"><input type="checkbox" bind:checked={untagged} disabled={busy} /> Run untagged jobs</label>
-      <button type="submit" disabled={!valid || busy || loading}>{busy ? 'Saving…' : 'Register runner'}</button>
+      <button type="submit" disabled={!valid || busy || loading}>{busy ? 'Saving…' : 'Register shared runner'}</button>
     </form>
   {/if}
   {#if registered}

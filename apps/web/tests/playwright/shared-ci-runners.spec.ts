@@ -91,10 +91,10 @@ for (const [width, theme, executor] of [[1280, 'light', 'docker'], [390, 'dark',
       else await expect(panel.getByLabel('Architecture')).toHaveCount(0);
       await panel.getByLabel('Run untagged jobs').uncheck();
       await panel.getByLabel('Runner tags').fill('Build-GPU, Build-GPU');
-      await panel.getByRole('button', { name: 'Register runner' }).click();
+      await panel.getByRole('button', { name: 'Register shared runner' }).click();
       await expect(panel.getByRole('alert')).toContainText('unique, comma-separated tags');
       await panel.getByLabel('Runner tags').fill('Build-GPU, ue.5');
-      await panel.getByRole('button', { name: 'Register runner' }).click();
+      await panel.getByRole('button', { name: 'Register shared runner' }).click();
       await expect(panel.getByLabel('Runner token')).toHaveValue(token);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await panel.getByRole('button', { name: 'Hide runner token' }).click();
