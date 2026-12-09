@@ -1,9 +1,8 @@
 # Repository languages
 
-Open **Languages** in the Code page's Project information sidebar after the
-tree loads. The bar and legend measure recognised source bytes at the
-revision shown. Opening the card is optional; initial Code loading does not
-request a language scan.
+**Languages** is always visible in the Code page's Project information sidebar
+after the tree loads. The chart and legend automatically measure recognised
+source bytes at the revision shown, without blocking the initial tree load.
 
 Classification is filename-based (not source parsing or GitLab Linguist).
 Unknown/non-source extensions, symlinks and Lore links are omitted. Percentages
