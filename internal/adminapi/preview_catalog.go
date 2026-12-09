@@ -17,6 +17,7 @@ func (s *server) registerPreviewCatalog(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE "+root+"/publishers/{fingerprint}", s.revokePreviewPublisher)
 	mux.HandleFunc("DELETE "+root+"/publishers/{fingerprint}/record", s.forgetPreviewPublisher)
 	mux.HandleFunc("POST "+root+"/packages", s.importPreviewPackage)
+	mux.HandleFunc("POST /api/v1/admin/preview-catalog/packages/import-url", s.importRemotePreviewPackage)
 	mux.HandleFunc("PATCH "+root+"/packages/{id}", s.changePreviewPackage)
 }
 
