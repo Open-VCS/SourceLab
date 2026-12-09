@@ -15,6 +15,8 @@ for (const sample of [
   { file: 'NewMap_UE51.umap', width: 390, theme: 'dark', editor: 'Unreal Engine 5.1.0', name: '/Game/NewMap', version: 1008 },
   { file: 'MEC_Visualization.uasset', width: 390, theme: 'light', editor: 'Unreal Engine 5.6.0', name: 'MEC_Visualization', version: 1017 },
   { file: 'DT_UE57.uasset', width: 1440, theme: 'dark', editor: 'Not recorded in this package', name: 'DT_UE57', version: 1018 },
+  { file: 'BP_GRTManager.uasset', width: 390, theme: 'dark', editor: 'Unreal Engine 5.8.2', name: '/GRT/Blueprints/BP_GRTManager', version: 1018 },
+  { file: 'NewWorld.umap', width: 1440, theme: 'light', editor: 'Unreal Engine 5.8.2', name: '/GRT/Maps/NewWorld', version: 1018 },
 ] as const) {
   test(`production surface: inspect real Unreal ${sample.file} only on demand at ${sample.width}px`, async ({ page }) => {
     test.skip(!fixtures, 'Download the pinned Unreal fixtures with scripts/fetch-unreal-metadata-fixtures.sh');
@@ -75,6 +77,11 @@ for (const sample of [
     await expect(panel.getByText(String(sample.version), { exact: true })).toBeVisible();
     await expect(panel.getByText(sample.name, { exact: false }).first()).toBeVisible();
     expect(opened).toEqual(expect.arrayContaining([sample.file, 'wasm', 'worker']));
+    if (sample.file === 'BP_GRTManager.uasset') {
+      await panel.getByText('Recorded package dependencies', { exact: false }).click();
+      await expect(panel.getByText('/Game/TerraDyne/Blueprints/BP_TerraDyneManager', { exact: true })).toBeVisible();
+      await expect(panel.getByText('/Script/GRT', { exact: true })).toBeVisible();
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('link', { name: 'Back to directory' }).click();
     await page.getByRole('button', { name: broken, exact: true }).click();
