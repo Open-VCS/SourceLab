@@ -64,6 +64,12 @@ try {
     assert.equal(downloadURL.searchParams.get('download'), '1');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
+    await actions.getByRole('button', { name: 'View file contents' }).click();
+    await expect(page.getByText('Binary file cannot be displayed in the browser.')).toBeVisible();
+    await expect(inspector).toHaveCount(0);
+    assert.equal(requests.filter((url) => url.searchParams.get('path') === 'asset.uasset').length, 1);
+    await expect(original).toBeVisible();
+
     await open('large.umap');
     await expect(inspector.getByText('This Unreal package exceeds the 4 MiB metadata preview limit.')).toBeVisible();
     assert.equal(requests.filter((url) => url.searchParams.get('path') === 'large.umap').length, 0);
