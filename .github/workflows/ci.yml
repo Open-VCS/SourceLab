@@ -149,7 +149,12 @@ jobs:
           SOURCELAB_TEST_LORE: ${{ runner.temp }}/lore-bin/lore
           SOURCELAB_TEST_LORE_014: ${{ runner.temp }}/lore-014/lore
           SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
-        run: go test -count=1 ./cmd/sourcelab ./internal/loreserver ./internal/loreauth ./internal/repoapi
+        run: |
+          set -euo pipefail
+          docker pull busybox:1.37.0
+          export SOURCELAB_TEST_RUNNER_DOCKER="$(command -v docker)"
+          export SOURCELAB_TEST_RUNNER_IMAGE="$(docker inspect --format '{{.Id}}' busybox:1.37.0)"
+          go test -count=1 ./cmd/sourcelab ./internal/loreserver ./internal/loreauth ./internal/repoapi
 
       - name: Repository mirror transfers and job integration
         env:

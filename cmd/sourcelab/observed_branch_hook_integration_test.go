@@ -2,17 +2,30 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/internaltls"
 	"github.com/Open-VCS/SourceLab/internal/repoapi"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/SourceLab/internal/runner"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -114,5 +127,232 @@ func TestOfficialLoreObservedTipCanDriveExactCIStatus(t *testing.T) {
 	code, body = d.owner.request(t, http.MethodGet, path+"/revision-statuses?revision="+old, nil)
 	if code != 200 || strings.Contains(string(body), "ci/observed") {
 		t.Fatalf("observed status leaked onto previous pin %d %s", code, body)
+	}
+	t.Run("runner", func(t *testing.T) {
+		// Assert the retained event is older than the current native branch
+		// tip. A checkout that silently follows @LATEST will fail the build.
+		mirrorWrite(t, filepath.Join(dir, "new.txt"), []byte("newer branch content"))
+		mirrorCLI(t, bin, dir, home, d.ca, "stage", "new.txt")
+		mirrorCLI(t, bin, dir, home, d.ca, "commit", "Advance beyond the observed build pin")
+		mirrorCLI(t, bin, dir, home, d.ca, "push")
+		latest := mirrorField(t, mirrorCLI(t, bin, dir, home, d.ca, "--remote", "branch", "info", branch), "branchInfo", "latestRemote")
+		if latest == next {
+			t.Fatal("expected a different native tip before running")
+		}
+		runObservedLoreBuild(t, d, repo, event, raw, path, bin, latest)
+	})
+}
+
+func runObservedLoreBuild(t *testing.T, d mirrorInstance, repo mirrorRepo, event repositoryhook.Payload, body, repoPath, bin, latest string) {
+	t.Helper()
+	dir := t.TempDir()
+	upstream, err := url.Parse(d.webURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reverse := httputil.NewSingleHostReverseProxy(upstream)
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+	reverse.Transport = &http.Transport{Protocols: protocols}
+	proxy := httptest.NewUnstartedServer(reverse)
+	proxy.EnableHTTP2 = true
+	proxyCertDir := filepath.Join(dir, "proxy-certs")
+	tlsConfig, proxyCA, err := internaltls.Prepare(proxyCertDir, []string{"localhost", "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := tls.LoadX509KeyPair(filepath.Join(proxyCertDir, "server.crt"), filepath.Join(proxyCertDir, "server.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsConfig.Certificates = []tls.Certificate{cert}
+	proxy.TLS = tlsConfig
+	proxy.StartTLS()
+	proxyOrigin := strings.Replace(proxy.URL, "127.0.0.1", "localhost", 1)
+	t.Cleanup(proxy.Close)
+	ca, err := os.ReadFile(d.ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca = append(ca, proxyCA...)
+	bundle := filepath.Join(dir, "ca.pem")
+	mirrorWrite(t, bundle, ca)
+	statusCode, credentialBody := d.owner.request(t, http.MethodPost, repoPath+"/revision-status-credentials",
+		map[string]any{"context": "ci/runner-fixture", "expires_in_days": 1})
+	var credential struct{ ID, Token string }
+	if statusCode != 201 || json.Unmarshal(credentialBody, &credential) != nil || credential.Token == "" || credential.ID == "" {
+		t.Fatalf("create runner status credential: HTTP %d", statusCode)
+	}
+	read := d.scoped(t, repo, "")
+	hookSecret, loreToken, statusToken := filepath.Join(dir, "hook"), filepath.Join(dir, "native"), filepath.Join(dir, "status")
+	secret := strings.Repeat("fixture", 8)
+	mirrorWrite(t, hookSecret, []byte(secret))
+	mirrorWrite(t, loreToken, []byte(read))
+	mirrorWrite(t, statusToken, []byte(credential.Token))
+	docker := os.Getenv("SOURCELAB_TEST_RUNNER_DOCKER")
+	image := os.Getenv("SOURCELAB_TEST_RUNNER_IMAGE")
+	// Locally, a fixture executable checks argv and performs only the
+	// trusted test command. Hosted CI supplies real Docker plus a fixture
+	// image so the same test exercises the actual isolation boundary.
+	if docker == "" && image == "" {
+		t.Log("Docker unavailable: verifying with a trusted argv-checking local fixture")
+		docker, image = filepath.Join(dir, "fixture-docker"), "sha256:"+strings.Repeat("1", 64)
+		fixture := `#!/bin/sh
+set -eu
+shift 4
+case "$1" in
+  info) echo "linux 2 true true true true"; exit;;
+  image) echo "$5"; exit;;
+  rm) exit 0;;
+  run) shift;;
+  *) exit 30;;
+esac
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --network=none) network=yes;;
+    --mount=type=bind,src=*,dst=/source,readonly,bind-recursive=disabled)
+      src=${1#--mount=type=bind,src=}
+      src=${src%,dst=/source,readonly,bind-recursive=disabled};;
+    sourcelab-build) shift; break;;
+  esac
+  shift
+done
+test "$network" = yes
+cd "$src"
+exec "$@"
+`
+		if err := os.WriteFile(docker, []byte(fixture), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	} else if docker == "" || image == "" {
+		t.Fatal("set both real Docker fixture variables")
+	}
+	status := "127.0.0.1:" + strconv.Itoa(freePort(t))
+	stateDir := filepath.Join(dir, "state")
+	config := filepath.Join(dir, "runner.toml")
+	command := `set -eu; test ! -e .lore; test "$(cat new.txt)" = "changed natively"; test -z "${LORE_TOKEN:-}${LORE_ACCESS_TOKEN:-}${SOURCELAB_STATUS_TOKEN:-}"; printf '%s
+' pinned-lore-content-built`
+	if os.Getenv("SOURCELAB_TEST_RUNNER_DOCKER") != "" {
+		command = `test "$(id -u)" -eq 65532 && test ! -w /source && test -w /work; ` + command
+	}
+	mirrorWrite(t, config, []byte(fmt.Sprintf(`
+listen = %q
+state_directory = %q
+sourcelab_url = %q
+lore_url = %q
+lore_auth_url = %q
+lore_binary = %q
+docker_binary = %q
+ca_file = %q
+repository_id = %q
+lore_repository_id = %q
+branches = [%q]
+webhook_secret_file = %q
+lore_token_file = %q
+status_token_file = %q
+image = %q
+command = ["/bin/sh", "-c", %q]
+timeout_seconds = 50
+memory_mib = 256
+work_mib = 128
+cpus = 1
+`, status, stateDir, proxyOrigin, d.loreURL+"/"+repo.Native, d.webURL, bin, docker, bundle, repo.ID,
+		event.NativeRepositoryID, event.Branch.ID, hookSecret, loreToken, statusToken, image, command)))
+	cfg, err := runner.LoadConfig(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan error, 1)
+	go func() { stopped <- runner.Serve(ctx, cfg, log.New(os.Stderr, "", 0)) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-stopped:
+			if err != nil {
+				t.Errorf("runner shutdown: %v", err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Error("runner did not shut down")
+		}
+	})
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{}}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		r, err := client.Get("http://" + status + "/webhook")
+		if err == nil {
+			_ = r.Body.Close()
+			break
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	deliver := func(body string, e repositoryhook.Payload, authenticated bool, want int) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, "http://"+status+"/webhook", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stamp := strconv.FormatInt(time.Now().Unix(), 10)
+		m := hmac.New(sha256.New, []byte(secret))
+		fmt.Fprint(m, stamp+"."+e.DeliveryID+"."+body)
+		req.Header.Set("X-SourceLab-Event", e.Event)
+		req.Header.Set("X-SourceLab-Delivery", e.DeliveryID)
+		req.Header.Set("X-SourceLab-Timestamp", stamp)
+		hash := hex.EncodeToString(m.Sum(nil))
+		if !authenticated {
+			hash = strings.Repeat("0", 64)
+		}
+		req.Header.Set("X-SourceLab-Signature", "sha256="+hash)
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("runner webhook status %d, want %d", res.StatusCode, want)
+		}
+	}
+	deliver(body, event, false, http.StatusUnauthorized)
+	deliver(body, event, true, http.StatusAccepted)
+	deliver(body, event, true, http.StatusAccepted)
+	waitRecord := func(pin, want string) {
+		t.Helper()
+		var got []byte
+		deadline := time.Now().Add(55 * time.Second)
+		for time.Now().Before(deadline) {
+			got, _ = os.ReadFile(filepath.Join(stateDir, event.Branch.ID+"-"+pin+".json"))
+			if strings.Contains(string(got), `"state": "`+want+`"`) {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatalf("runner state never reached %q: %s", want, got)
+	}
+	waitRecord(event.Branch.Revision, "reported")
+	buildLog, err := os.ReadFile(filepath.Join(stateDir, event.Branch.ID+"-"+event.Branch.Revision+".log"))
+	if err != nil || !strings.Contains(string(buildLog), "pinned-lore-content-built") || strings.Contains(string(buildLog), credential.Token) {
+		t.Fatalf("expected real build output for the immutable pin: %q, %v", buildLog, err)
+	}
+	statusCode, view := d.owner.request(t, http.MethodGet, repoPath+"/revision-statuses?revision="+event.Branch.Revision, nil)
+	if statusCode != 200 || !strings.Contains(string(view), `"context":"ci/runner-fixture"`) || !strings.Contains(string(view), `"state":"success"`) {
+		t.Fatalf("runner did not report a successful exact pin: %d %s", statusCode, view)
+	}
+	statusCode, view = d.owner.request(t, http.MethodGet, repoPath+"/revision-statuses?revision="+latest, nil)
+	if statusCode != 200 || strings.Contains(string(view), "ci/runner-fixture") {
+		t.Fatalf("runner report leaked onto moved tip: %d %s", statusCode, view)
+	}
+	statusCode, _ = d.owner.request(t, http.MethodDelete, repoPath+"/revision-status-credentials/"+credential.ID, nil)
+	if statusCode != http.StatusNoContent {
+		t.Fatalf("revoke runner status credential: %d", statusCode)
+	}
+	revoked := event
+	revoked.DeliveryID = "6d6f3919-9a8e-4122-a6c7-02c585207945"
+	revoked.Branch = &repositoryhook.BranchTip{ID: event.Branch.ID, Revision: latest, PreviousRevision: event.Branch.Revision}
+	revokedBody, _ := json.Marshal(revoked)
+	deliver(string(revokedBody), revoked, true, http.StatusAccepted)
+	waitRecord(latest, "report_failed")
+	statusCode, view = d.owner.request(t, http.MethodGet, repoPath+"/revision-statuses?revision="+latest, nil)
+	if statusCode != 200 || strings.Contains(string(view), "ci/runner-fixture") {
+		t.Fatalf("revoked runner wrote a status: %d %s", statusCode, view)
 	}
 }

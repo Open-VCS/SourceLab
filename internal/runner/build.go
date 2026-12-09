@@ -1,0 +1,259 @@
+package runner
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	appconfig "github.com/Open-VCS/SourceLab/config"
+)
+
+const (
+	maxLogSize = 2 << 20
+	statusMax  = 1 << 20
+)
+
+type boundedLog struct {
+	w io.Writer
+	n int
+	m sync.Mutex
+}
+
+func (b *boundedLog) Write(p []byte) (int, error) {
+	b.m.Lock()
+	defer b.m.Unlock()
+	original := len(p)
+	residue := b.n
+	if residue == 0 {
+		return original, nil
+	}
+	if len(p) < residue {
+		b.n -= len(p)
+		_, err := b.w.Write(p)
+		return original, err
+	}
+	b.n = 0
+	_, error1 := b.w.Write(p[:residue])
+	_, error2 := io.WriteString(b.w, "\n[runner log limit reached; further output omitted]\n")
+	return original, errors.Join(error1, error2)
+}
+
+func loreEnvironment(home, ca string) []string {
+	env := []string{"PATH=/usr/bin:/bin", "HOME=" + home, "TMPDIR=" + home,
+		"XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_DATA_HOME=" + filepath.Join(home, "data"),
+		"XDG_CACHE_HOME=" + filepath.Join(home, "cache"), "XDG_STATE_HOME=" + filepath.Join(home, "state"),
+		"LORE_FRAGMENT_BUDGET_MIB=64"}
+	if ca != "" {
+		env = append(env, "SSL_CERT_FILE="+ca)
+	}
+	return env
+}
+
+func loreCmd(ctx context.Context, c Config, dir string, env []string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, c.LoreBinary, append([]string{"--non-interactive", "--no-pager", "--no-gc"}, args...)...)
+	cmd.Dir, cmd.Env, cmd.WaitDelay = dir, env, 2*time.Second
+	return cmd
+}
+
+func checkLoreVersion(parent context.Context, c Config) error {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	cmd := loreCmd(ctx, c, c.StateDirectory, loreEnvironment(c.StateDirectory, c.CAFile), "--version")
+	out := &cappedBuffer{max: 4096}
+	cmd.Stdout = out
+	expected := "lore " + appconfig.LoreVersion()
+	if err := cmd.Run(); err != nil {
+		return errors.New("the pinned stock Lore CLI could not be started")
+	}
+	version := strings.TrimSpace(out.data.String())
+	if version != expected && !strings.HasPrefix(version, expected+"+") {
+		return errors.New("runner Lore binary does not match the release pinned by SourceLab")
+	}
+	return nil
+}
+
+func checkOut(ctx context.Context, c Config, j job, scratch string) (string, error) {
+	token, err := readSecret(c.LoreToken, 4096)
+	if err != nil {
+		return "", errors.New("could not load native read credential")
+	}
+	home := filepath.Join(scratch, "lore-home")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		return "", errors.New("could not create native credential workspace")
+	}
+	env := loreEnvironment(home, c.CAFile)
+	login := loreCmd(ctx, c, scratch, append(env, "LORE_TOKEN="+token),
+		"auth", "login", c.LoreURL, "--token-type", "api-key", "--auth-url", c.authURL(), "--no-browser")
+	if err := login.Run(); err != nil {
+		return "", errors.New("stock Lore login failed")
+	}
+	checkout := filepath.Join(scratch, "source")
+	if err := loreCmd(ctx, c, scratch, env, "clone", "--revision", j.Branch+"@"+j.Revision, c.LoreURL, checkout).Run(); err != nil {
+		return "", errors.New("stock Lore could not clone the exact requested pin")
+	}
+	verify := loreCmd(ctx, c, checkout, env, "--json", "--offline", "status")
+	out := &cappedBuffer{max: statusMax}
+	verify.Stdout = out
+	if err := verify.Run(); err != nil || !verifiedStatus(out.data.Bytes(), c.LoreRepositoryID, j) {
+		return "", errors.New("stock Lore could not verify repository, branch and revision")
+	}
+	if err := os.RemoveAll(home); err != nil {
+		return "", errors.New("could not remove native credential workspace")
+	}
+	// The build must not see native tracking or credentials. Stock Lore's
+	// checkout is disposable. Do not mount the clone's private parent.
+	admin := filepath.Join(checkout, ".lore")
+	st, err := os.Lstat(admin)
+	if err != nil || !st.IsDir() || os.RemoveAll(admin) != nil {
+		return "", errors.New("could not remove native checkout metadata")
+	}
+	if err := filepath.WalkDir(checkout, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return os.Chmod(path, 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return errors.New("unexpected nonregular source file")
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		mode := os.FileMode(0o644)
+		if info.Mode()&0o111 != 0 {
+			mode = 0o755
+		}
+		return os.Chmod(path, mode)
+	}); err != nil {
+		return "", errors.New("checkout contains unsupported source paths")
+	}
+	return checkout, nil
+}
+
+type cappedBuffer struct {
+	data bytes.Buffer
+	max  int
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	if len(p) > b.max-b.data.Len() {
+		return 0, errors.New("native status output exceeds bound")
+	}
+	return b.data.Write(p)
+}
+
+func verifiedStatus(out []byte, repository string, j job) bool {
+	found, complete := false, false
+	d := json.NewDecoder(bytes.NewReader(out))
+	for {
+		var e struct {
+			Tag  string `json:"tagName"`
+			Data json.RawMessage
+		}
+		if err := d.Decode(&e); errors.Is(err, io.EOF) {
+			return found && complete
+		} else if err != nil {
+			return false
+		}
+		switch e.Tag {
+		case "repositoryStatusRevision":
+			var match struct{ Repository, Branch, Revision, RevisionLocal, RevisionStaged string }
+			if found || json.Unmarshal(e.Data, &match) != nil || match.Repository != repository || match.Branch != j.Branch ||
+				match.Revision != j.Revision || match.RevisionLocal != j.Revision || match.RevisionStaged != strings.Repeat("0", 64) {
+				return false
+			}
+			found = true
+		case "complete":
+			var done struct{ Status *int }
+			if json.Unmarshal(e.Data, &done) != nil || done.Status == nil || *done.Status != 0 {
+				return false
+			}
+			complete = true
+		}
+	}
+}
+
+func dockerBuildArgs(c Config, checkout, name string) []string {
+	mem := strconv.Itoa(c.MemoryMiB) + "m"
+	return append([]string{"run", "--rm", "--pull=never", "--name", name, "--network=none", "--log-driver=none",
+		"--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=256",
+		"--user=65532:65532", "--memory=" + mem, "--memory-swap=" + mem, "--cpus=" + strconv.Itoa(c.CPUs),
+		"--env=HOME=/tmp", "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777",
+		fmt.Sprintf("--tmpfs=/work:rw,exec,nosuid,nodev,size=%dm,mode=1777", c.WorkMiB),
+		"--mount=type=bind,src=" + checkout + ",dst=/source,readonly,bind-recursive=disabled",
+		"--workdir=/work", "--entrypoint=/bin/sh", c.Image, "-ec", "cp -R /source/. /work; exec \"$@\"", "sourcelab-build"}, c.Command...)
+}
+
+func dockerCommand(ctx context.Context, c Config, args ...string) *exec.Cmd {
+	// An explicit local Unix socket and empty Docker config prevent ambient
+	// contexts and CLI automatic proxy environment injection.
+	fixed := []string{"--config", filepath.Join(c.StateDirectory, "docker-config"), "--host", "unix://" + c.DockerSocket}
+	cmd := exec.CommandContext(ctx, c.DockerBinary, append(fixed, args...)...)
+	cmd.Env = []string{"PATH=/usr/bin:/bin"}
+	cmd.WaitDelay = 2 * time.Second
+	return cmd
+}
+
+// Some Docker setups silently ignore resource flags when a controller is
+// missing (especially rootless installs without delegation). Refuse intake.
+func checkDocker(parent context.Context, c Config) error {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	const checks = "{{.OSType}} {{.CgroupVersion}} {{.MemoryLimit}} {{.SwapLimit}} {{.CPUCfsQuota}} {{.PidsLimit}}"
+	out := &cappedBuffer{max: 4096}
+	info := dockerCommand(ctx, c, "info", "--format", checks)
+	info.Stdout = out
+	if err := info.Run(); err != nil || strings.TrimSpace(out.data.String()) != "linux 2 true true true true" {
+		return errors.New("runner requires local Docker with cgroup v2 CPU, memory, swap, and PID limits")
+	}
+	out.data.Reset()
+	image := dockerCommand(ctx, c, "image", "inspect", "--format", "{{.Id}}", c.Image)
+	image.Stdout = out
+	if err := image.Run(); err != nil {
+		return errors.New("configured digest-pinned build image is not present locally")
+	}
+	actual := strings.TrimSpace(out.data.String())
+	if !strings.HasPrefix(actual, "sha256:") || !hexID(strings.TrimPrefix(actual, "sha256:"), 64) ||
+		(strings.HasPrefix(c.Image, "sha256:") && c.Image != actual) {
+		return errors.New("configured digest-pinned build image is not present locally")
+	}
+	return nil
+}
+
+var errDockerCleanup = errors.New("could not clean the disposable build container")
+
+func dockerCleanup(c Config, name string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out := &cappedBuffer{max: 8192}
+	cmd := dockerCommand(ctx, c, "rm", "-f", name)
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Run(); err != nil && !strings.Contains(out.data.String(), "No such container: "+name) {
+		return errDockerCleanup
+	}
+	return nil
+}
+
+func dockerBuild(ctx context.Context, c Config, j job, checkout string, log io.Writer) error {
+	name := containerName(c.StateDirectory, j.ID)
+	cmd := dockerCommand(ctx, c, dockerBuildArgs(c, checkout, name)...)
+	cmd.Stdout, cmd.Stderr = log, log
+	err := cmd.Run()
+	return errors.Join(err, dockerCleanup(c, name))
+}

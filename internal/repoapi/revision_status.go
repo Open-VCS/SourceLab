@@ -188,11 +188,12 @@ func statusMutationError(w http.ResponseWriter, r *http.Request, err error, fall
 }
 
 type statusReportInput struct {
-	Branch      string `json:"branch_id"`
-	Revision    string `json:"revision"`
-	State       string `json:"state"`
-	Description string `json:"description"`
-	TargetURL   string `json:"target_url"`
+	RepositoryID string `json:"repository_id,omitempty"`
+	Branch       string `json:"branch_id"`
+	Revision     string `json:"revision"`
+	State        string `json:"state"`
+	Description  string `json:"description"`
+	TargetURL    string `json:"target_url"`
 }
 
 func validStatusText(value string, limit int) bool {
@@ -201,7 +202,7 @@ func validStatusText(value string, limit int) bool {
 }
 
 func (in statusReportInput) valid() bool {
-	if !fullMergeHash(in.Branch, 32) || !fullMergeHash(in.Revision, 64) || !validStatusText(in.Description, 512) {
+	if (in.RepositoryID != "" && !isUUID(in.RepositoryID)) || !fullMergeHash(in.Branch, 32) || !fullMergeHash(in.Revision, 64) || !validStatusText(in.Description, 512) {
 		return false
 	}
 	switch in.State {
@@ -283,7 +284,11 @@ func (s *Server) postRevisionStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !in.valid() {
-		fail(w, r, http.StatusUnprocessableEntity, "provide a valid branch ID, exact revision, status and optional credential-free HTTPS details URL")
+		fail(w, r, http.StatusUnprocessableEntity, "provide valid branch and revision IDs, status, and optional repository ID and credential-free HTTPS details URL")
+		return
+	}
+	if in.RepositoryID != "" && !strings.EqualFold(in.RepositoryID, token.RepositoryID) {
+		deny()
 		return
 	}
 	in.Branch, in.Revision = strings.ToLower(in.Branch), strings.ToLower(in.Revision)
