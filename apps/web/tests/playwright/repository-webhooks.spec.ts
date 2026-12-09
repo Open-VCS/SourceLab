@@ -36,7 +36,8 @@ for (const { width, theme } of [
     const events = ['release.published', 'pull_request.opened', 'pull_request.source_updated', 'branch.tip_changed'];
     const endpoint = { id: 'fixture-hook', url: 'https://ci.example.com/webhook', dropped: 0, events: [events[0]] };
     let exists = false;
-    let sent = false;
+    let deliveryState = 'queued';
+    let retries = 0;
     let ping = false;
     await page.route(`${path}/webhooks**`, (route) => {
       const req = route.request();
@@ -46,9 +47,18 @@ for (const { width, theme } of [
         ping = true;
         return route.fulfill({ status: 202, json: { queued: true } });
       }
+      if (endpointPath.endsWith('/retry')) {
+        expect(req.method()).toBe('POST');
+        expect(endpointPath).toMatch(/fixture-hook\/deliveries\/fixture-delivery\/retry$/);
+        expect(deliveryState).toBe('failed');
+        retries += 1;
+        deliveryState = 'queued';
+        return route.fulfill({ status: 202, json: { queued: true } });
+      }
       if (endpointPath.endsWith('/deliveries')) return route.fulfill({ json: { items: ping ? [{
-        id: 'fixture-delivery', event: 'ping', state: sent ? 'delivered' : 'queued', attempts: sent ? 1 : 0,
-        next_attempt_unix: 0, created_unix: 1800000000, status_code: sent ? 204 : 0, error: '',
+        id: 'fixture-delivery', event: 'ping', state: deliveryState, attempts: deliveryState === 'delivered' ? 2 : (retries || deliveryState === 'failed' ? 1 : 0),
+        next_attempt_unix: 0, created_unix: 1800000000, status_code: deliveryState === 'delivered' ? 204 : (deliveryState === 'failed' ? 503 : 0), error: '',
+        can_retry: deliveryState === 'failed' && retries === 0,
       }] : [] } });
       if (req.method() === 'DELETE') {
         exists = false;
@@ -93,7 +103,15 @@ for (const { width, theme } of [
     await page.getByRole('button', { name: 'Send test delivery' }).click();
     await expect(page.getByText('Test delivery queued.', { exact: false })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Recent webhook deliveries' })).toContainText('queued');
-    sent = true;
+    deliveryState = 'failed';
+    await page.getByRole('button', { name: 'Refresh deliveries' }).click();
+    await expect(page.getByRole('list', { name: 'Recent webhook deliveries' })).toContainText('HTTP 503');
+    await page.getByRole('button', { name: 'Retry delivery' }).click();
+    await expect(page.getByText('Retry queued for the original delivery.')).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Recent webhook deliveries' })).toContainText('queued');
+    await expect(page.getByRole('button', { name: 'Retry delivery' })).toHaveCount(0);
+    expect(retries).toBe(1);
+    deliveryState = 'delivered';
     await page.getByRole('button', { name: 'Refresh deliveries' }).click();
     await expect(page.getByRole('list', { name: 'Recent webhook deliveries' })).toContainText('delivered');
     await page.getByRole('button', { name: 'Remove webhook', exact: true }).click();
