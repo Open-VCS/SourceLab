@@ -132,6 +132,7 @@ func TestRepositoryMetadataCredentialBoundary(t *testing.T) {
 			t.Fatalf("actual CLI did not return expected TLS metadata: %v", err)
 		}
 	}
+	verifyMCPRevocation := runRepositoryMetadataMCP(t, builtMetadataMCP(t), h, requested, other, issued.Token)
 	execSQL("UPDATE repositories SET owner_id=? WHERE id=?", guest.User.ID, requested)
 	expect(do(http.MethodGet, metadata, "", issued.Token, false, false), http.StatusUnauthorized)
 	execSQL("UPDATE repositories SET owner_id=?, archived=TRUE WHERE id=?", account.User.ID, requested)
@@ -146,6 +147,8 @@ func TestRepositoryMetadataCredentialBoundary(t *testing.T) {
 	expect(do(http.MethodDelete, revoke, "", "", true, false), http.StatusUnauthorized)
 	expect(do(http.MethodDelete, revoke, "", "", true, true), http.StatusNoContent)
 	expect(do(http.MethodGet, metadata, "", issued.Token, false, false), http.StatusUnauthorized)
+
+	verifyMCPRevocation()
 
 	w = do(http.MethodPost, tokens, create, "", true, true)
 	expect(w, http.StatusCreated)
