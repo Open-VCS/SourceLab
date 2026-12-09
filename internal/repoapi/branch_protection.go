@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Serialise web protection writes to the same immutable native branch.
+// Serialise web protection and archive writes to the same immutable native branch.
 // Stock Lore has no protection compare-and-set for outside clients.
 var branchProtectionWrites sync.Map
 
