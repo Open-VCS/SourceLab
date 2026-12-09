@@ -3437,11 +3437,13 @@ const openAPISpecJSON = `{
           {"$ref":"#/components/parameters/RepoID"},
           {"name":"branch_id","in":"query","required":true,"schema":{"type":"string","pattern":"^[0-9a-fA-F]{32}$"}},
           {"name":"revision","in":"query","required":true,"schema":{"type":"string","pattern":"^[0-9a-fA-F]{64}$"}},
+          {"name":"folder","in":"query","description":"Optional repository-relative ordinary folder, maximum eight levels. Use the same scope as the build.","schema":{"type":"string","maxLength":256}},
           {"name":"q","in":"query","description":"Optional single-line literal. Omit to check index status without searching.","schema":{"type":"string","minLength":3,"maxLength":128}}
         ],
         "responses": {
-          "200":{"description":"Private index status and coverage; with q, also bounded matching files and a truncation flag.","content":{"application/json":{"schema":{"type":"object","required":["stage","revision","coverage"],"properties":{
+          "200":{"description":"Private index status and coverage; with q, also bounded matching files and a truncation flag.","content":{"application/json":{"schema":{"type":"object","required":["stage","revision","folder","coverage"],"properties":{
             "stage":{"type":"string","enum":["missing","building","ready","failed"]},"revision":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+            "folder":{"type":"string","description":"Normalized folder scope, empty for the repository root."},
             "coverage":{"type":"object","required":["indexed","source_bytes","excluded","limited"],"properties":{"indexed":{"type":"integer","minimum":0},"source_bytes":{"type":"integer","minimum":0},"excluded":{"type":"integer","minimum":0},"limited":{"type":"integer","minimum":0}}},
             "items":{"type":"array","maxItems":50,"items":{"type":"object","required":["path","line","text"],"properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"text":{"type":"string","description":"Plain source snippet, not HTML."}}}},
             "truncated":{"type":"boolean"}
@@ -3455,10 +3457,11 @@ const openAPISpecJSON = `{
         "tags":["repositories"],
         "summary":"Start an asynchronous per-requester index for a verified Lore branch tip",
         "operationId":"buildRepositoryCodeSearch",
-        "description":"Indexes ordinary UTF-8 repository text only: at most 300 files and 4 MiB of source, with a 128 KiB per-file limit. Linked and unsupported content is excluded. Indexes expire after 15 minutes. Repeated requests for the same live pin reuse its build or ready index.",
+        "description":"Indexes ordinary UTF-8 repository text only: at most 300 files and 4 MiB of source, with a 128 KiB per-file limit. Linked and unsupported content is excluded. Indexes expire after 15 minutes. Repeated requests for the same live pin and folder reuse its build or ready index.",
         "parameters":[{"$ref":"#/components/parameters/RepoID"},{"$ref":"#/components/parameters/CSRFToken"}],
         "requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["branch_id","revision"],"additionalProperties":false,"properties":{
-          "branch_id":{"type":"string","pattern":"^[0-9a-fA-F]{32}$"},"revision":{"type":"string","pattern":"^[0-9a-fA-F]{64}$"}
+          "branch_id":{"type":"string","pattern":"^[0-9a-fA-F]{32}$"},"revision":{"type":"string","pattern":"^[0-9a-fA-F]{64}$"},
+          "folder":{"type":"string","maxLength":256,"description":"Optional repository-relative ordinary folder, maximum eight levels."}
         }}}}},
         "responses":{
           "202":{"description":"Index status for the admitted revision; poll GET code-search without q for coverage or progress."},

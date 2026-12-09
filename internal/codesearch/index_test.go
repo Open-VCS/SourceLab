@@ -37,6 +37,11 @@ func TestIndexQueriesLiteralPinnedPerPrincipalAndBudgets(t *testing.T) {
 		t.Fatalf("actor index leaked: %+v", got)
 	}
 	other = pin
+	other.Folder = "src/game"
+	if got := m.Status(other); got.Stage != "missing" || got.Folder != other.Folder {
+		t.Fatalf("folder index leaked: %+v", got)
+	}
+	other = pin
 	other.Revision = "other"
 	if got := m.Status(other); got.Stage != "missing" {
 		t.Fatalf("revision index leaked: %+v", got)
