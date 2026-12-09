@@ -174,8 +174,6 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.syncForBrowse(r.Context(), workspace, callerID)
-
 	// This endpoint returns only immediate children. Stock Lore counts
 	// the selected directory itself at depth 1 for --path, so a scoped
 	// listing needs depth 2 even when the selected path is deeply nested.
@@ -190,10 +188,7 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 	if path != "" {
 		args = append(args, "--path", path)
 	}
-	events, err := s.runLoreLimited(r.Context(), workspace, callerID, true, args...)
-	if err != nil && revision != "" && s.remote != "" {
-		events, err = s.runLoreLimited(r.Context(), workspace, callerID, false, args...)
-	}
+	events, err := s.readBrowseTree(r.Context(), workspace, callerID, revision, args)
 	if err != nil {
 		api := loreFailure(err)
 		fail(w, r, api.status, api.message)
@@ -201,15 +196,8 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 	}
 
 	entries := make([]treeEntryResponse, 0)
-	verifiedRevision := ""
+	verifiedRevision := verifiedBrowseTreeRevision(events, revision)
 	for _, event := range events {
-		if event.TagName == "repositoryDumpBegin" {
-			var dump struct{ Revision string }
-			if json.Unmarshal(event.Data, &dump) == nil && fullMergeHash(dump.Revision, 64) &&
-				(revision == "" || strings.HasPrefix(strings.ToLower(dump.Revision), strings.ToLower(revision))) {
-				verifiedRevision = strings.ToLower(dump.Revision)
-			}
-		}
 		if event.TagName != "repositoryStateDumpNode" {
 			continue
 		}
@@ -233,6 +221,43 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 		revision = "HEAD"
 	}
 	writeJSON(w, http.StatusOK, treeResponse{Entries: entries, Revision: revision, VerifiedRevision: verifiedRevision})
+}
+
+// readBrowseTree can reuse local data for an exact immutable pin after the
+// request has passed the repository ACL. A prefix or current tip still needs a
+// refresh; a missing or unverified local pin uses the existing refresh and
+// caller-authenticated remote fallback.
+func (s *Server) readBrowseTree(ctx context.Context, workspace, callerID, revision string, args []string) ([]loreEvent, error) {
+	if s.remote != "" && fullMergeHash(revision, 64) {
+		events, err := s.runLoreLimited(ctx, workspace, callerID, true, args...)
+		if err == nil && verifiedBrowseTreeRevision(events, revision) == strings.ToLower(revision) {
+			return events, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	s.syncForBrowse(ctx, workspace, callerID)
+	events, err := s.runLoreLimited(ctx, workspace, callerID, true, args...)
+	if err != nil && revision != "" && s.remote != "" {
+		return s.runLoreLimited(ctx, workspace, callerID, false, args...)
+	}
+	return events, err
+}
+
+func verifiedBrowseTreeRevision(events []loreEvent, revision string) string {
+	verified := ""
+	for _, event := range events {
+		if event.TagName != "repositoryDumpBegin" {
+			continue
+		}
+		var dump struct{ Revision string }
+		if json.Unmarshal(event.Data, &dump) == nil && fullMergeHash(dump.Revision, 64) &&
+			(revision == "" || strings.HasPrefix(strings.ToLower(dump.Revision), strings.ToLower(revision))) {
+			verified = strings.ToLower(dump.Revision)
+		}
+	}
+	return verified
 }
 
 // A dump scoped to dir/subdir can emit paths relative to dir (beginning
