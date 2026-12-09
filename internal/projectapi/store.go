@@ -319,6 +319,12 @@ func (s *sqlStore) UpdateMembershipRole(ctx context.Context, id string, r role) 
 
 func (s *sqlStore) DeleteMembership(ctx context.Context, id string) error {
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := store.GuardTeamMembershipRemoval(tx, id, ""); err != nil {
+			if errors.Is(err, store.ErrTeamMembershipRequired) {
+				return errConflict(err.Error())
+			}
+			return err
+		}
 		res := tx.Where("id = ?", id).Delete(&membershipRow{})
 		if res.Error != nil {
 			return res.Error

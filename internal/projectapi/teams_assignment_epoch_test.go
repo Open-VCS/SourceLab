@@ -23,9 +23,13 @@ func TestTeamRepositoryAssignmentEpochLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	legacyTeam, legacyRepo := newUUID(), newUUID()
-	// Start with the deployed pre-epoch schema and an existing grant. Migration
-	// must not discard it and must give older rows a stable default epoch.
+	legacyTeam, legacyRepo, legacyRevision := newUUID(), newUUID(), newUUID()
+	// Exercise an upgrade from the pre-ownership and pre-epoch schemas;
+	// native grants must survive without guessing who created or owns a team.
+	exec(`CREATE TABLE organisation_teams (
+		id varchar(36) PRIMARY KEY, organisation_id varchar(36) not null,
+		name_key varchar(80) not null, name varchar(80) not null, revision varchar(36) not null)`)
+	exec("INSERT INTO organisation_teams VALUES(?,?,'legacy team','Legacy Team',?)", legacyTeam, newUUID(), legacyRevision)
 	exec(`CREATE TABLE organisation_team_repositories (
 		team_id varchar(36), repository_id varchar(36), generation integer not null,
 		PRIMARY KEY(team_id,repository_id))`)
@@ -52,8 +56,7 @@ func TestTeamRepositoryAssignmentEpochLifecycle(t *testing.T) {
 			VALUES (?,?,?,?,?,'private',?,'active',?)`, id, project, newUUID(), userA, id, "alice/"+id, stamp)
 	}
 	exec("INSERT INTO memberships(id,organisation_id,user_id,role,created_at) VALUES (?,?,?,'guest',?)", member, org, userB, stamp)
-	legacyRevision := newUUID()
-	exec("INSERT INTO organisation_teams(id,organisation_id,name,name_key,revision) VALUES (?,?,'Legacy','legacy',?)", legacyTeam, org, legacyRevision)
+	exec("UPDATE organisation_teams SET organisation_id=? WHERE id=?", org, legacyTeam)
 	epoch := func(team, repo string) (string, error) {
 		t.Helper()
 		var out string
@@ -98,36 +101,51 @@ func TestTeamRepositoryAssignmentEpochLifecycle(t *testing.T) {
 	}
 	legacy := []teamRepoSelection{{ID: legacyRepo}}
 	wantEpoch(legacyTeam, legacyRepo, "")
-	legacyState := save(legacyTeam, legacyRevision, "Renamed legacy", legacy, []string{member}, http.StatusOK)
+	for _, invalid := range []string{"New Team", " New", "New ", "New Team", "New Team", "New\tTeam"} {
+		save("", "", invalid, nil, nil, http.StatusUnprocessableEntity)
+		save(legacyTeam, legacyRevision, invalid, legacy, []string{member}, http.StatusUnprocessableEntity)
+	}
+	save(legacyTeam, legacyRevision, "legacy team", legacy, []string{member}, http.StatusUnprocessableEntity)
+	legacyState := save(legacyTeam, legacyRevision, "Legacy Team", legacy, []string{member}, http.StatusOK)
 	wantEpoch(legacyTeam, legacyRepo, "")
-	legacyState = save(legacyTeam, legacyState.Revision, legacyState.Name, nil, nil, http.StatusOK)
-	save(legacyTeam, legacyState.Revision, legacyState.Name, legacy, nil, http.StatusOK)
+	legacyState = save(legacyTeam, legacyState.Revision, legacyState.Name, nil, []string{member}, http.StatusOK)
+	renamed := save(legacyTeam, legacyState.Revision, "Legacy-Team", legacy, []string{member}, http.StatusOK)
+	save(legacyTeam, renamed.Revision, "Legacy Team", legacy, []string{member}, http.StatusUnprocessableEntity)
 	wantFresh(legacyTeam, legacyRepo, "")
 
 	repos := []teamRepoSelection{{ID: repo}, {ID: otherRepo}}
 	team := save("", "", "Builds", repos, nil, http.StatusCreated)
+	if team.OwnerMembershipID == nil || team.CreatorUserID == nil || *team.CreatorUserID != userA {
+		t.Fatalf("team did not record creator ownership: %+v", team)
+	}
+	ownerMember := *team.OwnerMembershipID
+	if len(team.MembershipIDs) != 1 || team.MembershipIDs[0] != ownerMember {
+		t.Fatalf("team did not enroll owner: %+v", team)
+	}
+	save(team.ID, team.Revision, "Builds", repos, nil, http.StatusUnprocessableEntity)
+	save(team.ID, team.Revision, "Builds", repos, []string{member}, http.StatusConflict)
 	oldEpoch := wantFresh(team.ID, repo, "")
 	otherEpoch := wantFresh(team.ID, otherRepo, oldEpoch)
 	staleRevision := team.Revision
-	team = save(team.ID, team.Revision, "Renamed builds", repos, []string{member}, http.StatusOK)
+	team = save(team.ID, team.Revision, "Renamed-builds", repos, []string{member, ownerMember}, http.StatusOK)
 	wantEpoch(team.ID, repo, oldEpoch)
 	wantEpoch(team.ID, otherRepo, otherEpoch)
 	// A stale edit must not recreate a removed link or change its epoch.
-	team = save(team.ID, team.Revision, team.Name, repos[1:], nil, http.StatusOK)
-	save(team.ID, staleRevision, team.Name, repos, nil, http.StatusConflict)
+	team = save(team.ID, team.Revision, team.Name, repos[1:], []string{ownerMember}, http.StatusOK)
+	save(team.ID, staleRevision, team.Name, repos, []string{ownerMember}, http.StatusConflict)
 	if _, err := epoch(team.ID, repo); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("removed link still present: %v", err)
 	}
-	team = save(team.ID, team.Revision, team.Name, repos, nil, http.StatusOK)
+	team = save(team.ID, team.Revision, team.Name, repos, []string{ownerMember}, http.StatusOK)
 	current := wantFresh(team.ID, repo, oldEpoch)
 	wantEpoch(team.ID, otherRepo, otherEpoch)
 	// A repository lifecycle event invalidates the old assignment even if
 	// its stale team row has not yet been cleaned up.
 	exec("UPDATE repositories SET team_grant_generation=1 WHERE id=?", repo)
-	save(team.ID, team.Revision, team.Name, repos, nil, http.StatusConflict)
+	save(team.ID, team.Revision, team.Name, repos, []string{ownerMember}, http.StatusConflict)
 	wantEpoch(team.ID, repo, current) // stale validation rolls back the complete edit
 	repos[0].Generation = 1
-	save(team.ID, team.Revision, team.Name, repos, nil, http.StatusOK)
+	team = save(team.ID, team.Revision, team.Name, repos, []string{ownerMember}, http.StatusOK)
 	wantFresh(team.ID, repo, current)
 	wantEpoch(team.ID, otherRepo, otherEpoch)
 }

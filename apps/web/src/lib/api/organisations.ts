@@ -59,6 +59,7 @@ export async function transferOrganisationOwnership(id: string, membershipId: st
 const team = z.object({
   id: z.uuid(), name: z.string(), revision: z.uuid(),
   membership_ids: z.array(z.uuid()), repository_ids: z.array(z.uuid()),
+  owner_membership_id: z.uuid().nullish(), creator_user_id: z.uuid().nullish(),
 });
 const teamRepository = z.object({
   id: z.uuid(), slug: z.string(), project: z.string(), generation: z.number().int().nonnegative(),
@@ -68,18 +69,27 @@ export type OrganisationTeam = z.infer<typeof team>;
 export type OrganisationTeamRepository = z.infer<typeof teamRepository>;
 const teamsEndpoint = (id: string) => `${endpoint(id)}/teams`;
 
-export async function fetchOrganisationTeams(id: string) {
-  return teamsIndex.parse(await requestJson(teamsEndpoint(id), { cache: 'no-store' }));
+export async function fetchOrganisationTeams(id: string, ownedOnly = false) {
+  return teamsIndex.parse(await requestJson(`${teamsEndpoint(id)}${ownedOnly ? '?ownership=owned' : ''}`, { cache: 'no-store' }));
 }
 export async function saveOrganisationTeam(
   id: string, name: string, membershipIds: string[], repositories: OrganisationTeamRepository[], existing?: OrganisationTeam,
+  ownerMembershipId?: string,
 ) {
   const url = existing ? `${teamsEndpoint(id)}/${encodeURIComponent(existing.id)}` : teamsEndpoint(id);
   return team.parse(await requestJson(url, write(existing ? 'PUT' : 'POST', {
     name, membership_ids: membershipIds, repositories: repositories.map(({ id, generation }) => ({ id, generation })),
     ...(existing && { revision: existing.revision }),
+    ...(ownerMembershipId && { owner_membership_id: ownerMembershipId }),
   })));
 }
+export async function renameOwnedOrganisationTeam(id: string, name: string, teamToRename: OrganisationTeam) {
+  const url = `${teamsEndpoint(id)}/${encodeURIComponent(teamToRename.id)}/name`;
+  return team.parse(await requestJson(url, {
+    method: 'PATCH', cache: 'no-store', headers: mutationHeaders(), body: JSON.stringify({ name, revision: teamToRename.revision }),
+  }));
+}
+
 export async function deleteOrganisationTeam(id: string, team: OrganisationTeam) {
   const url = `${teamsEndpoint(id)}/${encodeURIComponent(team.id)}?revision=${encodeURIComponent(team.revision)}`;
   await requestJson(url, { method: 'DELETE', cache: 'no-store', headers: mutationHeaders() });
