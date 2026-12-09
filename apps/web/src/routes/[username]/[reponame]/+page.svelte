@@ -48,11 +48,13 @@ let recentContributors = $state<string[]>([]);
 let readme = $state<ReadmeResponse | null>(null);
 let license = $state<{ path: string; revision: string }>();
 let canEditAbout = $state(false);
+let canWrite = $state(false);
 let fileSelected = $state(false);
 let languageSource = $state<{ key: string; revision: string | null } | null>(null);
 const codeViewKey = $derived(`${repository?.id ?? ''}:${revision ?? ''}`);
 let contentWarning = $state<string | null>(null);
 let branches = $state<Awaited<ReturnType<typeof fetchRepositoryBranches>>['branches']>([]);
+let branchStatus = $state<'loading' | 'ready' | 'error'>('loading');
 let star = $state<Awaited<ReturnType<typeof fetchRepositoryStar>> | null>(null);
 let starPending = $state(false);
 let starError = $state(false);
@@ -78,17 +80,22 @@ $effect(() => {
   lookupTimedOut = false;
   repository = null;
   branches = [];
+  branchStatus = 'loading';
   star = null;
   starError = false;
   starPending = false;
   canEditAbout = false;
+  canWrite = false;
   workspace.repository(username, reponame)
     .then(async (data) => {
       if (!current) return;
       if (signedIn) {
         recordViewedWork('repository', data.id);
         void workspace.permissions(data.id).then((result) => {
-          if (current) canEditAbout = result.can_admin;
+          if (current) {
+            canEditAbout = result.can_admin;
+            canWrite = result.can_write && result.pulls_enabled && !result.archived;
+          }
         }).catch(() => { /* Keep unknown write controls hidden. */ });
       }
       void fetchRepositoryStar(data.id).then((result) => {
@@ -96,8 +103,11 @@ $effect(() => {
       }).catch(() => { /* Do not present unknown star counts. */ });
       if (data.provisioning_state === 'active') {
         void fetchRepositoryBranches(data.id).then((result) => {
-          if (current) branches = result.branches;
-        }).catch(() => { /* Revision and content browsing remain available. */ });
+          if (current) {
+            branches = result.branches;
+            branchStatus = 'ready';
+          }
+        }).catch(() => { if (current) branchStatus = 'error'; });
       }
       repository = data;
     })
@@ -263,7 +273,11 @@ async function toggleStar(): Promise<void> {
 
           {#if showingPulls}
             {#if repository.pulls_enabled}
-              {#key repository.id}<RepositoryPulls repoId={repository.id} />{/key}
+              {#key repository.id}
+                <RepositoryPulls repoId={repository.id} {repositoryHref}
+                  canCreate={canWrite && authState.isAuthenticated && !isArchived && repository.provisioning_state === 'active'}
+                  {branchStatus} branchTips={branches.map((branch) => branch.revision)} />
+              {/key}
             {:else}
               <section class="repo-availability"><h2>Pull requests</h2><p>Pull requests are disabled for this repository.</p></section>
             {/if}
