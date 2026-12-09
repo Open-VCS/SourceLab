@@ -69,7 +69,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE repository_creations (
 			repository_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, owner_id TEXT NOT NULL,
 			storage_id TEXT NOT NULL, lore_id TEXT NOT NULL, remote_name TEXT NOT NULL UNIQUE, lease_id TEXT NOT NULL,
-			lease_until INTEGER NOT NULL, UNIQUE(project_id, slug))`,
+			lease_until INTEGER NOT NULL, initial_files TEXT, initial_revision TEXT, UNIQUE(project_id, slug))`,
 		`CREATE TABLE repository_releases (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, version TEXT NOT NULL, version_key TEXT NOT NULL,
 			title TEXT NOT NULL, notes TEXT NOT NULL, branch_id TEXT NOT NULL, branch_name TEXT NOT NULL,

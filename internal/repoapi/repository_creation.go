@@ -20,16 +20,18 @@ const (
 )
 
 type repositoryCreation struct {
-	fresh        bool   `gorm:"-"`
-	RepositoryID string `gorm:"primaryKey"`
-	ProjectID    string
-	Slug         string
-	OwnerID      string
-	StorageID    string
-	LoreID       string
-	RemoteName   string
-	LeaseID      string
-	LeaseUntil   int64
+	fresh           bool   `gorm:"-"`
+	RepositoryID    string `gorm:"primaryKey"`
+	ProjectID       string
+	Slug            string
+	OwnerID         string
+	StorageID       string
+	LoreID          string
+	RemoteName      string
+	LeaseID         string
+	LeaseUntil      int64
+	InitialFiles    *string
+	InitialRevision *string
 }
 
 func (repositoryCreation) TableName() string { return "repository_creations" }
@@ -42,7 +44,7 @@ func retryableRepositoryState(state string) bool {
 // native name, but not a repository row. A timed lease prevents two requests
 // (or processes) from using the same workspace. Expiration lets a process
 // restart safely reuse the immutable native identity.
-func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository, legacy bool) (repositoryCreation, error) {
+func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile) (repositoryCreation, error) {
 	loreID := ""
 	if repo.LoreRepositoryID != nil && validLoreRepositoryID(*repo.LoreRepositoryID) {
 		loreID = *repo.LoreRepositoryID
@@ -58,7 +60,7 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 	receipt := repositoryCreation{
 		RepositoryID: repo.ID, ProjectID: repo.ProjectID, Slug: repo.Slug, OwnerID: repo.OwnerID,
 		StorageID: repo.StorageID, LoreID: loreID, RemoteName: repo.LoreRemoteName,
-		LeaseID: uuid.NewString(), LeaseUntil: now.Add(repositoryCreationLease).Unix(),
+		LeaseID: uuid.NewString(), LeaseUntil: now.Add(repositoryCreationLease).Unix(), InitialFiles: fingerprintInitialFiles(initial),
 	}
 	result := s.orm.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&receipt)
 	if result.Error != nil {
@@ -76,6 +78,9 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 	}
 	if stored.OwnerID != repo.OwnerID || stored.RemoteName != repo.LoreRemoteName || (legacy && stored.RepositoryID != repo.ID) {
 		return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "another request has reserved this repository name"}
+	}
+	if !sameInitialFingerprint(stored.InitialFiles, receipt.InitialFiles) {
+		return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "retry repository creation using the original README, description, and license options"}
 	}
 	if stored.LeaseID == receipt.LeaseID {
 		stored.fresh = true
@@ -109,11 +114,11 @@ func (s *Server) releaseRepositoryCreation(ctx context.Context, receipt reposito
 	}
 }
 
-func (s *Server) createRepositorySafely(ctx context.Context, repo repository, legacy bool) (*repository, error) {
+func (s *Server) createRepositorySafely(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile) (*repository, error) {
 	if !validLoreRemoteName(repo.LoreRemoteName) {
 		return nil, &apiError{status: http.StatusUnprocessableEntity, message: "invalid Lore remote name"}
 	}
-	receipt, err := s.acquireRepositoryCreation(ctx, repo, legacy)
+	receipt, err := s.acquireRepositoryCreation(ctx, repo, legacy, initial)
 	if err != nil {
 		return nil, err
 	}
@@ -207,6 +212,11 @@ func (s *Server) createRepositorySafely(ctx context.Context, repo repository, le
 		return nil, &apiError{status: http.StatusBadGateway, message: "native Lore did not confirm a repository identity"}
 	}
 	retain = true
+	if len(initial) != 0 {
+		if err := s.commitRepositoryInitialFiles(ctx, workspace, receipt, loreID, initial); err != nil {
+			return nil, err
+		}
+	}
 	repo.LoreRepositoryID = &loreID
 	repo.ProvisioningState = "active"
 	if err := s.publishRepositoryCreation(ctx, receipt, repo, legacy); err != nil {
