@@ -1,10 +1,11 @@
-import type { ElementContent } from 'hast';
+import type { ElementContent, Root } from 'hast';
 import { toHtml } from 'hast-util-to-html';
 import { defaultHandlers, toHast } from 'mdast-util-to-hast';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { resolveRepositoryMarkdownImage, resolveRepositoryMarkdownLink, type RepositoryMarkdownContext } from './repositories/markdown-links';
+import { fragmentText, parseRepositoryHTML, repositoryHeadingId, trustedReadmeBadge } from './repositories/readme-html';
 
 export type HighlightFence = (source: string, tag: string) => ElementContent[] | undefined;
 
@@ -22,27 +23,32 @@ const safeHref = (raw: string, repository?: RepositoryMarkdownContext): string |
   return repository ? resolveRepositoryMarkdownLink(href, repository) : null;
 };
 
-// Rewrite only the element tree produced by the Markdown library. Author HTML
-// is never parsed as a node tree, and serialization does not allow raw nodes.
-function prepare(nodes: ElementContent[], noteLabelId: string, imageBudget: { remaining: number }, repository?: RepositoryMarkdownContext): ElementContent[] {
+// Prepare either trusted Markdown output or the explicitly allowlisted repository tree.
+function prepare(nodes: ElementContent[], noteLabelId: string, imageBudget: { remaining: number }, repository?: RepositoryMarkdownContext, anchors?: { scope: string; headings: Set<string> }): ElementContent[] {
   return nodes.flatMap((node): ElementContent[] => {
     if (node.type !== 'element') return [node];
-    node.children = prepare(node.children, noteLabelId, imageBudget, repository);
+    node.children = prepare(node.children, noteLabelId, imageBudget, repository, anchors);
     if (node.properties.id === 'footnote-label') node.properties.id = noteLabelId;
     if (node.tagName === 'a') {
       const href = typeof node.properties.href === 'string' ? safeHref(node.properties.href, repository) : null;
       if (!href) return node.children;
-      node.properties.href = href;
+      const hash = href.startsWith('#') ? fragmentText(href.slice(1)) : null;
+      node.properties.href = hash && anchors?.headings.has(hash)
+        ? `#${repositoryHeadingId(anchors.scope, hash)}` : href;
       if ('dataFootnoteRef' in node.properties) node.properties.ariaDescribedBy = [noteLabelId];
       node.properties.rel = ['nofollow', 'noopener', 'noreferrer'];
     } else if (node.tagName === 'img') {
       const alt = String(node.properties.alt ?? '');
       const raw = node.properties.src;
+      const badge = repository?.allowTrustedBadges && typeof raw === 'string' ? trustedReadmeBadge(raw) : null;
       const src = repository && imageBudget.remaining > 0 && typeof raw === 'string'
-        ? resolveRepositoryMarkdownImage(raw, repository) : null;
+        ? resolveRepositoryMarkdownImage(raw, repository) ?? badge : null;
       if (!src) return [{ type: 'text', value: alt }];
       imageBudget.remaining--;
-      node.properties = { src, alt, loading: 'lazy', decoding: 'async', referrerPolicy: 'no-referrer' };
+      const { width, height } = node.properties;
+      node.properties = { src, alt, width, height, loading: 'lazy', decoding: 'async', referrerPolicy: 'no-referrer',
+        ...(badge ? { crossOrigin: 'anonymous' } : {}),
+      };
     } else if (node.tagName === 'table') {
       const header = node.children.find((child) => child.type === 'element' && child.tagName === 'thead');
       if (header?.type === 'element') {
@@ -59,13 +65,15 @@ function prepare(nodes: ElementContent[], noteLabelId: string, imageBudget: { re
   });
 }
 
-export function renderMarkdown(source: string, scope: string, repository?: RepositoryMarkdownContext, highlightFence?: HighlightFence): string {
+function markdownTree(source: string, scope: string, repository?: RepositoryMarkdownContext, highlightFence?: HighlightFence): Root {
   let highlightBudget = 96 * 1024;
   const tree = toHast(markdown.parse(source), {
     clobberPrefix: `markdown-${scope}-`,
-    // Preserve old behaviour: authors can show tag text but cannot create DOM.
+    allowDangerousHtml: Boolean(repository),
     handlers: {
-      html: (_state, node) => ({ type: 'text', value: node.value }),
+      // Social content preserves literal HTML. Repository HTML is parsed below
+      // and must pass the explicit element/attribute allowlist.
+      ...(!repository ? { html: (_state, node) => ({ type: 'text', value: node.value }) } : {}),
       ...(highlightFence ? { code: (state, node) => {
         const pre = defaultHandlers.code(state, node);
         const code = pre.children[0];
@@ -80,9 +88,25 @@ export function renderMarkdown(source: string, scope: string, repository?: Repos
       } } : {}),
     },
   });
+  if (tree.type !== 'root') return { type: 'root', children: [] };
   const imageBudget = { remaining: 16 };
-  if (tree.type === 'root') tree.children = tree.children.flatMap((node) =>
-    node.type === 'doctype' ? [] : prepare([node], `markdown-${scope}-footnote-label`, imageBudget, repository),
+  if (repository) {
+    const { nodes, headings } = parseRepositoryHTML(tree, scope);
+    tree.children = prepare(nodes, `markdown-${scope}-footnote-label`, imageBudget, repository, { scope, headings });
+  } else {
+    tree.children = tree.children.flatMap((node) =>
+      node.type === 'doctype' ? [] : prepare([node], `markdown-${scope}-footnote-label`, imageBudget),
+    );
+  }
+  return tree;
+}
+
+export function repositoryMarkdownNodes(source: string, scope: string, repository: RepositoryMarkdownContext, highlightFence?: HighlightFence): ElementContent[] {
+  return markdownTree(source, scope, repository, highlightFence).children.filter(
+    (node): node is ElementContent => node.type === 'element' || node.type === 'text',
   );
-  return toHtml(tree, { allowDangerousHtml: false });
+}
+
+export function renderMarkdown(source: string, scope: string, repository?: RepositoryMarkdownContext, highlightFence?: HighlightFence): string {
+  return toHtml(markdownTree(source, scope, repository, highlightFence), { allowDangerousHtml: false });
 }

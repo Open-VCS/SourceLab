@@ -3,6 +3,7 @@ import { maxVisibleSourceLines, restoreSourceRange } from './source-lines';
 export type RepositoryMarkdownContext = {
   readonly repositoryHref: string;
   readonly repositoryId?: string;
+  readonly allowTrustedBadges?: boolean;
   readonly path: string;
   readonly revision?: string;
   readonly branch?: string | null;

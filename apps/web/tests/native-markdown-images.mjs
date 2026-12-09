@@ -16,7 +16,7 @@ try {
   const load = async () => {
     await page.goto(url.toString());
     await readme.getByRole('heading', { name: 'Pinned illustrations' }).waitFor();
-    await readme.getByText('<b>Literal HTML example</b>', { exact: true }).waitFor();
+    await readme.getByText('Literal HTML example', { exact: true }).waitFor();
   };
   await load();
   for (const alt of ['Architecture', 'Brand']) {
