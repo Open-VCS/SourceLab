@@ -52,10 +52,36 @@
     const bounds = graphBounds({ cards, pins: new Map() });
     camera = bounds;
   }
-  function zoom(factor: number) {
-    const width = Math.min(frame.width * 3, Math.max(220, view.width * factor));
-    const height = Math.min(frame.height * 3, Math.max(160, view.height * factor));
-    camera = { x: view.x + (view.width - width) / 2, y: view.y + (view.height - height) / 2, width, height };
+  function zoom(factor: number, point?: { x: number; y: number }) {
+    // Use one scale for both axes so a cursor anchor stays fixed, including
+    // when the browser letterboxes a graph to fit a differently shaped pane.
+    const minimum = Math.min(1, Math.max(220 / view.width, 160 / view.height));
+    const maximum = Math.max(1, Math.min(frame.width * 3 / view.width, frame.height * 3 / view.height));
+    const scale = Math.min(maximum, Math.max(minimum, factor));
+    const anchor = point ?? { x: view.x + view.width / 2, y: view.y + view.height / 2 };
+    camera = {
+      x: anchor.x + (view.x - anchor.x) * scale,
+      y: anchor.y + (view.y - anchor.y) * scale,
+      width: view.width * scale,
+      height: view.height * scale,
+    };
+  }
+  function wheelZoom(svg: SVGSVGElement) {
+    function onWheel(event: WheelEvent) {
+      // Keep ordinary page scroll over the graph and leave all wheel gestures
+      // outside it to the browser. A non-passive listener is needed for zoom.
+      if (!event.ctrlKey || !event.cancelable) return;
+      const transform = svg.getScreenCTM();
+      if (!transform) return;
+      const anchor = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse());
+      if (!Number.isFinite(anchor.x) || !Number.isFinite(anchor.y)) return;
+      event.preventDefault();
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? svg.clientHeight : 1);
+      zoom(Math.exp(Math.max(-240, Math.min(240, pixels)) * 0.003), anchor);
+    }
+    const options = { passive: false };
+    svg.addEventListener('wheel', onWheel, options);
+    return { destroy() { svg.removeEventListener('wheel', onWheel); } };
   }
   function pan(horizontal: number, vertical: number) {
     camera = { ...view, x: view.x + horizontal * view.width * .26, y: view.y + vertical * view.height * .26 };
@@ -89,7 +115,7 @@
   <section class="pane" aria-label={label}>
     <h5>{label}</h5>
     {#if graph}
-      <svg role="img" aria-label={`${label}: ${graph.name} graph`} viewBox={viewBox} class="graph"
+      <svg role="img" aria-label={`${label}: ${graph.name} graph`} viewBox={viewBox} class="graph" use:wheelZoom
         onpointerdown={dragStart} onpointermove={dragMove} onpointerup={dragEnd} onlostpointercapture={dragEnd}>
         <title>{graph.name}: {graph.nodes.length} nodes and {graph.edges.length} connections</title>
         {#each graph.edges as e (unrealEdgeKey(e))}
@@ -171,6 +197,7 @@
       <button type="button" onclick={() => pan(0, -1)} aria-label="Pan up">↑</button>
       <button type="button" onclick={() => pan(0, 1)} aria-label="Pan down">↓</button>
     </fieldset>
+    <p class="zoom-hint">Ctrl + scroll over the graph to zoom.</p>
     {#if delta}
       <p class="legend"><strong>Graph changes:</strong>
         {#if canCompare}
@@ -198,6 +225,7 @@
   .toolbar, .legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
   button, select { font: inherit; color: inherit; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); padding: var(--space-1) var(--space-2); max-width: min(100%, 28ch); }
   .controls { margin: 0; border: 0; padding: 0; }
+  .zoom-hint { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   legend { color: var(--color-ink-2); margin-block-end: var(--space-1); }
   label { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; min-width: 0; max-width: 100%; }
   .panes, .details { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
