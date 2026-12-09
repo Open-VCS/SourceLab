@@ -116,6 +116,18 @@ func (c CLI) RunMirrorTransfer(ctx context.Context, dir, token string, args ...s
 // RunMirrorMerge keeps only merge evidence and never captures a directory's
 // worth of progress messages. The HTTP caller owns cancellation.
 func (c CLI) RunMirrorMerge(ctx context.Context, dir, token string, args ...string) (string, error) {
+	return c.runMergeEvidence(ctx, dir, token, false, args...)
+}
+
+// RunMergePreflight reads Lore's three-way branch diff with text auto-resolve.
+// Neither a dry-run merge on a bare clone (missing the working files for text
+// auto-merge) nor an ordinary two-way file diff gives this result.
+func (c CLI) RunMergePreflight(ctx context.Context, dir, token, source, target string) (string, error) {
+	return c.runMergeEvidence(ctx, dir, token, true, "--remote", "--file-size-limit", "33554432",
+		"branch", "diff", "--auto-resolve", "--source", source, target)
+}
+
+func (c CLI) runMergeEvidence(ctx context.Context, dir, token string, preflight bool, args ...string) (string, error) {
 	if !filepath.IsAbs(dir) {
 		return "", errors.New("mirror merge requires absolute scratch")
 	}
@@ -123,7 +135,7 @@ func (c CLI) RunMirrorMerge(ctx context.Context, dir, token string, args ...stri
 	cmd := exec.CommandContext(ctx, c.binary, append(flags, args...)...)
 	processlease.Attach(ctx, cmd)
 	cmd.Dir, cmd.Env = dir, c.MirrorReadEnvironment(dir, token)
-	out := &mirrorMergeSummary{}
+	out := &mirrorMergeSummary{preflight: preflight}
 	cmd.Stdout = out
 	if err := cmd.Run(); err != nil {
 		return "", err
@@ -131,7 +143,10 @@ func (c CLI) RunMirrorMerge(ctx context.Context, dir, token string, args ...stri
 	return out.result.String(), nil
 }
 
-type mirrorMergeSummary struct{ pending, result bytes.Buffer }
+type mirrorMergeSummary struct {
+	pending, result bytes.Buffer
+	preflight       bool
+}
 
 func (s *mirrorMergeSummary) Write(p []byte) (int, error) {
 	n := len(p)
@@ -148,8 +163,10 @@ func (s *mirrorMergeSummary) Write(p []byte) (int, error) {
 			Tag string `json:"tagName"`
 		}
 		if json.Unmarshal(s.pending.Bytes(), &event) == nil {
-			switch event.Tag {
-			case "branchMergeStartBegin", "branchMergeStartEnd", "revisionCommitRevision":
+			if event.Tag == "branchMergeStartBegin" || event.Tag == "branchMergeStartEnd" ||
+				event.Tag == "revisionCommitRevision" || (s.preflight && (event.Tag == "branchDiffBegin" || event.Tag == "branchDiffConflictBegin" ||
+				event.Tag == "branchDiffConflict" || event.Tag == "branchDiffConflictEnd" ||
+				event.Tag == "branchDiffEnd" || event.Tag == "complete")) {
 				if s.result.Len()+s.pending.Len()+1 > defaultOutputLimit {
 					return 0, ErrOutputLimit
 				}

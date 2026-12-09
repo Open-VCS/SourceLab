@@ -310,6 +310,7 @@ func RegisterWithOptions(
 	}
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pull-branches", server.listPullBranches)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls", server.createPull)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls/{id}/conflicts", server.pullConflictStatus)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls/{id}/merge", server.pullMergeStatus)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/merge", server.mergePull)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/refresh-mirror", server.refreshMirrorResolution)

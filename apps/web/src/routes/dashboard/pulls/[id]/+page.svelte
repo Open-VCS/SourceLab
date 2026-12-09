@@ -11,6 +11,7 @@
   import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
   import PullDiscussion from '$lib/dashboard/PullDiscussion.svelte';
   import RevisionStatuses from '$lib/components/RevisionStatuses.svelte';
+  import PullConflictStatus from '$lib/dashboard/PullConflictStatus.svelte';
   import PullMerge from '$lib/dashboard/PullMerge.svelte';
   import PullSourceStatus from '$lib/dashboard/PullSourceStatus.svelte';
   import PullPeople from '$lib/dashboard/PullPeople.svelte';
@@ -192,6 +193,7 @@
     {#if detail.head_revision}
       <RevisionStatuses repoId={detail.repository_id} revision={detail.head_revision} title="Source revision statuses" />
     {/if}
+    <PullConflictStatus pull={detail} />
     <fieldset aria-label="Pull request view" class="views">
       <button type="button" aria-pressed={!showChanges} onclick={() => switchView(false)}>Conversation</button>
       {#if detail.base_revision && detail.head_revision}
