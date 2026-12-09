@@ -1,14 +1,18 @@
 # Report a Lore revision status from external CI
 
-This is a reporting endpoint. SourceLab does not run your pipeline, send the
-code to a CI provider, or require these statuses before merging.
+This endpoint receives statuses; the SourceLab server does not run the
+build or send code to a CI provider. Use a custom external CI system or
+[the self-hosted Lore runner](https://github.com/Open-VCS/sourcelab-runner). Repository administrators
+can [require reported statuses for web merges](REQUIRED_REVISION_CHECKS.md).
 
 1. In **Repository Settings → Revision status**, create a credential for a
    check context such as `ci/build`. Use one credential per check context.
    Store the token as a CI secret; SourceLab shows it only once.
 2. After checking out an exact native Lore revision, send its complete
    64-character revision ID and immutable 32-character branch ID. The check
-   context and repository come from the credential, not the request body.
+   context and repository come from the credential. The optional
+   `repository_id` assertion rejects a credential for a different repository
+   rather than changing its scope.
 
 Example `report.json`:
 
@@ -63,3 +67,28 @@ printf 'Authorization: Bearer %s\n' "$SOURCELAB_STATUS_TOKEN" |
 
 Review statuses are shown under **Source revision statuses** on a pull
 request and on the **Commits** page when you select an exact revision.
+
+## Named CI service identities
+
+Repository administrators can create a named bot in **Settings → Revision
+status → CI service identities**. Give it a non-secret name such as
+`studio-ci`. In **Status-report credentials**, choose that identity in
+**Report as**, then issue a one-time secret for each required context
+(for example, `ci/build` and `ci/test`). The machine reporting endpoint and
+credential format do not change. Previously issued standalone credentials
+continue to work.
+
+A bot is only a repository-scoped identity for this reporting endpoint. It
+has no SourceLab user, web login, API management privileges, or native
+Lore access. It cannot decide merge policy. SourceLab verifies exact native
+branch/revision membership using its own short-lived reader scoped to that
+repository and still requires the credential's issuing user to be an
+active repository administrator. Choose names safe to display to anyone
+who can read the repository. Accepted statuses show the bot's name.
+
+Revoke a single key to rotate that context without disrupting the bot's
+other keys. Permanently disable the bot to atomically revoke all of its
+credentials and stop new reports after the disable commits. A disabled
+identity cannot issue or reactivate keys, even through an owner session.
+Existing accepted statuses and their attribution remain visible. A
+repository can retain up to 64 names including disabled identities.

@@ -7,6 +7,8 @@ node_modules/
 apps/web/build/
 apps/web/.svelte-kit/
 apps/web/test-results/
+apps/web/static/unreal-metadata.wasm
+tools/unreal-metadata/target/
 
 # Skip local data
 **/.data/

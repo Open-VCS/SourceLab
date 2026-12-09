@@ -1,0 +1,90 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+
+const fixtures = process.env.SOURCELAB_TEST_UNREAL_FIXTURES;
+const repo = '00000000-0000-4000-8000-000000000052';
+const api = `**/api/v1/repos/${repo}`;
+const pin = 'a'.repeat(64);
+const origin = '/river/game';
+const now = '2026-12-01T00:00:00Z';
+const isolation = "default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'none'; worker-src 'none'";
+
+for (const sample of [
+  { file: 'DT_MyTable1.uasset', width: 1440, theme: 'light', editor: 'Unreal Engine 5.4.4', name: '/Game/P1/Dialogs/DT_MyTable1', version: 1012 },
+  { file: 'NewMap_UE51.umap', width: 390, theme: 'dark', editor: 'Unreal Engine 5.1.0', name: '/Game/NewMap', version: 1008 },
+  { file: 'MEC_Visualization.uasset', width: 390, theme: 'light', editor: 'Unreal Engine 5.6.0', name: 'MEC_Visualization', version: 1017 },
+  { file: 'DT_UE57.uasset', width: 1440, theme: 'dark', editor: 'Not recorded in this package', name: 'DT_UE57', version: 1018 },
+] as const) {
+  test(`production surface: inspect real Unreal ${sample.file} only on demand at ${sample.width}px`, async ({ page }) => {
+    test.skip(!fixtures, 'Download the pinned Unreal fixtures with scripts/fetch-unreal-metadata-fixtures.sh');
+    if (!fixtures) return;
+    const fixture = await readFile(join(fixtures, sample.file));
+    const broken = 'Unsupported.uasset';
+    await page.route('**/api/v1/**', (req) => req.fulfill({ status: 404, json: { error: 'Not available in this fixture' } }));
+    await page.route('**/api/v1/auth/me', (req) => req.fulfill({ status: 401, json: { error: 'Not signed in' } }));
+    await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'public', allow_public_registration: true } }));
+    await page.route('**/api/v1/repos/by-path/river/game', (req) => req.fulfill({ json: {
+      id: repo, project_id: '00000000-0000-4000-8000-000000000053', owner: 'river', slug: 'game',
+      description: '', visibility: 'public', archived: false, issues_enabled: true, pulls_enabled: true,
+      lore_remote_name: 'river/game', provisioning_state: 'active', lore_remote_url: null, created_at: now,
+    } }));
+    await page.route(`${api}/permissions`, (req) => req.fulfill({ json: { can_view: true, can_write: false, can_admin: false, can_create_issue: false, archived: false, issues_enabled: true, pulls_enabled: true } }));
+    await page.route(`${api}/open-counts`, (req) => req.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
+    await page.route(`${api}/history?*`, (req) => req.fulfill({ json: { entries: [], has_more: false, total: 0 } }));
+    await page.route(`${api}/tree**`, (req) => req.fulfill({ json: {
+      entries: [{ path: sample.file, kind: 'file' }, { path: broken, kind: 'file' }], revision: pin, verified_revision: pin,
+    } }));
+    await page.route(`${api}/file?*`, (req) => {
+      const url = new URL(req.request().url());
+      const path = url.searchParams.get('path') ?? '';
+      expect(url.searchParams.get('revision')).toBe(pin);
+      return req.fulfill({ json: { view: 'asset-metadata', path, size: fixture.byteLength, revision: pin, preview_plugin: 'unreal' } });
+    });
+    let enabled = true;
+    await page.route('**/api/v1/preview-plugins', (req) => req.fulfill({ json: {
+      plugins: ['raster', 'media', 'glb', 'unreal'].map((id) => ({ id, name: id, description: id, enabled: id === 'unreal' && enabled })),
+    } }));
+    const opened: string[] = [];
+    await page.route('**/unreal-metadata-worker.js', async (req) => {
+      opened.push('worker');
+      const response = await req.fetch();
+      await req.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': isolation } });
+    });
+    await page.route('**/unreal-metadata.wasm', async (req) => {
+      opened.push('wasm');
+      await req.continue();
+    });
+    await page.route(`${api}/unreal-metadata-preview?*`, (req) => {
+      const url = new URL(req.request().url());
+      expect(url.searchParams.get('revision')).toBe(pin);
+      const name = url.searchParams.get('path') ?? '';
+      opened.push(name);
+      // The unsupported fixture is a truncated package, not a synthetic decoder.
+      return req.fulfill({ contentType: 'application/octet-stream', body: name === broken ? fixture.subarray(0, 8) : fixture });
+    });
+    await page.setViewportSize({ width: sample.width, height: 860 });
+    await page.emulateMedia({ colorScheme: sample.theme });
+    await page.goto(origin);
+    await page.getByRole('button', { name: sample.file, exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Inspect Unreal package' })).toBeVisible();
+    expect(opened).toEqual([]);
+    await page.getByRole('button', { name: 'Inspect Unreal package' }).click();
+    const panel = page.getByRole('region', { name: 'Unreal package metadata' });
+    await expect(panel.getByText(sample.editor, { exact: true })).toBeVisible();
+    await expect(panel.getByText(String(sample.version), { exact: true })).toBeVisible();
+    await expect(panel.getByText(sample.name, { exact: false }).first()).toBeVisible();
+    expect(opened).toEqual(expect.arrayContaining([sample.file, 'wasm', 'worker']));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('link', { name: 'Back to directory' }).click();
+    await page.getByRole('button', { name: broken, exact: true }).click();
+    await page.getByRole('button', { name: 'Inspect Unreal package' }).click();
+    await expect(page.getByText('Could not inspect this editor package.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Download original' })).toHaveAttribute('href',
+      `/api/v1/repos/${repo}/raw?path=${broken}&revision=${pin}&download=1`);
+    enabled = false;
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'Download original' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Inspect Unreal package' })).toHaveCount(0);
+  });
+}

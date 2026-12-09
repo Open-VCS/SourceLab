@@ -14,6 +14,7 @@ import (
 )
 
 func (s *Server) registerWebhooks(mux *http.ServeMux) {
+	s.registerOrganisationWebhooks(mux)
 	const route = "/api/v1/repos/{repo_id}/webhooks"
 	mux.HandleFunc("GET "+route, s.listWebhooks)
 	mux.HandleFunc("POST "+route, s.createWebhook)

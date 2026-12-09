@@ -1,5 +1,7 @@
 # Repository access tokens
 
+For the web API, use a separate [repository metadata token](REPOSITORY_METADATA_API.md). Native Lore credentials do not gain metadata API access.
+
 Use **Repository settings → Access tokens** to give a build agent, mirror, or other automation read-only access to one native Lore repository. A repository administrator can create or revoke these tokens. A repository must have been provisioned on the SourceLab-managed native Lore server before tokens can be created.
 
 1. Choose a descriptive name and an expiry between 1 and 365 days.
