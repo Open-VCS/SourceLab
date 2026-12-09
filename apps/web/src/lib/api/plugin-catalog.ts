@@ -46,6 +46,12 @@ export async function importPreviewPackage(envelope: string): Promise<void> {
   await requestJson(`${route}/packages`, { method: 'POST', headers: mutationHeaders(), body: envelope });
 }
 
+export async function importPreviewPackageURL(url: string, publisher: string): Promise<void> {
+  await requestJson(`${route}/packages/import-url`, {
+    method: 'POST', headers: mutationHeaders(), body: JSON.stringify({ url, publisher_fingerprint: publisher }),
+  });
+}
+
 export async function changePreviewPackage(id: string, action: PreviewBundleAction): Promise<void> {
   await requestJson(`${route}/packages/${encodeURIComponent(id)}`, {
     method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify({ action }),
