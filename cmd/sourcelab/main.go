@@ -622,6 +622,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	}
 	var hookWorker *repositoryhook.Service
 	var runMerges func(context.Context, func())
+	var runCI func(context.Context)
 	searchContext, stopSearch := context.WithCancel(ctx)
 	defer stopSearch()
 	searchWorker, searchErr := codesearch.New(searchContext)
@@ -643,6 +644,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		MirrorBinary:         cli.BinaryPath(),
 		SetWebhookWorker:     func(w *repositoryhook.Service) { hookWorker = w },
 		SetMergeWorker:       func(run func(context.Context, func())) { runMerges = run },
+		SetCIWorker:          func(run func(context.Context)) { runCI = run },
 		SetMirrorRunner:      func(r mirrorjob.Runner) { mirrorRunner = r },
 		RemoteBaseURL:        remoteScheme + "://" + supervisor.GRPCAddress(),
 		PublicRemoteBaseURL:  cfg.lorePublicURL,
@@ -727,6 +729,11 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		hookWorker.RunBranchObserver(webhookCtx, events.branchObservationUnavailable)
 	}()
 	defer func() { cancelWebhook(); <-branchHookDone }()
+	if runCI != nil {
+		ciDone := make(chan struct{})
+		go func() { defer close(ciDone); runCI(webhookCtx) }()
+		defer func() { cancelWebhook(); <-ciDone }()
+	}
 	if runMerges != nil {
 		mergeDone := make(chan struct{})
 		go func() { defer close(mergeDone); runMerges(webhookCtx, events.mergeQueueUnavailable) }()
@@ -1053,6 +1060,7 @@ func authenticationExemptPath(path string) bool {
 	case "/health",
 		"/ready",
 		repoapi.RevisionStatusIngestPath,
+		repoapi.CIWorkerPath,
 		"/api/v1/instance",
 		"/api/v1/instance/icon",
 		repoapi.PreviewPluginsPath,
