@@ -8,3 +8,6 @@ func ciOutputModel() *cijob.Output { return &cijob.Output{} }
 
 func ciPoolRunnerModel() *cijob.PoolRunner { return &cijob.PoolRunner{} }
 func ciPoolRunModel() *cijob.PoolRun       { return &cijob.PoolRun{} }
+
+func ciSharedPoolRunnerModel() *cijob.SharedPoolRunner { return &cijob.SharedPoolRunner{} }
+func ciPoolShareGrantModel() *cijob.PoolShareGrant     { return &cijob.PoolShareGrant{} }

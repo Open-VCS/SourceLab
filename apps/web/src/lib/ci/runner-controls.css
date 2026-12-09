@@ -22,3 +22,5 @@
 @media (max-width: 640px) {
   .pool-content form > label { width: 100%; }
 }
+.pool-content .pool-help { flex-basis: 100%; font-size: var(--type-meta); }
+.pool-content .pool-check { display: flex; gap: var(--space-2); align-items: center; min-height: 2.4rem; }

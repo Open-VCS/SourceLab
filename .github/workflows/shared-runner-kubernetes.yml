@@ -1,0 +1,72 @@
+name: Shared Runner real Kubernetes
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/shared-runner-kubernetes.yml'
+      - 'cmd/sourcelab/runner_shared_*_integration_test.go'
+      - 'internal/repoapi/ci_pool*'
+      - 'internal/cijob/**'
+      - 'internal/loreauth/runner_checkout*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kubernetes-shared:
+    # This workflow mounts a private local filesystem and provisions a
+    # disposable privileged kind cluster. Never run it on a forked PR.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    name: Verify shared runner with stock Lore and an isolated Kubernetes Job
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build exact Runner and gate with official Lore binaries
+        env:
+          RUNNER_REVISION: 23c9ee57960cce3a7f009817a41b3ef4b2cb5872
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/kubernetes-runner"
+          git init -q "$dir"
+          git -C "$dir" fetch -q --depth=1 \
+            https://github.com/Open-VCS/sourcelab-runner.git "$RUNNER_REVISION"
+          git -C "$dir" checkout --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = "$RUNNER_REVISION"
+          (
+            cd "$dir"
+            CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/shared-kubernetes-runner" ./cmd/sourcelab-runner
+            CGO_ENABLED=0 GOARCH=amd64 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/sourcelab-job-gate" ./cmd/sourcelab-job-gate
+          )
+          scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/shared-lore/archives"
+          scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/shared-lore/archives" "$RUNNER_TEMP/shared-lore/bin"
+          go test -c -o "$RUNNER_TEMP/test-sourcelab" ./cmd/sourcelab
+      - name: Run an actual pinned SourceLab pipeline in a disposable gVisor cluster
+        env:
+          SOURCELAB_TEST_ACTUAL_KUBE_GATE: "1"
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/kubernetes-runner"
+
+          credentials="$RUNNER_TEMP/kubernetes-no-swap"
+          mkdir -m 0700 "$credentials"
+          sudo mount -t tmpfs -o "uid=$(id -u),gid=$(id -g),mode=0700,size=64M,noswap,nosuid,nodev,noexec" tmpfs "$credentials"
+          trap 'sudo umount "$credentials"' EXIT
+          export SOURCELAB_TEST_SHARED_CREDENTIAL_ROOT="$credentials"
+          export SOURCELAB_TEST_KUBERNETES_SHARED_RUNNER="$RUNNER_TEMP/shared-kubernetes-runner"
+          export SOURCELAB_TEST_LORE="$RUNNER_TEMP/shared-lore/bin/lore"
+          export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/shared-lore/bin/loreserver"
+          export SOURCELAB_PROOF_GATE_BINARY="$RUNNER_TEMP/sourcelab-job-gate"
+          export SOURCELAB_PROOF_GATE_SHA256="$(sha256sum "$SOURCELAB_PROOF_GATE_BINARY" | cut -d' ' -f1)"
+          cd "$dir"
+          bash scripts/kubernetes-isolation-proof.sh bash -c '
+            cd "$GITHUB_WORKSPACE"
+            exec "$RUNNER_TEMP/test-sourcelab" -test.count=1 -test.v -test.run "^TestOfficialSharedRunnerRealKubernetes$"
+          '

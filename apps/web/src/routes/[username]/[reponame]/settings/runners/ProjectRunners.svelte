@@ -3,7 +3,7 @@
     fetchProjectRunners, registerProjectRunner, revokeProjectRunner, type ProjectRunner, type RegisteredProjectRunner,
   } from '$lib/api/ci-pool';
   import SettingsSection from '../SettingsSection.svelte';
-  import '../ci-pool.css';
+  import '$lib/ci/runner-controls.css';
 
   let { repoId, repoPath, canRegister }: { repoId: string; repoPath: string; canRegister: boolean } = $props();
   let rows = $state<ProjectRunner[]>([]);
@@ -84,9 +84,9 @@
   }
 </script>
 
-<SettingsSection id="project-runners" title="Project runners">
+<SettingsSection id="project-runners" title="Legacy project runners">
   <div class="pool-content">
-    <p>Register a runner once for this repository. It polls SourceLab over HTTPS for queued runs; no webhook or inbound port is needed.</p>
+    <p>Keep existing project runners or register a runner that uses the legacy project-pool protocol. It polls SourceLab over HTTPS for queued runs; no webhook or inbound port is needed.</p>
     <p>Choose a branch when you <a href={`${repoPath}/pipelines`}>run a pipeline</a>, not when you register a runner. Existing branch-bound runners remain in <a href={`${repoPath}/settings/revision-status`}>Revision status</a>.</p>
     {#if error}<p role="alert">{error}</p>{/if}
     {#if notice}<p role="status">{notice}</p>{/if}
