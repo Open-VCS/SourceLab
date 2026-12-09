@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import UnrealGraphViewer from './UnrealGraphViewer.svelte';
   import UnrealMaterialInstance from './UnrealMaterialInstance.svelte';
+  import UnrealTexturePreview from './UnrealTexturePreview.svelte';
   import UnrealWidgetTree from './UnrealWidgetTree.svelte';
   import type { AssetMetadata } from '$lib/api/lore';
   import { unrealDependencyLabel } from '$lib/repositories/unreal-dependencies';
@@ -29,7 +30,7 @@
     result = null;
     error = '';
     try {
-      const value = await inspectUnrealPackage(repoId, file, controller.signal, false, true);
+      const value = await inspectUnrealPackage(repoId, file, controller.signal, false, true, true);
       if (active === controller) result = value;
     } catch {
       if (active === controller)
@@ -51,6 +52,7 @@
       <h4>Unreal Engine Asset Inspector</h4>
       <button type="button" onclick={() => { result = null; }}>Close metadata</button>
     </header>
+    {#if result.texture}<UnrealTexturePreview texture={result.texture} bytes={result.thumbnailBytes} />{/if}
     <dl>
       <dt>Saved by</dt><dd>{result.savedBy ? `Unreal Engine ${result.savedBy}` : 'Not recorded in this package'}</dd>
       {#if result.packageName}<dt>Package</dt><dd><code>{result.packageName}</code></dd>{/if}

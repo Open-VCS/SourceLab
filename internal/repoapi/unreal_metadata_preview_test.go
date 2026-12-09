@@ -31,6 +31,7 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 	}
 	before, after, level := read("BP_BrushBaker_Before.uasset"), read("BP_BrushBaker.uasset"), read("NewWorld.umap")
 	widget := read("TackPlayer_HUD.uasset")
+	texture56, texture57, texture58 := read("TextureFlame_UE56.uasset"), read("TextureBrush_UE57.uasset"), read("TextureBrush_UE58.uasset")
 	f := newNativeMergeTrial(t)
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "unreal.db"))
 	if err != nil {
@@ -61,8 +62,9 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.commit(work, "asset.uasset", string(before))
+	f.commit(work, "texture.uasset", string(texture57))
 	old := f.get(work, "main", false)
-	for name, data := range map[string][]byte{"asset.uasset": after, "world.umap": level, "widget.uasset": widget, "wrong.uasset": []byte("inert file, not an Unreal package")} {
+	for name, data := range map[string][]byte{"asset.uasset": after, "world.umap": level, "widget.uasset": widget, "texture.uasset": texture58, "texture56.uasset": texture56, "wrong.uasset": []byte("inert file, not an Unreal package")} {
 		if err := os.WriteFile(filepath.Join(work, name), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -74,7 +76,7 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 	if err := os.Truncate(large, maxUnrealMetadataBytes+1); err != nil {
 		t.Fatal(err)
 	}
-	f.run(work, "stage", "asset.uasset", "world.umap", "widget.uasset", "wrong.uasset", "large.umap")
+	f.run(work, "stage", "asset.uasset", "world.umap", "widget.uasset", "texture.uasset", "texture56.uasset", "wrong.uasset", "large.umap")
 	f.run(work, "commit", "pinned Unreal fixture revisions")
 	f.run(work, "push")
 	head, err := (&Server{lore: cli}).actualMergeBranch(t.Context(), work, "", old.ID)
@@ -100,6 +102,10 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 		{seed.OwnerID, "asset.uasset", head, after, 200},
 		{seed.OwnerID, "world.umap", head, level, 200},
 		{seed.OwnerID, "widget.uasset", head, widget, 200},
+		{seed.OwnerID, "texture56.uasset", head, texture56, 200},
+		{seed.OwnerID, "texture.uasset", old.Latest, texture57, 200},
+		{seed.OwnerID, "texture.uasset", head, texture58, 200},
+		{seed.OutsiderID, "texture.uasset", head, nil, 404},
 		{seed.OutsiderID, "widget.uasset", head, nil, 404},
 		{seed.OutsiderID, "world.umap", head, nil, 404},
 		{seed.OwnerID, "world.umap", "main", nil, 422},
