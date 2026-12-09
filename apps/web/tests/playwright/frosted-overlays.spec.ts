@@ -301,7 +301,7 @@ test('production surface contains the clone popover and settings dialog at 360px
   await useWorkspace(page);
   await page.goto('/river/sourcelab');
   await page.getByRole('button', { name: 'Code', exact: true }).click();
-  const clone = page.getByRole('menu').filter({ hasText: 'Clone with Lore' });
+  const clone = page.getByRole('region', { name: 'Clone with Lore' });
   await expect(
     clone.getByRole('button', { name: 'Copy to clipboard' }),
   ).toBeVisible();
@@ -335,3 +335,50 @@ test('production surface scrolls keyboard focus within a short account menu', as
   await expect(lastItem).toBeInViewport();
   expect(await menu.evaluate((panel) => panel.scrollTop)).toBeGreaterThan(0);
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`clone disclosure fits a 320px viewport and keeps keyboard and pointer actions usable in ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 780 });
+    await page.emulateMedia({ colorScheme: theme });
+    await useWorkspace(page);
+    await page.goto('/river/sourcelab');
+
+    const trigger = page.getByRole('button', { name: 'Code', exact: true });
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const clone = page.getByRole('region', { name: 'Clone with Lore' });
+    const native = clone.getByRole('tab', { name: 'Lore URL' });
+    const cli = clone.getByRole('tab', { name: 'Lore CLI' });
+
+    await expectInsideViewport(page, clone);
+    await expectInsideViewport(page, native);
+    await expectInsideViewport(page, cli);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+    await page.keyboard.press('Tab');
+    await expect(native).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(cli).toBeFocused();
+    await expect(cli).toHaveAttribute('aria-selected', 'true');
+    await expect(clone.getByRole('textbox', { name: 'Lore CLI command' })).toHaveValue(
+      `lore clone ${repository.lore_remote_url}`,
+    );
+    await page.keyboard.press('Escape');
+    await expect(clone).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await trigger.click();
+    await native.click();
+    await expect(clone.getByRole('textbox', { name: 'Lore URL' })).toHaveValue(
+      repository.lore_remote_url,
+    );
+    await page.mouse.click(1, 1);
+    await expect(clone).toBeHidden();
+
+    await trigger.click();
+    await clone.getByRole('link', { name: 'Preferences' }).click();
+    await expect(page).toHaveURL(/\/@me\/preferences$/);
+  });
+}
