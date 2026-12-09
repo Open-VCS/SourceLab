@@ -196,6 +196,9 @@ func (s *sqlStore) DeleteOrganisation(ctx context.Context, id string) error {
 		if err := tx.Exec("DELETE FROM organisation_teams WHERE organisation_id=?", id).Error; err != nil {
 			return err
 		}
+		if err := tx.Where("organisation_id=?", id).Delete(&store.OrganisationInvitation{}).Error; err != nil {
+			return err
+		}
 		return nil
 	})
 }
@@ -286,17 +289,32 @@ func (s *sqlStore) CreateMembership(ctx context.Context, m membership) error {
 }
 
 func (s *sqlStore) UpdateMembershipRole(ctx context.Context, id string, r role) (*membership, error) {
-	res := s.orm.WithContext(ctx).
-		Model(&membershipRow{}).
-		Where("id = ?", id).
-		Update("role", string(r))
-	if res.Error != nil {
-		return nil, res.Error
-	}
-	if res.RowsAffected == 0 {
-		return nil, errStoreNotFound
-	}
-	return s.FindMembershipByID(ctx, id)
+	var out *membership
+	err := s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		current := &sqlStore{db: s.db, orm: tx}
+		member, err := current.FindMembershipByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		if member.Role != r {
+			res := tx.Model(&membershipRow{}).Where("id=?", id).Update("role", string(r))
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return errStoreNotFound
+			}
+			if member.Role == roleOwner {
+				if err := tx.Where("inviter_membership_id=?", id).Delete(&store.OrganisationInvitation{}).Error; err != nil {
+					return err
+				}
+			}
+		}
+		member.Role = r
+		out = member
+		return nil
+	})
+	return out, err
 }
 
 func (s *sqlStore) DeleteMembership(ctx context.Context, id string) error {
@@ -311,7 +329,7 @@ func (s *sqlStore) DeleteMembership(ctx context.Context, id string) error {
 		if err := tx.Exec("DELETE FROM organisation_team_members WHERE membership_id=?", id).Error; err != nil {
 			return err
 		}
-		return nil
+		return tx.Where("inviter_membership_id=? OR existing_membership_id=?", id, id).Delete(&store.OrganisationInvitation{}).Error
 	})
 }
 

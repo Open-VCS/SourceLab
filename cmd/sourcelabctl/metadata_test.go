@@ -32,7 +32,7 @@ func TestMetadataCLIUsesOnlyExactHTTPSReadEndpoint(t *testing.T) {
 	if err != nil || origin != server.URL {
 		t.Fatalf("redirected or malformed HTTPS origin: %q %v", origin, err)
 	}
-	got, err := fetchMetadata(t.Context(), server.Client(), origin, id, token)
+	got, err := repometadata.Fetch(t.Context(), server.Client(), origin, id, token)
 	if err != nil || got.ID != id || got.Slug != "some-repo" {
 		t.Fatalf("metadata read: %+v %v", got, err)
 	}
@@ -41,8 +41,8 @@ func TestMetadataCLIUsesOnlyExactHTTPSReadEndpoint(t *testing.T) {
 			t.Errorf("accepted unsafe or incorrect origin: %q", bad)
 		}
 	}
-	if metadataHTTPClient().Transport.(*http.Transport).Proxy != nil ||
-		!errors.Is(metadataHTTPClient().CheckRedirect(nil, nil), http.ErrUseLastResponse) {
+	if repometadata.NewHTTPClient().Transport.(*http.Transport).Proxy != nil ||
+		!errors.Is(repometadata.NewHTTPClient().CheckRedirect(nil, nil), http.ErrUseLastResponse) {
 		t.Fatal("credentials could follow a proxy or redirect")
 	}
 }

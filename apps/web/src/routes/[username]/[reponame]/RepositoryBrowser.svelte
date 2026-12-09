@@ -493,7 +493,7 @@ onMount(() => {
       {:else if selectedFile?.is_binary && previewPlugins.visible('raster') && imageMime}
         <div class="image-preview"><img src={imagePreviewUrl(repoId, selectedFile.path, selectedFile.revision)} alt={`Preview of ${fileName(selectedFile.path)}`} /></div>
         <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
-      {:else if selectedFile?.is_binary && previewPlugins.visible('glb') && /\.glb$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
+      {:else if selectedFile && previewPlugins.visible('glb') && /\.(glb|gltf|obj)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
           <GLBPreview {repoId} file={selectedFile} />
         {/key}

@@ -1,5 +1,5 @@
 export const maxGLBBytes = 8 * 1024 * 1024;
-const maxJSONBytes = 256 * 1024;
+export const maxJSONBytes = 256 * 1024;
 const cap = (condition) => {
   if (!condition) throw new Error('This GLB is outside the supported static geometry subset.');
 };

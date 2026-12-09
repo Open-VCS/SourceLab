@@ -2,7 +2,8 @@
   import type { Snippet } from 'svelte';
   import type { CompareFile, CompareResponse } from '$lib/api/lore';
   import { previewPlugins } from '$lib/preview-plugins.svelte';
-  import { mediaSides, rasterSides } from '$lib/repositories/asset-comparison';
+  import { glbSides, mediaSides, rasterSides } from '$lib/repositories/asset-comparison';
+  import GLBAssetCompare from './GLBAssetCompare.svelte';
   import MediaAssetCompare from './MediaAssetCompare.svelte';
   import RasterAssetCompare from './RasterAssetCompare.svelte';
   import { type PatchLine, type ReviewSide, reviewPatchLines, splitReviewRows } from '$lib/repositories/review-patch';
@@ -17,6 +18,8 @@
     fileAction?: Snippet<[string]>;
   };
   let { files, assetComparison, chooseLine, afterLine, layout = 'unified', fileId, fileAction }: Props = $props();
+
+  let activeGeometry = $state<string>();
 
   function rangeEnd(lines: PatchLine[], current: PatchLine, side: ReviewSide): number {
     const line = current[side] ?? 0;
@@ -67,6 +70,7 @@
     {#each files as file (file.path)}
       {@const images = previewPlugins.visible('raster') ? rasterSides(file, assetComparison) : undefined}
       {@const media = previewPlugins.visible('media') ? mediaSides(file, assetComparison) : undefined}
+      {@const geometry = previewPlugins.visible('glb') ? glbSides(file, assetComparison) : undefined}
       <section class="diff-file" aria-label={file.path} id={fileId?.(file.path)} tabindex="-1">
         <header class="diff-file-header">
           <span class="diff-path">{file.path}</span>
@@ -91,7 +95,13 @@
             <MediaAssetCompare {media} />
           {/key}
         {/if}
-        {#if file.binary && !images && !media}
+        {#if geometry}
+          {#key JSON.stringify(geometry)}
+            <GLBAssetCompare {geometry} expanded={activeGeometry === file.path}
+              onToggle={() => { activeGeometry = activeGeometry === file.path ? undefined : file.path; }} />
+          {/key}
+        {/if}
+        {#if file.binary && !images && !media && !geometry}
           <p class="diff-binary">Binary file changed; no textual diff.</p>
         {:else if !file.binary}
           {@const patch = reviewPatchLines(file)}

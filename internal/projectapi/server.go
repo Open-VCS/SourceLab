@@ -22,6 +22,7 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 	s := newServer(store, userID)
 	s.register(mux)
 	teamAPI{server: s, db: store.orm}.register(mux)
+	invitationAPI{server: s, store: store}.register(mux)
 }
 
 type server struct {
