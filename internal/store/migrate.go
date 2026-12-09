@@ -19,6 +19,8 @@ var applicationTables = []string{
 	"users",
 	"sessions",
 	"web_totp",
+	"web_oidc_identities",
+	"web_oidc_flows",
 	"organisations",
 	"memberships",
 	"organisation_teams",

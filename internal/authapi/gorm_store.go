@@ -32,13 +32,14 @@ type userRow struct {
 func (userRow) TableName() string { return "users" }
 
 type sessionRow struct {
-	ID            string `gorm:"column:id;primaryKey"`
-	UserID        string `gorm:"column:user_id"`
-	SessionDigest string `gorm:"column:session_token"`
-	CSRFDigest    string `gorm:"column:csrf_token"`
-	CreatedAt     string `gorm:"column:created_at"`
-	ExpiresAt     string `gorm:"column:expires_at"`
-	LastRotatedAt string `gorm:"column:last_rotated_at"`
+	ID                 string `gorm:"column:id;primaryKey"`
+	UserID             string `gorm:"column:user_id"`
+	SessionDigest      string `gorm:"column:session_token"`
+	CSRFDigest         string `gorm:"column:csrf_token"`
+	CreatedAt          string `gorm:"column:created_at"`
+	ExpiresAt          string `gorm:"column:expires_at"`
+	LastRotatedAt      string `gorm:"column:last_rotated_at"`
+	ExternalIdentityID string
 }
 
 func (sessionRow) TableName() string { return "sessions" }

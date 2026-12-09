@@ -55,11 +55,12 @@ type sessionModel struct {
 	ID     string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
 	UserID string `gorm:"column:user_id;type:varchar(36);not null;index:idx_sessions_user_id"`
 	// Historical column names are retained. Values are digests after startup.
-	SessionDigest string `gorm:"column:session_token;type:varchar(255);not null;default:'';uniqueIndex:idx_sessions_session_token"`
-	CSRFDigest    string `gorm:"column:csrf_token;type:varchar(255);not null;default:''"`
-	CreatedAt     string `gorm:"column:created_at;type:varchar(64);not null"`
-	ExpiresAt     string `gorm:"column:expires_at;type:varchar(64);not null;index:idx_sessions_expires_at"`
-	LastRotatedAt string `gorm:"column:last_rotated_at;type:varchar(64);not null"`
+	SessionDigest      string `gorm:"column:session_token;type:varchar(255);not null;default:'';uniqueIndex:idx_sessions_session_token"`
+	CSRFDigest         string `gorm:"column:csrf_token;type:varchar(255);not null;default:''"`
+	CreatedAt          string `gorm:"column:created_at;type:varchar(64);not null"`
+	ExpiresAt          string `gorm:"column:expires_at;type:varchar(64);not null;index:idx_sessions_expires_at"`
+	LastRotatedAt      string `gorm:"column:last_rotated_at;type:varchar(64);not null"`
+	ExternalIdentityID string `gorm:"type:varchar(36);not null;default:'';index"`
 }
 
 func (sessionModel) TableName() string { return "sessions" }
@@ -380,6 +381,8 @@ func schemaModels() []any {
 		&userModel{},
 		&sessionModel{},
 		&WebTOTP{},
+		&WebOIDCIdentity{},
+		&WebOIDCFlow{},
 		&organisationModel{},
 		&membershipModel{},
 		&OrganisationTeam{},

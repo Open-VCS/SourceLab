@@ -48,6 +48,7 @@ type server struct {
 	loginProxies    map[netip.Addr]struct{}
 	totpCipher      cipher.AEAD
 	totpClock       func() time.Time
+	oidcHTTP        *http.Client
 }
 
 type registerRequest struct {
@@ -119,6 +120,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
 	mux.HandleFunc("GET /api/v1/auth/me", s.me)
 	s.registerTOTP(mux)
+	s.registerOIDC(mux)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/auth/lore-tokens", s.listLoreTokens)
 	mux.HandleFunc("POST /api/v1/auth/lore-tokens", s.createLoreToken)
@@ -196,6 +198,10 @@ func (s *server) authenticatedSession(r *http.Request) (sessionRecord, error) {
 	if account.Suspended {
 		_ = s.deleteSessionsForUser(r.Context(), session.userID)
 		return sessionRecord{}, errAccountSuspended()
+	}
+	if session.externalIdentityID != "" && !s.oidcSessionAllowed(r.Context(), session) {
+		_ = s.deleteSession(r.Context(), session.id)
+		return sessionRecord{}, errAuthenticationRequired()
 	}
 	return session, nil
 }

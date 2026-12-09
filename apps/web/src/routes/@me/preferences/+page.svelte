@@ -1,5 +1,6 @@
 <script lang="ts">
   import AuthenticatorSettings from './AuthenticatorSettings.svelte';
+  import ExternalIdentitySettings from './ExternalIdentitySettings.svelte';
   import { goto } from '$app/navigation';
   import {
     createLoreToken,
@@ -151,6 +152,7 @@ let loaded = $state(false);
     </div>
 
     <AuthenticatorSettings />
+    <ExternalIdentitySettings />
 
     <section class="token-panel" aria-labelledby="token-title">
       <div class="panel-heading">

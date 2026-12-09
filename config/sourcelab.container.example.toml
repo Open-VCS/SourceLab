@@ -271,6 +271,35 @@ lore_oidc_client_id = 'sourcelab'
 # Environment: SOURCELAB_LORE_AUTH_AUDIENCE, SOURCELAB_LORE_JWT_AUDIENCE.
 lore_audience = ['lore']
 
+# Allow sign-in to linked SourceLab accounts through the configured external OIDC provider. Does not change native Lore authentication or local password sign-in.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_WEB_OIDC_ENABLED.
+web_oidc_enabled = false
+
+# Exact discovery issuer URL of an operator-trusted OIDC provider. All discovered endpoints must use the same HTTPS origin.
+# Default: ''. Restart required: yes.
+# Supported: An HTTPS issuer URL, or empty when disabled.
+# Environment: SOURCELAB_WEB_OIDC_ISSUER.
+web_oidc_issuer = ''
+
+# Client identifier for the confidential, authorization-code application configured at the external issuer.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_WEB_OIDC_CLIENT_ID.
+web_oidc_client_id = ''
+
+# Secret for the external web OIDC client. Prefer the read-only mounted secret file.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: authentication.web_oidc_client_secret_file.
+# Environment: SOURCELAB_WEB_OIDC_CLIENT_SECRET.
+web_oidc_client_secret = ''
+
+# Optional read-only file supplying the external OIDC client secret.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_WEB_OIDC_CLIENT_SECRET_FILE.
+web_oidc_client_secret_file = ''
+
 [repositories]
 # Persistent root for SourceLab-managed repository content. Pointing it elsewhere does not move existing repositories.
 # Default: '/data/repos'. Restart required: yes.
