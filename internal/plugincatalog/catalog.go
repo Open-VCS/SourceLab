@@ -35,15 +35,16 @@ const (
 )
 
 var (
-	ErrInvalid   = errors.New("invalid plugin package or publisher")
-	ErrUntrusted = errors.New("plugin publisher is not trusted")
-	ErrConflict  = errors.New("plugin state or file extension conflicts with the catalog")
-	ErrCapacity  = errors.New("plugin catalog capacity reached")
-	ErrMissing   = errors.New("plugin package or publisher not found")
-	slug         = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}$`)
-	version      = regexp.MustCompile(`^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$`)
-	extension    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,15}$`)
-	hexKey       = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	ErrInvalid             = errors.New("invalid plugin package or publisher")
+	ErrUntrusted           = errors.New("plugin publisher is not trusted")
+	ErrUnexpectedPublisher = errors.New("package key does not match the selected publisher")
+	ErrConflict            = errors.New("plugin state or file extension conflicts with the catalog")
+	ErrCapacity            = errors.New("plugin catalog capacity reached")
+	ErrMissing             = errors.New("plugin package or publisher not found")
+	slug                   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}$`)
+	version                = regexp.MustCompile(`^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$`)
+	extension              = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,15}$`)
+	hexKey                 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	// Protect built-in source/asset classification. Custom extensions only
 	// select the Markdown UI for text already authorized and read by Go.
 	reserved = strings.Fields("md markdown txt html htm svg png jpg jpeg gif webp bmp ico avif wav webm mp3 mp4 glb gltf obj uasset umap js jsx ts tsx py go rs java c h cpp cc cxx cs css sql sh xml json yaml yml toml pdf zip exe bin")
@@ -290,10 +291,34 @@ func (s Store) ForgetPublisher(ctx context.Context, id string) error {
 	})
 }
 
+// RequireTrustedPublisher checks a selected key without changing catalog state.
+// The import transaction checks it again; trust can change during a download.
+func (s Store) RequireTrustedPublisher(ctx context.Context, fingerprint string) error {
+	if !hexKey.MatchString(fingerprint) {
+		return ErrInvalid
+	}
+	_, err := trustedPublisher(s.db.WithContext(ctx), fingerprint)
+	return err
+}
+
 func (s Store) Import(ctx context.Context, input Envelope) error {
+	return s.importPackage(ctx, input, "", nil)
+}
+
+func (s Store) ImportForPublisher(ctx context.Context, input Envelope, fingerprint string, authorize func(*gorm.DB) error) error {
+	if !hexKey.MatchString(fingerprint) {
+		return ErrInvalid
+	}
+	return s.importPackage(ctx, input, fingerprint, authorize)
+}
+
+func (s Store) importPackage(ctx context.Context, input Envelope, fingerprint string, authorize func(*gorm.DB) error) error {
 	key, pubID, err := publisherKey(input.PublicKey)
 	if err != nil || len(input.Manifest) > base64.StdEncoding.EncodedLen(maxManifest) {
 		return ErrInvalid
+	}
+	if fingerprint != "" && pubID != fingerprint {
+		return ErrUnexpectedPublisher
 	}
 	data, err := base64.StdEncoding.Strict().DecodeString(input.Manifest)
 	if err != nil || !verify(key, data, input.Signature) {
@@ -305,6 +330,11 @@ func (s Store) Import(ctx context.Context, input Envelope) error {
 	}
 	hash := sha256.Sum256([]byte(pubID + ":" + m.ID + ":" + m.Version))
 	return s.mutation(ctx, func(tx *gorm.DB) error {
+		if authorize != nil {
+			if err := authorize(tx); err != nil {
+				return err
+			}
+		}
 		if _, err := trustedPublisher(tx, pubID); err != nil {
 			return err
 		}
