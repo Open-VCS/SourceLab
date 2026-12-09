@@ -1,5 +1,6 @@
 <script lang="ts">
   import { listRunners, registerRunner, revokeRunner, type Runner } from '$lib/api/ci-runners';
+  import RunnerJobs from './RunnerJobs.svelte';
   import { fetchBranchCatalog, type RepositoryBranch } from '$lib/api/lore';
 
   let { repoId, canIssue }: {repoId: string; canIssue: boolean} = $props();
@@ -7,6 +8,7 @@
   let branches = $state<RepositoryBranch[]>([]);
   let branch = $state('');
   let context = $state('');
+  let pullRequests = $state(false);
   let days = $state<number | undefined>(90);
   let token = $state('');
   let registered = $state<Runner>();
@@ -14,6 +16,7 @@
   let loading = $state(true);
   let mutating = $state(false);
   let confirmID = $state('');
+  let jobsID = $state('');
   let epoch = 0;
   const date = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium'});
   const valid = $derived(Boolean(branch && /^[a-z0-9][a-z0-9._/-]{0,79}$/.test(context) &&
@@ -24,7 +27,7 @@
     const enabled = canIssue;
     const controller = new AbortController();
     const version = ++epoch;
-    rows = []; branches = []; branch = ''; token = ''; registered = undefined; confirmID = ''; error = ''; loading = true; mutating = false;
+    rows = []; branches = []; branch = ''; token = ''; registered = undefined; confirmID = ''; jobsID = ''; pullRequests = false; error = ''; loading = true; mutating = false;
     void Promise.all([listRunners(repo, controller.signal), enabled ? fetchBranchCatalog(repo) : Promise.resolve(undefined)])
       .then(([current, catalog]) => {
         if (epoch !== version) return;
@@ -43,9 +46,9 @@
     const version = epoch;
     mutating = true; token = ''; error = ''; registered = undefined;
     try {
-      const {token: secret, ...info} = await registerRunner(repoId, branch, context, days);
+      const {token: secret, ...info} = await registerRunner(repoId, branch, context, days, pullRequests);
       if (version !== epoch) return;
-      rows = [...rows, info]; registered = info; token = secret; context = '';
+      rows = [...rows, info]; registered = info; token = secret; context = ''; pullRequests = false;
     } catch (e) {
       if (version === epoch) error = e instanceof Error ? e.message : 'Could not register runner.';
     } finally {
@@ -60,6 +63,7 @@
       await revokeRunner(repoId, id);
       if (epoch !== version) return;
       rows = rows.filter(row => row.id !== id);
+      if (jobsID === id) jobsID = '';
       if (registered?.id === id) { token = ''; registered = undefined; }
       confirmID = '';
     } catch (e) {
@@ -83,6 +87,8 @@
         <label>Branch <select bind:value={branch} disabled={mutating}>{#each branches as item (item.id)}<option value={item.id}>{item.name}</option>{/each}</select></label>
         <label>Runner check context <input required maxlength="80" placeholder="ci/build" bind:value={context} disabled={mutating} /></label>
         <label>Expires in days <input type="number" required min="1" max="365" bind:value={days} disabled={mutating} /></label>
+        <label class="check"><input type="checkbox" bind:checked={pullRequests} disabled={mutating} /> Include pull requests targeting this branch</label>
+        {#if pullRequests}<p class="warning">Use a dedicated runner prepared to build code from repository contributors. Builds use the saved source revision, not a simulated merge.</p>{/if}
         <button type="submit" disabled={!valid || mutating}>Register runner</button>
       </form>
     {/if}
@@ -98,12 +104,16 @@
     {:else}
       <ul>
         {#each rows as row (row.id)}
-          <li><span><strong>{row.context}</strong> · {branches.find(b => b.id === row.branch_id)?.name ?? row.branch_id} · Expires {date.format(new Date(row.expires_at * 1000))}</span>
+          <li><span><strong>{row.context}</strong> · {branches.find(b => b.id === row.branch_id)?.name ?? row.branch_id} · Expires {date.format(new Date(row.expires_at * 1000))}{#if row.pull_requests} · Includes pull requests{/if}</span>
+            <button type="button" aria-expanded={jobsID === row.id} onclick={() => { jobsID = jobsID === row.id ? '' : row.id; }}>{jobsID === row.id ? 'Hide jobs' : 'View jobs'}</button>
             {#if confirmID === row.id}
               <button type="button" disabled={mutating} onclick={() => { confirmID = ''; }}>Cancel</button>
               <button type="button" disabled={mutating} onclick={() => void revoke(row.id)}>Confirm runner revocation</button>
             {:else}
               <button type="button" disabled={mutating} onclick={() => { confirmID = row.id; }}>Revoke {row.context}</button>
+            {/if}
+            {#if jobsID === row.id}
+              {#key row.id}<RunnerJobs {repoId} runnerId={row.id} />{/key}
             {/if}
           </li>
         {/each}
@@ -120,6 +130,8 @@
   form, li { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; }
   label { display: grid; gap: var(--space-1); min-width: 0; }
   input, select { min-width: 0; max-width: 100%; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: inherit; }
+  .check { display: flex; align-items: center; }
+  .warning { font-size: var(--type-meta); }
   input[type='number'] { width: 6rem; }
   li, .registration { margin-block-start: var(--space-2); overflow-wrap: anywhere; }
 </style>
