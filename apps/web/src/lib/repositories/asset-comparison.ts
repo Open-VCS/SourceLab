@@ -45,3 +45,7 @@ export function mediaSides(file: CompareFile, compare?: ComparisonPins): MediaSi
 export function glbSides(file: CompareFile, compare?: ComparisonPins): PinnedAssetSides | undefined {
   return filePreviewSides(file, compare, (path) => /\.glb$/i.test(path));
 }
+
+export function unrealSides(file: CompareFile, compare?: ComparisonPins): PinnedAssetSides | undefined {
+  return filePreviewSides(file, compare, (path) => /\.(uasset|umap)$/i.test(path));
+}

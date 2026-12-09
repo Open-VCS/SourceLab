@@ -27,3 +27,14 @@ verify aad602cf78a86b839ceccdf5ce89b90904848baceb66c53ede10d05dc638896d MassSamp
 curl --max-time 20 --max-filesize 524288 -fsSLo MEC_Visualization.uasset \
   https://media.githubusercontent.com/media/Megafunk/MassSample/ca9825861f35ab4f8e152351de2adb893b51ca70/Plugins/MassCommunitySample/Content/MassSample/MassConfigs/MEC_Visualization.uasset
 verify 4ef668ec575309585393e7a6187bed4edcb8912ae1f5894def83cf0b6e209787 MEC_Visualization.uasset
+# Original editor assets shipped by the MIT RealtimeTerrain project, not its third-party content.
+terrain_commit=c279f5f2500bdac6e5a9cdcf7c453a0869539010
+curl --max-time 30 --max-filesize 524288 -fsSLo BP_GRTManager.uasset \
+  "https://media.githubusercontent.com/media/manndevani/RealtimeTerrain/$terrain_commit/Plugins/GRT/Content/Blueprints/BP_GRTManager.uasset"
+verify 9940309917e22b9d6ba912c02472712cbdfbefbfe94c7dd4c21433b16223ad4d BP_GRTManager.uasset
+curl --max-time 30 --max-filesize 524288 -fsSLo NewWorld.umap \
+  "https://raw.githubusercontent.com/manndevani/RealtimeTerrain/$terrain_commit/Plugins/GRT/Content/Maps/NewWorld.umap"
+verify 966a80cb6991727f921dc8ef8e1d4e67946a896e026463772076e5d33346ff3c NewWorld.umap
+curl --max-time 30 --max-filesize 32768 -fsSLo RealtimeTerrain.LICENSE \
+  "https://raw.githubusercontent.com/manndevani/RealtimeTerrain/$terrain_commit/LICENSE"
+verify dd58199db67330e58667620db6c8a5ddcedb633a4e91ff833b03c943f726b8cc RealtimeTerrain.LICENSE
