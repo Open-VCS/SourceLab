@@ -5,6 +5,9 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 const config = {
   preprocess: vitePreprocess(),
   kit: {
+    ...(process.env.SOURCELAB_WEB_BUILD_VERSION
+      ? { version: { name: process.env.SOURCELAB_WEB_BUILD_VERSION } }
+      : {}),
     adapter: adapter({ fallback: 'index.html' }),
     paths: {
       relative: true,
