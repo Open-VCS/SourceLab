@@ -527,7 +527,7 @@ onMount(() => {
         {/if}
         {#if isMarkdown && !showSource}
           <MarkdownView source={selectedFile.content} repository={repositoryHref ? {
-            repositoryHref, path: selectedFile.path, revision: selectedFile.revision || revision, branch,
+            repositoryHref, repositoryId: repoId, path: selectedFile.path, revision: selectedFile.revision || revision, branch,
           } : undefined} />
         {:else}
           <form class="line-jump" onsubmit={jumpToLine}>

@@ -43,5 +43,5 @@ source_archive_mib = 128
 source_file_mib = 64
 source_entries = 1024
 `, env("IMAGE"), env("ORIGIN"), env("CA_FILE"), env("TOKEN_FILE"),
-		env("NAMESPACE"), env("RUNTIMECLASS"), env("NODE_POOL")))
+		env("NAMESPACE"), env("RUNTIMECLASS"), env("NODE_POOL")), false)
 }

@@ -626,7 +626,7 @@ s3_session_token = ''
 s3_session_token_file = ''
 
 [preview_plugins]
-# Preview supported raster images, including PNG and JPEG revision comparisons.
+# Preview supported raster images, PNG and JPEG revision comparisons, and pinned repository Markdown images (including passive SVG).
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_PREVIEW_RASTER.
 raster = false

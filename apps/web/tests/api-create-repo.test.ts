@@ -70,7 +70,7 @@ describe('createRepository API', () => {
       ),
     );
 
-    const result = await createRepository(projectId, 'my-repo', 'private');
+    const result = await createRepository(projectId, 'my-repo', 'private', 'My notes');
     expect(result).toEqual(validPayload);
   });
 
@@ -87,7 +87,7 @@ describe('createRepository API', () => {
     );
 
     await expect(
-      createRepository(projectId, 'my-repo', 'private'),
+      createRepository(projectId, 'my-repo', 'private', 'My notes'),
     ).rejects.toThrow('slug exists');
   });
 
@@ -98,7 +98,7 @@ describe('createRepository API', () => {
     );
 
     await expect(
-      createRepository(projectId, 'my-repo', 'private'),
+      createRepository(projectId, 'my-repo', 'private', 'My notes'),
     ).rejects.toThrow('Repository API returned 500');
   });
 });
@@ -110,9 +110,9 @@ describe('new repository page', () => {
     vi.doMock('$app/state', () => ({}));
     vi.doMock('$lib/api/create-repo', () => ({ createRepository: vi.fn() }));
     vi.doMock('$lib/api/projects', () => ({
-      fetchUserDefaultProject: vi
+      fetchRepositoryDestinations: vi
         .fn()
-        .mockResolvedValue({ id: projectId, name: 'SourceLab' }),
+        .mockResolvedValue([{ id: projectId, name: 'SourceLab', personal_default: true }]),
     }));
     vi.doMock('$lib/auth.svelte', () => ({
       authState: {
@@ -131,7 +131,7 @@ describe('new repository page', () => {
     );
     const view = render(NewRepositoryPage);
 
-    await waitFor(() => expect(view.getByText('SourceLab')).toBeTruthy());
+    await waitFor(() => expect(view.getByText('SourceLab (personal)')).toBeTruthy());
     const description = view.container.querySelector('textarea');
     if (!(description instanceof HTMLTextAreaElement)) {
       throw new Error('Description field was not rendered');
@@ -150,9 +150,9 @@ describe('new repository page', () => {
     vi.doMock('$app/state', () => ({}));
     vi.doMock('$lib/api/create-repo', () => ({ createRepository: create }));
     vi.doMock('$lib/api/projects', () => ({
-      fetchUserDefaultProject: vi
+      fetchRepositoryDestinations: vi
         .fn()
-        .mockResolvedValue({ id: projectId, name: 'SourceLab' }),
+        .mockResolvedValue([{ id: projectId, name: 'SourceLab', personal_default: true }]),
     }));
     vi.doMock('$lib/auth.svelte', () => ({
       authState: {
@@ -177,6 +177,37 @@ describe('new repository page', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('allows retrying a failed project lookup and blocks submission without a destination', async () => {
+    cleanup();
+    vi.resetModules();
+    const create = vi.fn();
+    const destinations = vi.fn()
+      .mockRejectedValueOnce(new Error('lookup failed'))
+      .mockResolvedValueOnce([]);
+    vi.doMock('$app/navigation', () => ({ goto: vi.fn() }));
+    vi.doMock('$app/state', () => ({}));
+    vi.doMock('$lib/api/projects', () => ({ fetchRepositoryDestinations: destinations }));
+    vi.doMock('$lib/api/create-repo', () => ({ createRepository: create }));
+    vi.doMock('$lib/auth.svelte', () => ({
+      authState: { status: 'authenticated', isAuthenticated: true },
+      initialiseAuth: vi.fn(),
+    }));
+
+    const { default: NewRepositoryPage } = await import('../src/routes/repositories/new/+page.svelte');
+    const { fireEvent, render, within } = await import('@testing-library/svelte');
+    const view = render(NewRepositoryPage);
+    const form = within(view.container);
+
+    expect((await form.findByRole('alert')).textContent).toContain('Could not load projects');
+    await fireEvent.input(form.getByLabelText('Repository name *'), { target: { value: 'demo' } });
+    await fireEvent.click(form.getByRole('button', { name: 'Retry loading projects' }));
+    expect((await form.findByRole('status')).textContent).toContain('Maintainer or Owner');
+    const submit = form.getByRole('button', { name: 'Create repository' });
+    expect(submit.hasAttribute('disabled')).toBe(true);
+    expect(create).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   it('shows the API error when repository creation fails', async () => {
     cleanup();
     vi.resetModules();
@@ -188,9 +219,9 @@ describe('new repository page', () => {
         .mockRejectedValue(new Error('slug already exists')),
     }));
     vi.doMock('$lib/api/projects', () => ({
-      fetchUserDefaultProject: vi
+      fetchRepositoryDestinations: vi
         .fn()
-        .mockResolvedValue({ id: projectId, name: 'SourceLab' }),
+        .mockResolvedValue([{ id: projectId, name: 'SourceLab', personal_default: true }]),
     }));
     vi.doMock('$lib/auth.svelte', () => ({
       authState: {
@@ -240,11 +271,12 @@ describe('createRepository CSRF', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    await createRepository(projectId, 'my-repo', 'private');
+    await createRepository(projectId, 'my-repo', 'private', 'My notes');
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining(`/api/v1/projects/${projectId}/repos`),
       expect.objectContaining({
+        body: JSON.stringify({ slug: 'my-repo', visibility: 'private', description: 'My notes' }),
         headers: expect.objectContaining({
           'X-CSRF-Token': 'test-csrf-token-value',
         }),
@@ -260,7 +292,7 @@ describe('createRepository CSRF', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    await createRepository(projectId, 'my-repo', 'private');
+    await createRepository(projectId, 'my-repo', 'private', 'My notes');
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/api/v1/projects/'),

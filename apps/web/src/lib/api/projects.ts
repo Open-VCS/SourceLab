@@ -25,3 +25,16 @@ export const fetchUserDefaultProject = async (): Promise<ProjectResponse> => {
   const payload = await requestJson('/api/v1/user/default-project');
   return projectResponseSchema.parse(payload);
 };
+
+const repositoryDestinationSchema = projectResponseSchema.extend({
+  organisation_name: z.string().min(1),
+  organisation_slug: z.string().min(1),
+  personal_default: z.boolean(),
+});
+
+export type RepositoryDestination = z.infer<typeof repositoryDestinationSchema>;
+
+export const fetchRepositoryDestinations = async (signal?: AbortSignal): Promise<RepositoryDestination[]> => {
+  const payload = await requestJson('/api/v1/user/repository-destinations', { signal });
+  return z.array(repositoryDestinationSchema).parse(payload);
+};

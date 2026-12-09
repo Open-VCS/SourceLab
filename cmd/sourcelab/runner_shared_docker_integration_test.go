@@ -35,17 +35,23 @@ func TestOfficialSharedRunnerRealDocker(t *testing.T) {
 	if image == "" || err != nil {
 		t.Fatal("the opted-in Docker test requires Docker and a pinned image")
 	}
-	runOfficialSharedExecutor(t, runnerBin, "docker", runtime.GOARCH, fmt.Sprintf(`
+	config := fmt.Sprintf(`
 docker_binary = %q
 image = %q
 cpus = 1
 memory_mib = 512
 work_mib = 128
 timeout_seconds = 75
-`, docker, image))
+`, docker, image)
+	t.Run("pinned checkout", func(t *testing.T) {
+		runOfficialSharedExecutor(t, runnerBin, "docker", runtime.GOARCH, config, false)
+	})
+	t.Run("cancel running workload", func(t *testing.T) {
+		runOfficialSharedExecutor(t, runnerBin, "docker", runtime.GOARCH, config, true)
+	})
 }
 
-func runOfficialSharedExecutor(t *testing.T, runnerBin, executor, arch, executorConfig string) {
+func runOfficialSharedExecutor(t *testing.T, runnerBin, executor, arch, executorConfig string, cancelRunning bool) {
 	t.Helper()
 	lore, daemon := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
 	root := os.Getenv("SOURCELAB_TEST_SHARED_CREDENTIAL_ROOT")
@@ -62,6 +68,10 @@ func runOfficialSharedExecutor(t *testing.T, runnerBin, executor, arch, executor
 steps:
   - [/bin/sh, -ec, 'test "$(cat proof-input.txt)" = "pinned tracked bytes"; test -s .sourcelab-ci.yml; test ! -e .lore; test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token; test -z "${LORE_TOKEN:-}"; printf "verified shared job\n"']
 `
+	if cancelRunning {
+		pipeline = strings.Replace(pipeline, `printf "verified shared job\n"`,
+			`printf "cancellation smoke running\n"; sleep 60; printf "cancellation smoke finished\n"`, 1)
+	}
 	pin := d.seed(t, repo, ".sourcelab-ci.yml", []byte(pipeline))
 	remote := d.loreURL + "/" + repo.Native
 	nativeRoots, err := os.ReadFile(d.ca)
@@ -143,6 +153,43 @@ runner_token_file = %q
 		}
 		log = strings.ReplaceAll(log, token, "[redacted]")
 		return regexp.MustCompile(`eyJ[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+`).ReplaceAllString(log, "[redacted-jwt]")
+	}
+	if cancelRunning {
+		deadline := time.Now().Add(35 * time.Second)
+		for !strings.Contains(report(), "cancellation smoke running") {
+			if time.Now().After(deadline) {
+				t.Fatalf("workload did not start: %s", report())
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		endpoint := path + "/ci-pipelines/" + id + "/cancel"
+		status, body := d.owner.request(t, http.MethodPost, endpoint, nil)
+		var result struct{ ID, State string }
+		if status != http.StatusOK || json.Unmarshal(body, &result) != nil || result.ID != id || result.State != "cancelled" {
+			t.Fatalf("cancel endpoint did not close the running pipeline (HTTP %d)", status)
+		}
+		// Runner writes a finished receipt after cancelling execution and
+		// cleaning up the container. The expired lease rejects the report.
+		deadline = time.Now().Add(40 * time.Second)
+		for time.Now().Before(deadline) {
+			files, _ := filepath.Glob(filepath.Join(dir, "state", "*.json"))
+			for _, file := range files {
+				var receipt struct {
+					ID            string `json:"delivery_id"`
+					Result, State string
+				}
+				raw, err := os.ReadFile(file)
+				if err == nil && json.Unmarshal(raw, &receipt) == nil && receipt.ID == id &&
+					receipt.Result == "cancelled" && receipt.State == "report_failed" {
+					if strings.Contains(report(), "cancellation smoke finished") {
+						t.Fatal("runner allowed the cancelled workload to finish")
+					}
+					return
+				}
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		t.Fatalf("worker did not stop the running container after lease revocation: %s", report())
 	}
 	deadline := time.Now().Add(150 * time.Second)
 	for time.Now().Before(deadline) {
