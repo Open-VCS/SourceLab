@@ -181,7 +181,7 @@ func (s *Server) revokeCIRunner(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) ciScope(ctx context.Context, db *gorm.DB, row cijob.Runner, lock bool) (*repository, error) {
-	repo, err := s.checkStatusScope(ctx, db, revisionstatus.Credential{RepositoryID: row.RepositoryID, ActorID: row.ActorID}, lock)
+	repo, _, err := s.checkStatusScope(ctx, db, revisionstatus.Credential{RepositoryID: row.RepositoryID, ActorID: row.ActorID}, lock)
 	if err == nil && *repo.LoreRepositoryID != row.NativeID {
 		return nil, errStatusScope
 	}

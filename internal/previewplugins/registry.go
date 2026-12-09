@@ -40,7 +40,7 @@ var builtins = [...]Descriptor{
 	{Raster, "Raster image preview", "Preview supported raster images, including PNG and JPEG revision comparisons.", [2]Surface{RasterFile, RasterComparison}},
 	{Unreal, "Unreal package metadata", "Inspect verified editor .uasset and .umap package headers in a bounded browser worker.", [2]Surface{UnrealMetadata}},
 	{Media, "Audio and video preview", "Play pinned WAV audio and WebM video files in the repository viewer.", [2]Surface{MediaPlayback}},
-	{GLB, "GLB geometry preview", "Inspect pinned static, untextured GLB geometry in the isolated repository viewer.", [2]Surface{GLBGeometry}},
+	{GLB, "3D geometry preview", "Inspect pinned static, untextured GLB, self-contained glTF and OBJ geometry in the isolated repository viewer.", [2]Surface{GLBGeometry}},
 }
 
 // All returns the built-ins in their display order. Callers receive a copy.

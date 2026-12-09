@@ -94,18 +94,23 @@
     {#key orgID}
       <OrganisationDetail id={orgID} createTeam={requestTeam} onTeamRequestHandled={finishTeamRequest}>
         <p>Browse this organisation’s repositories by project.</p>
+        <p><a class="invitations" href={`${resolve('/dashboard/invitations')}?organisation=${encodeURIComponent(orgID)}`}>Organisation invitations</a></p>
         {@render entries()}
       </OrganisationDetail>
     {/key}
   {/if}
 {:else}
   <DashboardSubpage {title} {intro}>
-    {#if authState.isAuthenticated}<OrganisationCreate />{/if}
+    {#if authState.isAuthenticated}
+      <OrganisationCreate />
+      <p><a class="invitations" href={resolve('/dashboard/invitations')}>Organisation invitations</a></p>
+    {/if}
     {@render entries()}
   </DashboardSubpage>
 {/if}
 
 <style>
+  .invitations { color: var(--color-signal-1); }
   .entries { list-style: none; margin: 0; padding: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
   li { display: flex; gap: var(--space-3); justify-content: space-between; align-items: center; padding: var(--space-3); overflow-wrap: anywhere; }
   li + li { border-top: 1px solid var(--color-line-1); }

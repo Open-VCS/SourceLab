@@ -4233,6 +4233,17 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/preview-catalog/packages/import-url": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "Import a signed, data-only preview package from direct public HTTPS",
+        "description": "Fetches one bounded JSON envelope without redirects, credentials or proxies. The selected publisher must be trusted before and after the request. Import does not install or enable the package.",
+        "operationId": "importRemotePreviewPackage",
+        "parameters": [{"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["url", "publisher_fingerprint"], "properties": {"url": {"type": "string", "format": "uri", "maxLength": 2048}, "publisher_fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}}}},
+        "responses": {"204": {"description": "Verified package added to the catalog."}, "400": {"description": "Malformed request."}, "401": {"description": "Sign-in required."}, "403": {"description": "Administrator access and a trusted publisher are required."}, "409": {"description": "Package already recorded with different bytes, or catalog capacity reached."}, "422": {"description": "Invalid destination, manifest, publisher or signature."}, "502": {"description": "Direct HTTPS retrieval failed."}, "503": {"description": "Import temporarily unavailable."}}
+      }
+    },
     "/api/v1/repos/{repo_id}/webhooks/{hook}": {
       "patch": {"tags": ["repositories"], "summary": "Replace a repository webhook's subscriptions for future events",
         "operationId": "updateWebhookSubscriptions",

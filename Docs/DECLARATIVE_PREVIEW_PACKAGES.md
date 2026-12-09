@@ -1,14 +1,17 @@
 # Signed preview packages
 
 Go to **Server settings → Plugins → Browse signed preview packages**.
-The catalog is local to the instance. It does not fetch remote registries,
-load third-party scripts, or give packages access to repositories.
+The catalog is local to the instance. An administrator can import a signed
+file over HTTPS, but the catalog does not browse remote registries, load
+third-party scripts, or give packages access to repositories.
 
 1. Verify the publisher's Ed25519 public key through a trusted channel, then
    enter their name and public key under **Trust a publisher**.
-2. Paste the publisher's JSON envelope under **Import a signed package**.
-   SourceLab verifies the signature and validates the manifest. The matching
-   key must already be trusted: a package can never trust itself.
+2. Paste the publisher's JSON envelope under **Import a signed package**, or
+   use **Import a signed package from HTTPS**, select a trusted publisher and
+   enter the direct URL to the JSON envelope. SourceLab checks the selected
+   key, signature, and manifest before registering it. A package cannot
+   trust itself, install itself, or enable itself.
 3. Find the verified package in **Packages**, choose **Install**, then
    **Enable**. Installing never enables it. Switch it off or uninstall it at
    any time without restarting. Uninstalling retains the signed catalog entry;
@@ -72,7 +75,7 @@ trap 'rm -f "$temp"' EXIT
 key="$(openssl pkey -in preview-publisher.pem -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')"
 signature="$(openssl pkeyutl -sign -rawin -inkey preview-publisher.pem -in "$temp" | od -An -v -tx1 | tr -d ' \n')"
 jq -n --arg public_key "$key" --arg signature "$signature" \
-  --arg manifest "$(base64 -w0 manifest.json)" \
+  --arg manifest "$(base64 <manifest.json | tr -d '\r\n')" \
   '{public_key: $public_key, signature: $signature, manifest: $manifest}' > preview-package.json
 ```
 
@@ -80,5 +83,19 @@ The envelope is JSON with 64 hexadecimal public-key characters, 128
 hexadecimal signature characters, and the standard base64 manifest (maximum
 8 KiB decoded; 12 KiB envelope). The signature covers the original manifest
 bytes, including whitespace. Keep the manifest alongside your source code;
-share the signed envelope, not the private key. This is not a public plugin
-directory, remote updater, or package runtime.
+share the signed envelope, not the private key.
+
+To distribute a package by URL, serve the exact `preview-package.json` on
+static public HTTPS hosting and share a versioned, direct file URL. It must
+return HTTP 200 on port 443 without credentials, a query, a redirect or
+compression. Use a new immutable version URL when the signed manifest changes.
+Administrators can still paste the envelope if they do not want SourceLab to
+contact the publisher.
+
+SourceLab fetches only on the explicit admin action, with a 12 KiB envelope
+limit, a short time limit, TLS hostname verification and a public IP check
+at connection time. It does not send SourceLab cookies or credentials, use
+ambient proxies, or contact private networks. The destination sees the
+instance's outbound request. SourceLab does not store the URL or fetch it
+again. This is not a public plugin directory, remote updater, or package
+runtime.
