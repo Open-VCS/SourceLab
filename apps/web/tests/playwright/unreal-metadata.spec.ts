@@ -24,7 +24,7 @@ for (const sample of [
   { file: 'MS_VolumeNode_UE58.uasset', width: 390, theme: 'dark', editor: 'Unreal Engine 5.8.0', name: 'VolumeNode_MetaSound', version: 1018 },
   { file: 'NewWorld.umap', width: 1440, theme: 'light', editor: 'Unreal Engine 5.8.2', name: '/GRT/Maps/NewWorld', version: 1018 },
 ] as const) {
-  test(`production surface: inspect real Unreal ${sample.file} only on demand at ${sample.width}px`, async ({ page }) => {
+  test(`production surface: inspect real Unreal ${sample.file} inline at ${sample.width}px`, async ({ page }) => {
     test.skip(!fixtures, 'Download the pinned Unreal fixtures with scripts/fetch-unreal-metadata-fixtures.sh');
     if (!fixtures) return;
     const fixture = await readFile(join(fixtures, sample.file));
@@ -81,14 +81,11 @@ for (const sample of [
       await page.goto(origin);
       await page.getByRole('button', { name: sample.file, exact: true }).click();
     }
-    await expect(page.getByRole('button', { name: 'Inspect Unreal package' })).toBeVisible();
-    expect(opened).toEqual([]);
-    await page.getByRole('button', { name: 'Inspect Unreal package' }).click();
     const panel = page.getByRole('region', { name: 'Unreal Engine Asset Inspector' });
     await expect(panel.getByText(sample.editor, { exact: true })).toBeVisible();
     await expect(panel.getByText(String(sample.version), { exact: true })).toBeVisible();
     await expect(panel.locator('dl').getByText(sample.name, { exact: false }).first()).toBeVisible();
-    expect(opened).toEqual(expect.arrayContaining([sample.file, 'wasm', 'worker']));
+    expect([...opened].sort()).toEqual([sample.file, 'wasm', 'worker'].sort());
     if (sample.file === 'TackPlayer_HUD.uasset') {
       const hierarchy = panel.getByRole('region', { name: 'UMG widget hierarchy' });
       await expect(hierarchy.getByText('UMG widget hierarchy (15)', { exact: true })).toBeVisible();
@@ -130,13 +127,14 @@ for (const sample of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('link', { name: 'Back to directory' }).click();
     await page.getByRole('button', { name: broken, exact: true }).click();
-    await page.getByRole('button', { name: 'Inspect Unreal package' }).click();
     await expect(page.getByText('Could not inspect this editor package.', { exact: false })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Download original' })).toHaveAttribute('href',
       `/api/v1/repos/${repo}/raw?path=${broken}&revision=${pin}&download=1`);
     enabled = false;
+    const beforeDisable = opened.length;
     await page.reload();
     await expect(page.getByRole('link', { name: 'Download original' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Inspect Unreal package' })).toHaveCount(0);
+    await expect(panel).toHaveCount(0);
+    expect(opened).toHaveLength(beforeDisable);
   });
 }

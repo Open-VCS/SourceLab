@@ -37,13 +37,10 @@ try {
     await set(true);
     await page.reload();
     const filePreview = page.getByRole('img', { name: 'Preview of texture.PNG' });
-    const launch = page.getByRole('button', { name: 'Open image preview' });
-    await expect(launch).toBeVisible();
-    await expect(filePreview).toHaveCount(0);
-    assert.equal(previewRequests.length, 0);
-    await launch.click();
     await expect(filePreview).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open image preview' })).toHaveCount(0);
     await expect.poll(() => filePreview.evaluate((node) => [node.naturalWidth, node.naturalHeight])).toEqual([4, 3]);
+    assert.equal(previewRequests.length, 1);
     const fileRequest = previewRequests.find((entry) => new URL(entry).searchParams.get('preview') === 'image');
     assert.equal(new URL(fileRequest).searchParams.get('revision'), head);
 
