@@ -30,8 +30,56 @@ next heartbeat. A token has no browse, write, native or external status API
 access. Repo authorization and active ownership are rechecked on every
 assignment and result.
 
-This version supports one active registration per repository/check context
-and one exact selected branch per registration. The command and image remain
-operator-configured on the runner: pipeline YAML, managed job logs, runner tags
-and one-job-per-push delivery are not included. External status reporters and
-repository webhooks continue to work independently.
+This version supports one active registration per repository/check context and
+one selected Lore branch per registration. SourceLab Runner normally uses an
+operator-configured command and digest-pinned image. On a compatible runner,
+you can instead opt in to its repository YAML mode; the operator still owns the
+image, limits and isolation. Runner tags and one-job-per-push delivery are not
+included. External status reporters and repository webhooks continue to work
+independently.
+
+### Build exact pull-request pins (optional)
+
+When registering a runner select **Include pull requests targeting this branch**.
+The forge checks open pull requests within the same repository in addition to
+the selected branch. It verifies the stored source pin against official Lore,
+then queues the exact source branch ID and revision. A later native push
+does not move this job; update the pull request source to request a new pin.
+This is a source-revision check, not a simulated merge result. The scope does
+not include forks, external repositories, or historical tip backfill. At most
+one unbuilt pull pin is checked per observation for the registration; stale or
+unreachable pins do not advance a pull request or use a newer revision instead.
+
+Opt in only on a dedicated runner allowed to execute repository contributors'
+code, including draft PRs. An existing registration remains branch-only
+unless replaced. A PR result uses the normal exact-revision check context
+and can satisfy that named required check under existing pull settings.
+
+### Manage a queued job
+
+In **SourceLab runners**, select **View jobs** next to a registration to view the
+latest 30 retained entries. A repository administrator can cancel a queued or
+running job. The existing lease immediately stops accepting results, and a
+connected runner stops the build at its next heartbeat. Retry a finished job to
+queue the same branch and exact revision under a fresh run ID, resetting its
+check to pending. The replacement occupies the previous run's history slot;
+this view is not an indefinite audit of all attempts. Use **Refresh jobs** to
+see updated results. Run controls do not change the contents of Lore branches.
+
+### Optional managed output
+
+On a compatible standalone runner set `publish_logs = true` and/or
+`publish_artifacts = true`. Both are off by default. Artifacts require optional
+local archive collection on the runner. Upgrade SourceLab before switching
+these options on. SourceLab advertises output support in the leased assignment.
+It accepts only the exact registered job's active lease, then shows output to
+repository administrators under **View jobs** after the result is final.
+Publishing cannot replace existing output from that lease or change job status.
+
+The forge accepts up to 64 KiB of plain-text log tail and a 4 MiB downloaded
+archive per run, with a 32 MiB repository-wide output budget and seven-day
+retention (or earlier when the run is removed or retried). It limits transfer
+concurrency and uses read/write deadlines. The browser never runs or previews
+an archive and can only view the log as plain text. Treat both as untrusted
+build output that may contain sensitive material. Failure to transfer an
+optional output does not alter the build result or remove local output.
