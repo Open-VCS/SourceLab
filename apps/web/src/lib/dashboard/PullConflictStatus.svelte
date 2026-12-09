@@ -12,7 +12,7 @@
   const fullPin = (pin?: string) => /^[a-f0-9]{64}$/i.test(pin ?? '');
   const repo = $derived(pull.repository_id);
   const id = $derived(pull.id);
-  const state = $derived(pull.state);
+  const pullState = $derived(pull.state);
   const base = $derived(pull.base_revision);
   const head = $derived(pull.head_revision);
   const supported = $derived(fullPin(base) && fullPin(head));
@@ -22,7 +22,7 @@
     result = undefined;
     failed = false;
     checking = false;
-    if (state !== 'open' || !supported) return;
+    if (pullState !== 'open' || !supported) return;
     const expectation = { base, head };
     const controller = new AbortController();
     checking = true;
@@ -41,7 +41,7 @@
   });
 </script>
 
-{#if state === 'open'}
+{#if pullState === 'open'}
   <section class="merge-conflicts" class:has-conflicts={result?.state === 'conflicting'} aria-label="Lore merge conflicts">
     <div class="top">
       <div role="status" aria-atomic="true">
