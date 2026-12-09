@@ -27,16 +27,21 @@ require (
 	gorm.io/gorm v1.31.2
 )
 
-require (
-	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.30 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.16 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.16 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.16 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.28 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.17 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.16 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.16 // indirect
-)
+require github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.30 // indirect
+
+require github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.16 // indirect
+
+require github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.16 // indirect
+
+require github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.16 // indirect
+
+require github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.28 // indirect
+
+require github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.17 // indirect
+
+require github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.16 // indirect
+
+require github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.16 // indirect
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
