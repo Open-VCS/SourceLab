@@ -83,3 +83,40 @@ concurrency and uses read/write deadlines. The browser never runs or previews
 an archive and can only view the log as plain text. Treat both as untrusted
 build output that may contain sensitive material. Failure to transfer an
 optional output does not alter the build result or remove local output.
+
+### Example: check SourceLab itself
+
+For a trial against a disposable SourceLab mirror, add this
+`.sourcelab-ci.yml` at the root of that Lore repository:
+
+```yaml
+version: 1
+steps:
+  - [go, vet, ./...]
+  - [go, test, ./...]
+  - [go, build, ./...]
+  - [/bin/sh, -ec, "mkdir -p /work/.npm-cache && cp -R /opt/npm-cache/. /work/.npm-cache/"]
+  - [npm, --prefix, apps/web, ci, --offline, --no-audit, --no-fund]
+  - [npm, --prefix, apps/web, run, lint]
+  - [npm, --prefix, apps/web, run, check]
+  - [npm, --prefix, apps/web, test]
+  - [npm, --prefix, apps/web, run, build]
+```
+
+Use a digest-pinned **operator-built Linux image**, not a mutable tag. It must
+provide `/bin/sh`, `cp`, Go **1.27.4**, Node **24**, npm, and offline dependency
+caches for this exact `go.sum` and `apps/web/package-lock.json` (including
+platform-specific packages such as esbuild). Prepare the caches without
+credentials in the final image. Set `GOTOOLCHAIN=local` and `GOPROXY=off` in
+the image; point `GOMODCACHE` to the baked modules and `GOCACHE` and
+`npm_config_cache` to writable directories within the job's `/work`, with
+`npm_config_cache=/work/.npm-cache`. Store the npm cache at `/opt/npm-cache`
+in the image so the explicit copy step prepares it before `npm ci --offline`. Choose a work/memory budget large enough for modules, Node
+dependencies and the frontend build. Enable `repository_pipeline` in the
+runner and remove its local `command`.
+
+Register a `ci/build` check on the target branch, enable pull-request pins on
+that registration, and add `ci/build` under the repository's required revision
+checks. This example runs the core SourceLab build/test group, not the separate
+browser, databases, or native binary integrations in GitHub CI. It is an
+operator setup example, not a published image or a production rollout.
