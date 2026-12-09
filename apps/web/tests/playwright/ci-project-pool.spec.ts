@@ -1,0 +1,147 @@
+import { expect, type Page, test } from '@playwright/test';
+
+const repo = {
+  id: '00000000-0000-4000-8000-000000000051', project_id: '00000000-0000-4000-8000-000000000050',
+  owner: 'river', slug: 'renderer', description: '', visibility: 'private', archived: false,
+  issues_enabled: true, pulls_enabled: true, provisioning_state: 'active',
+  lore_remote_name: 'river/renderer', lore_remote_url: 'lores://example.test/river/renderer', created_at: '2026-12-01T00:00:00Z',
+};
+const user = { id: '00000000-0000-4000-8000-000000000053', username: 'river', email: 'river@example.test' };
+const repoHref = '/river/renderer';
+const api = `**/api/v1/repos/${repo.id}`;
+const csrf = 'project-pool-browser-fixture';
+const a = { id: 'a'.repeat(32), name: 'main', category: '', revision: 'c'.repeat(64), current: true };
+const b = { id: 'b'.repeat(32), name: 'test', category: 'release', revision: 'd'.repeat(64), current: false };
+const runner = {
+  id: '00000000-0000-4000-8000-000000000054', repository_id: repo.id, native_repository_id: 'e'.repeat(32),
+  name: 'Studio build host', expires_at: 1800000000,
+};
+const run = {
+  id: '00000000-0000-4000-8000-000000000055', repository_id: repo.id, runner_id: undefined, attempts: 0,
+  branch_id: b.id, revision: b.revision, state: 'queued', created_at: 1799990000, finished_at: 0,
+};
+const token = `sl_pool_runner_${runner.id}.fixture`;
+
+async function routeRepository(page: Page, admin: boolean) {
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
+  await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
+    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+  } }));
+  await page.route('**/api/v1/repos/by-path/river/renderer', (route) => route.fulfill({ json: repo }));
+  await page.route(`${api}/settings*`, (route) => admin ? route.fulfill({ json: {
+    repository: repo, owner: user, collaborators: [], default_branch_supported: true,
+    storage: { storage_bytes: 0, revision_count: 0, latest_revision: '', stats_available: false },
+  } }) : route.fulfill({ status: 403, json: { error: 'Repository administrator required' } }));
+  await page.route(`${api}/permissions`, (route) => route.fulfill({ json: {
+    can_view: true, can_write: true, can_admin: admin, can_create_issue: true,
+    archived: false, issues_enabled: true, pulls_enabled: true,
+  } }));
+  await page.route(`${api}/open-counts`, (route) => route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
+  await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
+}
+
+for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, theme: 'light' }] as const) {
+  test(`production surface registers a project runner and separately runs a pinned pipeline at ${width}px (${theme})`, async ({ page, context, baseURL }) => {
+    if (!baseURL) throw Error('Preview URL is required');
+    await page.setViewportSize({ width, height: 860 });
+    await page.emulateMedia({ colorScheme: theme });
+    await context.addCookies([{ name: 'sourcelab_csrf', value: csrf, url: baseURL }]);
+    await routeRepository(page, true);
+
+    let active = false;
+    let runState = '';
+    let failQueue = true;
+    let branchReads = 0;
+    await page.route(`${api}/ci-pool-runners**`, (route) => {
+      const req = route.request();
+      if (req.method() === 'GET') return route.fulfill({ json: active ? [runner] : [] });
+      expect(req.headers()['x-csrf-token']).toBe(csrf);
+      if (req.method() === 'DELETE') {
+        expect(new URL(req.url()).pathname).toBe(`/api/v1/repos/${repo.id}/ci-pool-runners/${runner.id}`);
+        active = false;
+        return route.fulfill({ status: 204 });
+      }
+      expect(req.postDataJSON()).toEqual({ name: runner.name, expires_in_days: 90 });
+      active = true;
+      return route.fulfill({ status: 201, json: { ...runner, token } });
+    });
+    await page.route(`${api}/ci-pipelines`, (route) => {
+      const req = route.request();
+      if (req.method() === 'GET') return route.fulfill({ json: runState ? [{
+        ...run, state: runState, runner_id: runState === 'success' ? runner.id : undefined,
+        attempts: runState === 'success' ? 1 : 0, finished_at: runState === 'success' ? run.created_at + 30 : 0,
+      }] : [] });
+      expect(req.headers()['x-csrf-token']).toBe(csrf);
+      expect(req.postDataJSON()).toEqual({ branch_id: b.id, revision: b.revision });
+      if (failQueue) {
+        failQueue = false;
+        return route.fulfill({ status: 422, json: { error: 'could not verify this revision on the active native branch' } });
+      }
+      runState = 'queued';
+      return route.fulfill({ status: 201, json: run });
+    });
+    await page.route(`${api}/branch-catalog`, (route) => {
+      branchReads++;
+      return route.fulfill({ json: { branches: [a, b], default_id: a.id, can_publish: true } });
+    });
+    await page.route(`${api}/branches/*/tip?*`, (route) => {
+      const url = new URL(route.request().url());
+      const branch = url.pathname.includes(b.id) ? b : a;
+      expect(url.searchParams.get('revision')).toBe(branch.revision);
+      return route.fulfill({ json: { revision: branch.revision, summary: 'Saved native revision', committed_at: repo.created_at } });
+    });
+
+    await page.goto(`${repoHref}/settings/runners`);
+    const navigation = page.getByRole('navigation', { name: 'Repository navigation' });
+    await expect(navigation.getByRole('link', { name: 'Runners', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByText('No active project runner registrations.')).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveCount(0);
+    expect(branchReads).toBe(0);
+    await page.getByLabel('Runner name').fill(runner.name);
+    await page.getByRole('button', { name: 'Register runner' }).click();
+    await expect(page.getByLabel('Runner token', { exact: true })).toHaveValue(token);
+    await expect(page.getByText('trigger = "server_pool_jobs"')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.getByRole('button', { name: 'Hide runner token' }).click();
+    await expect(page.getByLabel('Runner token', { exact: true })).toHaveCount(0);
+
+    await navigation.getByRole('link', { name: 'Pipelines', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Pipelines', exact: true })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveValue(a.id);
+    await page.getByRole('combobox', { name: 'Branch', exact: true }).selectOption(b.id);
+    await expect(page.getByText(b.revision, { exact: true })).toBeVisible();
+    const button = page.getByRole('button', { name: 'Run pipeline', exact: true });
+    await button.click();
+    await expect(page.getByRole('alert')).toContainText('could not verify this revision');
+    await button.click();
+    const history = page.getByRole('list', { name: 'Recent pipelines' });
+    await expect(history.getByText('Queued', { exact: true })).toBeVisible();
+    runState = 'success';
+    await page.getByRole('button', { name: 'Refresh pipelines' }).click();
+    await expect(history.getByText('Passed', { exact: true })).toBeVisible();
+    await expect(history.getByRole('link', { name: `Open revision ${b.revision}` })).toHaveAttribute('href', `${repoHref}?branch=${b.id}&revision=${b.revision}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    await page.getByRole('link', { name: 'registered project runner' }).click();
+    await expect(page.getByLabel('Runner token', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: `Revoke ${runner.name}` }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect(active).toBe(true);
+    await page.getByRole('button', { name: `Revoke ${runner.name}` }).click();
+    await page.getByRole('button', { name: 'Confirm runner revocation' }).click();
+    await expect(page.getByText('No active project runner registrations.')).toBeVisible();
+    expect(active).toBe(false);
+  });
+}
+
+test('production surface denies CI management to a non-admin on a direct visit', async ({ page }) => {
+  await routeRepository(page, false);
+  for (const route of ['pipelines', 'settings/runners']) {
+    await page.goto(`${repoHref}/${route}`);
+    await expect(page.getByRole('alert')).toContainText('Repository administrator required');
+    await expect(page.getByRole('navigation', { name: 'Repository navigation' }).getByRole('link', { name: 'Pipelines', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Run pipeline', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Register runner' })).toHaveCount(0);
+  }
+});
