@@ -1,135 +1,59 @@
-# SourceLab Initial Roadmap
+# SourceLab second-generation roadmap
 
-## Guiding rule
+## North star: SourceLab builds and releases SourceLab
 
-Build an excellent Lore repository-hosting platform before expanding into a broad DevOps suite.
+SourceLab is a self-hosted development platform for software and games. The authoritative repository and review history live in Lore and SourceLab. SourceLab Runner builds exact Lore revisions; SourceLab records checks, reviews changes, publishes releases and distributes outputs. GitHub is a public discovery and bidirectional content mirror, not a required build, review or release service.
 
-## Phase 0 — Lore and persistence validation
+### Baseline audited on 9 December 2026
 
-### Goals
+| Surface | Already present | Do not mistake it for |
+| --- | --- | --- |
+| Forge and Runner | SourceLab Dev `8c53a89`, Runner Dev `2b518f5`. [Forge-owned, durable pull queue](SOURCE_LAB_RUNNER_QUEUE.md), exact branch and optional PR pins, required checks, cancellation/retry, bounded post-run logs and archives. Standalone Runner uses one repository/check registration, Linux Docker and opt-in v1 YAML steps. | Multi-job scheduling, Windows, live streaming, shared pools or an independently published release. |
+| Unreal | [Pinned package inspection](UNREAL_METADATA_PREVIEW.md), dependencies and supported scalar values; Blueprint, Material, Material Instance, Animation Blueprint, MetaSound and widget Blueprint graph/override comparison. | UMG Designer, runtime Unreal rendering, arbitrary package support or a transitive asset graph. |
+| Performance | [Native mixed-load drill](SOURCE_LOAD_DRILL.md), batched web commit staging, background merges, streaming repository transfer and bounded code search. | Browser navigation targets or multi-terabyte production evidence. |
+| Collaboration | Issues, milestones, [boards](ISSUE_BOARDS.md), watches, [inline/draft review](PENDING_INLINE_REVIEW.md), [merge checks](PULL_REQUEST_MERGE_CHECKLIST.md), source refresh, background merges, [native branch protection](NATIVE_BRANCH_PROTECTION.md). | CODEOWNERS enforcement, a queue for competing PRs, or policy enforcement on stock Lore direct pushes. |
+| Extensibility | [Reviewed declarative preview packages](DECLARATIVE_PREVIEW_PACKAGES.md), [OpenAPI endpoint](../internal/apidocs/apidocs.go), scoped [metadata API](REPOSITORY_METADATA_API.md) and [read-only local MCP adapter](SOURCELAB_MCP.md). | Arbitrary third-party plugin execution, full API coverage or general MCP write credentials. |
+| Operations | [SQLite upgrade and native recovery, plus separate PostgreSQL/TLS S3 package recovery](PRODUCTION_DRILLS.md), [metrics](PROMETHEUS.md), structured logs and official Lore integration coverage. | One combined external SQL/S3/native upgrade and restore, or a consistent online snapshot across all stores. |
+| Distribution | [Releases](repository-releases.md), [package storage](repository-packages.md), and [scheduled Git/LFS snapshots and conflict PRs](REPOSITORY_MIRRORING_DESIGN.md). Current [hosted CI](../.github/workflows/ci.yml) still builds/publishes the multi-arch image. | Git/Lore history replication or GitHub-independent distribution. |
 
-- Inspect the current official Lore and `loreserver` behaviour.
-- Establish the supervised official-`loreserver` boundary and verify its gRPC and CLI surfaces.
-- Establish GORM as a clean persistence boundary.
-- Prove real repository creation and read operations.
-- Establish safe repository storage ownership.
+The Forgejo gap audit is a historical snapshot, not the current implementation plan.
 
-### Deliverables
+## P0: Foundational work and cutover safety
 
-- Architecture Decision Records.
-- Minimal Go backend using the standard `net/http` router.
-- Minimal SvelteKit frontend compiled to static assets and served by the Go backend.
-- Single SourceLab application image containing the frontend, Go backend, and supervised official `loreserver`.
-- GORM models and persistence stores with explicit mapping to domain types.
-- Additive GORM schema creation for fresh installations.
-- SQLite, PostgreSQL, and MySQL schema and integration suites.
-- MariaDB compatibility suite before claiming MariaDB support.
-- Real Lore integration through official gRPC and CLI surfaces.
-- Basic page that opens a Lore repository and lists its root tree.
-- Native SQLite development environment with a one-command startup script.
-- Optional Docker Compose deployment environment.
+| Deliverable | Depends on | Acceptance evidence |
+| --- | --- | --- |
+| CI pipeline definition and execution | Existing opt-in Runner, immutable Lore pins, operator-controlled sandbox | Keep v1 and legacy registrations working. Validate bounded stages, jobs and dependencies before execution; reject unknown jobs, cycles and unknown fields. Run a real pinned pipeline with a failing prerequisite and prove the dependent job cannot run. Distinguish initial serial execution from server scheduling. |
+| Lore-first mirror rehearsal | Existing mapping baseline; export credential and compatible branch rules | In a disposable pair, push a native commit and see it in Git; merge a PR branch into the mapped Git branch and verify the change arrives in Lore without overwrite; independent edits on both sides open a conflict PR while leaving both tips intact. Preserve branch mappings and record rollback. |
+| Unreal Engine Asset Inspector identity and UMG investigation | Existing opt-in plugin and bounded browser parser; licensed, hash-pinned editor packages | Rename the visible plugin without changing the stored identity or setting. Verify decoded widget parent/slot order and supported authored properties against real editor assets. Distinguish absent, undecoded and unsupported values. No claim of Designer fidelity. |
+| Navigation benchmark | Existing native drill and disposable datasets | Record exact SourceLab/Lore versions, host, fixture shape, cold/warm definition, sample count, p50/p95 and errors for metadata, tree and README reads, starting at roughly 32, 256 and 1,024 paths. Keep setup out of samples. Add browser timings and larger assets after the baseline; failures are not fast samples. |
 
-### Exit criteria
+## P1: GitHub-independent build and review
 
-A real Lore repository can be created, reopened, browsed, queried for history, and inspected through SourceLab without SourceLab editing repository internals directly.
+| Deliverable | Depends on | Acceptance evidence |
+| --- | --- | --- |
+| Persistent pipeline/job DAG | P0 schema and stable queue leases | Two ready jobs using separate runner slots demonstrably overlap; dependent jobs wait for all required results. Cancellation, retries, restart and expired leases leave no orphaned or duplicately accepted work. Pin changes cannot satisfy an earlier PR check. |
+| Shared runners and tags; Linux and Windows | DAG plus authorization and executor capability contracts | Register scoped instance/org/repo pools, route by tags and platform, and enforce quotas and policy at claim time. Test two unrelated repositories and prove no credential, workspace, cache or result crossover. Run stock Lore checkout on real Linux and Windows; no claim based on mocked Docker or Linux cross-compilation. |
+| Live logs, artifacts and cache | Job identity, scoped storage and bounded upload controls | Fresh log chunks arrive during execution, reconnect without loss/duplication, and stale leases cannot write. Configurable local and S3-backed artifacts have digests, quotas, retention and private scoped reads. Cache keys isolate repository and trust class; untrusted PRs cannot poison protected builds. |
+| Trust and deployment | Executor isolation and job identities | Server-scheduled pipelines handle timezone and restart without duplicate dispatch; secret injection and deployment are gated on trusted refs/job environments. Lower-trust jobs cannot fetch or infer protected secrets. Record deploy authorization, the exact artifact/revision and rollback; test denial as well as success. |
+| Reliable review and merge | Immutable CI results and native final-tip fences | Review policy can require path owners and approvals for exact pins; test overlapping rules and missing owners. A merge queue refreshes competing candidates against the real target tip; auto-merge rechecks policy before write and does not override a native push. Report which rules apply only to web merges. |
+| Performance budget | P0 benchmark plus authenticated browser timings and native trace attribution | Compare same-host cold/warm A/B results for representative repos; track p50/p95 for visible file list, navigation API, graph first paint and peak RSS. Initial warm target: browser p95 ≤500 ms on the declared local benchmark for tree-to-tree navigation, not a deployment-wide SLA. Check permission/revision isolation, cache invalidation and cancellation under mixed concurrency. |
 
-The same metadata workflows pass against SQLite, PostgreSQL, and MySQL through GORM.
+## P2: Game-development depth and platform extensions
 
-## Phase 1 — Usable self-hosted Lore forge
+- **Editor asset review.** Add Unreal-style navigation, revision-pinned node/edge comments and side-by-side UMG hierarchy and authored layout. Anchor comments by asset path, exact Lore pin and stable node/graph identity; a removed or unresolved node retains its original discussion and is never falsely attached elsewhere. For supported panels, a static layout preview must mark unsupported binding/style/slot data; it must not run Blueprint code or imply a rendered widget.
+- **Format work, one verified family at a time.** Prioritise Animation Blueprint state machines, Behaviour Trees/Blackboards and Data Tables; then investigate Niagara, Control Rig, PCG and mesh previews. Each family requires documented editor/format versions, legally usable hash-pinned real fixtures, inspection versus independent editor evidence, and paired before/after evidence before claiming diff support. Cover corrupt, cooked, partial and oversized input. Show unresolved/external dependency edges as such and keep access checks on every pinned package; never infer an edge or substitute an unrelated asset.
+- **Team workflows.** Extend existing boards and watches into triage workflows and permission-filtered notifications; support repository templates and pinned documentation hosting with private-by-default visibility where applicable. Test joins, moves, membership removal and visibility changes. Asset-aware conflict inspection depends on parsers and three exact authorized pins; opaque assets keep a real raw/manual resolution path.
+- **Plugin and automation contracts.** Version the existing safe declarative contract first. Publish capabilities, compatibility and signature/revocation behavior; exercise upgrade and rollback. Scope automation identities by repo, operation and expiry and publish OpenAPI examples with compatibility tests. Expand MCP read tools before gated writes, with the same tenant isolation and audit controls as the API. Unrestricted in-process plugins are not a prerequisite.
 
-### Goals
+## P3: Production evidence and self-hosting
 
-- Make SourceLab useful for an individual or small team.
-- Establish reliable native and containerised installation paths.
+1. **Recovery:** Extend the existing drills to one disposable version upgrade and restore using PostgreSQL, a TLS S3-compatible store, and real native history. Verify previous credentials/trust, historical and latest checkout bytes, package hashes, role isolation and audit data. Report measured recovery time and recovery point; prove failed restores leave original volumes intact. Online consistency needs a supported snapshot boundary across stores, not inferred from successful independent backups.
+2. **Hardening:** Keep the database CI matrix, test official CLI and desktop compatibility across supported release changes, bound parser resources and fuzz supported formats, trace native hot paths, and exercise deploy/rollback and resource exhaustion with no unsafe defaults. Case counts, versions, operating system and actual result belong in the evidence.
+3. **Self-host rehearsal:** Use Lore as the source of truth for a disposable SourceLab + Runner copy; clone and push with stock Lore, review with required checks, build amd64/arm64 release artifacts, publish immutable hashes and pull/install from SourceLab or operator-owned release storage. Validate a rollback. Repeat with GitHub API, Actions and GHCR unavailable to the deployment; dependencies must be pinned and reachable from independent sources or a prepared local cache. Use GitHub separately to demonstrate outward mirroring and one reviewed return merge. Do not promote the real default branch or publish to production as part of the drill.
+4. **Authoritative production rollout:** Run at least two successful disposable releases, then rehearse on the intended storage/runner topology. Document repo ownership, DNS/TLS, backup restore, branch mapping and a rollback path. Record operator approval separately; a green hosted PR is not production evidence.
 
-### Deliverables
+## How to update this roadmap
 
-- Local user accounts and sessions.
-- Organisations and teams.
-- Project and repository creation.
-- Supported Lore remote access.
-- Repository tree and file views.
-- Revision history and detail.
-- Revision comparison.
-- Repository visibility and permissions.
-- Access-token or transport-credential management.
-- Native and Docker deployment paths.
-- SQLite single-node profile.
-- PostgreSQL and MySQL external-database profiles.
-- Tested MariaDB profile where compatibility is claimed.
-- Backup and restore tooling for every supported backend.
+Record each delivered slice with the merged PR, exact tested revision, environment, command/test result and remaining limitation. Call out separately what needs an operator's physical installation: representative large Unreal projects, real Windows and Linux worker hosts, production-like backup throughput, private TLS/network topology and final mirror/registry policies. Do not block disposable tests on those installations.
 
-### Exit criteria
-
-A small team can host and actively use Lore projects on one SourceLab instance for normal repository work using any database backend declared supported by that release.
-
-## Phase 2 — Collaboration
-
-### Goals
-
-- Add the collaboration features required for ordinary team development.
-
-### Deliverables
-
-- Issues and comments.
-- Labels and milestones.
-- Change requests based on Lore-supported workflows.
-- Inline review comments.
-- Integration actions supported by Lore.
-- Notifications and activity feeds.
-- Webhooks.
-- Protected development lines or equivalent Lore policies.
-- Release pages and artefacts.
-
-### Exit criteria
-
-Teams can discuss, review, and accept changes within SourceLab using Lore's real workflow.
-
-## Phase 3 — Hosted-service readiness
-
-### Goals
-
-- Operate SourceLab as a secure multi-tenant hosted service.
-
-### Deliverables
-
-- Tenant-isolation review.
-- Abuse prevention and rate limiting.
-- Quotas and billing hooks.
-- Managed attachment and artefact storage.
-- PostgreSQL-backed horizontal SourceLab API scaling.
-- Repository-storage operational tooling.
-- Upgrade, rollback, backup, and restore automation.
-- Monitoring, alerting, and audit export.
-- Disaster-recovery testing.
-
-### Exit criteria
-
-SourceLab can operate as a managed service with measurable isolation, recovery, and operational guarantees.
-
-## Phase 4 — Broader platform features
-
-Potential later work:
-
-- automation runners;
-- source indexing and search;
-- package or artefact registries;
-- project boards;
-- enterprise identity integrations;
-- compliance controls;
-- database-specific scale optimisations where justified.
-
-These should not delay the core Lore forge.
-
-## Immediate implementation order
-
-1. Audit the official Lore and `loreserver` release and pin the expected version.
-2. Create ADRs for Lore supervision, the persistence boundary, and the single-application deployment model.
-3. Bootstrap the Go module, `cmd/sourcelab`, the SvelteKit frontend, and the GORM persistence layer.
-4. Add authentication, organisations, projects, and repository metadata.
-5. Make native SQLite development work without Docker.
-6. Run equivalent persistence tests against PostgreSQL and MySQL.
-7. Add and publish MariaDB compatibility only after its dedicated suite passes.
-8. Integrate real Lore repository operations through gRPC and the official CLI.
-9. Add repository browsing, history, comparison, issues, and permissions.
-10. Add backup, restore, health, and optional container packaging.
+Use focused PRs targeting Dev in each repo. Preserve database and config compatibility; keep new defaults conservative and tune limits where supported. Test accessible desktop and mobile UI in a running instance for UI changes, plus real native integration where the path crosses Lore. Use only official, unmodified Lore releases; keep unsupported upstream features explicitly blocked. Do not commit screenshots or binary evidence.
