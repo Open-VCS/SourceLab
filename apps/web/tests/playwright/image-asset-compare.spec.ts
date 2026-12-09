@@ -35,7 +35,7 @@ for (const [width, scheme, route] of [
     });
     let rasterEnabled = true;
     await page.route('**/api/v1/preview-plugins', (req) => req.fulfill({ json: {
-      plugins: ['raster', 'media', 'glb'].map((id) => ({ id, name: id, description: id, enabled: id === 'raster' && rasterEnabled })),
+      plugins: ['raster', 'media', 'glb', 'unreal'].map((id) => ({ id, name: id, description: id, enabled: id === 'raster' && rasterEnabled })),
     } }));
     await page.route('**/api/v1/auth/me', (req) => req.fulfill({ json: { user: { id: actor, username: 'river', email: 'river@example.test' } } }));
     await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true } }));

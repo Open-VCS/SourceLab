@@ -7,6 +7,7 @@ import { formatRelativeTime } from '$lib/dashboard/format';
 import { previewPlugins } from '$lib/preview-plugins.svelte';
 import GLBPreview from '$lib/components/GLBPreview.svelte';
 import MediaAssetPreview from '$lib/components/MediaAssetPreview.svelte';
+import UnrealMetadataPreview from '$lib/components/UnrealMetadataPreview.svelte';
 import { fetchFile, fetchFileOrAssetMetadata, fetchTree, findRepositoryFiles, imagePreviewUrl, rawFileUrl } from '$lib/api/lore';
 import CodeLines from '$lib/components/CodeLines.svelte';
 import Icon from '$lib/components/Icon.svelte';
@@ -481,6 +482,10 @@ onMount(() => {
           <GLBPreview {repoId} file={assetMetadata} showDownload={false} />
         {:else if assetMetadata.preview_plugin === 'media' && previewPlugins.visible('media')}
           <MediaAssetPreview {repoId} file={assetMetadata} showDownload={false} />
+        {:else if assetMetadata.preview_plugin === 'unreal' && previewPlugins.visible('unreal')}
+          {#key JSON.stringify([repoId, assetMetadata.revision, assetMetadata.path])}
+            <UnrealMetadataPreview {repoId} file={assetMetadata} />
+          {/key}
         {/if}
       {:else if selectedFile?.is_binary && previewPlugins.visible('raster') && imageMime}
         <div class="image-preview"><img src={imagePreviewUrl(repoId, selectedFile.path, selectedFile.revision)} alt={`Preview of ${fileName(selectedFile.path)}`} /></div>

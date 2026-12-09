@@ -23,6 +23,14 @@ RUN arch="${TARGETARCH:-$(go env GOARCH)}"; \
     GOOS=linux GOARCH="$arch" \
     go build -trimpath -ldflags='-s -w' -o /out/sourcelabctl ./cmd/sourcelabctl
 
+# ---- Optional Unreal metadata parser (build-time only) ------------------
+FROM --platform=$BUILDPLATFORM rust:1.91.1-bookworm AS unreal-preview-build
+WORKDIR /src
+RUN rustup target add --toolchain 1.91.1 wasm32-unknown-unknown
+COPY tools/unreal-metadata ./tools/unreal-metadata
+COPY scripts/build-unreal-metadata-wasm.sh ./scripts/
+RUN mkdir -p apps/web/static && scripts/build-unreal-metadata-wasm.sh
+
 # ---- Svelte static frontend ----------------------------------------------
 FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web-build
 WORKDIR /src/apps/web
@@ -31,6 +39,7 @@ RUN npm ci --no-audit --no-fund
 COPY apps/web/svelte.config.js apps/web/vite.config.ts apps/web/tsconfig.json apps/web/vite-glb-frame.ts ./
 COPY apps/web/src ./src
 COPY apps/web/static ./static
+COPY --from=unreal-preview-build /src/apps/web/static/unreal-metadata.wasm ./static/unreal-metadata.wasm
 RUN npm run build
 
 # ---- Official Lore CLI and server ----------------------------------------

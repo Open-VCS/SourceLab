@@ -3427,6 +3427,27 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/unreal-metadata-preview": {
+      "get": {
+        "tags": ["browse"],
+        "summary": "Load a bounded editor package from an exact Lore revision (requires the Unreal preview plugin)",
+        "operationId": "getUnrealMetadataPreview",
+        "security": [],
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "path", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "revision", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" } }
+        ],
+        "responses": {
+          "200": { "description": "Pinned Unreal editor package bytes for isolated browser decoding.", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
+          "404": { "description": "Repository or tracked file is not visible, linked path, or preview is disabled." },
+          "413": { "description": "File exceeds the 4 MiB preview limit." },
+          "415": { "description": "File does not match an Unreal package envelope." },
+          "422": { "description": "Invalid repository ID, full revision or path." },
+          "503": { "description": "Native read or preview slot is temporarily unavailable." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/code-search": {
       "get": {
         "tags": ["repositories"],
