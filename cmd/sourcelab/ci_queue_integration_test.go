@@ -45,7 +45,7 @@ func TestOfficialLoreForgeOwnedRunnerQueue(t *testing.T) {
 	if denied, _ := outsider.request(t, http.MethodPost, path+"/ci-runners", map[string]any{"context": "ci/other", "branch_id": branch, "expires_in_days": 30}); denied != 403 && denied != 404 {
 		t.Fatalf("non-admin runner registration: %d", denied)
 	}
-	code, body := d.owner.request(t, http.MethodPost, path+"/ci-runners", map[string]any{"context": "ci/linux", "branch_id": branch, "expires_in_days": 30})
+	code, body := d.owner.request(t, http.MethodPost, path+"/ci-runners", map[string]any{"context": "ci/linux", "branch_id": branch, "expires_in_days": 30, "pull_requests": true})
 	var runner struct {
 		ID, Token string
 		Native    string `json:"native_repository_id"`
@@ -136,6 +136,55 @@ func TestOfficialLoreForgeOwnedRunnerQueue(t *testing.T) {
 	if code, _ = machine(runner.Token, map[string]string{"action": "heartbeat", "id": a["id"], "lease": a["lease"]}); code != 204 {
 		t.Fatalf("heartbeat rejected: %d", code)
 	}
+	sendOutput := func(lease, kind, payload string) int {
+		t.Helper()
+		request, err := http.NewRequest(http.MethodPut, d.webURL+repoapi.CIWorkerPath+"/"+a["id"]+"/output/"+kind, strings.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Authorization", "Bearer "+runner.Token)
+		request.Header.Set("X-SourceLab-CI-Lease", lease)
+		response, err := (&http.Client{Timeout: 10 * time.Second}).Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		return response.StatusCode
+	}
+	if status := sendOutput(oldLease, "log", "stale output"); status != 409 {
+		t.Fatalf("stale lease uploaded output: %d", status)
+	}
+	if status := sendOutput(a["lease"], "log", strings.Repeat("z", (64<<10)+1)); status != 413 {
+		t.Fatalf("oversized log accepted: %d", status)
+	}
+	quotaProbe := "abd92acd-8572-401e-849f-bf6fd9b1438b"
+	if _, err := db.Exec("INSERT INTO ci_job_outputs (job_id,kind,repository_id,lease,size_bytes,digest,expires_at,content) VALUES (?,?,?,?,?,?,?,?)",
+		quotaProbe, "log", repo.ID, a["lease"], 32<<20, strings.Repeat("0", 64), time.Now().Add(time.Hour).Unix(), []byte("fixture")); err != nil {
+		t.Fatal(err)
+	}
+	if status := sendOutput(a["lease"], "log", "quota test"); status != 413 {
+		t.Fatalf("repository quota not enforced: %d", status)
+	}
+	if _, err := db.Exec("DELETE FROM ci_job_outputs WHERE job_id=?", quotaProbe); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		if status := sendOutput(a["lease"], "log", "<b>not markup</b>\x1b\nline 2"); status != 204 {
+			t.Fatalf("log output upload: %d", status)
+		}
+	}
+	if status := sendOutput(a["lease"], "log", "replacement"); status != 409 {
+		t.Fatalf("allowed overwrite: %d", status)
+	}
+	if status := sendOutput(a["lease"], "artifact", "fixture archive"); status != 204 {
+		t.Fatalf("artifact upload: %d", status)
+	}
+	outputPath := path + "/ci-runners/" + runner.ID + "/jobs/" + a["id"] + "/output/"
+	if code, _ = d.owner.request(t, http.MethodGet, outputPath+"log", nil); code != 404 {
+		t.Fatalf("unfinished output visible: %d", code)
+	}
+
 	finish := map[string]string{"action": "finish", "id": a["id"], "lease": a["lease"], "result": "success"}
 	for range 2 {
 		if code, _ = machine(runner.Token, finish); code != 204 {
@@ -145,6 +194,69 @@ func TestOfficialLoreForgeOwnedRunnerQueue(t *testing.T) {
 	code, body = d.owner.request(t, http.MethodGet, path+"/revision-statuses?revision="+first, nil)
 	if code != 200 || !strings.Contains(string(body), `"state":"success"`) {
 		t.Fatalf("first status: %d %s", code, body)
+	}
+
+	if code, body = d.owner.request(t, http.MethodGet, outputPath+"log", nil); code != 200 || string(body) != "<b>not markup</b>\nline 2" {
+		t.Fatalf("stored log response: %d %q", code, body)
+	}
+	if code, body = d.owner.request(t, http.MethodGet, outputPath+"artifact", nil); code != 200 || string(body) != "fixture archive" {
+		t.Fatalf("stored artifact response: %d %q", code, body)
+	}
+	for _, kind := range []string{"log", "artifact"} {
+		res, err := d.owner.http.Get(d.webURL + outputPath + kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 200 || res.Header.Get("X-Content-Type-Options") != "nosniff" ||
+			!strings.Contains(res.Header.Get("Content-Security-Policy"), "sandbox") {
+			t.Fatalf("unsafe output response: %d %v", res.StatusCode, res.Header)
+		}
+		if kind == "log" && res.Header.Get("Content-Type") != "text/plain; charset=utf-8" ||
+			kind == "artifact" && !strings.HasPrefix(res.Header.Get("Content-Disposition"), "attachment;") {
+			t.Fatal("output could be rendered as active content")
+		}
+	}
+	if _, err := db.Exec("UPDATE ci_job_outputs SET expires_at=1 WHERE job_id=? AND kind='artifact'", a["id"]); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ = d.owner.request(t, http.MethodGet, outputPath+"artifact", nil); code != 404 {
+		t.Fatalf("expired output served: %d", code)
+	}
+
+	if code, _ = outsider.request(t, http.MethodGet, outputPath+"log", nil); code != 403 && code != 404 {
+		t.Fatalf("outsider read ci output: %d", code)
+	}
+
+	jobPath := path + "/ci-runners/" + runner.ID + "/jobs"
+	if code, _ = outsider.request(t, http.MethodGet, jobPath, nil); code != 403 && code != 404 {
+		t.Fatalf("non-admin could list jobs: %d", code)
+	}
+	if code, body = d.owner.request(t, http.MethodGet, jobPath, nil); code != 200 || !strings.Contains(string(body), a["id"]) ||
+		strings.Contains(string(body), a["lease"]) || strings.Contains(string(body), runner.Token) || !strings.Contains(string(body), `"log_available":true`) {
+		t.Fatalf("invalid recent jobs response: %d", code)
+	}
+	if code, _ = outsider.request(t, http.MethodPost, jobPath+"/"+a["id"]+"/retry", nil); code != 403 && code != 404 {
+		t.Fatalf("non-admin could retry job: %d", code)
+	}
+	if code, _ = d.owner.request(t, http.MethodPost, jobPath+"/"+a["id"]+"/retry", nil); code != 204 {
+		t.Fatalf("could not retry finished job: %d", code)
+	}
+	if code, _ = machine(runner.Token, finish); code != 409 {
+		t.Fatalf("old assignment could finish after retry: %d", code)
+	}
+	var retry map[string]string
+	if code, body = machine(runner.Token, claim); code != 200 || json.Unmarshal(body, &retry) != nil || retry["id"] == a["id"] || retry["revision"] != first {
+		t.Fatalf("retry did not preserve exact pin with a fresh run: %d %s", code, body)
+	}
+	if code, _ = d.owner.request(t, http.MethodPost, jobPath+"/"+retry["id"]+"/cancel", nil); code != 204 {
+		t.Fatalf("could not cancel running job: %d", code)
+	}
+	if code, _ = machine(runner.Token, map[string]string{"action": "heartbeat", "id": retry["id"], "lease": retry["lease"]}); code != 409 {
+		t.Fatalf("cancelled lease remained active: %d", code)
+	}
+	if code, body = d.owner.request(t, http.MethodGet, path+"/revision-statuses?revision="+first, nil); code != 200 || !strings.Contains(string(body), `"state":"cancelled"`) {
+		t.Fatalf("cancelled status: %d %s", code, body)
 	}
 
 	mirrorWrite(t, filepath.Join(dir, "input.txt"), []byte("second"))
@@ -167,13 +279,69 @@ func TestOfficialLoreForgeOwnedRunnerQueue(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	if worker := os.Getenv("SOURCELAB_TEST_QUEUE_RUNNER"); worker != "" {
-		runCIQueueBinary(t, d, repo, bin, worker, runner.Token, runner.Native, second)
+		runCIQueueBinary(t, d, repo, bin, worker, runner.ID, runner.Token, runner.Native, second)
 	} else {
 		code, body = machine(runner.Token, claim)
 		if code != 200 || json.Unmarshal(body, &a) != nil || a["revision"] != second {
 			t.Fatalf("wrong second job: %d %s", code, body)
 		}
 	}
+	if os.Getenv("SOURCELAB_TEST_QUEUE_RUNNER") == "" {
+		if code, _ = machine(runner.Token, map[string]string{"action": "finish", "id": a["id"], "lease": a["lease"], "result": "success"}); code != 204 {
+			t.Fatalf("finish native update: %d", code)
+		}
+	}
+
+	// The branch may move again after a PR is opened. A runner assigned to
+	// the target must build the stored source revision rather than that tip.
+	mirrorCLI(t, bin, dir, home, d.ca, "branch", "create", "ci-feature", "--scope", "default")
+	mirrorCLI(t, bin, dir, home, d.ca, "branch", "switch", "ci-feature")
+	pushFeature := func(value string) string {
+		t.Helper()
+		mirrorWrite(t, filepath.Join(dir, "feature.txt"), []byte(value))
+		mirrorCLI(t, bin, dir, home, d.ca, "stage", "feature.txt")
+		mirrorCLI(t, bin, dir, home, d.ca, "commit", value)
+		mirrorCLI(t, bin, dir, home, d.ca, "push")
+		return mirrorCLI(t, bin, dir, home, d.ca, "--remote", "branch", "info", "ci-feature")
+	}
+	feature := pushFeature("Exact PR source")
+	source := mirrorField(t, feature, "branchInfo", "id")
+	pin := mirrorField(t, feature, "branchInfo", "latestRemote")
+	code, body = d.owner.request(t, http.MethodPost, path+"/pulls", map[string]any{"title": "Build pinned source", "source": source, "target": branch})
+	var pull struct{ ID string }
+	if code != 201 || json.Unmarshal(body, &pull) != nil || pull.ID == "" {
+		t.Fatalf("open PR: %d %s", code, body)
+	}
+	newTip := mirrorField(t, pushFeature("Later PR branch update"), "branchInfo", "latestRemote")
+	if pin == newTip {
+		t.Fatal("fixture source branch did not move")
+	}
+	if _, err = db.Exec("UPDATE ci_runners SET next_scan=0 WHERE id=?", runner.ID); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(15 * time.Second); ; {
+		code, body = machine(runner.Token, claim)
+		if code == 200 {
+			break
+		}
+		if code != 204 || time.Now().After(deadline) {
+			t.Fatalf("pull pin claim: %d %s", code, body)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if json.Unmarshal(body, &a) != nil || a["branch_id"] != source || a["revision"] != pin {
+		t.Fatalf("wrong PR branch/pin: %s", body)
+	}
+	if code, _ = machine(runner.Token, map[string]string{"action": "finish", "id": a["id"], "lease": a["lease"], "result": "success"}); code != 204 {
+		t.Fatalf("finish PR job: %d", code)
+	}
+	if code, body = d.owner.request(t, http.MethodGet, path+"/revision-statuses?revision="+pin, nil); code != 200 || !strings.Contains(string(body), `"state":"success"`) {
+		t.Fatalf("status missing on PR pin: %d %s", code, body)
+	}
+	if code, body = d.owner.request(t, http.MethodGet, path+"/revision-statuses?revision="+newTip, nil); code != 200 || strings.Contains(string(body), `"state":"success"`) {
+		t.Fatalf("result leaked to newer branch tip: %d %s", code, body)
+	}
+
 	code, _ = d.owner.request(t, http.MethodDelete, path+"/ci-runners/"+runner.ID, nil)
 	if code != 204 {
 		t.Fatalf("revoke: %d", code)
@@ -183,7 +351,7 @@ func TestOfficialLoreForgeOwnedRunnerQueue(t *testing.T) {
 	}
 }
 
-func runCIQueueBinary(t *testing.T, d mirrorInstance, repo mirrorRepo, lore, binary, token, native, revision string) {
+func runCIQueueBinary(t *testing.T, d mirrorInstance, repo mirrorRepo, lore, binary, runnerID, token, native, revision string) {
 	t.Helper()
 	reverseURL, err := url.Parse(d.webURL)
 	if err != nil {
@@ -209,7 +377,14 @@ shift 4
 case "$1" in
   info) echo "linux 2 true true true true" ;;
   image) echo 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' ;;
-  run) for a do case "$a" in --mount=type=bind,src=*,dst=/source,*) p=${a#--mount=type=bind,src=}; p=${p%%,dst=/source,*}; test "$(cat "$p/input.txt")" = second || exit 1 ;; esac; done; echo 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' ;;
+  run)
+    export=0
+    for a do case "$a" in
+      --mount=type=bind,src=*,dst=/source,*) p=${a#--mount=type=bind,src=}; p=${p%%,dst=/source,*}; test "$(cat "$p/input.txt")" = second || exit 1 ;;
+      --env=SOURCELAB_ARTIFACT_DIR=/artifacts) export=1 ;;
+    esac; done
+    echo 'fixture build trace' >&2
+    if test "$export" = 1; then tar --format=ustar -C "$p" -cf - input.txt; fi ;;
   rm) ;;
   *) exit 1 ;;
 esac
@@ -218,6 +393,10 @@ esac
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(dir, "worker.toml")
+	publish := ""
+	if os.Getenv("SOURCELAB_TEST_QUEUE_MANAGED_OUTPUT") != "" {
+		publish = "artifact_mib = 1\npublish_logs = true\npublish_artifacts = true\n"
+	}
 	mirrorWrite(t, cfg, []byte(fmt.Sprintf(`
 trigger = "server_jobs"
 state_directory = %q
@@ -233,7 +412,7 @@ runner_token_file = %q
 lore_token_file = %q
 image = %q
 command = ["true"]
-`, filepath.Join(dir, "jobs"), proxy.URL, d.loreURL+"/"+repo.Native, d.webURL, lore, docker, ca, repo.ID, native, runnerSecret, loreSecret, image)))
+%s`, filepath.Join(dir, "jobs"), proxy.URL, d.loreURL+"/"+repo.Native, d.webURL, lore, docker, ca, repo.ID, native, runnerSecret, loreSecret, image, publish)))
 	ctx, cancel := context.WithCancel(t.Context())
 	cmd := exec.CommandContext(ctx, binary, "-config", cfg)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
@@ -250,6 +429,29 @@ command = ["true"]
 	for time.Now().Before(deadline) {
 		code, body := d.owner.request(t, http.MethodGet, "/api/v1/repos/"+repo.ID+"/revision-statuses?revision="+revision, nil)
 		if code == 200 && strings.Contains(string(body), `"state":"success"`) {
+			if publish != "" {
+				base := "/api/v1/repos/" + repo.ID + "/ci-runners/" + runnerID + "/jobs"
+				code, body = d.owner.request(t, http.MethodGet, base, nil)
+				var jobs []struct{ ID, Revision string }
+				if code != 200 || json.Unmarshal(body, &jobs) != nil {
+					t.Fatalf("list standalone worker jobs: %d %s", code, body)
+				}
+				for _, j := range jobs {
+					if j.Revision != revision {
+						continue
+					}
+					code, body = d.owner.request(t, http.MethodGet, base+"/"+j.ID+"/output/log", nil)
+					if code != 200 || !strings.Contains(string(body), "fixture build trace") {
+						t.Fatalf("standalone worker log not published: %d %s", code, body)
+					}
+					code, body = d.owner.request(t, http.MethodGet, base+"/"+j.ID+"/output/artifact", nil)
+					if code != 200 || !bytes.Contains(body, []byte("second")) {
+						t.Fatalf("standalone worker artifact not published: %d", code)
+					}
+					return
+				}
+				t.Fatal("standalone worker job not visible")
+			}
 			return
 		}
 		if strings.Contains(string(body), `"state":"failure"`) {

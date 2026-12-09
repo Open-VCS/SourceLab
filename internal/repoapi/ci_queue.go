@@ -19,10 +19,14 @@ const ciLeaseSeconds = 90
 
 func (s *Server) registerCIQueue(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+CIWorkerPath, s.ciWorker)
+	mux.HandleFunc("PUT "+CIWorkerPath+"/{job_id}/output/{kind}", s.ciUploadJobOutput)
 	const base = "/api/v1/repos/{repo_id}/ci-runners"
 	mux.HandleFunc("GET "+base, s.listCIRunners)
 	mux.HandleFunc("POST "+base, s.registerCIRunner)
 	mux.HandleFunc("DELETE "+base+"/{runner_id}", s.revokeCIRunner)
+	mux.HandleFunc("GET "+base+"/{runner_id}/jobs", s.listCIJobs)
+	mux.HandleFunc("GET "+base+"/{runner_id}/jobs/{job_id}/output/{kind}", s.ciReadJobOutput)
+	mux.HandleFunc("POST "+base+"/{runner_id}/jobs/{job_id}/{action}", s.mutateCIJob)
 }
 
 // Keep machine credentials distinct from status reporters, even though both
@@ -83,9 +87,10 @@ func (s *Server) registerCIRunner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Branch  string `json:"branch_id"`
-		Context string `json:"context"`
-		Days    int    `json:"expires_in_days"`
+		Branch       string `json:"branch_id"`
+		Context      string `json:"context"`
+		Days         int    `json:"expires_in_days"`
+		PullRequests bool   `json:"pull_requests"`
 	}
 	if !decodeStatusRequest(w, r, &in) {
 		return
@@ -115,7 +120,7 @@ func (s *Server) registerCIRunner(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().Unix()
 	row := cijob.Runner{ID: id, Digest: digest, RepositoryID: repo.ID, ActorID: actor, NativeID: *repo.LoreRepositoryID,
-		Branch: in.Branch, Context: in.Context, ExpiresAt: now + int64(in.Days)*86400, NextScan: now + 60, LastRevision: rev}
+		Branch: in.Branch, Context: in.Context, PullRequests: in.PullRequests, ExpiresAt: now + int64(in.Days)*86400, NextScan: now + 60, LastRevision: rev}
 	err = s.auditMutation(ctx, actor, repo.ID, "register_ci_runner", func(t *Server) error {
 		if _, e := s.ciScope(ctx, t.orm, row, true); e != nil {
 			return e
@@ -171,6 +176,9 @@ func (s *Server) revokeCIRunner(w http.ResponseWriter, r *http.Request) {
 			Updates(map[string]any{"state": "cancelled", "description": "Runner registration revoked", "updated_at": time.Now().Unix()}).Error; err != nil {
 			return err
 		}
+		if err := deleteCIOutputForJobs(t.orm, t.orm.Model(&cijob.Job{}).Select("id").Where("runner_id=?", id)); err != nil {
+			return err
+		}
 		return t.orm.Where("runner_id=?", id).Delete(&cijob.Job{}).Error
 	})
 	if err != nil {
@@ -191,12 +199,19 @@ func (s *Server) ciScope(ctx context.Context, db *gorm.DB, row cijob.Runner, loc
 var errCIQueueFull = errors.New("CI queue at capacity")
 
 func enqueueCI(db *gorm.DB, row cijob.Runner, rev string, now int64) error {
+	return enqueueCIPin(db, row, row.Branch, "", rev, now)
+}
+
+func enqueueCIPin(db *gorm.DB, row cijob.Runner, branch, pullID, rev string, now int64) error {
 	var found int64
 	jobs := db.Model(&cijob.Job{}).Where("runner_id=?", row.ID)
 	if e := jobs.Where("revision=?", rev).Count(&found).Error; e != nil || found != 0 {
 		return e
 	}
-	if e := db.Where("runner_id=? AND finished>0 AND finished<?", row.ID, now-7*86400).Delete(&cijob.Job{}).Error; e != nil {
+	if e := deleteCIOutputForJobs(db, db.Model(&cijob.Job{}).Select("id").Where("runner_id=? AND finished>0 AND finished<?", row.ID, now-ciOutputTTL)); e != nil {
+		return e
+	}
+	if e := db.Where("runner_id=? AND finished>0 AND finished<?", row.ID, now-ciOutputTTL).Delete(&cijob.Job{}).Error; e != nil {
 		return e
 	}
 	if e := db.Model(&cijob.Job{}).Where("runner_id=?", row.ID).Count(&found).Error; e != nil {
@@ -211,11 +226,14 @@ func enqueueCI(db *gorm.DB, row cijob.Runner, rev string, now int64) error {
 		if e != nil {
 			return e
 		}
+		if e = db.Where("job_id=?", old.ID).Delete(&cijob.Output{}).Error; e != nil {
+			return e
+		}
 		if e = db.Delete(&old).Error; e != nil {
 			return e
 		}
 	}
-	j := cijob.Job{ID: uuid.NewString(), RunnerID: row.ID, Revision: rev, State: "queued", Created: now}
+	j := cijob.Job{ID: uuid.NewString(), RunnerID: row.ID, Branch: branch, PullID: pullID, Revision: rev, State: "queued", Created: now}
 	if e := db.Create(&j).Error; e != nil {
 		return e
 	}
@@ -318,6 +336,9 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
+			if err := tx.Where("job_id=?", j.ID).Delete(&cijob.Output{}).Error; err != nil {
+				return err
+			}
 			if j.Attempts >= 3 {
 				if err := tx.Model(&j).Updates(map[string]any{"state": "cancelled", "finished": now}).Error; err != nil {
 					return err
@@ -377,6 +398,10 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
+	branch := j.Branch
+	if branch == "" {
+		branch = row.Branch
+	} // migrated jobs predate exact source branch fields
 	writeJSON(w, 200, struct {
 		ID         string `json:"id"`
 		Lease      string `json:"lease"`
@@ -384,7 +409,8 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 		Native     string `json:"native_repository_id"`
 		Branch     string `json:"branch_id"`
 		Revision   string `json:"revision"`
-	}{j.ID, j.Lease, row.RepositoryID, row.NativeID, row.Branch, j.Revision})
+		Output     string `json:"output_capability"`
+	}{j.ID, j.Lease, row.RepositoryID, row.NativeID, branch, j.Revision, ciOutputCapability})
 }
 
 func (s *Server) runCIObserver(ctx context.Context) {
@@ -393,6 +419,7 @@ func (s *Server) runCIObserver(ctx context.Context) {
 	}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	nextGC := time.Time{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -400,6 +427,10 @@ func (s *Server) runCIObserver(ctx context.Context) {
 		case <-tick.C:
 		}
 		op, cancel := context.WithTimeout(ctx, 8*time.Second)
+		if time.Now().After(nextGC) {
+			s.retireCIOutput(op)
+			nextGC = time.Now().Add(time.Minute)
+		}
 		s.scanCI(op)
 		cancel()
 	}
@@ -422,7 +453,13 @@ func (s *Server) scanCI(ctx context.Context) {
 		return
 	}
 	rev, err := s.ciNativeTip(ctx, repo, row.ActorID, row.Branch)
-	if err != nil || rev == row.LastRevision {
+	if err != nil {
+		return
+	}
+	if row.PullRequests && rev != "" {
+		defer s.scanCIPull(ctx, db, repo, row, key)
+	}
+	if rev == row.LastRevision {
 		return
 	}
 	_ = db.Transaction(func(tx *gorm.DB) error {

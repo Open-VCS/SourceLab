@@ -13,6 +13,8 @@ type Runner struct {
 	RevokedAt    int64  `gorm:"not null;default:0" json:"-"`
 	NextScan     int64  `gorm:"not null;default:0;index" json:"-"`
 	LastRevision string `gorm:"type:varchar(64);not null" json:"-"`
+	PullRequests bool   `gorm:"not null;default:false" json:"pull_requests"`
+	PullCursor   string `gorm:"type:varchar(36);not null;default:''" json:"-"`
 	ScanLease    string `gorm:"type:varchar(36);not null" json:"-"`
 }
 
@@ -21,9 +23,11 @@ func (Runner) TableName() string { return "ci_runners" }
 type Job struct {
 	ID         string `gorm:"type:varchar(36);primaryKey" json:"id"`
 	RunnerID   string `gorm:"type:varchar(36);not null;uniqueIndex:idx_ci_revision;index:idx_ci_dispatch" json:"-"`
+	Branch     string `gorm:"type:varchar(32);not null;default:''" json:"branch_id"`
+	PullID     string `gorm:"type:varchar(36);not null;default:''" json:"pull_request_id,omitempty"`
 	Revision   string `gorm:"type:varchar(64);not null;uniqueIndex:idx_ci_revision" json:"revision"`
 	Lease      string `gorm:"type:varchar(36);not null" json:"-"`
-	Attempts   int    `gorm:"not null;default:0" json:"-"`
+	Attempts   int    `gorm:"not null;default:0" json:"attempts"`
 	LeaseUntil int64  `gorm:"not null;index:idx_ci_dispatch" json:"-"`
 	State      string `gorm:"type:varchar(16);not null;index:idx_ci_dispatch" json:"state"`
 	Created    int64  `gorm:"not null" json:"created_at"`
@@ -31,3 +35,18 @@ type Job struct {
 }
 
 func (Job) TableName() string { return "ci_runner_jobs" }
+
+// Output is optional and short-lived. A job's lease joins its exact verified
+// revision; contents are never selected when listing or dispatching jobs.
+type Output struct {
+	JobID        string `gorm:"type:varchar(36);primaryKey"`
+	Kind         string `gorm:"type:varchar(12);primaryKey"`
+	RepositoryID string `gorm:"type:varchar(36);not null;index"`
+	Lease        string `gorm:"type:varchar(36);not null"`
+	SizeBytes    int64  `gorm:"not null"`
+	Digest       string `gorm:"type:varchar(64);not null"`
+	ExpiresAt    int64  `gorm:"not null;index"`
+	Content      []byte `gorm:"not null"`
+}
+
+func (Output) TableName() string { return "ci_job_outputs" }
