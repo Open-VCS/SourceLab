@@ -18,7 +18,17 @@ func TestOfficialSourceLabRunnerCheckoutCredential(t *testing.T) {
 	}
 	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
 	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")
-	d := startMirrorInstance(t, lore, daemon)
+	d := startMirrorInstanceWithAuth(t, lore, daemon, true)
+	authCA := filepath.Join(t.TempDir(), "combined-ca.pem")
+	roots, err := os.ReadFile(d.ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authRoot, err := os.ReadFile(d.authCA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirrorWrite(t, authCA, append(roots, authRoot...))
 	selected := d.create(t, "leased-checkout")
 	other := d.create(t, "checkout-foreign")
 	const contents = "selected native repository"
@@ -27,8 +37,8 @@ func TestOfficialSourceLabRunnerCheckoutCredential(t *testing.T) {
 	remote := d.loreURL + "/" + selected.Native
 
 	ownerHome := filepath.Join(t.TempDir(), "owner")
-	mirrorLogin(t, lore, t.TempDir(), ownerHome, d.ca, d.webURL, remote, d.owner.createManagedToken(t, "checkout-verify-owner"))
-	branch := mirrorField(t, mirrorCLI(t, lore, t.TempDir(), ownerHome, d.ca, "repository", "info", remote), "repositoryData", "defaultBranch")
+	mirrorLogin(t, lore, t.TempDir(), ownerHome, authCA, d.authURL, remote, d.owner.createManagedToken(t, "checkout-verify-owner"))
+	branch := mirrorField(t, mirrorCLI(t, lore, t.TempDir(), ownerHome, authCA, "repository", "info", remote), "repositoryData", "defaultBranch")
 	path := "/api/v1/repos/" + selected.ID
 	post := func(endpoint string, fields map[string]any) map[string]string {
 		t.Helper()
@@ -93,8 +103,8 @@ func TestOfficialSourceLabRunnerCheckoutCredential(t *testing.T) {
 	}
 	login := func(home, token string, want bool) {
 		t.Helper()
-		command := e2eLoreCommand(lore, t.TempDir(), home, d.ca, "auth", "login", remote,
-			"--token-type", "api-key", "--auth-url", d.webURL, "--no-browser", "--non-interactive")
+		command := e2eLoreCommand(lore, t.TempDir(), home, authCA, "auth", "login", remote,
+			"--token-type", "api-key", "--auth-url", d.authURL, "--no-browser", "--non-interactive")
 		command.Env = append(command.Env, "LORE_TOKEN="+token)
 		if output, err := command.CombinedOutput(); (err == nil) != want {
 			t.Fatalf("stock Lore login success should be %t: %v (%s)", want, err, strings.ReplaceAll(string(output), token, "[redacted]"))
@@ -103,34 +113,34 @@ func TestOfficialSourceLabRunnerCheckoutCredential(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "lease")
 	login(home, credential["lore_token"], true)
 	clone := filepath.Join(t.TempDir(), "workspace")
-	mirrorCLI(t, lore, t.TempDir(), home, d.ca, "clone", remote, clone)
+	mirrorCLI(t, lore, t.TempDir(), home, authCA, "clone", remote, clone)
 	actual, err := os.ReadFile(filepath.Join(clone, "asset.txt"))
 	if err != nil || string(actual) != contents {
 		t.Fatalf("stock checkout lost native bytes: %q (%v)", actual, err)
 	}
 	deny := func(dir string, args ...string) {
 		t.Helper()
-		cmd := e2eLoreCommand(lore, dir, home, d.ca, args...)
+		cmd := e2eLoreCommand(lore, dir, home, authCA, args...)
 		if _, err := cmd.CombinedOutput(); err == nil {
 			t.Fatalf("native %s should deny checkout credential", args[0])
 		}
 	}
 	otherRemote := d.loreURL + "/" + other.Native
 	deny(t.TempDir(), "clone", otherRemote, filepath.Join(t.TempDir(), "forbidden"))
-	mirrorCLI(t, lore, t.TempDir(), ownerHome, d.ca, "clone", otherRemote, filepath.Join(t.TempDir(), "authorized"))
+	mirrorCLI(t, lore, t.TempDir(), ownerHome, authCA, "clone", otherRemote, filepath.Join(t.TempDir(), "authorized"))
 	mirrorWrite(t, filepath.Join(clone, "asset.txt"), []byte("write must be denied"))
-	mirrorCLI(t, lore, clone, home, d.ca, "stage", "asset.txt")
-	mirrorCLI(t, lore, clone, home, d.ca, "commit", "unpushable change")
+	mirrorCLI(t, lore, clone, home, authCA, "stage", "asset.txt")
+	mirrorCLI(t, lore, clone, home, authCA, "commit", "unpushable change")
 	deny(clone, "push")
 	// The exact same local commit and remote are writable with the valid
 	// owner credential, so transport or a stale branch cannot explain denial.
-	mirrorCLI(t, lore, clone, ownerHome, d.ca, "push")
+	mirrorCLI(t, lore, clone, ownerHome, authCA, "push")
 
 	machine(first, map[string]string{"action": "finish", "id": assignment["id"], "lease": assignment["lease"], "result": "success"}, 204)
 	machine(first, request, 409)
 	login(filepath.Join(t.TempDir(), "fresh-retired"), credential["lore_token"], false)
 
-	otherBranch := mirrorField(t, mirrorCLI(t, lore, t.TempDir(), ownerHome, d.ca, "repository", "info", otherRemote), "repositoryData", "defaultBranch")
+	otherBranch := mirrorField(t, mirrorCLI(t, lore, t.TempDir(), ownerHome, authCA, "repository", "info", otherRemote), "repositoryData", "defaultBranch")
 	post("/api/v1/repos/"+other.ID+"/ci-pipelines", map[string]any{"branch_id": otherBranch, "revision": otherPin})
 	// Queue the selected repo again at its original authenticated pin. The
 	// owner advanced the tip above, and the other repo is not opted in.
@@ -164,14 +174,14 @@ func TestOfficialSourceLabRunnerCheckoutCredential(t *testing.T) {
 		home := filepath.Join(t.TempDir(), "shared")
 		login(home, credential["lore_token"], true)
 		sharedClone := filepath.Join(t.TempDir(), "shared-clone")
-		mirrorCLI(t, lore, t.TempDir(), home, d.ca, "clone", remote, sharedClone)
+		mirrorCLI(t, lore, t.TempDir(), home, authCA, "clone", remote, sharedClone)
 		// Clone sees the newer native tip, then the worker materializes the
 		// immutable revision in its assignment, not those newer contents.
 		asset := filepath.Join(sharedClone, "asset.txt")
 		if current, err := os.ReadFile(asset); err != nil || string(current) != "write must be denied" {
 			t.Fatalf("%s positive-control newer tip: %q (%v)", scope.name, current, err)
 		}
-		mirrorCLI(t, lore, sharedClone, home, d.ca, "sync", leased["revision"])
+		mirrorCLI(t, lore, sharedClone, home, authCA, "sync", leased["revision"])
 		if pinned, err := os.ReadFile(asset); err != nil || string(pinned) != contents {
 			t.Fatalf("%s checkout did not materialize assigned native bytes: %q (%v)", scope.name, pinned, err)
 		}
