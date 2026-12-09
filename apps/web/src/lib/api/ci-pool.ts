@@ -76,3 +76,13 @@ export async function queueManualPipeline(id: string, branchId: string, pin: str
   if (parsed.branch_id !== branchId || parsed.revision !== pin || parsed.executor !== executor) throw new Error('The queued run did not match the selected revision and executor.');
   return assertRepository(id, parsed);
 }
+
+export async function cancelManualPipeline(id: string, runId: string, signal?: AbortSignal) {
+  const result = pipeline.parse(await requestJson(`${pipelines(id)}/${encodeURIComponent(runId)}/cancel`, {
+    method: 'POST', cache: 'no-store', signal, headers: mutationHeaders(),
+  }));
+  if (result.id !== runId || result.state !== 'cancelled' || !result.finished_at) {
+    throw new Error('The CI response did not confirm cancellation of this pipeline.');
+  }
+  return assertRepository(id, result);
+}
