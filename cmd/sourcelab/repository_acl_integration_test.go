@@ -27,7 +27,18 @@ func TestOfficialLoreWebAndNativeRepositoryACLTransitions(t *testing.T) {
 	}
 	d := startMirrorInstance(t, binary, server)
 	repo := d.create(t, "acl-transitions")
-	d.seed(t, repo, "base.txt", []byte("baseline"))
+	pin := d.seed(t, repo, "base.txt", []byte("baseline"))
+	tree := "/api/v1/repos/" + repo.ID + "/tree?revision="
+	status, body := d.owner.request(t, http.MethodGet, tree+pin, nil)
+	if status != http.StatusOK || !strings.Contains(string(body), "base.txt") {
+		t.Fatalf("warm pinned private tree: HTTP %d: %s", status, body)
+	}
+	foreign := d.create(t, "acl-foreign-pin")
+	foreignPin := d.seed(t, foreign, "other.txt", []byte("unrelated revision"))
+	status, body = d.owner.request(t, http.MethodGet, tree+foreignPin, nil)
+	if status == http.StatusOK || strings.Contains(string(body), "other.txt") {
+		t.Fatalf("foreign revision unexpectedly readable in pinned tree: HTTP %d: %s", status, body)
+	}
 	member := newSessionClient(t, d.webURL)
 	user := member.register(t, "member", "member@example.test", "disposable-strong-password")
 	remote := d.loreURL + "/" + repo.Native
@@ -51,7 +62,17 @@ func TestOfficialLoreWebAndNativeRepositoryACLTransitions(t *testing.T) {
 		if status != code {
 			t.Fatalf("web ACL status %d != %d: %s", status, code, body)
 		}
+		treeStatus, treeBody := member.request(t, http.MethodGet, tree+pin, nil)
+		if treeStatus != code {
+			t.Fatalf("pinned tree ACL status %d != %d: %s", treeStatus, code, treeBody)
+		}
 		if status == 200 {
+			var pinnedTree struct {
+				Pin string `json:"verified_revision"`
+			}
+			if err := json.Unmarshal(treeBody, &pinnedTree); err != nil || pinnedTree.Pin != pin || !strings.Contains(string(treeBody), "base.txt") {
+				t.Fatalf("unexpected historical pinned tree %s (%v)", treeBody, err)
+			}
 			var data struct {
 				View  bool `json:"can_view"`
 				Write bool `json:"can_write"`
@@ -91,7 +112,7 @@ func TestOfficialLoreWebAndNativeRepositoryACLTransitions(t *testing.T) {
 	denyNative(root, "clone", remote, filepath.Join(root, "revoked-org"))
 
 	// Grant this now unrelated user only direct repository read access.
-	status, body := d.owner.request(t, http.MethodPost, "/api/v1/repos/"+repo.ID+"/collaborators", map[string]string{"user_id": user, "role": "read"})
+	status, body = d.owner.request(t, http.MethodPost, "/api/v1/repos/"+repo.ID+"/collaborators", map[string]string{"user_id": user, "role": "read"})
 	if status != 201 {
 		t.Fatalf("direct collaborator setup %d %s", status, body)
 	}
