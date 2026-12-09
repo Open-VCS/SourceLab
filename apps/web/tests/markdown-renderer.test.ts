@@ -97,3 +97,60 @@ it('uses only same-repository, revision-pinned image URLs with a per-document bo
   expect(container.textContent).toContain('diagram 15');
   expect(renderMarkdown('![arch](architecture.svg)', 'preview', { ...repository, revision: 'Dev' })).not.toContain('<img');
 });
+
+it('renders allowlisted README HTML and scoped GitHub-style heading links without forwarding raw attributes', () => {
+  const repository = {
+    repositoryHref: '/n/repo',
+    repositoryId: 'ff695e18-ec31-4c99-9e96-1a5cbf5ea795',
+    revision: 'a'.repeat(64),
+    path: 'README.md',
+    allowTrustedBadges: true,
+  };
+  const output = renderMarkdown([
+    '<p align="center"><img src="branding/logo.svg" width="104" height="104" alt="Forge logo" onerror="oops"></p>',
+    '',
+    '<h1 align="center" id="constructor" style="color: red">Forge</h1>',
+    '',
+    '<p align="center"><a href="LICENSE"><strong>Licence</strong></a> · <a href="#features">Features</a> · <a href="#features-1">More features</a></p>',
+    '',
+    '## Features',
+    '',
+    '## Features',
+    '',
+    'Some <strong>bold</strong> with *Markdown* and <a href="jav&#x61;script:alert(1)">unsafe</a>.',
+    '',
+    '<svg><animate attributeName="href" values="javascript:alert(1)"></animate></svg><script>alert(1)</script><iframe src="https://invalid.test/embed"></iframe>',
+    '',
+    '<form action="/api/v1/private"><input name="x"><button>Send</button></form>',
+    '',
+    '<p><img src="https://invalid.test/not-allowed" alt="Remote fallback"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="Static badge" srcset="https://invalid.test/pixel"></p>',
+    '',
+    '<p><img src="https://img.shields.io/endpoint?url=https://invalid.test" alt="Dynamic fallback"><img src="https://img.shields.io/badge/a-b-c?logo=foo" alt="Query fallback"></p>',
+  ].join('\n'), 'html', repository);
+  const container = document.createElement('div');
+  container.innerHTML = output;
+  const logo = container.querySelector('img[alt="Forge logo"]');
+  const heading = container.querySelector('h1');
+  expect(heading?.getAttribute('align')).toBe('center');
+  expect(heading?.id).toBe('markdown-html-heading-forge');
+  expect(logo?.getAttribute('width')).toBe('104');
+  expect(logo?.getAttribute('height')).toBe('104');
+  expect(logo?.getAttribute('onerror')).toBeNull();
+  expect(new URL(logo?.getAttribute('src') ?? '', 'https://forge.test').searchParams.get('path')).toBe('branding/logo.svg');
+  expect(container.querySelector('a strong')?.textContent).toBe('Licence');
+  const license = container.querySelector('a[href*="file=LICENSE"]');
+  expect(license?.getAttribute('href')).toContain(`revision=${repository.revision}`);
+  expect(container.querySelector('a[href="#markdown-html-heading-features"]')?.textContent).toBe('Features');
+  expect(container.querySelector('a[href="#markdown-html-heading-features-1"]')?.textContent).toBe('More features');
+  expect(container.querySelector('h2[id$="features-1"]')?.textContent).toBe('Features');
+  expect(container.querySelector('p strong em')).toBeNull();
+  expect(container.querySelector('a[href^="javascript:"], script, iframe, svg, animate, form, [style], [srcset], [onerror]')).toBeNull();
+  const badge = container.querySelector('img[alt="Static badge"]');
+  expect(badge?.getAttribute('crossorigin')).toBe('anonymous');
+  expect(badge?.getAttribute('referrerpolicy')).toBe('no-referrer');
+  expect(container.querySelectorAll('img')).toHaveLength(2);
+  expect(container.textContent).toContain('Dynamic fallback');
+  expect(container.textContent).toContain('Query fallback');
+  expect(container.textContent).not.toContain('alert(1)');
+  expect(renderMarkdown('![badge](https://img.shields.io/badge/license-GPLv3-blue)', 'off', { ...repository, allowTrustedBadges: false })).not.toContain('<img');
+});
