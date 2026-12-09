@@ -6,8 +6,20 @@
     loreRemoteUrl,
   }: { loreRemoteUrl: string | null } = $props();
 
+  const cloneTabs = [{ id: 'lore-url', name: 'Lore URL' }, { id: 'lore-cli', name: 'Lore CLI' }] as const;
+  type CloneTab = typeof cloneTabs[number]['id'];
+
+  const componentId = $props.id();
+  const panelId = `${componentId}-clone`;
+  const tabPanelId = `${panelId}-method`;
+  const valueId = `${panelId}-value`;
+  const cloneTabId = (tab: CloneTab) => `${panelId}-${tab}`;
+
+  let dropdown = $state<HTMLDivElement>();
+  let trigger = $state<HTMLButtonElement>();
+  let menu = $state<HTMLElement>();
   let isOpen = $state(false);
-  let activeTab: 'lore-url' | 'lore-cli' = $state('lore-url');
+  let activeTab: CloneTab = $state('lore-url');
   let copied = $state(false);
 
   const scheme = $derived(loreSchemeFromRemote(loreRemoteUrl ?? ''));
@@ -21,15 +33,93 @@
     activeTab === 'lore-url' ? 'Lore URL' : 'Lore CLI command',
   );
 
-  const toggle = (): void => {
-    isOpen = !isOpen;
-    copied = false;
-  };
-
-  const close = (): void => {
+  const close = (restoreFocus = false): void => {
     isOpen = false;
     copied = false;
+    if (restoreFocus) trigger?.focus();
   };
+
+  const toggle = (): void => {
+    if (isOpen) close();
+    else isOpen = true;
+  };
+
+  function chooseTab(tab: CloneTab): void {
+    activeTab = tab;
+    copied = false;
+  }
+
+  function handleTabKey(event: KeyboardEvent): void {
+    let next: CloneTab;
+    switch (event.key) {
+      case 'ArrowLeft':
+      case 'ArrowRight':
+        next = activeTab === 'lore-url' ? 'lore-cli' : 'lore-url';
+        break;
+      case 'Home':
+        next = 'lore-url';
+        break;
+      case 'End':
+        next = 'lore-cli';
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    chooseTab(next);
+    document.getElementById(cloneTabId(next))?.focus();
+  }
+
+  // The toolbar wraps on mobile: right-aligning to a left-hand trigger
+  // puts the popup offscreen. Clamp to the visible viewport and choose
+  // the nearer side with enough room, without hiding overflow on the page.
+  $effect(() => {
+    if (!isOpen || !trigger || !menu) return;
+    const button = trigger;
+    const panel = menu;
+    const viewport = window.visualViewport;
+    const update = (): void => {
+      const edge = 12;
+      const gap = 8;
+      const vw = viewport?.width || window.innerWidth;
+      const vh = viewport?.height || window.innerHeight;
+      const vx = viewport?.offsetLeft ?? 0;
+      const vy = viewport?.offsetTop ?? 0;
+      const anchor = button.getBoundingClientRect();
+      if (anchor.height && (anchor.bottom <= vy || anchor.top >= vy + vh)) {
+        close();
+        return;
+      }
+      const width = Math.max(1, Math.min(400, vw - 2 * edge));
+      panel.style.width = `${width}px`;
+      const below = vy + vh - edge - anchor.bottom - gap;
+      const above = anchor.top - gap - vy - edge;
+      const desired = Math.min(448, vh * 0.55, panel.scrollHeight + panel.offsetHeight - panel.clientHeight);
+      const openAbove = below < desired && above > below;
+      const height = Math.max(1, Math.min(desired, openAbove ? above : below));
+      const left = Math.min(Math.max(anchor.right - width, vx + edge), vx + vw - edge - width);
+      const top = openAbove ? anchor.top - gap - height : anchor.bottom + gap;
+      panel.style.left = `${left}px`;
+      panel.style.top = `${Math.max(vy + edge, top)}px`;
+      panel.style.maxHeight = `${height}px`;
+    };
+
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    observer?.observe(button);
+    observer?.observe(panel);
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, { capture: true, passive: true });
+    viewport?.addEventListener('resize', update);
+    viewport?.addEventListener('scroll', update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+      viewport?.removeEventListener('resize', update);
+      viewport?.removeEventListener('scroll', update);
+    };
+  });
 
   const copyToClipboard = async (): Promise<void> => {
     try {
@@ -44,21 +134,26 @@
   };
 
   const handleKeydown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && isOpen) {
+    if (event.key === 'Escape' && isOpen && !event.defaultPrevented) {
       event.preventDefault();
-      close();
+      close(dropdown?.contains(document.activeElement));
     }
   };
+
+  function handlePointer(event: PointerEvent): void {
+    if (isOpen && event.target instanceof Node && !dropdown?.contains(event.target)) close();
+  }
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} onpointerdown={handlePointer} />
 
-<div class="code-dropdown">
+<div class="code-dropdown" bind:this={dropdown}>
   <button
     class="code-button"
     type="button"
     aria-expanded={isOpen}
-    aria-haspopup="menu"
+    aria-controls={isOpen ? panelId : undefined}
+    bind:this={trigger}
     onclick={toggle}
   >
     <Icon name="download" />
@@ -67,8 +162,7 @@
   </button>
 
   {#if isOpen}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="code-menu overlay-glass" role="menu" tabindex="-1" onclick={close} onkeydown={handleKeydown}>
+    <section class="code-menu overlay-glass" aria-label="Clone with Lore" id={panelId} bind:this={menu}>
       {#if loreRemoteUrl}
         <div class="code-menu__header" role="presentation">
           <span>Clone with Lore</span>
@@ -81,36 +175,26 @@
         </div>
 
         <div class="code-menu__tabs" role="tablist" aria-label="Clone method">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'lore-url'}
-            class:tabs__tab--active={activeTab === 'lore-url'}
-            class="tabs__tab"
-            onclick={(e) => {
-              e.stopPropagation();
-              activeTab = 'lore-url';
-              copied = false;
-            }}
-          >Lore URL</button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'lore-cli'}
-            class:tabs__tab--active={activeTab === 'lore-cli'}
-            class="tabs__tab"
-            onclick={(e) => {
-              e.stopPropagation();
-              activeTab = 'lore-cli';
-              copied = false;
-            }}
-          >Lore CLI</button>
+          {#each cloneTabs as tab (tab.id)}
+            <button
+              type="button"
+              role="tab"
+              id={cloneTabId(tab.id)}
+              aria-controls={tabPanelId}
+              aria-selected={activeTab === tab.id}
+              tabindex={activeTab === tab.id ? 0 : -1}
+              class:tabs__tab--active={activeTab === tab.id}
+              class="tabs__tab"
+              onclick={() => chooseTab(tab.id)}
+              onkeydown={handleTabKey}
+            >{tab.name}</button>
+          {/each}
         </div>
 
-        <div class="code-menu__url-area" role="tabpanel">
-          <label for="clone-url" class="sr-only">{currentLabel}</label>
+        <div class="code-menu__url-area" role="tabpanel" id={tabPanelId} aria-labelledby={cloneTabId(activeTab)}>
+          <label for={valueId} class="sr-only">{currentLabel}</label>
           <input
-            id="clone-url"
+            id={valueId}
             class="clone-url-input"
             type="text"
             readonly
@@ -122,10 +206,7 @@
             class="copy-button"
             class:copy-button--copied={copied}
             aria-label={copied ? 'Copied' : 'Copy to clipboard'}
-            onclick={(e) => {
-              e.stopPropagation();
-              void copyToClipboard();
-            }}
+            onclick={() => { void copyToClipboard(); }}
           >
             {#if copied}
               <Icon name="check" />
@@ -148,12 +229,11 @@
           Lore remote URL is not available. The Lore server may not be configured.
         </p>
       {/if}
-    </div>
+    </section>
   {/if}
 </div>
 
 <style>
-  .code-dropdown { position: relative; }
 
   .code-button {
     display: inline-flex;
@@ -174,9 +254,7 @@
   }
 
   .code-menu {
-    position: absolute;
-    top: calc(100% + var(--space-2));
-    right: 0;
+    position: fixed;
     z-index: var(--z-popover);
     width: min(400px, calc(100vw - var(--space-8)));
     max-height: min(28rem, 55dvh);
@@ -242,6 +320,9 @@
   .tabs__tab:hover {
     color: var(--color-ink-1);
     background: var(--color-surface-selected);
+  }
+  .tabs__tab:focus-visible {
+    outline-offset: -3px;
   }
   .tabs__tab--active {
     color: var(--color-signal-1);
