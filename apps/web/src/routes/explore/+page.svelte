@@ -162,7 +162,7 @@
   h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); letter-spacing: -0.04em; }
   .explore-copy { max-width: 640px; margin: var(--space-3) 0 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .explore-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-5); }
-  .button { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-signal-1); border-radius: var(--radius-control); color: var(--color-signal-1); background: transparent; font: 600 var(--type-meta) var(--font-ui); text-decoration: none; }
+  .button { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-signal-1); border-radius: var(--radius-control); color: var(--color-signal-1); background: transparent; font: 600 var(--type-meta) var(--font-ui); text-decoration: none; }
   .button:hover { color: var(--color-canvas); background: var(--color-signal-1); }
   .button--quiet { border-color: var(--color-line-2); color: var(--color-ink-2); }
   .button--quiet:hover { color: var(--color-ink-1); background: var(--color-surface-3); }
@@ -185,20 +185,20 @@
   .text-link:hover { color: var(--color-signal-2); text-decoration: underline; text-underline-offset: var(--space-1); }
 
   .repository-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin: var(--space-5) 0 0; padding: 0; list-style: none; }
-  .repository-card { display: grid; gap: var(--space-2); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: inherit; background: var(--color-surface-1); text-decoration: none; }
+  .repository-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: inherit; background: var(--color-surface-1); text-decoration: none; }
   .repository-card:hover { border-color: var(--color-line-2); background: var(--color-surface-3); }
-  .repository-card__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
-  .repository-card h3 { margin: 0; overflow: hidden; color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+  .repository-card__header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+  .repository-card h3 { min-width: 0; margin: 0; color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); overflow-wrap: anywhere; }
   .repository-card:hover h3 { color: var(--color-signal-1); text-decoration: underline; text-underline-offset: var(--space-1); }
-  .visibility, .archived { padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); color: var(--color-ink-2); background: var(--color-surface-3); font: 600 var(--type-caption) var(--font-ui); text-transform: capitalize; white-space: nowrap; }
+  .visibility, .archived { flex: none; padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); color: var(--color-ink-2); background: var(--color-surface-3); font: 600 var(--type-caption) var(--font-ui); text-transform: capitalize; white-space: nowrap; }
   .archived { color: var(--color-status-attention); }
+  .owner, .description { overflow-wrap: anywhere; }
   .owner { margin: 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-mono); }
   .description { margin: 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
-  .repository-card__footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-
-  :global(:focus-visible) { outline: 2px solid var(--color-signal-1); outline-offset: var(--space-1); }
+  .repository-card__footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
 
   @media (max-width: 720px) {
-    .repository-grid { grid-template-columns: 1fr; }
+    .repository-grid { grid-template-columns: minmax(0, 1fr); }
+    .repository-card { padding: var(--space-4); }
   }
 </style>
