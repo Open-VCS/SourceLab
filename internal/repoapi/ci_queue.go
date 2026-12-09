@@ -18,6 +18,7 @@ const CIWorkerPath = "/api/v1/ci/runner-job"
 const ciLeaseSeconds = 90
 
 func (s *Server) registerCIQueue(mux *http.ServeMux) {
+	s.registerCIPool(mux)
 	mux.HandleFunc("POST "+CIWorkerPath, s.ciWorker)
 	mux.HandleFunc("PUT "+CIWorkerPath+"/{job_id}/output/{kind}", s.ciUploadJobOutput)
 	const base = "/api/v1/repos/{repo_id}/ci-runners"

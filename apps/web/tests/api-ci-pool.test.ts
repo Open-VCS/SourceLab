@@ -1,0 +1,51 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fetchManualPipelines, fetchProjectRunners, queueManualPipeline, registerProjectRunner } from '../src/lib/api/ci-pool';
+
+const id = '00000000-0000-4000-8000-000000000051';
+const rowId = '00000000-0000-4000-8000-000000000052';
+const worker = { id: rowId, repository_id: id, native_repository_id: 'a'.repeat(32), name: 'Studio build host', expires_at: 1800000000 };
+const run = { id: rowId, repository_id: id, branch_id: 'b'.repeat(32), revision: 'c'.repeat(64), attempts: 0, state: 'queued', created_at: 1799990000, finished_at: 0 };
+const token = 'sl_pool_runner_example';
+
+function mocked(payload: unknown, status = 200) {
+  const send = vi.fn(async () => new Response(JSON.stringify(payload), { status }));
+  vi.stubGlobal('fetch', send);
+  return send;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.cookie = 'sourcelab_csrf=; Max-Age=0';
+});
+
+describe('repository CI pool API', () => {
+  it('keeps credentials out of list results and requires the scoped token on registration', async () => {
+    mocked([{ ...worker, token }]);
+    await expect(fetchProjectRunners(id)).resolves.toEqual([worker]);
+    mocked({ ...worker, token });
+    await expect(registerProjectRunner(id, worker.name, 90)).resolves.toEqual({ ...worker, token });
+    mocked({ ...worker, token: 'sl_status_wrong' });
+    await expect(registerProjectRunner(id, worker.name, 90)).rejects.toThrow();
+  });
+
+  it('fails closed on another repository or unsupported state', async () => {
+    mocked([{ ...run, repository_id: rowId }]);
+    await expect(fetchManualPipelines(id)).rejects.toThrow('did not match this repository');
+    mocked([{ ...run, state: 'unknown' }]);
+    await expect(fetchManualPipelines(id)).rejects.toThrow();
+  });
+
+  it('sends only an exact source pin and rejects shifted or zero revisions', async () => {
+    const send = mocked(run, 201);
+    document.cookie = 'sourcelab_csrf=pool-test';
+    await expect(queueManualPipeline(id, run.branch_id, run.revision)).resolves.toEqual(run);
+    expect(send).toHaveBeenCalledWith(`/api/v1/repos/${id}/ci-pipelines`, expect.objectContaining({
+      method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: expect.objectContaining({ 'X-CSRF-Token': 'pool-test' }),
+      body: JSON.stringify({ branch_id: run.branch_id, revision: run.revision }),
+    }));
+    await expect(queueManualPipeline(id, run.branch_id, '0'.repeat(64))).rejects.toThrow('Choose an exact Lore branch');
+    expect(send).toHaveBeenCalledTimes(1);
+    mocked({ ...run, revision: 'd'.repeat(64) }, 201);
+    await expect(queueManualPipeline(id, run.branch_id, run.revision)).rejects.toThrow('did not match the selected revision');
+  });
+});
