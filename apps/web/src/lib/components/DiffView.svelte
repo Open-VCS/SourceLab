@@ -2,7 +2,8 @@
   import type { Snippet } from 'svelte';
   import type { CompareFile, CompareResponse } from '$lib/api/lore';
   import { previewPlugins } from '$lib/preview-plugins.svelte';
-  import { rasterSides } from '$lib/repositories/asset-comparison';
+  import { mediaSides, rasterSides } from '$lib/repositories/asset-comparison';
+  import MediaAssetCompare from './MediaAssetCompare.svelte';
   import RasterAssetCompare from './RasterAssetCompare.svelte';
   import { type PatchLine, type ReviewSide, reviewPatchLines, splitReviewRows } from '$lib/repositories/review-patch';
 
@@ -65,6 +66,7 @@
   <div class="diff-files">
     {#each files as file (file.path)}
       {@const images = previewPlugins.visible('raster') ? rasterSides(file, assetComparison) : undefined}
+      {@const media = previewPlugins.visible('media') ? mediaSides(file, assetComparison) : undefined}
       <section class="diff-file" aria-label={file.path} id={fileId?.(file.path)} tabindex="-1">
         <header class="diff-file-header">
           <span class="diff-path">{file.path}</span>
@@ -83,9 +85,15 @@
           {#key JSON.stringify(images)}
             <RasterAssetCompare {images} />
           {/key}
-        {:else if file.binary}
+        {/if}
+        {#if media}
+          {#key JSON.stringify(media)}
+            <MediaAssetCompare {media} />
+          {/key}
+        {/if}
+        {#if file.binary && !images && !media}
           <p class="diff-binary">Binary file changed; no textual diff.</p>
-        {:else}
+        {:else if !file.binary}
           {@const patch = reviewPatchLines(file)}
           <div class="diff-body" class:diff-body--split={layout === 'split'}>
             {#if layout === 'split'}
