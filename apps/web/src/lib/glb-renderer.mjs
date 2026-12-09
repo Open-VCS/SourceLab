@@ -2,13 +2,14 @@ import { Box3, Group, LoadingManager, MeshNormalMaterial, PerspectiveCamera, Sce
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { admitGLB } from './glb-admission.mjs';
+import { isViewpoint } from './glb-viewpoint.mjs';
 
 const canvas = document.querySelector('canvas');
 const controlsBar = document.querySelector('nav');
 let dispose = () => {};
 globalThis.addEventListener('pagehide', () => dispose(), { once: true });
 
-async function openModel(buffer, port) {
+async function openModel(buffer, port, compare) {
   let gltf;
   let renderer;
   let orbit;
@@ -72,6 +73,7 @@ async function openModel(buffer, port) {
     orbit.maxDistance = 7;
     orbit.update();
     orbit.saveState();
+    let lastCamera = '';
     const paint = () => {
       if (!alive || frame) return;
       frame = requestAnimationFrame(() => {
@@ -85,7 +87,13 @@ async function openModel(buffer, port) {
         camera.updateProjectionMatrix();
         renderer.render(scene, camera);
         canvas.dataset.triangles = String(renderer.info.render.triangles);
-        canvas.dataset.camera = camera.position.toArray().map((coordinate) => coordinate.toFixed(5)).join(',');
+        const position = camera.position.toArray();
+        const currentCamera = position.map((coordinate) => coordinate.toFixed(5)).join(',');
+        canvas.dataset.camera = currentCamera;
+        if (compare && currentCamera !== lastCamera && isViewpoint(position)) {
+          lastCamera = currentCamera;
+          port.postMessage({ kind: 'camera-position', position });
+        }
       });
     };
     const action = (key) => {
@@ -116,11 +124,20 @@ async function openModel(buffer, port) {
         dispose();
       }
     }, { once: true });
+    if (compare) {
+      port.onmessage = (event) => {
+        const command = event.data;
+        if (!alive || command?.kind !== 'set-camera-position' || !isViewpoint(command.position)) return;
+        camera.position.set(...command.position);
+        orbit.update();
+        paint();
+      };
+    }
     orbit.addEventListener('change', paint);
     resize = new ResizeObserver(paint);
     resize.observe(canvas);
     paint();
-    port.postMessage({ kind: 'ready', ...stats });
+    port.postMessage({ kind: 'ready', ...stats, bounds: size.toArray(), position: camera.position.toArray() });
   } catch {
     port.postMessage({ kind: 'unsupported' });
     dispose();
@@ -128,9 +145,12 @@ async function openModel(buffer, port) {
 }
 
 function receive(event) {
-  if (event.source !== parent || parent === globalThis || event.ports.length !== 1 || !(event.data instanceof ArrayBuffer)) return;
+  if (event.source !== parent || parent === globalThis || event.ports.length !== 1) return;
+  const compare = event.data?.kind === 'open-comparison';
+  const buffer = compare ? event.data.buffer : event.data;
+  if (!(buffer instanceof ArrayBuffer)) return;
   globalThis.removeEventListener('message', receive);
-  void openModel(event.data, event.ports[0]);
+  void openModel(buffer, event.ports[0], compare);
 }
 globalThis.addEventListener('message', receive);
 if (parent !== globalThis) parent.postMessage('sourcelab-glb-frame-ready', '*');

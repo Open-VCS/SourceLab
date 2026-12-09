@@ -103,13 +103,12 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 		t.Fatal(err)
 	}
 	triangle := []float32{-1, -1, 0, 1, -1, 0, 0, 1, 0}
-	square := []float32{-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0}
+	square := []float32{-1.5, -1, 0, 1.5, -1, 0, 1.5, 1, 0, -1.5, -1, 0, 1.5, 1, 0, -1.5, 1, 0}
 	baseBytes, headBytes := previewModelFixture(t, triangle, ""), previewModelFixture(t, square, "")
 	f.commit(workspace, "geometry.glb", string(baseBytes))
 	base := f.get(workspace, "main", false)
-	if err := os.WriteFile(filepath.Join(workspace, "geometry.glb"), headBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	f.commit(workspace, "geometry.glb", string(headBytes))
+	pair := f.get(workspace, "main", false).Latest
 	if err := os.WriteFile(filepath.Join(workspace, "network.glb"), previewModelFixture(t, triangle, "/inert.txt"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +125,7 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 	if err := oversize.Close(); err != nil {
 		t.Fatal(err)
 	}
-	f.run(workspace, "stage", "geometry.glb", "network.glb", "wrong.glb", "oversize.glb")
+	f.run(workspace, "stage", "network.glb", "wrong.glb", "oversize.glb")
 	f.run(workspace, "commit", "test pinned model variants")
 	f.run(workspace, "push")
 	head, err := (&Server{lore: cli}).actualMergeBranch(t.Context(), workspace, "", base.ID)
@@ -150,7 +149,7 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 		want       []byte
 		status     int
 	}{
-		{seed.OwnerID, base.Latest, baseBytes, 200}, {seed.OwnerID, head, headBytes, 200},
+		{seed.OwnerID, base.Latest, baseBytes, 200}, {seed.OwnerID, pair, headBytes, 200}, {seed.OwnerID, head, headBytes, 200},
 		{seed.OutsiderID, head, nil, 404}, {seed.OwnerID, "main", nil, 422},
 	} {
 		result := request(t, mux, http.MethodGet, previewURL("geometry.glb", c.pin), c.actor, nil)
@@ -178,6 +177,16 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 		t.Fatalf("disabled plugin changed the original download: %d %v", got.Code, got.Header())
 	}
 	setTestPlugin(t, manager, previewplugins.GLB, true)
+	compareURL := "/api/v1/repos/" + repoID + "/compare?base=" + base.Latest + "&head=" + pair
+	diff := request(t, mux, http.MethodGet, compareURL, seed.OwnerID, nil)
+	if diff.Code != http.StatusOK {
+		t.Fatalf("native GLB diff: %d %s", diff.Code, diff.Body)
+	}
+	selection := decode[compareResponse](t, diff)
+	if selection.RepositoryID != repoID || selection.Base != base.Latest || selection.Head != pair ||
+		len(selection.Files) != 1 || selection.Files[0].Path != "geometry.glb" || !selection.Files[0].Binary {
+		t.Fatalf("expected a native binary change at the exact pins: %+v", selection)
+	}
 	if script := os.Getenv("SOURCELAB_TEST_GLB_BROWSER"); script != "" {
 		root := os.Getenv("SOURCELAB_TEST_GLB_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
@@ -192,12 +201,27 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 			http.ServeFile(w, r, filepath.Join(root, "isolated-glb.html"))
 		})
 		mux.HandleFunc("GET /owner/native-merge", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, filepath.Join(root, "index.html")) })
+		mux.HandleFunc("GET /owner/native-merge/compare", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, filepath.Join(root, "index.html")) })
+		mux.HandleFunc("POST /fixture/glb", func(w http.ResponseWriter, r *http.Request) {
+			enabled := r.URL.Query().Get("enabled")
+			if enabled != "true" && enabled != "false" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{
+				"preview_plugins.glb": json.RawMessage(enabled),
+			}); err != nil {
+				http.Error(w, "unable to change fixture plugin", http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set("X-Test-User", seed.OwnerID)
 			mux.ServeHTTP(w, r)
 		}))
 		defer server.Close()
-		cmd := exec.CommandContext(t.Context(), "node", script, server.URL, base.Latest, head)
+		cmd := exec.CommandContext(t.Context(), "node", script, server.URL, base.Latest, head, pair)
 		cmd.Stderr, cmd.Stdout = os.Stderr, os.Stdout
 		if err := cmd.Run(); err != nil {
 			t.Fatal(err)
