@@ -1,14 +1,16 @@
 <script lang="ts">
   import { fetchManualPipelines, isPipelinePin, queueManualPipeline, type ManualPipeline } from '$lib/api/ci-pool';
+  import { parseRunnerTags } from '$lib/api/shared-ci';
   import { fetchBranchCatalog, fetchBranchTip, type RepositoryBranch } from '$lib/api/lore';
   import { branchName } from '$lib/repositories/branches';
   import SettingsSection from '../settings/SettingsSection.svelte';
-  import '../settings/ci-pool.css';
+  import '$lib/ci/runner-controls.css';
 
   let { repoId, repoPath, canRun }: { repoId: string; repoPath: string; canRun: boolean } = $props();
   let rows = $state<ManualPipeline[]>([]);
   let branches = $state<RepositoryBranch[]>([]);
   let selection = $state('');
+  let tagsText = $state('');
   let pin = $state<{ branchId: string; revision: string }>();
   let branchError = $state('');
   let pinError = $state('');
@@ -106,7 +108,7 @@
     runError = '';
     notice = '';
     try {
-      const result = await queueManualPipeline(repoId, ready.branchId, ready.revision, current.signal);
+      const result = await queueManualPipeline(repoId, ready.branchId, ready.revision, current.signal, parseRunnerTags(tagsText));
       if (current.signal.aborted) return;
       historyVersion++;
       historyLoading = false;
@@ -127,7 +129,7 @@
 
 <SettingsSection id="run-pipeline" title="Run pipeline">
   <div class="pool-content">
-    <p>Queue a run at the selected Lore revision. A <a href={runnerHref}>registered project runner</a> can claim the run when it polls.</p>
+    <p>Queue a run at the selected Lore revision. An eligible <a href={runnerHref}>runner</a> can claim the run when it polls.</p>
     {#if branchError}<p role="alert">{branchError}</p>{/if}
     {#if pinError}<p role="alert">{pinError}</p>{/if}
     {#if runError}<p role="alert">{runError}</p>{/if}
@@ -142,6 +144,8 @@
           <label>Branch <select bind:value={selection} disabled={submitting}>
             {#each branches as item (item.id)}<option value={item.id}>{branchName(item)}</option>{/each}
           </select></label>
+          <label>Runner tags (optional) <input bind:value={tagsText} aria-describedby="pipeline-runner-tags-help" disabled={submitting} /></label>
+          <p class="pool-help" id="pipeline-runner-tags-help">Separate tags with commas. Tags are case-sensitive, and a runner must match all requested tags. Legacy runners cannot take tagged jobs.</p>
           <button type="submit" disabled={!ready || submitting || Boolean(branchError)}>{submitting ? 'Queuing…' : 'Run pipeline'}</button>
         </form>
         {#if pinLoading}<p role="status">Verifying the selected Lore revision…</p>{/if}

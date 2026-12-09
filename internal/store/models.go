@@ -412,6 +412,8 @@ func schemaModels() []any {
 		ciJobModel(),
 		ciOutputModel(),
 		ciPoolRunnerModel(),
+		ciSharedPoolRunnerModel(),
+		ciPoolShareGrantModel(),
 		ciPoolRunModel(),
 		requiredRevisionCheckModel(),
 		ciServiceIdentityModel(),

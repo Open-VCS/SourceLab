@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import SharedRunnerRegistry from '$lib/ci/SharedRunnerRegistry.svelte';
   import {
     deleteOrganisationTeam, fetchOrganisationTeams, saveOrganisationTeam, type OrganisationMembership,
     type OrganisationTeam, type OrganisationTeamRepository,
@@ -10,6 +11,7 @@
   let teams = $state<OrganisationTeam[]>([]);
   let repositories = $state<OrganisationTeamRepository[]>([]);
   let editing = $state<OrganisationTeam>();
+  let runnerTeam = $state('');
   let removing = $state<OrganisationTeam>();
   let form = $state(false);
   let name = $state('');
@@ -47,6 +49,7 @@
   }
 
   $effect(() => {
+    runnerTeam = '';
     const epoch = ++generation;
     void load(id, epoch);
     return () => { generation++; };
@@ -115,6 +118,7 @@
       if (epoch !== generation) return;
       teams = teams.filter(({ id }) => id !== selected.id);
       removing = undefined;
+      if (runnerTeam === selected.id) runnerTeam = '';
       status = `Deleted ${selected.name}.`;
       heading?.focus();
     } catch (cause) {
@@ -207,10 +211,18 @@
               <button type="button" onclick={() => void remove()} disabled={busy}>Confirm deletion</button>
               <button type="button" onclick={() => { removing = undefined; }} disabled={busy}>Cancel deletion</button>
             {:else}
+              <button type="button" aria-label={`Runners for ${team.name}`} aria-expanded={runnerTeam === team.id}
+                onclick={() => { runnerTeam = runnerTeam === team.id ? '' : team.id; }} disabled={busy}>Runners</button>
               <button type="button" aria-label={`Edit ${team.name}`} onclick={() => open(team)} disabled={busy}>Edit</button>
               <button type="button" aria-label={`Delete ${team.name}`} onclick={() => { removing = team; form = false; }} disabled={busy}>Delete</button>
             {/if}
           </div>
+          {#if runnerTeam === team.id}
+            <div class="team-runners">
+              <h3>Runners for {team.name}</h3>
+              <SharedRunnerRegistry registrationScope={{ kind: 'team', organisationId: id, teamId: team.id }} />
+            </div>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -229,6 +241,7 @@
   form > fieldset { padding: 0; border: 0; margin: 0; }
   li { justify-content: space-between; }
   ul { padding: 0; }
+  .team-runners { width: 100%; min-width: 0; display: grid; gap: var(--space-3); }
   .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0.7rem; }
   .choices fieldset { margin: 0; border: 1px solid var(--color-line-1); border-radius: 0.45rem; align-content: start; }
   .options { max-height: 15rem; overflow: auto; }
