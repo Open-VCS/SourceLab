@@ -19,14 +19,49 @@ There is no target URL, existing volume, or credential input for pointing the
 drill at a live instance. The Go toolchain may download build dependencies
 on the first run; no fixture data is sent to an external service.
 
+## Larger synthetic asset and merge profile
+
+Run the same script with `SOURCELAB_SOURCE_LOAD_PROFILE=large` to use two 64 MiB
+binary fixtures, 256 synthetic 8 KiB file entries under `Content`, and a
+separate 16 MiB change on a native review branch. It runs 50 operations at up
+to six concurrent operations. Allocate at least 2 GiB of disposable scratch
+disk. The `.uasset` filenames model the shape of a content folder; the bytes
+are deterministic test data, not serialized Unreal assets.
+
+In addition to the smoke checks, the larger profile validates the exact
+directory listing and immutable pin, and times a real SourceLab pull-request
+merge alongside pinned reads and a native write to a separate repository. It
+checks that stock Lore reports the resulting native target tip, the source
+branch did not change and the merged asset can be read at the reported
+revision. If SourceLab's final branch-tip fence reports a blocked merge with
+no push attempted, the drill checks that both native tips are unchanged and
+retries once after all concurrent readers finish. The concurrent attempt
+and serial retry are reported separately. A merge timing is an observation,
+not a throughput or latency guarantee.
+
+The fixture uses native bulk staging for setup. An initial experiment seeding
+the 256 entries through the web commit API reached the test client's
+30-second timeout on a busy host. That endpoint starts one Lore stage
+process per selected path; batching the native stages is worth measuring
+separately. This observation does not diagnose a slow production instance.
+
+For a deployment rehearsal, use a disposable copy of a representative
+Unreal project on separate test storage. Record Lore and SourceLab versions,
+working-tree and native storage sizes, asset size distribution, warm versus
+cold cache, and concurrent user count. Repeat pinned directory browse, raw
+download, native clone, and a two-branch asset merge without overlap at
+first, then with concurrent readers and a writer. Compare durations from the
+same host and verify the exact target revision and asset digests. Do not
+point this synthetic drill at any pre-existing repository.
+
 ## Workload and assertions
 
 - The bounded mixed phase runs **31 operations at up to four concurrent
   operations**. It uses exact historical pins for byte-verified web downloads
   and stock Lore clones, while the permitted native writer publishes a new
   tip. Each mixed operation has a 25-second deadline and the mixed phase is
-  limited to two minutes. Successful HTTP fixture bodies are capped at their
-  expected size; the drill does not stream an unlimited dataset.
+  limited to two minutes. Successful HTTP fixture bodies are streamed through a SHA-256
+  verifier with the expected byte size as a bound.
 - The reader can read the collaboration repository, but both a web commit
   and a real native push are denied. The denied native push uses a separate
   branch, so a conflict with the legitimate writer cannot masquerade as a
@@ -54,6 +89,6 @@ without competing work where possible.
 
 This is an evidence-producing, bounded concurrency and isolation regression
 check, not a production load rating. It does not exercise sustained traffic,
-high-latency networks, multiple database or API nodes, large or multi-terabyte
+high-latency networks, multiple database or API nodes, real Unreal or multi-terabyte
 repositories, crash recovery, or every permission transition. Rehearse those
 scenarios separately on production-shaped **disposable** hosts and data.
