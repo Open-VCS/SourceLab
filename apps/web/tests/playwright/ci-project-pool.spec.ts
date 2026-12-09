@@ -37,6 +37,8 @@ async function routeRepository(page: Page, admin: boolean) {
     can_view: true, can_write: true, can_admin: admin, can_create_issue: true,
     archived: false, issues_enabled: true, pulls_enabled: true,
   } }));
+  await page.route(`${api}/ci-shared-runners`, (route) => route.fulfill({ json: [] }));
+  await page.route(`${api}/ci-shared-runner-grants`, (route) => route.fulfill({ json: { grants: [], available_teams: [] } }));
   await page.route(`${api}/open-counts`, (route) => route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
   await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
 }
@@ -98,7 +100,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await expect(page.getByText('No active project runner registrations.')).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveCount(0);
     expect(branchReads).toBe(0);
-    await page.getByLabel('Runner name').fill(runner.name);
+    await page.getByRole('region', { name: 'Legacy project runners' }).getByLabel('Runner name').fill(runner.name);
     await page.getByRole('button', { name: 'Register runner' }).click();
     await expect(page.getByLabel('Runner token', { exact: true })).toHaveValue(token);
     await expect(page.getByText('trigger = "server_pool_jobs"')).toBeVisible();
@@ -123,7 +125,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await expect(history.getByRole('link', { name: `Open revision ${b.revision}` })).toHaveAttribute('href', `${repoHref}?branch=${b.id}&revision=${b.revision}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
-    await page.getByRole('link', { name: 'registered project runner' }).click();
+    await page.getByRole('link', { name: 'runner', exact: true }).click();
     await expect(page.getByLabel('Runner token', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: `Revoke ${runner.name}` }).click();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();

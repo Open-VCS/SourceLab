@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
+import { runnerTagsSchema } from './shared-ci';
 
 const nativeId = z.string().regex(/^[a-f0-9]{32}$/).refine((value) => /[1-9a-f]/.test(value));
 const revision = z.string().regex(/^[a-f0-9]{64}$/).refine((value) => /[1-9a-f]/.test(value));
@@ -64,11 +65,12 @@ export async function fetchManualPipelines(id: string, signal?: AbortSignal) {
   return result.map((row) => assertRepository(id, row));
 }
 
-export async function queueManualPipeline(id: string, branchId: string, pin: string, signal?: AbortSignal) {
+export async function queueManualPipeline(id: string, branchId: string, pin: string, signal?: AbortSignal, tags: readonly string[] = []) {
   if (!isPipelinePin(branchId, pin)) throw new Error('Choose an exact Lore branch and revision.');
+  const requiredTags = runnerTagsSchema.parse(tags);
   const parsed = pipeline.parse(await requestJson(pipelines(id), {
     method: 'POST', cache: 'no-store', signal, headers: mutationHeaders(),
-    body: JSON.stringify({ branch_id: branchId, revision: pin }),
+    body: JSON.stringify({ branch_id: branchId, revision: pin, ...(requiredTags.length ? { tags: requiredTags } : {}) }),
   }));
   if (parsed.branch_id !== branchId || parsed.revision !== pin) throw new Error('The queued run did not match the selected revision.');
   return assertRepository(id, parsed);

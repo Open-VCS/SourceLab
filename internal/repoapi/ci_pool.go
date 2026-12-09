@@ -23,7 +23,10 @@ const (
 )
 
 func (s *Server) registerCIPool(mux *http.ServeMux) {
-	mux.HandleFunc("POST "+CIPoolWorkerPath, s.ciPoolWorker)
+	mux.HandleFunc("POST "+CIPoolWorkerPath, s.dispatchCIPoolWorker)
+	if s.issueRunnerCheckoutToken != nil {
+		s.registerCISharedAdministration(mux)
+	}
 	const runner = "/api/v1/repos/{repo_id}/ci-pool-runners"
 	mux.HandleFunc("GET "+runner, s.listCIPoolRunners)
 	mux.HandleFunc("POST "+runner, s.registerCIPoolRunner)
@@ -180,14 +183,20 @@ func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Branch   string `json:"branch_id"`
-		Revision string `json:"revision"`
+		Branch   string   `json:"branch_id"`
+		Revision string   `json:"revision"`
+		Tags     []string `json:"tags,omitempty"`
 	}
 	if !decodeStatusRequest(w, r, &in) {
 		return
 	}
 	if !fullMergeHash(in.Branch, 32) || !fullMergeHash(in.Revision, 64) || in.Branch != strings.ToLower(in.Branch) || in.Revision != strings.ToLower(in.Revision) {
 		fail(w, r, http.StatusUnprocessableEntity, "choose an exact native branch and immutable revision")
+		return
+	}
+	tags, err := cijob.EncodeRunnerTags(in.Tags)
+	if err != nil {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid pipeline tags")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
@@ -205,7 +214,7 @@ func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	row := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: repo.ID, NativeID: *repo.LoreRepositoryID, Branch: in.Branch,
-		Revision: in.Revision, State: "queued", Created: time.Now().Unix()}
+		Revision: in.Revision, ActorID: actor, RequiredTags: tags, State: "queued", Created: time.Now().Unix()}
 	err = s.auditMutation(ctx, actor, repo.ID, "queue_ci_pool_run", func(tx *Server) error {
 		if err := s.ciPoolScope(ctx, tx.orm, repo.ID, row.NativeID, actor, false); err != nil {
 			return ciPoolAdminError(err)
@@ -298,7 +307,7 @@ func (s *Server) ciPoolWorker(w http.ResponseWriter, r *http.Request) {
 	if in.Action == "claim" {
 		// Quiet pollers need not hold an exclusive repository lock.
 		var waiting int64
-		if err := db.Model(&cijob.PoolRun{}).Where("repository_id=? AND native_id=? AND finished=0 AND lease_until<=?", worker.RepositoryID, worker.NativeID, now).Count(&waiting).Error; err != nil {
+		if err := db.Model(&cijob.PoolRun{}).Where("repository_id=? AND native_id=? AND finished=0 AND lease_until<=? AND required_tags='' AND executor='' AND os='' AND arch=''", worker.RepositoryID, worker.NativeID, now).Count(&waiting).Error; err != nil {
 			fail(w, r, http.StatusServiceUnavailable, "project runner queue unavailable")
 			return
 		}
@@ -359,7 +368,7 @@ func claimCIPoolRun(tx *gorm.DB, worker cijob.PoolRunner, now int64) (cijob.Pool
 	}
 	for {
 		var row cijob.PoolRun
-		err := tx.Where("repository_id=? AND native_id=? AND finished=0 AND lease_until<=?", worker.RepositoryID, worker.NativeID, now).
+		err := tx.Where("repository_id=? AND native_id=? AND finished=0 AND lease_until<=? AND required_tags='' AND executor='' AND os='' AND arch=''", worker.RepositoryID, worker.NativeID, now).
 			Order("created,id").Take(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return cijob.PoolRun{}, nil
@@ -376,7 +385,7 @@ func claimCIPoolRun(tx *gorm.DB, worker cijob.PoolRunner, now int64) (cijob.Pool
 			continue
 		}
 		row.RunnerID, row.State, row.Lease, row.LeaseUntil = worker.ID, "running", uuid.NewString(), min(now+ciLeaseSeconds, worker.ExpiresAt)
-		res := q.Updates(map[string]any{"runner_id": row.RunnerID, "state": row.State, "lease": row.Lease, "lease_until": row.LeaseUntil, "attempts": row.Attempts + 1})
+		res := q.Updates(map[string]any{"runner_id": row.RunnerID, "state": row.State, "lease": row.Lease, "lease_until": row.LeaseUntil, "attempts": row.Attempts + 1, "grant_id": ""})
 		if res.Error != nil || res.RowsAffected != 1 {
 			return cijob.PoolRun{}, res.Error
 		}

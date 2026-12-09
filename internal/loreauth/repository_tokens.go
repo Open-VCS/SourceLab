@@ -13,7 +13,7 @@ const repositoryMirrorTokenPrefix = "repow_"
 const repositoryMergeTokenPrefix = "repom_"
 
 func IsRepositoryTokenJTI(jti string) bool {
-	return strings.HasPrefix(jti, repositoryTokenPrefix) || IsRepositoryMirrorTokenJTI(jti) || isRepositoryMergeTokenJTI(jti)
+	return strings.HasPrefix(jti, repositoryTokenPrefix) || IsRepositoryMirrorTokenJTI(jti) || isRepositoryMergeTokenJTI(jti) || isRunnerCheckoutJTI(jti)
 }
 
 func RepositoryTokenJTI(id string) string { return repositoryTokenPrefix + id }
@@ -41,13 +41,17 @@ func repositoryScopes(jti string) string {
 // RepositoryTokenStore dispatches by disjoint identifier prefix. A missing,
 // deleted, suspended, or rebound repository token never falls back to a PAT.
 type RepositoryTokenStore struct {
-	DB       *sql.DB
-	Personal TokenStore
+	DB             *sql.DB
+	Personal       TokenStore
+	RunnerCheckout RunnerCheckoutLookup
 }
 
 func (s RepositoryTokenStore) FindTokenByJTI(ctx context.Context, jti string) (PersistedToken, bool, error) {
 	if isRepositoryMergeTokenJTI(jti) {
 		return PersistedToken{}, false, nil
+	}
+	if isRunnerCheckoutJTI(jti) {
+		return s.findRunnerCheckout(ctx, jti)
 	}
 	if !IsRepositoryTokenJTI(jti) {
 		if s.Personal == nil {
@@ -91,7 +95,7 @@ func (s RepositoryTokenStore) FindTokenByJTI(ctx context.Context, jti string) (P
 }
 
 func (s *Service) IssueRepositoryToken(userID, username, jti string, expiresAt time.Time) (string, error) {
-	if !IsRepositoryTokenJTI(jti) || isRepositoryMergeTokenJTI(jti) {
+	if !IsRepositoryTokenJTI(jti) || isRepositoryMergeTokenJTI(jti) || isRunnerCheckoutJTI(jti) {
 		return "", errTokenRejected
 	}
 	return s.IssueForUser(userID, username, jti, repositoryScopes(jti), expiresAt)
