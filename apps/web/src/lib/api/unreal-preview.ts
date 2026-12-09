@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { unrealGraphsSchema } from '../repositories/unreal-graphs';
 import { unrealMaterialInstanceSchema } from '../repositories/unreal-material-instance';
+import { unrealWidgetTreeSchema } from '../repositories/unreal-widgets';
 
 export const unrealPreviewByteLimit = 4 * 1024 * 1024;
 const row = z.object({ name: z.string().max(360), class: z.string().max(360) });
@@ -23,6 +24,7 @@ const validated = z.object({
   imports: z.array(row.extend({ package: z.string().max(360) })).max(64), exports: z.array(row).max(64),
   dependencies, properties,
   graphs: z.unknown().optional().transform((input) => input == null ? undefined : unrealGraphsSchema.safeParse(input).data ?? { complete: false, entries: [] }),
+  widgetTree: z.unknown().optional().transform((input) => unrealWidgetTreeSchema.safeParse(input).data),
   materialInstance: z.unknown().optional().transform((input) => input == null ? undefined : unrealMaterialInstanceSchema.safeParse(input).data ?? { complete: false, parent: null, parameters: [] }),
 });
 

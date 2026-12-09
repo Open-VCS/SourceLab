@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import UnrealGraphViewer from './UnrealGraphViewer.svelte';
   import UnrealMaterialInstance from './UnrealMaterialInstance.svelte';
+  import UnrealWidgetTree from './UnrealWidgetTree.svelte';
   import type { AssetMetadata } from '$lib/api/lore';
   import { unrealDependencyLabel } from '$lib/repositories/unreal-dependencies';
   import { inspectUnrealPackage, type UnrealPreview, unrealPreviewByteLimit } from '$lib/api/unreal-preview';
@@ -39,15 +40,15 @@
   }
 </script>
 
-<section aria-label="Unreal package metadata" class="metadata">
+<section aria-label="Unreal Engine Asset Inspector" class="metadata">
   {#if file.size > unrealPreviewByteLimit}
     <p>This Unreal package exceeds the 4 MiB metadata preview limit.</p>
   {:else if busy}
-    <p role="status">Loading pinned Unreal package metadata…</p>
+    <p role="status">Inspecting pinned Unreal package…</p>
     <button type="button" onclick={cancel}>Cancel inspection</button>
   {:else if result}
     <header>
-      <h4>Unreal package metadata</h4>
+      <h4>Unreal Engine Asset Inspector</h4>
       <button type="button" onclick={() => { result = null; }}>Close metadata</button>
     </header>
     <dl>
@@ -58,6 +59,7 @@
       <dt>Imports</dt><dd>{result.importCount}</dd>
       <dt>Exports</dt><dd>{result.exportCount}</dd>
     </dl>
+    {#if result.widgetTree}<UnrealWidgetTree tree={result.widgetTree} />{/if}
     {#if result.graphs}<UnrealGraphViewer after={result.graphs} />{/if}
     {#if result.materialInstance}<UnrealMaterialInstance after={result.materialInstance} />{/if}
     <details>

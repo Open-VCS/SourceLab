@@ -19,6 +19,8 @@ for (const sample of [
   { file: 'BP_BrushBaker.uasset', width: 1440, theme: 'dark', editor: 'Unreal Engine 5.8.2', name: 'BP_BrushBaker', version: 1018 },
   { file: 'ABP_01_01_RootBone.uasset', width: 390, theme: 'light', editor: 'Unreal Engine 5.8.4', name: 'ABP_01_01_RootBone', version: 1018 },
   { file: 'WB_RadialSlider.uasset', width: 1440, theme: 'dark', editor: 'Unreal Engine 5.0.3', name: 'None', version: 1004 },
+  { file: 'TackPlayer_HUD.uasset', width: 390, theme: 'light', editor: 'Unreal Engine 5.0.3', name: 'None', version: 1004 },
+  { file: 'TackPlayer_HUD.uasset', width: 1440, theme: 'dark', editor: 'Unreal Engine 5.0.3', name: 'None', version: 1004 },
   { file: 'MS_VolumeNode_UE58.uasset', width: 390, theme: 'dark', editor: 'Unreal Engine 5.8.0', name: 'VolumeNode_MetaSound', version: 1018 },
   { file: 'NewWorld.umap', width: 1440, theme: 'light', editor: 'Unreal Engine 5.8.2', name: '/GRT/Maps/NewWorld', version: 1018 },
 ] as const) {
@@ -82,11 +84,31 @@ for (const sample of [
     await expect(page.getByRole('button', { name: 'Inspect Unreal package' })).toBeVisible();
     expect(opened).toEqual([]);
     await page.getByRole('button', { name: 'Inspect Unreal package' }).click();
-    const panel = page.getByRole('region', { name: 'Unreal package metadata' });
+    const panel = page.getByRole('region', { name: 'Unreal Engine Asset Inspector' });
     await expect(panel.getByText(sample.editor, { exact: true })).toBeVisible();
     await expect(panel.getByText(String(sample.version), { exact: true })).toBeVisible();
     await expect(panel.locator('dl').getByText(sample.name, { exact: false }).first()).toBeVisible();
     expect(opened).toEqual(expect.arrayContaining([sample.file, 'wasm', 'worker']));
+    if (sample.file === 'TackPlayer_HUD.uasset') {
+      const hierarchy = panel.getByRole('region', { name: 'UMG widget hierarchy' });
+      await expect(hierarchy.getByText('UMG widget hierarchy (15)', { exact: true })).toBeVisible();
+      const root = hierarchy.locator('details > ul > li');
+      await expect(root).toHaveCount(1);
+      await expect(root.getByText('CanvasPanel_33', { exact: true })).toBeVisible();
+      const direct = root.locator(':scope > ul > li');
+      await expect(direct).toHaveCount(2);
+      await expect(direct.first().getByText('WB_RadialSlider', { exact: true })).toBeVisible();
+      await expect(direct.last().getByText('HorizontalBox_0', { exact: true })).toBeVisible();
+      const nested = direct.last().locator(':scope > ul > li');
+      await expect(nested).toHaveCount(12);
+      await expect(nested.first().getByText('WB_VolumeSlider_1', { exact: true })).toBeVisible();
+      await expect(nested.first().getByText('Slot: HorizontalBoxSlot', { exact: true })).toBeVisible();
+      await expect(hierarchy.getByText('Only part of the hierarchy', { exact: false })).toHaveCount(0);
+    } else if (sample.file === 'WB_RadialSlider.uasset') {
+      await expect(panel.getByRole('region', { name: 'UMG widget hierarchy' }).getByText('AudioVolumeRadialSlider_59', { exact: true })).toBeVisible();
+    } else {
+      await expect(panel.getByRole('region', { name: 'UMG widget hierarchy' })).toHaveCount(0);
+    }
     if (sample.file === 'BP_GRTManager.uasset') {
       await panel.getByText('Recorded package dependencies', { exact: false }).click();
       await expect(panel.getByText('/Game/TerraDyne/Blueprints/BP_TerraDyneManager', { exact: true })).toBeVisible();

@@ -1,6 +1,6 @@
-# Unreal editor package metadata
+# Unreal Engine Asset Inspector
 
-Enable **Unreal package metadata** in **Server settings → Plugins**, then
+Enable **Unreal Engine Asset Inspector** in **Server settings → Plugins**, then
 open an ordinary, repository-owned `.uasset` or `.umap` at an exact Lore
 revision and select **Inspect Unreal package**. This shows the recorded
 Unreal Editor version (if present), package name, numeric object version,
@@ -75,7 +75,7 @@ SourceLab.
 
 ## Editor graphs and authored material overrides
 
-Enable **Unreal package metadata** in Server settings → Plugins. Open a
+Enable **Unreal Engine Asset Inspector** in Server settings → Plugins. Open a
 supported Unreal package in the repository browser and select **Inspect
 Unreal package**. In repository Compare or pull request Changes, expand the
 Unreal comparison to view the exact two Lore revisions. The two panes use
@@ -119,3 +119,20 @@ wiring and overrides, two revisions of a UE 5.0.3 MetaSound with stored node mov
 a UE 5.8.0 MetaSound Source, a UE 5.8.4 Animation Blueprint, and an
 uncooked UE 5.0.3 Widget Blueprint event graph. Graph support is verified for those fixtures, not all editor or
 custom-plugin serialization versions.
+
+## UMG widget hierarchy
+
+The inspector displays the authored widget hierarchy of supported editor
+Widget Blueprints. It follows the source Blueprint's `WidgetTree.RootWidget`
+and each panel's saved `Slots` and slot `Content`, rather than generated-class
+duplicates or a guessed visual arrangement. Inspect the widget name, class,
+and slot class in recorded order. If a reference is unreadable or a traversal
+limit is reached, the visible tree is marked partial. A hierarchy is displayed
+only where a valid authored root is available.
+
+SourceLab does not render the Designer canvas or resolve custom widget classes,
+layout defaults, styles, bindings or assets. The current tree is a single
+revision view, not a hierarchy diff. The first tested panel fixture is the
+MIT Concordia `TackPlayer_HUD` UE 5.0.3 Widget Blueprint, with a Canvas Panel,
+a nested Horizontal Box and 12 ordered child widgets. The plugin ID `unreal`,
+configuration key, environment variable and existing enablement are unchanged.

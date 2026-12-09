@@ -30,6 +30,7 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 		return bytes
 	}
 	before, after, level := read("BP_BrushBaker_Before.uasset"), read("BP_BrushBaker.uasset"), read("NewWorld.umap")
+	widget := read("TackPlayer_HUD.uasset")
 	f := newNativeMergeTrial(t)
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "unreal.db"))
 	if err != nil {
@@ -61,7 +62,7 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 	}
 	f.commit(work, "asset.uasset", string(before))
 	old := f.get(work, "main", false)
-	for name, data := range map[string][]byte{"asset.uasset": after, "world.umap": level, "wrong.uasset": []byte("inert file, not an Unreal package")} {
+	for name, data := range map[string][]byte{"asset.uasset": after, "world.umap": level, "widget.uasset": widget, "wrong.uasset": []byte("inert file, not an Unreal package")} {
 		if err := os.WriteFile(filepath.Join(work, name), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +74,7 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 	if err := os.Truncate(large, maxUnrealMetadataBytes+1); err != nil {
 		t.Fatal(err)
 	}
-	f.run(work, "stage", "asset.uasset", "world.umap", "wrong.uasset", "large.umap")
+	f.run(work, "stage", "asset.uasset", "world.umap", "widget.uasset", "wrong.uasset", "large.umap")
 	f.run(work, "commit", "pinned Unreal fixture revisions")
 	f.run(work, "push")
 	head, err := (&Server{lore: cli}).actualMergeBranch(t.Context(), work, "", old.ID)
@@ -98,6 +99,8 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 		{seed.OwnerID, "asset.uasset", old.Latest, before, 200},
 		{seed.OwnerID, "asset.uasset", head, after, 200},
 		{seed.OwnerID, "world.umap", head, level, 200},
+		{seed.OwnerID, "widget.uasset", head, widget, 200},
+		{seed.OutsiderID, "widget.uasset", head, nil, 404},
 		{seed.OutsiderID, "world.umap", head, nil, 404},
 		{seed.OwnerID, "world.umap", "main", nil, 422},
 		{seed.OwnerID, "large.umap", head, nil, 413},
