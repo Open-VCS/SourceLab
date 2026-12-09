@@ -31,6 +31,7 @@ const (
 	maxQueue          = 50
 )
 
+var ErrRetryUnavailable = errors.New("this delivery cannot be retried")
 var ErrCapacity = errors.New("webhook capacity reached")
 var ErrEndpoint = errors.New("use a public HTTPS URL without credentials, query, or fragment")
 
@@ -47,6 +48,8 @@ type Endpoint struct {
 func (Endpoint) TableName() string { return "repository_webhooks" }
 
 type Delivery struct {
+	RetryFrom   int    `gorm:"not null;default:0" json:"-"`
+	CanRetry    bool   `gorm:"-" json:"can_retry"`
 	BranchEpoch string `gorm:"not null;size:36;default:''" json:"-"`
 	ID          string `gorm:"primaryKey;size:36" json:"id"`
 	EndpointID  string `gorm:"not null;size:36;index" json:"-"`
@@ -228,6 +231,65 @@ func (s *Service) List(ctx context.Context, endpoint string) ([]Delivery, error)
 	out := []Delivery{}
 	err := s.db.WithContext(ctx).Where("endpoint_id = ?", endpoint).Order("created_at DESC, id").Limit(maxQueue).Find(&out).Error
 	return out, err
+}
+
+// RetryEligible reports whether the delivery can be manually requeued, subject
+// to the same live branch authorization and repository checks as dispatch.
+func (d Delivery) RetryEligible(e Endpoint) bool {
+	return d.State == "failed" && d.Attempts > 0 && d.RetryFrom == 0 &&
+		(d.Error == "receiver_rejected" || d.Error == "receiver_unavailable" || d.Error == "attempts_exhausted") &&
+		(d.Event == Ping || slices.Contains(eventNames(e.Subscriptions), d.Event))
+}
+
+// MarkRetryable checks a single history snapshot without making native calls.
+func (s *Service) MarkRetryable(ctx context.Context, e Endpoint, items []Delivery) {
+	branchEpochs := make(map[string]bool)
+	for i := range items {
+		d := &items[i]
+		if !d.RetryEligible(e) {
+			continue
+		}
+		d.CanRetry = true
+		if d.Event == BranchTipChanged {
+			allowed, checked := branchEpochs[d.BranchEpoch]
+			if !checked {
+				ok, err := s.authorizeDelivery(ctx, s.db.WithContext(ctx), e, *d)
+				allowed = err == nil && ok
+				branchEpochs[d.BranchEpoch] = allowed
+			}
+			d.CanRetry = allowed
+		}
+	}
+}
+
+// Retry queues one additional attempt without replacing the payload or delivery
+// identity. The caller's transaction owns the repository write fence.
+func (s *Service) Retry(ctx context.Context, tx *gorm.DB, e Endpoint, id string) error {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id=? AND repository_id=?", e.ID, e.RepositoryID).Take(&e).Error; err != nil {
+		return err
+	}
+	var d Delivery
+	if err := tx.Where("id=? AND endpoint_id=?", id, e.ID).Take(&d).Error; err != nil {
+		return err
+	}
+	if !d.RetryEligible(e) {
+		return ErrRetryUnavailable
+	}
+	if ok, err := s.authorizeDelivery(ctx, tx, e, d); err != nil {
+		return err
+	} else if !ok {
+		return ErrRetryUnavailable
+	}
+	result := tx.Model(&Delivery{}).Where("id=? AND endpoint_id=? AND state='failed' AND retry_from=0", d.ID, e.ID).
+		Updates(map[string]any{"state": "queued", "due_at": s.now().Unix(), "retry_from": d.Attempts})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrRetryUnavailable
+	}
+	return nil
 }
 
 func (s *Service) Delete(tx *gorm.DB, e Endpoint) error {

@@ -21,6 +21,7 @@ func (s *Server) registerWebhooks(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE "+route+"/{hook}", s.deleteWebhook)
 	mux.HandleFunc("GET "+route+"/{hook}/deliveries", s.listWebhookDeliveries)
 	mux.HandleFunc("POST "+route+"/{hook}/ping", s.pingWebhook)
+	mux.HandleFunc("POST "+route+"/{hook}/deliveries/{delivery}/retry", s.retryWebhookDelivery)
 }
 
 func (s *Server) webhookAdmin(w http.ResponseWriter, r *http.Request) (string, *repository, bool) {
@@ -226,6 +227,9 @@ func (s *Server) listWebhookDeliveries(w http.ResponseWriter, r *http.Request) {
 		webhookFailure(w, r, err)
 		return
 	}
+	if !repo.Archived {
+		s.hooks.MarkRetryable(r.Context(), hook, items)
+	}
 	writeJSON(w, 200, map[string]any{"items": items})
 }
 
@@ -247,4 +251,37 @@ func (s *Server) pingWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]bool{"queued": true})
+}
+
+func (s *Server) retryWebhookDelivery(w http.ResponseWriter, r *http.Request) {
+	actor, repo, ok := s.webhookAdmin(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("delivery")
+	if !isUUID(id) {
+		fail(w, r, 404, "webhook delivery not found")
+		return
+	}
+	err := s.webhookWrite(r.Context(), actor, repo.ID, func(tx *gorm.DB) error {
+		hook, err := s.webhookEndpoint(r.Context(), repo.ID, r.PathValue("hook"), tx)
+		if err != nil {
+			return err
+		}
+		if err := s.hooks.Retry(r.Context(), tx, hook, id); err != nil {
+			return err
+		}
+		return appendRepositoryAudit(tx, actor, repo.ID, "retry_webhook_delivery")
+	})
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		fail(w, r, 404, "webhook delivery not found")
+	case errors.Is(err, repositoryhook.ErrRetryUnavailable):
+		fail(w, r, 409, repositoryhook.ErrRetryUnavailable.Error())
+	case err != nil:
+		webhookFailure(w, r, err)
+	default:
+		s.audit(r.Context(), actor, repo.ID, "retry_webhook_delivery")
+		writeJSON(w, http.StatusAccepted, map[string]bool{"queued": true})
+	}
 }

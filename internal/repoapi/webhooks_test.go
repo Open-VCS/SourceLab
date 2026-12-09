@@ -71,6 +71,63 @@ func TestWebhookAdministrationAndQueuedPing(t *testing.T) {
 	if r.Code != 200 || len(items) != 1 || items[0].Event != repositoryhook.Ping || items[0].Payload != "" {
 		t.Fatalf("history: %d %s", r.Code, r.Body)
 	}
+	retry := id + "/deliveries/" + items[0].ID + "/retry"
+	crossRetry := "/api/v1/repos/" + other + "/webhooks/" + hook.ID + "/deliveries/" + items[0].ID + "/retry"
+	for _, tc := range []struct {
+		url, actor string
+		want       int
+	}{
+		{retry, "", 401},
+		{retry, seed.OutsiderID, 403},
+		{crossRetry, seed.OwnerID, 404},
+		{id + "/deliveries/" + uuid.NewString() + "/retry", seed.OwnerID, 404},
+		{retry, seed.OwnerID, 409}, // automatic dispatch still pending
+	} {
+		if r := request(t, mux, http.MethodPost, tc.url, tc.actor, nil); r.Code != tc.want {
+			t.Fatalf("retry code %d, want %d: %s", r.Code, tc.want, r.Body)
+		}
+	}
+	if _, err := db.Exec("UPDATE repository_webhook_deliveries SET state='failed', attempts=1, error='receiver_rejected' WHERE id=?", items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	history := func() repositoryhook.Delivery {
+		t.Helper()
+		res := request(t, mux, http.MethodGet, id+"/deliveries", seed.OwnerID, nil)
+		got := decode[struct{ Items []repositoryhook.Delivery }](t, res).Items
+		if res.Code != 200 || len(got) != 1 || got[0].ID != items[0].ID {
+			t.Fatalf("delivery history changed: %d %s", res.Code, res.Body)
+		}
+		return got[0]
+	}
+	if !history().CanRetry {
+		t.Fatal("rejected delivery should be eligible")
+	}
+	if _, err := db.Exec("UPDATE repositories SET archived=TRUE WHERE id=?", repo); err != nil {
+		t.Fatal(err)
+	}
+	if history().CanRetry {
+		t.Fatal("archive advertised a retry")
+	}
+	if r := request(t, mux, http.MethodPost, retry, seed.OwnerID, nil); r.Code != 403 {
+		t.Fatalf("archived retry: %d %s", r.Code, r.Body)
+	}
+	if _, err := db.Exec("UPDATE repositories SET archived=FALSE WHERE id=?", repo); err != nil {
+		t.Fatal(err)
+	}
+	if r := request(t, mux, http.MethodPost, retry, seed.OwnerID, nil); r.Code != 202 {
+		t.Fatalf("eligible retry: %d %s", r.Code, r.Body)
+	}
+	if r := request(t, mux, http.MethodPost, retry, seed.OwnerID, nil); r.Code != 409 {
+		t.Fatalf("duplicate retry: %d %s", r.Code, r.Body)
+	}
+	if got := history(); got.State != "queued" || got.CanRetry || got.Attempts != 1 {
+		t.Fatalf("incorrect retry state: %+v", got)
+	}
+	var retryAudits int
+	if err := db.QueryRow("SELECT COUNT(*) FROM repository_audit_events WHERE repository_id=? AND actor_id=? AND action='retry_webhook_delivery'", repo, seed.OwnerID).Scan(&retryAudits); err != nil || retryAudits != 1 {
+		t.Fatalf("retry audit count=%d, err=%v", retryAudits, err)
+	}
+
 	if r := request(t, mux, http.MethodDelete, id, seed.OwnerID, nil); r.Code != 204 {
 		t.Fatalf("delete: %d %s", r.Code, r.Body)
 	}
@@ -98,6 +155,15 @@ func TestWebhookSubscriptionMigrationKeepsOnlyReleaseEvents(t *testing.T) {
 	if _, err := db.Exec("INSERT INTO repository_webhooks(id,repository_id,url,secret,dropped) VALUES (?,?,?,?,?)", id, repo, "https://ci.example.test/hook", "encrypted-fixture", 0); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec("ALTER TABLE repository_webhook_deliveries DROP COLUMN retry_from"); err != nil {
+		t.Fatal(err)
+	}
+	delivery := uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO repository_webhook_deliveries
+		(id,endpoint_id,event,payload,state,attempts,due_at,created_at,lease_until,lease_id,status_code,error)
+		VALUES (?,?,'release.published','{}','failed',1,0,1,0,'',400,'receiver_rejected')`, delivery, id); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
@@ -108,4 +174,9 @@ func TestWebhookSubscriptionMigrationKeepsOnlyReleaseEvents(t *testing.T) {
 	if r.Code != 200 || len(got.Items) != 1 || !slices.Equal(got.Items[0].Events, []string{repositoryhook.ReleasePublished}) {
 		t.Fatalf("migrated webhook did not preserve release-only: %d %s", r.Code, r.Body)
 	}
+	r = request(t, mux, http.MethodPost, "/api/v1/repos/"+repo+"/webhooks/"+id+"/deliveries/"+delivery+"/retry", seed.OwnerID, nil)
+	if r.Code != 202 {
+		t.Fatalf("could not retry a preserved pre-upgrade delivery: %d %s", r.Code, r.Body)
+	}
+
 }

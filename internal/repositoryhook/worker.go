@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -116,7 +117,11 @@ func (s *Service) once(ctx context.Context) (bool, error) {
 	}
 	d.Attempts++
 	state, reason, status, next := "failed", "", 0, int64(0)
-	if d.Attempts > len(backoff)+1 {
+	lastAttempt := len(backoff) + 1
+	if d.RetryFrom > 0 {
+		lastAttempt = d.RetryFrom + 1
+	}
+	if d.Attempts > lastAttempt {
 		reason = "attempts_exhausted"
 	} else {
 		var e Endpoint
@@ -125,6 +130,8 @@ func (s *Service) once(ctx context.Context) (bool, error) {
 			reason = "endpoint_unavailable"
 		} else if err != nil {
 			return false, err
+		} else if d.RetryFrom > 0 && d.Event != Ping && !slices.Contains(eventNames(e.Subscriptions), d.Event) {
+			reason = "subscription_unavailable"
 		} else if allowed, err := s.authorizeDelivery(ctx, db, e, d); err != nil {
 			return false, err
 		} else if !allowed {
@@ -140,7 +147,7 @@ func (s *Service) once(ctx context.Context) (bool, error) {
 				state = "delivered"
 			case err != nil || status == 429 || status >= 500:
 				reason = "receiver_unavailable"
-				if d.Attempts <= len(backoff) {
+				if d.RetryFrom == 0 && d.Attempts <= len(backoff) {
 					state = "queued"
 					next = s.now().Add(backoff[d.Attempts-1]).Unix()
 				}
