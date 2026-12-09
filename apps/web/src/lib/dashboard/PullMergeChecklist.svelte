@@ -6,7 +6,7 @@
     failed?: boolean;
     checking?: boolean;
   } = $props();
-  const labels: Record<WorkPullMergeChecklistItem['key'], string> = {
+  const labels: Partial<Record<WorkPullMergeChecklistItem['key'], string>> = {
     pull_state: 'Pull request state',
     source_revision: 'Source revision',
     target_revision: 'Target revision',
@@ -14,16 +14,13 @@
     change_requests: 'Requests for changes',
     required_revision_checks: 'Required external checks',
     previous_attempt: 'Previous merge attempt',
-    native_conflicts: 'File conflicts',
   };
   const states: Record<WorkPullMergeChecklistItem['status'], string> = {
     passed: 'Passed', failed: 'Blocked', unavailable: 'Unavailable', not_checked: 'Not checked', pending: 'Pending',
   };
   const rows = $derived(Object.entries(labels).map(([key, label]) => {
     const check = checks?.find((row) => row.key === key);
-    const unavailable = failed && key !== 'native_conflicts';
-    return { key, label, status: check?.status ?? (unavailable ? 'unavailable' : 'not_checked'),
-      detail: check?.detail ?? (key === 'native_conflicts' ? 'Lore checks for file conflicts while preparing a merge.' : '') };
+    return { key, label, status: check?.status ?? (failed ? 'unavailable' : 'not_checked'), detail: check?.detail ?? '' };
   }));
 </script>
 
