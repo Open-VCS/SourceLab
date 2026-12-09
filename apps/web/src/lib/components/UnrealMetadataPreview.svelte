@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import UnrealGraphViewer from './UnrealGraphViewer.svelte';
   import UnrealMaterialInstance from './UnrealMaterialInstance.svelte';
+  import UnrealSavedThumbnail from './UnrealSavedThumbnail.svelte';
   import UnrealTexturePreview from './UnrealTexturePreview.svelte';
   import UnrealWidgetTree from './UnrealWidgetTree.svelte';
   import type { AssetMetadata } from '$lib/api/lore';
@@ -52,6 +53,12 @@
       <h4>Unreal Engine Asset Inspector</h4>
       <button type="button" onclick={() => { result = null; }}>Close metadata</button>
     </header>
+    {#if result.blueprint}
+      <section aria-label="Blueprint preview" class="blueprint-preview">
+        <h5>Blueprint · {result.blueprint.name}</h5>
+        <UnrealSavedThumbnail name={result.blueprint.name} thumbnail={result.blueprint.thumbnail} bytes={result.thumbnailBytes} />
+      </section>
+    {/if}
     {#if result.texture}<UnrealTexturePreview texture={result.texture} bytes={result.thumbnailBytes} />{/if}
     <dl>
       <dt>Saved by</dt><dd>{result.savedBy ? `Unreal Engine ${result.savedBy}` : 'Not recorded in this package'}</dd>
@@ -90,7 +97,8 @@
 
 <style>
   .metadata { display: grid; gap: var(--space-3); min-width: 0; overflow-wrap: anywhere; }
-  h4, p, dl { margin: 0; }
+  h4, h5, p, dl { margin: 0; }
+  .blueprint-preview { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); min-width: 0; }
   header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
   dl { display: grid; grid-template-columns: minmax(5rem, max-content) minmax(0, 1fr); gap: var(--space-2); }
   dd { margin: 0; color: var(--color-ink-2); }

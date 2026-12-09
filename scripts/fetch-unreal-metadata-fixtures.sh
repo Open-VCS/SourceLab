@@ -116,3 +116,6 @@ curl --max-time 30 --max-filesize 32768 -fsSLo GASam.LICENSE "$gasam/LICENSE.txt
 verify 0911b0d9ff16309e8d279a2d10d946119f30e7682d00a55738f30bb0658cb30e GASam.LICENSE
 curl --max-time 30 --max-filesize 524288 -fsSLo TextureFlame_UE56.uasset "$gasam/Content/Assets/Textures/T_FlameMask.uasset"
 verify 4050dbc2027dd563b10269bbb8d4e03b221b6516e1a1af64f95a831ac9e8e9ee TextureFlame_UE56.uasset
+# Authored actor Blueprint with a saved editor JPEG and an unrelated generated-class record.
+curl --max-time 30 --max-filesize 524288 -fsSLo BlueprintFireball_UE56.uasset "$gasam/Content/Blueprints/Objects/BP_Fireball.uasset"
+verify 9bff85bbb3ede8aaf7bc7b3b55df74f1b1cea31905d164b477fc496a7944f5a2 BlueprintFireball_UE56.uasset

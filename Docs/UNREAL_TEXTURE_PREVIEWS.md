@@ -21,3 +21,12 @@ The fixture script fetches an original MIT GASam Texture2D from Unreal 5.6.1
 and the original MIT RealtimeTerrain brush Texture2D from pinned Unreal 5.7.1
 and 5.8.2 revisions. It checks each SHA-256 and writes assets only to disposable
 test storage.
+
+## Blueprint editor thumbnails
+
+SourceLab can also show a saved thumbnail for a top-level Blueprint when the
+package records a matching Blueprint thumbnail. The preview is the editor's
+saved image, not a new render of the actor. The original graph and package
+metadata continue to work independently below it. A generated-class thumbnail
+record, unsupported payload, or missing thumbnail never substitutes for a
+matching Blueprint image.
