@@ -93,14 +93,23 @@ for (const [width, scheme, route] of [
     await page.goto(`${route}${diffFragment}`);
     const change = page.getByRole('region', { name: asset, exact: true });
     const viewer = change.getByRole('region', { name: 'Unreal package comparison' });
-    expect(fetched).toEqual([]);
-    await viewer.getByRole('button', { name: 'Compare Unreal asset' }).click();
+    const automatic = route.startsWith('/dashboard');
+    const reopen = async () => {
+      await viewer.getByRole('button', { name: automatic ? 'Hide Unreal comparison' : 'Close Unreal comparison', exact: true }).click();
+      await viewer.getByRole('button', { name: automatic ? 'Show Unreal comparison' : 'Compare Unreal asset', exact: true }).click();
+    };
+    if (automatic) {
+      await change.scrollIntoViewIfNeeded();
+      await expect(viewer.getByRole('button', { name: 'Compare Unreal asset', exact: true })).toHaveCount(0);
+    } else {
+      expect(fetched).toEqual([]);
+      await viewer.getByRole('button', { name: 'Compare Unreal asset' }).click();
+    }
     await expect(viewer.getByRole('status')).toContainText('Could not read both');
     await expect(viewer.getByRole('list', { name: 'Dependency changes' })).toHaveCount(0);
     expect(fetched).toEqual([`${base}:${previous}`, `${head}:${asset}`]);
     denyHead = false;
-    await viewer.getByRole('button', { name: 'Close Unreal comparison' }).click();
-    await viewer.getByRole('button', { name: 'Compare Unreal asset' }).click();
+    await reopen();
     const list = viewer.getByRole('list', { name: 'Dependency changes' });
     await expect(list).toBeVisible();
     await expect(list.getByRole('listitem').filter({ hasText: '/Script/GameplayTags' })).toContainText('Removed');
@@ -111,8 +120,7 @@ for (const [width, scheme, route] of [
     await expect(properties.getByRole('listitem').filter({ hasText: 'NewRow1 · DevComment' })).toContainText('Comment2');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     payload = { old: earlierBlueprint, next: blueprint };
-    await viewer.getByRole('button', { name: 'Close Unreal comparison' }).click();
-    await viewer.getByRole('button', { name: 'Compare Unreal asset' }).click();
+    await reopen();
     const graphs = viewer.getByRole('region', { name: 'Unreal graph comparison' });
     await expect(graphs).toBeVisible();
     const chooser = graphs.getByLabel('Graph', { exact: true });
@@ -141,8 +149,7 @@ for (const [width, scheme, route] of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
     payload = { old: oldGraph, next: newGraph };
-    await viewer.getByRole('button', { name: 'Close Unreal comparison' }).click();
-    await viewer.getByRole('button', { name: 'Compare Unreal asset' }).click();
+    await reopen();
     await expect(graphs.getByRole('status')).toContainText('Only changes to shared decoded nodes');
     await selectEventGraph();
     await graphs.getByLabel('Find node').selectOption('04FEAF9A4D1B056C73F88BB7EEA1FDD0');
@@ -151,8 +158,7 @@ for (const [width, scheme, route] of [
     await expect(pair.first().locator('[data-node-change="changed"]')).not.toHaveCount(0);
 
     payload = { old: oldMaterial, next: newMaterial };
-    await viewer.getByRole('button', { name: 'Close Unreal comparison' }).click();
-    await viewer.getByRole('button', { name: 'Compare Unreal asset' }).click();
+    await reopen();
     const overrides = viewer.getByRole('region', { name: 'Unreal material instance overrides' });
     await expect(overrides.getByText(/Parent material:/)).toContainText('M_GRT_MWAM_Master');
     const changes = overrides.getByRole('list', { name: 'Changed material overrides' });
@@ -160,15 +166,13 @@ for (const [width, scheme, route] of [
     await expect(changes.getByRole('listitem').filter({ hasText: 'GrassRoughness' })).toContainText('No override → 0.8');
     await expect(changes.getByRole('listitem').filter({ hasText: 'GrassBaseColor' })).toContainText('→ No override');
     payload = { old: materialGraph, next: materialGraph };
-    await viewer.getByRole('button', { name: 'Close Unreal comparison' }).click();
-    await viewer.getByRole('button', { name: 'Compare Unreal asset' }).click();
+    await reopen();
     await expect(pair.first().locator('path.wire')).toHaveCount(4);
     await expect(pair.last().locator('path.wire')).toHaveCount(4);
     await expect(graphs).toContainText('0 connection changes');
 
     payload = { old: oldSound, next: newSound };
-    await viewer.getByRole('button', { name: 'Close Unreal comparison' }).click();
-    await viewer.getByRole('button', { name: 'Compare Unreal asset' }).click();
+    await reopen();
     await expect(pair.first().locator('path.wire')).toHaveCount(6);
     await expect(pair.last().locator('path.wire')).toHaveCount(6);
     await expect(graphs).toContainText('3 moved');
