@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Request } from '@playwright/test';
 
 const officialLore = process.env.SOURCELAB_TEST_LORE;
 const checkout = fileURLToPath(new URL('../../../..', import.meta.url));
@@ -75,13 +75,13 @@ test('renders the unmodified SourceLab README through a native repository on des
       try {
         const page = await context.newPage();
         const attemptedUntrusted: string[] = [];
-        const badgeHeaders: Array<Promise<Record<string, string>>> = [];
+        const badgeRequests: Request[] = [];
         page.on('request', (request) => {
           const url = new URL(request.url());
           if (url.hostname === 'untrusted.invalid' || (url.hostname === 'github.com' && url.pathname.endsWith('/badge.svg'))) {
             attemptedUntrusted.push(url.href);
           }
-          if (url.hostname === 'img.shields.io') badgeHeaders.push(request.allHeaders());
+          if (url.hostname === 'img.shields.io') badgeRequests.push(request);
         });
         const route = `/${username}/documentation`;
         await page.goto(`${route}#features`);
@@ -121,8 +121,9 @@ test('renders the unmodified SourceLab README through a native repository on des
         }
 
         if (process.env.SOURCELAB_TEST_LIVE_README_BADGES === '1') {
-          expect(badgeHeaders).toHaveLength(3);
-          for (const sent of await Promise.all(badgeHeaders)) {
+          expect(badgeRequests).toHaveLength(3);
+          for (const request of badgeRequests) {
+            const sent = await request.allHeaders();
             expect(sent.cookie).toBeUndefined();
             expect(sent.referer).toBeUndefined();
           }
