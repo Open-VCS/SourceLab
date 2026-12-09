@@ -2,6 +2,7 @@ import { maxVisibleSourceLines, restoreSourceRange } from './source-lines';
 
 export type RepositoryMarkdownContext = {
   readonly repositoryHref: string;
+  readonly repositoryId?: string;
   readonly path: string;
   readonly revision?: string;
   readonly branch?: string | null;
@@ -83,4 +84,17 @@ export function resolveRepositoryMarkdownLink(href: string, context: RepositoryM
   // #L syntax so a copied link is also useful outside the running view.
   const search = params.toString();
   return `${context.repositoryHref}${search ? `?${search}` : ''}${hash}`;
+}
+
+/** Resolve only a relative repository image at the Markdown document's exact pin. */
+export function resolveRepositoryMarkdownImage(src: string, context: RepositoryMarkdownContext): string | null {
+  const { repositoryId, revision } = context;
+  if (!repositoryId || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(repositoryId)
+    || !revision || !/^[a-f0-9]{64}$/i.test(revision) || /[?#]/.test(src)) return null;
+  const resolved = resolveRepositoryMarkdownLink(src, context);
+  if (!resolved) return null;
+  const path = new URLSearchParams(resolved.slice(context.repositoryHref.length)).get('file');
+  if (!path || !/\.(?:png|jpe?g|svg)$/i.test(path)) return null;
+  const params = new URLSearchParams({ path, revision, preview: 'markdown' });
+  return `/api/v1/repos/${encodeURIComponent(repositoryId)}/raw?${params}`;
 }

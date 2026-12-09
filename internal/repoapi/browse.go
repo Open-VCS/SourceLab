@@ -367,7 +367,7 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, target 
 			fail(w, r, http.StatusUnprocessableEntity, "image previews require an exact revision")
 			return nil, "", false
 		}
-		if (preview == "raster" && comparisonRasterMIME(target.path) == "") || !isImagePath(target.path) {
+		if !supportedRawImagePreview(target.path, preview) {
 			fail(w, r, http.StatusUnsupportedMediaType, "unsupported image preview format")
 			return nil, "", false
 		}
@@ -386,7 +386,7 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, target 
 			fail(w, r, api.status, api.message)
 			return nil, "", false
 		}
-		if size > maxRasterPreviewBytes {
+		if size > rawPreviewByteLimit(target.path, preview) {
 			fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the preview render limit")
 			return nil, "", false
 		}
@@ -447,7 +447,7 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 	preview := r.URL.Query().Get("preview")
-	if preview != "raster" && preview != "image" {
+	if preview != "raster" && preview != "image" && preview != "markdown" {
 		preview = ""
 	}
 	if preview != "" {
@@ -491,11 +491,17 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 
 	if preview != "" {
 		media := imageContentTypes[strings.ToLower(path.Ext(filePath))]
-		if info.Size() > maxRasterPreviewBytes {
+		if info.Size() > rawPreviewByteLimit(filePath, preview) {
 			fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the preview render limit")
 			return
 		}
-		if comparisonRasterMIME(filePath) != "" {
+		if preview == "markdown" && strings.EqualFold(path.Ext(filePath), ".svg") {
+			if !passiveMarkdownSVG(file) {
+				fail(w, r, http.StatusUnsupportedMediaType, "unsupported SVG preview content")
+				return
+			}
+			media = "image/svg+xml"
+		} else if comparisonRasterMIME(filePath) != "" {
 			switch rasterPreviewStatus(file, media, info.Size()) {
 			case http.StatusRequestEntityTooLarge:
 				fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the comparison render limit")
@@ -510,6 +516,10 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+		if preview == "markdown" {
+			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+			w.Header().Set("Cache-Control", "private, no-store")
+		}
 		w.Header().Set("Content-Type", media)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
