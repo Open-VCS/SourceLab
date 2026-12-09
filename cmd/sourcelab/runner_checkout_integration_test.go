@@ -50,7 +50,7 @@ func TestOfficialSourceLabRunnerCheckoutCredential(t *testing.T) {
 			t.Fatalf("create %s: HTTP %d", endpoint, status)
 		}
 		out := make(map[string]string)
-		for _, key := range []string{"id", "token"} {
+		for _, key := range []string{"id", "token", "owner_membership_id"} {
 			var value string
 			if data := raw[key]; len(data) > 0 && json.Unmarshal(data, &value) == nil {
 				out[key] = value
@@ -146,9 +146,9 @@ func TestOfficialSourceLabRunnerCheckoutCredential(t *testing.T) {
 	// owner advanced the tip above, and the other repo is not opted in.
 	selectedRun := post(path+"/ci-pipelines", map[string]any{"branch_id": branch, "revision": pin})
 	orgTeams := "/api/v1/organisations/" + mirrorOrgID + "/teams"
-	team := post(orgTeams, map[string]any{"name": "Lore runner team",
+	team := post(orgTeams, map[string]any{"name": "Lore-runner-team",
 		"membership_ids": []string{}, "repositories": []map[string]any{{"id": selected.ID, "generation": 0}}})
-	if team["id"] == "" {
+	if team["id"] == "" || team["owner_membership_id"] == "" {
 		t.Fatal("team setup did not return a team ID")
 	}
 	for _, scope := range []struct {
