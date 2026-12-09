@@ -1,22 +1,38 @@
 import { rasterPreviewUrl, type CompareFile, type CompareResponse } from '$lib/api/lore';
 
-export type RasterSide = { path: string; revision: string; src: string };
-export type RasterSides = { before?: RasterSide; after?: RasterSide };
+export type PinnedAssetSide = { path: string; revision: string };
+type Sides<T> = { before?: T; after?: T };
+export type RasterSides = Sides<PinnedAssetSide & { src: string }>;
+export type MediaSides = Sides<PinnedAssetSide> & { repoId: string };
+type ComparisonPins = Pick<CompareResponse, 'repository_id' | 'base' | 'head'>;
 
 const raster = (path: string): boolean => /\.(png|jpe?g)$/i.test(path);
 const revision = (value: string): boolean => /^[0-9a-f]{64}$/i.test(value) && /[1-9a-f]/i.test(value);
 
-export function rasterSides(file: CompareFile, compare?: Pick<CompareResponse, 'repository_id' | 'base' | 'head'>): RasterSides | undefined {
+function pinnedSides<T>(
+  file: CompareFile,
+  compare: ComparisonPins | undefined,
+  supports: (path: string) => boolean,
+  side: (path: string, pin: string, repo: string) => T,
+): Sides<T> | undefined {
   if (!compare?.repository_id || !revision(compare.base) || !revision(compare.head)) return;
   if (!file.binary && file.action !== 'move') return;
-  const repo = compare.repository_id;
   const before = file.action === 'move' ? file.previous_path : file.path;
   const after = file.path;
-  const side = (path: string, pin: string): RasterSide => ({
+  const sides: Sides<T> = {};
+  if (file.action !== 'add' && before && supports(before)) sides.before = side(before, compare.base, compare.repository_id);
+  if (file.action !== 'delete' && supports(after)) sides.after = side(after, compare.head, compare.repository_id);
+  return sides.before || sides.after ? sides : undefined;
+}
+
+export function rasterSides(file: CompareFile, compare?: ComparisonPins): RasterSides | undefined {
+  return pinnedSides(file, compare, raster, (path, pin, repo) => ({
     path, revision: pin, src: rasterPreviewUrl(repo, path, pin),
-  });
-  const images: RasterSides = {};
-  if (file.action !== 'add' && before && raster(before)) images.before = side(before, compare.base);
-  if (file.action !== 'delete' && raster(after)) images.after = side(after, compare.head);
-  return images.before || images.after ? images : undefined;
+  }));
+}
+
+export function mediaSides(file: CompareFile, compare?: ComparisonPins): MediaSides | undefined {
+  if (!compare?.repository_id) return;
+  const sides = pinnedSides(file, compare, (path) => /\.(wav|webm)$/i.test(path), (path, pin) => ({ path, revision: pin }));
+  return sides && { repoId: compare.repository_id, ...sides };
 }

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { rasterSides } from '../src/lib/repositories/asset-comparison';
-import type { CompareFile } from '../src/lib/api/lore';
+import { mediaSides, rasterSides } from '../src/lib/repositories/asset-comparison';
+import { type CompareFile, mediaPreviewUrl } from '../src/lib/api/lore';
 
 const fake = {
   path: 'new #1.PNG', previous_path: 'old.jpeg', action: 'move',
@@ -32,4 +32,22 @@ it('uses just the present image for adds and deletes and refuses non-raster or i
   expect(rasterSides({ ...image, action: 'keep', path: 'untrusted.svg' }, view)).toBeUndefined();
   expect(rasterSides(image, { ...view, base: 'a'.repeat(12) })).toBeUndefined();
   expect(rasterSides({ ...fake, action: 'keep' }, view)).toBeUndefined();
+});
+
+it('pins WAV and WebM to the corresponding native paths and revisions', () => {
+  const before = 'old clip #1.WAV';
+  const after = 'new clip #2.WEBM';
+  expect(mediaSides({ ...fake, previous_path: before, path: after }, view)).toEqual({
+    repoId: view.repository_id,
+    before: { path: before, revision: view.base },
+    after: { path: after, revision: view.head },
+  });
+  const url = new URL(mediaPreviewUrl(view.repository_id, after, view.head), 'https://example.test');
+  expect(url.searchParams.get('path')).toBe(after);
+  expect(url.searchParams.get('revision')).toBe(view.head);
+  expect(mediaSides({ ...fake, path: after, binary: true, action: 'add' }, view)?.before).toBeUndefined();
+  expect(mediaSides({ ...fake, path: before, binary: true, action: 'delete' }, view)?.after).toBeUndefined();
+  expect(mediaSides({ ...fake, binary: true, path: 'example.mp4' }, view)).toBeUndefined();
+  expect(mediaSides({ ...fake, path: after }, { ...view, head: 'main' })).toBeUndefined();
+  expect(mediaSides({ ...fake, path: after }, { ...view, base: '0'.repeat(64) })).toBeUndefined();
 });
