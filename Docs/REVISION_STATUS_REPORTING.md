@@ -1,7 +1,5 @@
 # Report a Lore revision status from external CI
 
-For SourceLab-managed jobs, use the [standalone runner queue](SOURCE_LAB_RUNNER_QUEUE.md) instead. This page describes independent CI systems that provide their own scheduling.
-
 This is a reporting endpoint. SourceLab does not run your pipeline, send the
 code to a CI provider, or require these statuses before merging.
 
