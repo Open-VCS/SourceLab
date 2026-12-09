@@ -228,6 +228,42 @@ func TestDatabaseMatrix(t *testing.T) {
 	request(http.MethodGet, "/api/v1/repos/"+repositoryID+"/settings", "", admin, http.StatusOK)
 	request(http.MethodGet, "/api/v1/repos/"+repositoryID+"/settings", "", member, http.StatusOK)
 
+	// The new owner can offer a team grant to the former owner. Receiving an
+	// invitation changes neither the membership role nor team access before acceptance.
+	var teamIndex struct{ Teams []teamFixtureResponse }
+	teamList := request(http.MethodGet, teamsPath, "", member, http.StatusOK)
+	if err := json.Unmarshal(teamList.Body.Bytes(), &teamIndex); err != nil || len(teamIndex.Teams) != 1 {
+		t.Fatalf("team fixture after ownership transfer: %s (%v)", teamList.Body, err)
+	}
+	invitePath := orgPath + "/invitations"
+	inboxPath := "/api/v1/user/organisation-invitations"
+	offered := fmt.Sprintf(`{"username":"matrix-admin","role":"maintainer","team_id":%q,"team_revision":%q}`, team.ID, teamIndex.Teams[0].Revision)
+	request(http.MethodPost, invitePath, offered, member, http.StatusNoContent)
+	var inbox []struct{ ID string }
+	pending := request(http.MethodGet, inboxPath, "", admin, http.StatusOK)
+	if err := json.Unmarshal(pending.Body.Bytes(), &inbox); err != nil || len(inbox) != 1 || inbox[0].ID == "" {
+		t.Fatalf("expected recipient's invitation: %s (%v)", pending.Body, err)
+	}
+	checkFormerOwner := func(wantGrants int) {
+		t.Helper()
+		var role string
+		var count int
+		err := db.QueryRow("SELECT role FROM memberships WHERE organisation_id=? AND user_id=?", teamOrgID, ownerID).Scan(&role)
+		if err != nil || role != "guest" {
+			t.Fatalf("invitation changed existing role: %q %v", role, err)
+		}
+		err = db.QueryRow("SELECT COUNT(*) FROM organisation_team_members tm JOIN memberships m ON m.id=tm.membership_id WHERE tm.team_id=? AND m.user_id=?", team.ID, ownerID).Scan(&count)
+		if err != nil || count != wantGrants {
+			t.Fatalf("former owner's team grants=%d, want %d: %v", count, wantGrants, err)
+		}
+	}
+	checkFormerOwner(0)
+	acceptPath := inboxPath + "/" + inbox[0].ID + "/accept"
+	request(http.MethodPost, acceptPath, "{}", member, http.StatusNotFound)
+	request(http.MethodPost, acceptPath, "{}", admin, http.StatusNoContent)
+	checkFormerOwner(1)
+	request(http.MethodPost, acceptPath, "{}", admin, http.StatusNotFound)
+
 	// A fresh login after the restart must still find and validate the stored
 	// password. The old session checks above cover stored sessions separately.
 	signIn := request(http.MethodPost, "/api/v1/auth/login",
