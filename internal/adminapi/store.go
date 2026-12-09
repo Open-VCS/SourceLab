@@ -201,6 +201,9 @@ func (s *server) removeUser(ctx context.Context, id string) error {
 			return &ownedRepositoriesError{Count: owned}
 		}
 
+		if err := store.GuardTeamMembershipRemoval(tx, "", id); err != nil {
+			return err
+		}
 		// Serialize dependent credential cleanup with enrollment and login.
 		if err := tx.Exec("UPDATE users SET id = id WHERE id = ?", id).Error; err != nil {
 			return err
@@ -253,6 +256,8 @@ func (s *server) writeUserError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "user not found")
 	case errors.Is(err, errLastActiveAdmin):
 		writeError(w, http.StatusConflict, errLastActiveAdmin.Error())
+	case errors.Is(err, store.ErrTeamMembershipRequired):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.As(err, &owned):
 		writeError(w, http.StatusConflict, owned.Error())
 	default:

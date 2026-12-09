@@ -2,7 +2,7 @@
   import { resolve } from '$app/paths';
   import { tick, untrack, type Snippet } from 'svelte';
   import {
-    addOrganisationMember, changeOrganisationMemberRole, editableOrganisationRoles, fetchOrganisation,
+    addOrganisationMember, changeOrganisationMemberRole, editableOrganisationRoles, fetchOrganisation, fetchOrganisationTeams,
     fetchOrganisationMembers, removeOrganisationMember, transferOrganisationOwnership, type EditableOrganisationRole, type Organisation, type OrganisationMembership,
   } from '$lib/api/organisations';
   import WebhookSettings from '$lib/components/WebhookSettings.svelte';
@@ -19,6 +19,7 @@
   let actionError = $state('');
   let message = $state('');
   let teamNotice = $state('');
+  let hasOwnedTeams = $state(false);
   let busy = $state(false);
   let section = $state<'repositories' | 'members' | 'teams' | 'webhooks'>('repositories');
   let username = $state('');
@@ -83,6 +84,20 @@
       teamNotice = 'Only current organisation owners can create teams here.';
       onTeamRequestHandled?.();
     }
+  });
+
+  $effect(() => {
+    const orgId = id;
+    const role = currentRole;
+    const epoch = generation;
+    hasOwnedTeams = false;
+    let current = true;
+    if (role && role !== 'owner') {
+      void fetchOrganisationTeams(orgId, true).then(({ teams }) => {
+        if (current && epoch === generation) hasOwnedTeams = teams.length > 0;
+      }).catch(() => { /* Non-owners have no team navigation until verified. */ });
+    }
+    return () => { current = false; };
   });
 
   function label(entry: OrganisationMembership) {
@@ -198,8 +213,10 @@
     <fieldset class="sections" aria-label="Organisation sections">
       <button type="button" aria-pressed={section === 'repositories'} onclick={() => { section = 'repositories'; }}>Repositories</button>
       <button type="button" aria-pressed={section === 'members'} onclick={() => { section = 'members'; }}>Members</button>
-      {#if canManage}
+      {#if canManage || hasOwnedTeams}
         <button type="button" aria-pressed={section === 'teams'} onclick={() => { section = 'teams'; }}>Teams</button>
+      {/if}
+      {#if canManage}
         <button type="button" aria-pressed={section === 'webhooks'} onclick={() => { section = 'webhooks'; }}>Webhooks</button>
       {/if}
     </fieldset>
@@ -207,8 +224,8 @@
       {@render children()}
     {:else if section === 'webhooks' && canManage}
       {#key id}<WebhookSettings webhookScope={{ kind: 'organisation', id }} />{/key}
-    {:else if section === 'teams' && canManage}
-      <OrganisationTeams {id} {members} {createTeam} onCreateRequestHandled={onTeamRequestHandled} />
+    {:else if section === 'teams' && (canManage || hasOwnedTeams)}
+      <OrganisationTeams {id} {members} ownedOnly={!canManage} {createTeam} onCreateRequestHandled={onTeamRequestHandled} />
     {:else}
       <section class="members" aria-labelledby="members-heading">
         <h2 id="members-heading">Organisation members</h2>

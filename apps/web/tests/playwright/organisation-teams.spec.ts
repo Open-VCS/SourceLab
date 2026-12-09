@@ -28,7 +28,7 @@ for (const [device, width, colorScheme] of [
       await register(member, memberName);
       async function create(path: string, data: object) {
         const result = await owner.request.post(path, { headers, data });
-        expect(result.status()).toBe(201);
+        expect(result.status(), `${path}: ${await result.text()}`).toBe(201);
         return await result.json() as { id: string };
       }
       const org = await create('/api/v1/organisations', { name: 'Studio Team Lab', slug: `studio-${tag}` });
@@ -55,30 +55,97 @@ for (const [device, width, colorScheme] of [
       const name = page.getByRole('textbox', { name: 'Team name' });
       await expect(name).toBeFocused();
       await name.fill('Build Tools');
-      await page.getByRole('checkbox', { name: memberName, exact: false }).check();
-      await page.getByRole('checkbox', { name: 'prototype/tools' }).check();
+      await expect(page.getByText('Remove whitespace from the team name.')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Create team' })).toBeDisabled();
+      await name.fill('Build-Tools');
       await page.getByRole('button', { name: 'Create team' }).click();
-      await expect(page.getByText('Created Build Tools.')).toBeVisible();
+      await expect(page.getByText('Created Build-Tools.')).toBeVisible();
+      const teams = page.getByRole('region', { name: 'Build-Tools', exact: true });
+      const section = (label: string) => teams.getByRole('button', { name: label, exact: true });
+      const account = teams.getByRole('checkbox', { name: memberName, exact: false });
+      await expect(section('Members')).toHaveAttribute('aria-pressed', 'true');
+      const creator = teams.getByRole('checkbox', { name: `team-owner-${tag}`, exact: false });
+      await expect(creator).toBeChecked();
+      await expect(creator).toBeDisabled();
+      await expect(teams.getByText('Team owner', { exact: true })).toBeVisible();
+      await expect(teams.getByText(/Created by:/)).toContainText(`team-owner-${tag}`);
+      await expect(teams.getByRole('checkbox', { name: 'prototype/tools' })).toHaveCount(0);
+      await teams.getByRole('searchbox', { name: 'Find members' }).fill(memberName);
+      await account.check();
+      await expect(section('Repositories')).toBeDisabled();
+      await section('Discard changes').click();
+      await expect(account).not.toBeChecked();
+      await account.check();
+      await section('Save members').click();
+      await expect(section('Repositories')).toBeEnabled();
+      await permissions(repo.id, false);
+
+      await section('Repositories').click();
+      await expect(account).toHaveCount(0);
+      const tools = teams.getByRole('checkbox', { name: 'prototype/tools' });
+      await teams.getByRole('searchbox', { name: 'Find repositories' }).fill('tools');
+      await expect(teams.getByRole('checkbox', { name: 'prototype/assets' })).toHaveCount(0);
+      await tools.check();
+      await section('Save repository access').click();
+      await expect(page.getByText('Saved Build-Tools.')).toBeVisible();
       await permissions(repo.id, true);
       await permissions(other.id, false);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      if (process.env.SOURCELAB_TEAM_EVIDENCE) {
+        await page.screenshot({ path: `${process.env.SOURCELAB_TEAM_EVIDENCE}/teams-${device}.png`, fullPage: true });
+      }
+
       await page.reload();
       await page.getByRole('button', { name: 'Teams', exact: true }).click();
-      await page.getByRole('button', { name: 'Edit Build Tools' }).click();
-      await expect(page.getByRole('checkbox', { name: 'prototype/tools' })).toBeChecked();
-      await expect(page.getByRole('checkbox', { name: memberName, exact: false })).toBeChecked();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-      await name.fill('Build Engineers');
-      await page.getByRole('checkbox', { name: 'prototype/tools' }).uncheck();
-      await page.getByRole('button', { name: 'Save team' }).click();
-      await expect(page.getByText('Saved Build Engineers.')).toBeVisible();
+      await expect(page.getByText('2 members', { exact: true })).toBeVisible();
+      await expect(page.getByText('1 repository', { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Build-Tools', exact: true }).click();
+      await expect(account).toBeChecked();
+      await section('Repositories').click();
+      await expect(tools).toBeChecked();
+      await tools.uncheck();
+      await section('Save repository access').click();
+      await expect(page.getByText('Saved Build-Tools.')).toBeVisible();
       await permissions(repo.id, false);
-      await page.getByRole('button', { name: 'Delete Build Engineers' }).click();
-      await page.getByRole('button', { name: 'Confirm deletion' }).click();
-      await expect(page.getByText('Deleted Build Engineers.')).toBeVisible();
+
+      await section('Settings').click();
+      await name.fill('Build\u2003Engineers');
+      await expect(section('Save team')).toBeDisabled();
+      await name.fill('Build-Engineers');
+      await section('Save team').click();
+      const renamed = page.getByRole('region', { name: 'Build-Engineers', exact: true });
+      await expect(renamed.getByText('Saved Build-Engineers.')).toBeVisible();
+      await renamed.getByRole('button', { name: 'Runners', exact: true }).click();
+      await expect(renamed.getByText('No active runner registrations.')).toBeVisible();
       const guest = await member.newPage();
       await guest.goto(directory);
       await expect(guest.getByRole('heading', { name: 'Studio Team Lab' })).toBeVisible();
       await expect(guest.getByRole('button', { name: 'Teams', exact: true })).toHaveCount(0);
+
+      await renamed.getByRole('button', { name: 'Settings', exact: true }).click();
+      await renamed.getByRole('combobox', { name: 'Team owner', exact: true }).selectOption({ label: memberName });
+      await renamed.getByRole('button', { name: 'Save team', exact: true }).click();
+      await expect(renamed.getByText(/Created by:/)).toContainText(memberName);
+      await expect(renamed.getByText(/Created by:/)).toContainText(`team-owner-${tag}`);
+
+      await guest.reload();
+      await guest.getByRole('button', { name: 'Teams', exact: true }).click();
+      await guest.getByRole('button', { name: 'Build-Engineers', exact: true }).click();
+      const ownedTeam = guest.getByRole('region', { name: 'Build-Engineers', exact: true });
+      await expect(ownedTeam.getByRole('button', { name: 'Repositories', exact: true })).toHaveCount(0);
+      await expect(ownedTeam.getByRole('button', { name: 'Runners', exact: true })).toHaveCount(0);
+      await ownedTeam.getByRole('textbox', { name: 'Team name' }).fill('Build-Specialists');
+      await ownedTeam.getByRole('button', { name: 'Save team', exact: true }).click();
+      await expect(guest.getByText('Saved Build-Specialists.')).toBeVisible();
+
+      await page.reload();
+      await page.getByRole('button', { name: 'Teams', exact: true }).click();
+      await page.getByRole('button', { name: 'Build-Specialists', exact: true }).click();
+      const assigned = page.getByRole('region', { name: 'Build-Specialists', exact: true });
+      await assigned.getByRole('button', { name: 'Settings', exact: true }).click();
+      await assigned.getByRole('button', { name: 'Delete Build-Specialists' }).click();
+      await assigned.getByRole('button', { name: 'Confirm deletion' }).click();
+      await expect(page.getByText('Deleted Build-Specialists.')).toBeVisible();
     } finally {
       await Promise.all([owner.close(), member.close()]);
     }

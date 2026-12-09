@@ -11,9 +11,10 @@ import (
 const repositoryTokenPrefix = "repo_"
 const repositoryMirrorTokenPrefix = "repow_"
 const repositoryMergeTokenPrefix = "repom_"
+const repositoryInitializationTokenPrefix = "repoi_"
 
 func IsRepositoryTokenJTI(jti string) bool {
-	return strings.HasPrefix(jti, repositoryTokenPrefix) || IsRepositoryMirrorTokenJTI(jti) || isRepositoryMergeTokenJTI(jti) || isRunnerCheckoutJTI(jti)
+	return strings.HasPrefix(jti, repositoryTokenPrefix) || IsRepositoryMirrorTokenJTI(jti) || isRepositoryMergeTokenJTI(jti) || isRunnerCheckoutJTI(jti) || isRepositoryInitializationTokenJTI(jti)
 }
 
 func RepositoryTokenJTI(id string) string { return repositoryTokenPrefix + id }
@@ -31,8 +32,18 @@ func isRepositoryMergeTokenJTI(jti string) bool {
 	return strings.HasPrefix(jti, repositoryMergeTokenPrefix)
 }
 
+// RepositoryInitializationTokenJTI identifies process-local credentials that
+// can only initialize one repository while its private creation lease is held.
+func RepositoryInitializationTokenJTI(id string) string {
+	return repositoryInitializationTokenPrefix + id
+}
+
+func isRepositoryInitializationTokenJTI(jti string) bool {
+	return strings.HasPrefix(jti, repositoryInitializationTokenPrefix)
+}
+
 func repositoryScopes(jti string) string {
-	if IsRepositoryMirrorTokenJTI(jti) || isRepositoryMergeTokenJTI(jti) {
+	if IsRepositoryMirrorTokenJTI(jti) || isRepositoryMergeTokenJTI(jti) || isRepositoryInitializationTokenJTI(jti) {
 		return ScopeReadWrite
 	}
 	return ScopeRead
@@ -47,7 +58,7 @@ type RepositoryTokenStore struct {
 }
 
 func (s RepositoryTokenStore) FindTokenByJTI(ctx context.Context, jti string) (PersistedToken, bool, error) {
-	if isRepositoryMergeTokenJTI(jti) {
+	if isRepositoryMergeTokenJTI(jti) || isRepositoryInitializationTokenJTI(jti) {
 		return PersistedToken{}, false, nil
 	}
 	if isRunnerCheckoutJTI(jti) {
@@ -95,13 +106,25 @@ func (s RepositoryTokenStore) FindTokenByJTI(ctx context.Context, jti string) (P
 }
 
 func (s *Service) IssueRepositoryToken(userID, username, jti string, expiresAt time.Time) (string, error) {
-	if !IsRepositoryTokenJTI(jti) || isRepositoryMergeTokenJTI(jti) || isRunnerCheckoutJTI(jti) {
+	if !IsRepositoryTokenJTI(jti) || isRepositoryMergeTokenJTI(jti) || isRunnerCheckoutJTI(jti) || isRepositoryInitializationTokenJTI(jti) {
 		return "", errTokenRejected
 	}
 	return s.IssueForUser(userID, username, jti, repositoryScopes(jti), expiresAt)
 }
 
 func (s *Service) identityPermissions(ctx context.Context, identity Identity, resourceID string) ([]string, error) {
+	if isRepositoryInitializationTokenJTI(identity.JTI) {
+		if identity.ResourceID == "" || resourceID != identity.ResourceID || identity.Scopes != ScopeReadWrite {
+			return nil, nil
+		}
+		access, ok := s.repos.(interface {
+			ScopedInitializationPermissions(context.Context, string, string, string) ([]string, error)
+		})
+		if !ok {
+			return nil, nil
+		}
+		return access.ScopedInitializationPermissions(ctx, identity.UserID, identity.RepositoryID, resourceID)
+	}
 	if isRepositoryMergeTokenJTI(identity.JTI) {
 		if identity.ResourceID == "" || resourceID != identity.ResourceID {
 			return nil, nil

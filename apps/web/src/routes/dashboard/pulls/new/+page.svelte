@@ -158,11 +158,13 @@
 </DashboardSubpage>
 
 <style>
-  form { max-width: 46rem; display: grid; gap: var(--space-3); }
-  .selection, .branch-grid { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-  label { font: 600 var(--type-meta) var(--font-ui); }
-  .branch-grid label { display: grid; gap: var(--space-1); flex: 1 1 12rem; min-width: 0; }
+  form { display: grid; grid-template-columns: minmax(0, 1fr); width: min(100%, 46rem); min-width: 0; gap: var(--space-3); }
+  .selection, .branch-grid { display: flex; flex-wrap: wrap; min-width: 0; gap: var(--space-3); }
   select, input, textarea, button { min-width: 0; min-height: 40px; max-width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .selection select { flex: 1 1 20rem; }
+  label { font: 600 var(--type-meta) var(--font-ui); }
+  .branch-grid label { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); flex: 1 1 12rem; min-width: 0; }
+  .branch-grid select { width: 100%; }
   .draft-choice { display: flex; align-items: center; gap: var(--space-2); }
   .draft-choice input { min-height: auto; margin: 0; padding: 0; accent-color: var(--color-signal-1); }
   button { cursor: pointer; }
