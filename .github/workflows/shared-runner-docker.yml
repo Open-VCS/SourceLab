@@ -1,0 +1,55 @@
+name: Shared Runner real Docker
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/shared-runner-docker.yml'
+      - 'cmd/sourcelab/runner_shared_docker_integration_test.go'
+      - 'internal/repoapi/ci_pool*'
+      - 'internal/cijob/**'
+      - 'internal/loreauth/runner_checkout*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-shared:
+    name: Verify shared runner with stock Lore and real Docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Prepare exact runner and official Lore artifacts
+        env:
+          RUNNER_REVISION: 23c9ee57960cce3a7f009817a41b3ef4b2cb5872
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/shared-runner-source"
+          git init -q "$dir"
+          git -C "$dir" fetch -q --depth=1 \
+            https://github.com/Open-VCS/sourcelab-runner.git "$RUNNER_REVISION"
+          git -C "$dir" checkout --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = "$RUNNER_REVISION"
+          (cd "$dir" && CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/shared-runner" ./cmd/sourcelab-runner)
+          scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/shared-lore/archives"
+          scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/shared-lore/archives" "$RUNNER_TEMP/shared-lore/bin"
+      - name: Verify actual no-swap checkout and Docker job
+        env:
+          SOURCELAB_TEST_SHARED_DOCKER_IMAGE: docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+        run: |
+          set -euo pipefail
+          docker pull "$SOURCELAB_TEST_SHARED_DOCKER_IMAGE"
+          dir="$RUNNER_TEMP/shared-no-swap"
+          mkdir -m 0700 "$dir"
+          sudo mount -t tmpfs -o "uid=$(id -u),gid=$(id -g),mode=0700,size=64M,noswap,nosuid,nodev,noexec" tmpfs "$dir"
+          trap 'sudo umount "$dir"' EXIT
+          export SOURCELAB_TEST_SHARED_CREDENTIAL_ROOT="$dir"
+          export SOURCELAB_TEST_SHARED_RUNNER="$RUNNER_TEMP/shared-runner"
+          export SOURCELAB_TEST_LORE="$RUNNER_TEMP/shared-lore/bin/lore"
+          export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/shared-lore/bin/loreserver"
+          go test -count=1 -v -run '^TestOfficialSharedRunnerRealDocker$' ./cmd/sourcelab

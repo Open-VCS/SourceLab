@@ -25,6 +25,10 @@ type OrganisationTeamRepository struct {
 	// A repository lifecycle change invalidates the assignment even if a
 	// concurrent grant request observed an earlier repository snapshot.
 	Generation int64 `gorm:"not null"`
+	// AssignmentEpoch identifies a single incarnation of this link within
+	// the repository lifecycle. Empty identifies a retained pre-epoch link;
+	// every newly created incarnation gets a unique nonempty value.
+	AssignmentEpoch string `gorm:"type:varchar(36);not null;default:''" json:"-"`
 }
 
 func (OrganisationTeamRepository) TableName() string { return "organisation_team_repositories" }

@@ -569,8 +569,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if cfg.loreJWTSecret == "" {
 		cfg.loreJWTSecret = authapi.TemporaryLoreJWTSecret()
 	}
+	runnerCheckout := new(runnerCheckoutResolver)
 	credentials := newManagedTokenStore(managedTokenStoreOptions{
-		Persistent:    loreauth.RepositoryTokenStore{DB: db, Personal: loreauth.SQLTokenStore{DB: db}},
+		Persistent:    loreauth.RepositoryTokenStore{DB: db, Personal: loreauth.SQLTokenStore{DB: db}, RunnerCheckout: runnerCheckout},
 		Issuer:        endpoints.Signing,
 		Audience:      cfg.loreAudience,
 		PublicURL:     cfg.publicURL,
@@ -649,26 +650,28 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		fmt.Fprintln(opts.stderr, "sourcelab: code search unavailable (SQLite FTS5 trigram support is required)")
 	}
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
-		CodeSearch:           searchWorker,
-		Root:                 cfg.repoRoot,
-		PackageBlobs:         packages,
-		PackageS3:            remotePackages,
-		PackageMaxFile:       cfg.packageMaxFile,
-		PackageMaxRepo:       cfg.packageMaxRepo,
-		PackageTimeout:       cfg.packageTimeout,
-		SetPackageCleanup:    func(clean func(context.Context) error) { cleanPackages = clean },
-		MirrorManifest:       mirrorManifest,
-		MirrorWorkspace:      mirrorWorkspace,
-		MirrorSecretKey:      signingKeyPEM,
-		MirrorBinary:         cli.BinaryPath(),
-		SetWebhookWorker:     func(w *repositoryhook.Service) { hookWorker = w },
-		SetMergeWorker:       func(run func(context.Context, func())) { runMerges = run },
-		SetCIWorker:          func(run func(context.Context)) { runCI = run },
-		SetMirrorRunner:      func(r mirrorjob.Runner) { mirrorRunner = r },
-		RemoteBaseURL:        remoteScheme + "://" + supervisor.GRPCAddress(),
-		PublicRemoteBaseURL:  cfg.lorePublicURL,
-		Tokens:               credentials,
-		IssueRepositoryToken: authService.IssueRepositoryToken,
+		CodeSearch:               searchWorker,
+		Root:                     cfg.repoRoot,
+		PackageBlobs:             packages,
+		PackageS3:                remotePackages,
+		PackageMaxFile:           cfg.packageMaxFile,
+		PackageMaxRepo:           cfg.packageMaxRepo,
+		PackageTimeout:           cfg.packageTimeout,
+		SetPackageCleanup:        func(clean func(context.Context) error) { cleanPackages = clean },
+		MirrorManifest:           mirrorManifest,
+		MirrorWorkspace:          mirrorWorkspace,
+		MirrorSecretKey:          signingKeyPEM,
+		MirrorBinary:             cli.BinaryPath(),
+		SetWebhookWorker:         func(w *repositoryhook.Service) { hookWorker = w },
+		SetMergeWorker:           func(run func(context.Context, func())) { runMerges = run },
+		SetCIWorker:              func(run func(context.Context)) { runCI = run },
+		SetMirrorRunner:          func(r mirrorjob.Runner) { mirrorRunner = r },
+		RemoteBaseURL:            remoteScheme + "://" + supervisor.GRPCAddress(),
+		PublicRemoteBaseURL:      cfg.lorePublicURL,
+		Tokens:                   credentials,
+		IssueRepositoryToken:     authService.IssueRepositoryToken,
+		IssueRunnerCheckoutToken: authService.IssueRunnerCheckoutToken,
+		SetRunnerCheckoutLookup:  runnerCheckout.bind,
 	}, cfg.configuration)
 	mux := http.NewServeMux()
 	mux.HandleFunc(metrics.Path, http.NotFound)

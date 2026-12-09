@@ -1,0 +1,321 @@
+package repoapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/loreauth"
+	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const (
+	ciSharedRunnerPrefix = "sl_shared_runner_"
+	ciSharedRepository   = "repository"
+)
+
+func (s *Server) dispatchCIPoolWorker(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer "+ciSharedRunnerPrefix) {
+		s.ciSharedWorker(w, r)
+		return
+	}
+	s.ciPoolWorker(w, r)
+}
+
+func (s *Server) ciSharedAuthority(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner) error {
+	switch worker.Scope {
+	case ciSharedRepository:
+		return s.ciPoolScope(ctx, tx, worker.ScopeID, worker.NativeID, worker.ActorID, false)
+	case ciSharedTeam:
+		if worker.MembershipID == "" {
+			return errStatusScope
+		}
+		return ciTeamRunnerOwner(ctx, tx, ciTeamRunnerAuthority{
+			ActorID: worker.ActorID, OrganisationID: worker.OrganisationID, TeamID: worker.ScopeID, MembershipID: worker.MembershipID,
+		}, false)
+	case ciSharedInstance:
+		if worker.ScopeID != "" {
+			return errStatusScope
+		}
+		return requireCIInstanceRunnerIssuer(ctx, tx, worker.ActorID)
+	default:
+		return errStatusScope
+	}
+}
+
+func (s *Server) ciSharedRunScope(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, run cijob.PoolRun, expectedGrant string, fenceGrant bool) (*repository, string, error) {
+	if !worker.SupportsRun(run) || run.ActorID == "" {
+		return nil, "", errStatusScope
+	}
+	repo, _, err := s.checkStatusScope(ctx, tx, revisionstatus.Credential{RepositoryID: run.RepositoryID, ActorID: run.ActorID}, false)
+	if err != nil {
+		return nil, "", err
+	}
+	if *repo.LoreRepositoryID != run.NativeID {
+		return nil, "", errStatusScope
+	}
+	if err := s.ciSharedAuthority(ctx, tx, worker); err != nil {
+		return nil, "", err
+	}
+	if worker.Scope == ciSharedRepository {
+		if worker.ScopeID != repo.ID || worker.NativeID != run.NativeID || expectedGrant != "" {
+			return nil, "", errStatusScope
+		}
+		return repo, "", nil
+	}
+	grant, err := lookupCIPoolShareGrant(ctx, tx, repo.ID, run.NativeID, worker.Scope, worker.ScopeID, expectedGrant)
+	if err != nil {
+		return nil, "", err
+	}
+	if fenceGrant {
+		// Serialize the attempt's consent against deletion without taking
+		// any additional organisation locks. Checkout revalidates again
+		// via the resolver in a fresh transaction before minting.
+		var locked cijob.PoolShareGrant
+		lockErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", grant.ID).Take(&locked).Error
+		if errors.Is(lockErr, gorm.ErrRecordNotFound) {
+			return nil, "", errStatusScope
+		}
+		if lockErr != nil {
+			return nil, "", lockErr
+		}
+		grant, err = lookupCIPoolShareGrant(ctx, tx, repo.ID, run.NativeID, worker.Scope, worker.ScopeID, locked.ID)
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	if worker.Scope == ciSharedTeam {
+		if err := s.ciTeamRunnerScope(ctx, tx, ciTeamRunnerAuthority{
+			ActorID: worker.ActorID, OrganisationID: worker.OrganisationID, TeamID: worker.ScopeID, MembershipID: worker.MembershipID,
+		}, repo.ID, run.NativeID, &ciTeamRepoConsent{
+			TeamID: worker.ScopeID, RepositoryID: repo.ID, Generation: grant.Generation, AssignmentEpoch: grant.TeamEpoch,
+		}, false); err != nil {
+			return nil, "", err
+		}
+	}
+	return repo, grant.ID, nil
+}
+
+// FindRunnerCheckout only resolves a running attempt that still owns the
+// same grant and is eligible today. A revoked/expired lease never exchanges
+// for new native auth even if the repo subsequently opts into the same pool.
+func (s *Server) FindRunnerCheckout(ctx context.Context, lease string) (loreauth.RunnerCheckoutGrant, bool, error) {
+	now := time.Now().Unix()
+	var grant loreauth.RunnerCheckoutGrant
+	err := statusDB(s.orm, ctx).Transaction(func(tx *gorm.DB) error {
+		var run cijob.PoolRun
+		if err := tx.Where("lease=? AND state='running' AND finished=0 AND lease_until>?", lease, now).Take(&run).Error; err != nil {
+			return err
+		}
+		var worker cijob.SharedPoolRunner
+		if err := tx.Where("id=? AND revoked_at=0 AND expires_at>?", run.RunnerID, now).Take(&worker).Error; err != nil {
+			return err
+		}
+		if _, currentID, err := s.ciSharedRunScope(ctx, tx, worker, run, run.GrantID, false); err != nil {
+			return err
+		} else if currentID != run.GrantID {
+			return errStatusScope
+		}
+		grant = loreauth.RunnerCheckoutGrant{
+			Lease: lease, ActorID: run.ActorID, RepositoryID: run.RepositoryID, NativeID: run.NativeID,
+			LeaseUntil: time.Unix(min(run.LeaseUntil, worker.ExpiresAt), 0),
+		}
+		return nil
+	})
+	if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
+		return loreauth.RunnerCheckoutGrant{}, false, nil
+	}
+	return grant, err == nil, err
+}
+
+func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	header := r.Header.Get("Authorization")
+	id, secret, ok := revisionstatus.ParseBearer(strings.Replace(header, ciSharedRunnerPrefix, "sl_status_", 1))
+	deny := func() { fail(w, r, http.StatusUnauthorized, "valid shared runner credential required") }
+	if !ok || s.issueRunnerCheckoutToken == nil {
+		deny()
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	db := statusDB(s.orm, ctx)
+	now := time.Now().Unix()
+	var worker cijob.SharedPoolRunner
+	err := db.Where("id=? AND revoked_at=0 AND expires_at>?", id, now).Take(&worker).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && !revisionstatus.Matches(secret, worker.Digest) {
+		deny()
+		return
+	}
+	if err != nil {
+		statusMutationError(w, r, err, "shared runner queue unavailable")
+		return
+	}
+	var in struct {
+		ciPoolAction
+		Executor string `json:"executor,omitempty"`
+		OS       string `json:"os,omitempty"`
+		Arch     string `json:"arch,omitempty"`
+	}
+	if !decodeStatusRequest(w, r, &in) {
+		return
+	}
+	if !in.valid() && !(in.Action == "checkout" && isUUID(in.ID) && isUUID(in.Lease) && in.Result == "") {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid job action")
+		return
+	}
+	if in.Action != "claim" && (in.Executor != "" || in.OS != "" || in.Arch != "") {
+		fail(w, r, http.StatusUnprocessableEntity, "executor capability is only allowed on a claim")
+		return
+	}
+	var run cijob.PoolRun
+	var path string
+	err = db.Transaction(func(tx *gorm.DB) error {
+		now := time.Now().Unix()
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND revoked_at=0 AND expires_at>?", id, now).Take(&worker).Error; err != nil {
+			return err
+		}
+		if !revisionstatus.Matches(secret, worker.Digest) {
+			return errStatusScope
+		}
+		if err := s.ciSharedAuthority(ctx, tx, worker); err != nil {
+			return err
+		}
+		if in.Action == "claim" {
+			if in.Executor != worker.Executor || in.OS != worker.OS || in.Arch != worker.Arch {
+				return &apiError{http.StatusConflict, "runner executor capability does not match registration"}
+			}
+			var err error
+			run, err = s.claimSharedRun(ctx, tx, worker, now)
+			return err
+		}
+		q := tx.Where("id=? AND runner_id=? AND lease=?", in.ID, worker.ID, in.Lease)
+		stale := &apiError{http.StatusConflict, "job lease no longer valid"}
+		if err := q.Take(&run).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return stale
+			}
+			return err
+		}
+		repo, currentGrant, err := s.ciSharedRunScope(ctx, tx, worker, run, run.GrantID, true)
+		if err != nil {
+			return err
+		}
+		if currentGrant != run.GrantID {
+			return stale
+		}
+		if in.Action == "finish" && run.Finished != 0 && run.State == in.Result {
+			return nil
+		}
+		if run.Finished != 0 || run.LeaseUntil <= now || run.State != "running" {
+			return stale
+		}
+		active := tx.Model(&cijob.PoolRun{}).
+			Where("id=? AND runner_id=? AND lease=? AND finished=0 AND lease_until>?", in.ID, worker.ID, in.Lease, now)
+		switch in.Action {
+		case "checkout":
+			path = repo.LoreRemoteName
+			return nil
+		case "heartbeat":
+			return active.Update("lease_until", min(now+ciLeaseSeconds, worker.ExpiresAt)).Error
+		case "finish":
+			result := active.Updates(map[string]any{"state": in.Result, "finished": now})
+			if result.Error == nil && result.RowsAffected != 1 {
+				return stale
+			}
+			return result.Error
+		}
+		return stale
+	})
+	if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
+		deny()
+		return
+	}
+	if err != nil {
+		statusMutationError(w, r, err, "shared runner queue unavailable")
+		return
+	}
+	if !(in.Action == "checkout" || in.Action == "claim" && run.ID != "") {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	var token string
+	if in.Action == "checkout" {
+		// The issuer independently resolves the live lease through the
+		// database. Never mint while a dispatch transaction is open.
+		token, err = s.issueRunnerCheckoutToken(ctx, run.Lease)
+		if err != nil || token == "" {
+			deny()
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		ID             string `json:"id"`
+		Lease          string `json:"lease"`
+		RepositoryID   string `json:"repository_id"`
+		NativeID       string `json:"native_repository_id"`
+		Branch         string `json:"branch_id"`
+		Revision       string `json:"revision"`
+		RepositoryPath string `json:"repository_path,omitempty"`
+		LoreToken      string `json:"lore_token,omitempty"`
+	}{run.ID, run.Lease, run.RepositoryID, run.NativeID, run.Branch, run.Revision, path, token})
+}
+
+func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64) (cijob.PoolRun, error) {
+	var active int64
+	if err := tx.Model(&cijob.PoolRun{}).Where("runner_id=? AND finished=0 AND lease_until>?", worker.ID, now).Count(&active).Error; err != nil || active != 0 {
+		return cijob.PoolRun{}, err
+	}
+	candidates := tx.Where("finished=0 AND lease_until<=? AND actor_id<>''", now)
+	if worker.Scope == ciSharedRepository {
+		candidates = candidates.Where("repository_id=? AND native_id=?", worker.ScopeID, worker.NativeID)
+	} else {
+		candidates = candidates.Where("EXISTS (SELECT 1 FROM ci_pool_share_grants AS g WHERE g.repository_id=ci_pool_runs.repository_id AND g.native_id=ci_pool_runs.native_id AND g.scope=? AND g.scope_id=?)", worker.Scope, worker.ScopeID)
+	}
+	candidates = candidates.Where("(executor='' OR executor=?) AND (os='' OR os=?) AND (arch='' OR arch=?)", worker.Executor, worker.OS, worker.Arch)
+	var created int64 = -1
+	cursor := ""
+	for ctx.Err() == nil {
+		var rows []cijob.PoolRun
+		if err := candidates.Session(&gorm.Session{}).Where("(created>? OR (created=? AND id>?))", created, created, cursor).
+			Order("created,id").Limit(32).Find(&rows).Error; err != nil {
+			return cijob.PoolRun{}, err
+		}
+		if len(rows) == 0 {
+			return cijob.PoolRun{}, nil
+		}
+		for _, run := range rows {
+			created, cursor = run.Created, run.ID
+			_, grant, err := s.ciSharedRunScope(ctx, tx, worker, run, "", true)
+			if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			if err != nil {
+				return cijob.PoolRun{}, err
+			}
+			q := tx.Model(&cijob.PoolRun{}).Where("id=? AND finished=0 AND lease_until<=?", run.ID, now)
+			if run.Attempts >= ciPoolMaxAttempts {
+				if err := q.Updates(map[string]any{"state": "cancelled", "finished": now, "lease": "", "lease_until": 0}).Error; err != nil {
+					return cijob.PoolRun{}, err
+				}
+				continue
+			}
+			run.RunnerID, run.GrantID, run.State, run.Lease = worker.ID, grant, "running", uuid.NewString()
+			run.LeaseUntil = min(now+ciLeaseSeconds, worker.ExpiresAt)
+			result := q.Updates(map[string]any{"runner_id": run.RunnerID, "grant_id": grant, "state": run.State, "lease": run.Lease, "lease_until": run.LeaseUntil, "attempts": run.Attempts + 1})
+			if result.Error != nil {
+				return cijob.PoolRun{}, result.Error
+			}
+			if result.RowsAffected == 1 {
+				return run, nil
+			}
+		}
+	}
+	return cijob.PoolRun{}, ctx.Err()
+}

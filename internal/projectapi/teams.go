@@ -233,8 +233,22 @@ func (a teamAPI) save(w http.ResponseWriter, r *http.Request) {
 				return errConflict("team changed or was removed; reload before saving")
 			}
 		}
-		if err := deleteTeamLinks(tx, id); err != nil {
-			return err
+		// The organisation write lock and team revision check above serialize
+		// reassignments. Carry epochs forward only for links still selected
+		// at the same repository lifecycle generation. An unlink commits
+		// without a row to carry forward on a subsequent relink.
+		prior := make(map[string]store.OrganisationTeamRepository)
+		if !create {
+			var links []store.OrganisationTeamRepository
+			if err := tx.Where("team_id=?", id).Find(&links).Error; err != nil {
+				return err
+			}
+			for _, link := range links {
+				prior[link.RepositoryID] = link
+			}
+			if err := deleteTeamLinks(tx, id); err != nil {
+				return err
+			}
 		}
 		sort.Strings(input.MembershipIDs)
 		sort.Slice(input.Repositories, func(i, j int) bool { return input.Repositories[i].ID < input.Repositories[j].ID })
@@ -253,10 +267,16 @@ func (a teamAPI) save(w http.ResponseWriter, r *http.Request) {
 			out.MembershipIDs = append(out.MembershipIDs, member)
 		}
 		for _, repo := range input.Repositories {
-			result := tx.Exec(`INSERT INTO organisation_team_repositories (team_id,repository_id,generation)
-				SELECT ?,r.id,r.team_grant_generation FROM repositories r JOIN projects p ON p.id=r.project_id
+			epoch := ""
+			if link, retained := prior[repo.ID]; retained && link.Generation == repo.Generation {
+				epoch = link.AssignmentEpoch
+			} else {
+				epoch = newUUID()
+			}
+			result := tx.Exec(`INSERT INTO organisation_team_repositories (team_id,repository_id,generation,assignment_epoch)
+				SELECT ?,r.id,r.team_grant_generation,? FROM repositories r JOIN projects p ON p.id=r.project_id
 				WHERE r.id=? AND p.organisation_id=? AND r.archived=FALSE AND r.provisioning_state='active'
-				AND r.team_grant_generation=?`, id, repo.ID, org, repo.Generation)
+				AND r.team_grant_generation=?`, id, epoch, repo.ID, org, repo.Generation)
 			if result.Error != nil {
 				return result.Error
 			}

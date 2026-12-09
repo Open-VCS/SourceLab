@@ -27,6 +27,7 @@ const (
 )
 
 type mirrorInstance struct {
+	authURL, authCA                               string
 	root, webURL, loreURL, ca, dbPath, workspaces string
 	owner                                         *sessionClient
 	stop                                          func()
@@ -38,6 +39,11 @@ type mirrorRepo struct {
 }
 
 func startMirrorInstance(t *testing.T, binary, server string) mirrorInstance {
+	t.Helper()
+	return startMirrorInstanceWithAuth(t, binary, server, false)
+}
+
+func startMirrorInstanceWithAuth(t *testing.T, binary, server string, httpsAuth bool) mirrorInstance {
 	t.Helper()
 	root := t.TempDir()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -79,6 +85,16 @@ signing_key_file = %q
 enabled = false
 `, listener.Addr().String(), d.webURL, "sqlite://"+d.dbPath, d.workspaces,
 		binary, server, filepath.Join(root, "lore"), d.loreURL, port, health, root, filepath.Join(root, "lore-signing-key.pem"))
+	d.authURL = d.webURL
+	if httpsAuth {
+		authPort := freePort(t)
+		for authPort == port || authPort == health || authPort == listener.Addr().(*net.TCPAddr).Port {
+			authPort = freePort(t)
+		}
+		d.authURL = fmt.Sprintf("https://localhost:%d", authPort)
+		d.authCA = filepath.Join(root, "lore", "internal-tls", "ca.crt")
+		fixture += fmt.Sprintf("\n[authentication]\nlore_auth_url = %q\n", d.authURL)
+	}
 	mirrorWrite(t, configPath, []byte(fixture))
 	d.stop = startMirrorProcess(t, root, d.webURL, configPath)
 	d.owner = newSessionClient(t, d.webURL)

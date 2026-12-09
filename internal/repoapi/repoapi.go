@@ -22,6 +22,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/codesearch"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/packageblob"
@@ -58,17 +59,19 @@ func (f TokenProviderFunc) LoreAccessToken(ctx context.Context, userID string) (
 
 // Options configures the repository HTTP surface.
 type Options struct {
-	CodeSearch       *codesearch.Manager
-	Mirrors          *mirrorconfig.Config
-	MirrorBinary     string
-	MirrorManifest   func() *mirrorconfig.Config
-	MirrorWorkspace  string
-	MirrorSecretKey  []byte
-	SetMirrorRunner  func(mirrorjob.Runner)
-	SetWebhookWorker func(*repositoryhook.Service)
-	SetMergeWorker   func(func(context.Context, func()))
-	SetCIWorker      func(func(context.Context))
-	Configuration    *instanceconfig.Manager
+	CodeSearch               *codesearch.Manager
+	Mirrors                  *mirrorconfig.Config
+	MirrorBinary             string
+	MirrorManifest           func() *mirrorconfig.Config
+	MirrorWorkspace          string
+	MirrorSecretKey          []byte
+	SetMirrorRunner          func(mirrorjob.Runner)
+	SetWebhookWorker         func(*repositoryhook.Service)
+	SetMergeWorker           func(func(context.Context, func()))
+	SetCIWorker              func(func(context.Context))
+	SetRunnerCheckoutLookup  func(loreauth.RunnerCheckoutLookup)
+	IssueRunnerCheckoutToken func(context.Context, string) (string, error)
+	Configuration            *instanceconfig.Manager
 	// Root is the directory holding per-repository workspaces. Each workspace is
 	// named by the repository's generated storage UUID.
 	Root string
@@ -103,33 +106,34 @@ type Options struct {
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
-	codeSearch           *codesearch.Manager
-	mergeQueueWorker     bool
-	hooks                *repositoryhook.Service
-	packageBlobs         *packageblob.Store
-	packageS3            *packageblob.S3Store
-	packageMaxFile       int64
-	packageMaxRepo       int64
-	packageTimeout       time.Duration
-	mirrorManifest       func() *mirrorconfig.Config
-	mirrorWorkspace      string
-	mirrorKey            []byte
-	mirrorWake           chan struct{}
-	mirrors              *mirrorconfig.Config
-	mirrorBinary         string
-	orm                  *gorm.DB
-	userID               func(*http.Request) (string, error)
-	lore                 LoreCLI
-	root                 string
-	remote               string
-	publicRemote         string
-	tokens               TokenProvider
-	configuration        *instanceconfig.Manager
-	issueRepositoryToken func(userID, username, jti string, expiresAt time.Time) (string, error)
-	browseSyncs          browseSyncs
-	languageCache        languageCache
-	lastChangeCache      lastChangeCache
-	reviewFiles          reviewFilesCache
+	codeSearch               *codesearch.Manager
+	mergeQueueWorker         bool
+	hooks                    *repositoryhook.Service
+	packageBlobs             *packageblob.Store
+	packageS3                *packageblob.S3Store
+	packageMaxFile           int64
+	packageMaxRepo           int64
+	packageTimeout           time.Duration
+	mirrorManifest           func() *mirrorconfig.Config
+	mirrorWorkspace          string
+	mirrorKey                []byte
+	mirrorWake               chan struct{}
+	mirrors                  *mirrorconfig.Config
+	mirrorBinary             string
+	orm                      *gorm.DB
+	userID                   func(*http.Request) (string, error)
+	lore                     LoreCLI
+	root                     string
+	remote                   string
+	publicRemote             string
+	tokens                   TokenProvider
+	configuration            *instanceconfig.Manager
+	issueRepositoryToken     func(userID, username, jti string, expiresAt time.Time) (string, error)
+	issueRunnerCheckoutToken func(context.Context, string) (string, error)
+	browseSyncs              browseSyncs
+	languageCache            languageCache
+	lastChangeCache          lastChangeCache
+	reviewFiles              reviewFilesCache
 }
 
 // Register attaches repository, collaborator, and Lore browse/commit routes to
@@ -181,19 +185,20 @@ func RegisterWithOptions(
 		mirrorWorkspace: opts.MirrorWorkspace,
 		mirrorKey:       deriveMirrorKey(opts.MirrorSecretKey),
 		mirrors:         opts.Mirrors, mirrorBinary: opts.MirrorBinary,
-		userID:               userID,
-		lore:                 cli,
-		root:                 opts.Root,
-		remote:               strings.TrimRight(strings.TrimSpace(opts.RemoteBaseURL), "/"),
-		publicRemote:         strings.TrimRight(strings.TrimSpace(opts.PublicRemoteBaseURL), "/"),
-		tokens:               opts.Tokens,
-		configuration:        opts.Configuration,
-		issueRepositoryToken: opts.IssueRepositoryToken,
-		packageBlobs:         opts.PackageBlobs,
-		packageS3:            opts.PackageS3,
-		packageMaxFile:       opts.PackageMaxFile,
-		packageMaxRepo:       opts.PackageMaxRepo,
-		packageTimeout:       opts.PackageTimeout,
+		userID:                   userID,
+		lore:                     cli,
+		root:                     opts.Root,
+		remote:                   strings.TrimRight(strings.TrimSpace(opts.RemoteBaseURL), "/"),
+		publicRemote:             strings.TrimRight(strings.TrimSpace(opts.PublicRemoteBaseURL), "/"),
+		tokens:                   opts.Tokens,
+		configuration:            opts.Configuration,
+		issueRepositoryToken:     opts.IssueRepositoryToken,
+		issueRunnerCheckoutToken: opts.IssueRunnerCheckoutToken,
+		packageBlobs:             opts.PackageBlobs,
+		packageS3:                opts.PackageS3,
+		packageMaxFile:           opts.PackageMaxFile,
+		packageMaxRepo:           opts.PackageMaxRepo,
+		packageTimeout:           opts.PackageTimeout,
 	}
 	if db != nil {
 		orm, err := store.OpenGORMFromDB(db)
@@ -295,6 +300,9 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/compare", server.getCompare)
 	server.registerRevisionStatuses(mux)
 	server.registerCIQueue(mux)
+	if opts.SetRunnerCheckoutLookup != nil {
+		opts.SetRunnerCheckoutLookup(server)
+	}
 	if opts.SetCIWorker != nil {
 		opts.SetCIWorker(server.runCIObserver)
 	}
