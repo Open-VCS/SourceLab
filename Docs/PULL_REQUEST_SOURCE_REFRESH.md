@@ -1,9 +1,17 @@
 # Refresh an ordinary pull request after a native push
 
 A pull request compares two pinned Lore revisions. A push to its source branch
-does not silently change the reviewed diff. On an open pull request, someone
-with repository write access can choose **Check merge**, then **Refresh source
-revision** if the source moved. The diff then uses the new source revision on
+does not silently change the reviewed diff. When a signed-in reader opens an
+ordinary native PR, SourceLab checks the exact remote branch tip in the
+background. The review remains usable while the check runs. **The source
+branch has moved** means the observed native tip differs from the pinned
+revision, not that the source necessarily descends from it. An unavailable
+check is not evidence that the branch matches. Select **Check source again**
+to obtain another observation; SourceLab does not poll or fetch file contents.
+
+Someone with repository write access can follow **Review refresh options**
+to the Merge section. Choose **Check merge**, then **Refresh source revision**
+if the source can be refreshed. The diff then uses the new source revision on
 the same pull request. The title, discussion, reviews, and target revision are
 kept. Refresh does not rebase, merge, or push either branch.
 

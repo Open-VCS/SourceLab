@@ -106,6 +106,23 @@ export async function fetchWorkPull(id: string): Promise<WorkPullDetail> {
   );
 }
 
+const pullSourceObservation = z.object({
+  state: z.enum(['current', 'moved', 'unavailable', 'not_applicable']),
+  head_revision: z.string().optional(),
+});
+export type PullSourceObservation = z.infer<typeof pullSourceObservation>;
+
+export async function observePullSource(
+  repositoryId: string,
+  pullId: string,
+  signal: AbortSignal,
+): Promise<PullSourceObservation> {
+  return pullSourceObservation.parse(await requestJson(
+    `/api/v1/repos/${encodeURIComponent(repositoryId)}/pulls/${encodeURIComponent(pullId)}/source-status`,
+    { signal, cache: 'no-store', errorLabel: 'Pull request source status' },
+  ));
+}
+
 const pullMergeChecklistItem = z.object({
   key: z.enum(['pull_state', 'source_revision', 'target_revision', 'approvals', 'change_requests', 'required_revision_checks', 'previous_attempt', 'native_conflicts']),
   status: z.enum(['passed', 'failed', 'unavailable', 'not_checked', 'pending']),
