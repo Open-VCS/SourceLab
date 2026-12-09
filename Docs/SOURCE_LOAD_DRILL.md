@@ -97,3 +97,33 @@ check, not a production load rating. It does not exercise sustained traffic,
 high-latency networks, multiple database or API nodes, real Unreal or multi-terabyte
 repositories, crash recovery, or every permission transition. Rehearse those
 scenarios separately on production-shaped **disposable** hosts and data.
+
+## Repository navigation baseline
+
+Use the same two stock-Lore binary variables with:
+
+```sh
+bash scripts/test-source-navigation.sh
+```
+
+This serial baseline reuses the isolated SourceLab, SQLite and managed Lore
+harness, but creates three distinct private repositories via SourceLab and seeds
+their content via the official Lore client. Each has one root README and one
+directory with 32, 256, or 1,024 small files. No existing instance or credential
+input is accepted. The script prints the checkout and exact binary versions.
+
+Each round measures a serial subset of the HTTP requests that back the
+repository browser: by-path lookup, root listing, pinned
+README and pinned directory listing. Responses are checked for exact
+repository, revision, contents or complete path set as applicable. Metrics
+cover each HTTP request through the full response body (including real Lore
+work where applicable), excluding JSON verification and fixture setup.
+They do not measure DOM rendering, browser networking or page load time.
+
+Each operation reports its first observed request separately and emits
+nearest-rank p50/p95 for the next 25 requests, in microseconds. The first
+request is **not** a cold-cache measurement; fixture pushes, previous
+operations, the OS and the daemon can all warm caches. Repeat on the same
+host with the same Lore build and record the fixture size, operation,
+first request and repeated percentiles. There is no timing gate; use this to
+locate regressions before profiling or running larger real-project drills.
