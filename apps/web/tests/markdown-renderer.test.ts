@@ -1,5 +1,6 @@
 import { cleanup, render } from '@testing-library/svelte';
 import { afterEach, expect, it } from 'vitest';
+import { renderMarkdown } from '../src/lib/markdown';
 import MarkdownView from '../src/lib/components/MarkdownView.svelte';
 
 afterEach(cleanup);
@@ -63,4 +64,36 @@ it('gives each rendered discussion its own footnote targets and label', () => {
     expect(target && document.getElementById(target)?.textContent).toContain('Notes');
     expect(label && view.container.contains(document.getElementById(label))).toBe(true);
   }
+});
+
+it('uses only same-repository, revision-pinned image URLs with a per-document bound', () => {
+  const repository = {
+    repositoryHref: '/n/repo',
+    repositoryId: 'ff695e18-ec31-4c99-9e96-1a5cbf5ea795',
+    revision: 'a'.repeat(64),
+    path: 'docs/README.md',
+  };
+  const output = renderMarkdown([
+    '![architecture](architecture.svg)',
+    '![outside](https://evil.invalid/x.svg)',
+    '![escaped root](../../logo.png)',
+    '![query](logo.png?revision=branch)',
+    ...Array.from({ length: 16 }, (_, i) => `![diagram ${i}](diagram-${i}.jpg)`),
+  ].join('\n\n'), 'preview', repository);
+  const container = document.createElement('div');
+  container.innerHTML = output;
+  const images = container.querySelectorAll('img');
+  expect(images).toHaveLength(16);
+  const first = images[0];
+  if (!first) throw new Error('Missing pinned architecture image');
+  const path = new URL(first.src);
+  expect(path.pathname).toBe(`/api/v1/repos/${repository.repositoryId}/raw`);
+  expect(path.searchParams.get('path')).toBe('docs/architecture.svg');
+  expect(path.searchParams.get('revision')).toBe(repository.revision);
+  expect(path.searchParams.get('preview')).toBe('markdown');
+  expect(first.alt).toBe('architecture');
+  expect(container.textContent).toContain('outside');
+  expect(container.textContent).toContain('escaped root');
+  expect(container.textContent).toContain('diagram 15');
+  expect(renderMarkdown('![arch](architecture.svg)', 'preview', { ...repository, revision: 'Dev' })).not.toContain('<img');
 });

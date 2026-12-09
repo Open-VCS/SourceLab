@@ -4,7 +4,7 @@ import { defaultHandlers, toHast } from 'mdast-util-to-hast';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
-import { resolveRepositoryMarkdownLink, type RepositoryMarkdownContext } from './repositories/markdown-links';
+import { resolveRepositoryMarkdownImage, resolveRepositoryMarkdownLink, type RepositoryMarkdownContext } from './repositories/markdown-links';
 
 export type HighlightFence = (source: string, tag: string) => ElementContent[] | undefined;
 
@@ -24,10 +24,10 @@ const safeHref = (raw: string, repository?: RepositoryMarkdownContext): string |
 
 // Rewrite only the element tree produced by the Markdown library. Author HTML
 // is never parsed as a node tree, and serialization does not allow raw nodes.
-function prepare(nodes: ElementContent[], noteLabelId: string, repository?: RepositoryMarkdownContext): ElementContent[] {
+function prepare(nodes: ElementContent[], noteLabelId: string, imageBudget: { remaining: number }, repository?: RepositoryMarkdownContext): ElementContent[] {
   return nodes.flatMap((node): ElementContent[] => {
     if (node.type !== 'element') return [node];
-    node.children = prepare(node.children, noteLabelId, repository);
+    node.children = prepare(node.children, noteLabelId, imageBudget, repository);
     if (node.properties.id === 'footnote-label') node.properties.id = noteLabelId;
     if (node.tagName === 'a') {
       const href = typeof node.properties.href === 'string' ? safeHref(node.properties.href, repository) : null;
@@ -36,9 +36,13 @@ function prepare(nodes: ElementContent[], noteLabelId: string, repository?: Repo
       if ('dataFootnoteRef' in node.properties) node.properties.ariaDescribedBy = [noteLabelId];
       node.properties.rel = ['nofollow', 'noopener', 'noreferrer'];
     } else if (node.tagName === 'img') {
-      // Markdown previously did not fetch images. Preserve their accessible
-      // description without issuing requests to untrusted author-controlled URLs.
-      return [{ type: 'text', value: String(node.properties.alt ?? '') }];
+      const alt = String(node.properties.alt ?? '');
+      const raw = node.properties.src;
+      const src = repository && imageBudget.remaining > 0 && typeof raw === 'string'
+        ? resolveRepositoryMarkdownImage(raw, repository) : null;
+      if (!src) return [{ type: 'text', value: alt }];
+      imageBudget.remaining--;
+      node.properties = { src, alt, loading: 'lazy', decoding: 'async', referrerPolicy: 'no-referrer' };
     } else if (node.tagName === 'table') {
       const header = node.children.find((child) => child.type === 'element' && child.tagName === 'thead');
       if (header?.type === 'element') {
@@ -76,8 +80,9 @@ export function renderMarkdown(source: string, scope: string, repository?: Repos
       } } : {}),
     },
   });
+  const imageBudget = { remaining: 16 };
   if (tree.type === 'root') tree.children = tree.children.flatMap((node) =>
-    node.type === 'doctype' ? [] : prepare([node], `markdown-${scope}-footnote-label`, repository),
+    node.type === 'doctype' ? [] : prepare([node], `markdown-${scope}-footnote-label`, imageBudget, repository),
   );
   return toHtml(tree, { allowDangerousHtml: false });
 }
