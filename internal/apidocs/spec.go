@@ -3597,6 +3597,25 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/commit-details": {
+      "get": {
+        "tags": ["browse"],
+        "summary": "Read a verified Lore commit and its changes against a recorded parent",
+        "operationId": "getRepositoryCommitChanges",
+        "security": [],
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "revision", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" } },
+          { "name": "parent", "in": "query", "schema": { "type": "integer", "enum": [1, 2], "default": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "Exact commit metadata, native comparison against the chosen parent, initial file additions, or an explicit message when changes cannot be shown." },
+          "404": { "description": "Commit or repository unavailable to the reader." },
+          "422": { "description": "Invalid repository, full revision, or parent." },
+          "503": { "description": "Lore integration, storage, or commit lookup temporarily unavailable." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/compare": {
       "get": {
         "tags": ["browse"],

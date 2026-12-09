@@ -1,0 +1,82 @@
+import { expect, test } from '@playwright/test';
+
+const repo = '00000000-0000-4000-8000-000000000052';
+const repoPath = '/river/game';
+const head = 'a'.repeat(64);
+const first = 'b'.repeat(64);
+const second = 'c'.repeat(64);
+const now = '2026-12-01T00:00:00Z';
+const api = `**/api/v1/repos/${repo}`;
+
+for (const sample of [
+  { width: 1440, theme: 'light', link: 'Merge art tools' },
+  { width: 390, theme: 'dark', link: head.slice(0, 8) },
+] as const) {
+  test(`production surface: open real commit detail links and change parents at ${sample.width}px`, async ({ page }) => {
+    await page.setViewportSize({ width: sample.width, height: 850 });
+    await page.emulateMedia({ colorScheme: sample.theme });
+    await page.route('**/api/v1/**', (route) => route.fulfill({ status: 404, json: { error: 'Not available' } }));
+    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'public' } }));
+    await page.route('**/api/v1/auth/me', (route) => route.fulfill({ status: 401, json: { error: 'Not signed in' } }));
+    await page.route('**/api/v1/repos/by-path/river/game', (route) => route.fulfill({ json: {
+      id: repo, project_id: '00000000-0000-4000-8000-000000000053', owner: 'river', slug: 'game',
+      description: '', visibility: 'public', archived: false, issues_enabled: true, pulls_enabled: true,
+      lore_remote_name: 'river/game', provisioning_state: 'active', lore_remote_url: null, created_at: now,
+    } }));
+    await page.route(`${api}/permissions`, (route) => route.fulfill({ json: {
+      can_view: true, can_write: false, can_admin: false, can_create_issue: false, archived: false, issues_enabled: true, pulls_enabled: true,
+    } }));
+    await page.route(`${api}/open-counts`, (route) => route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
+    await page.route(`${api}/history?*`, (route) => route.fulfill({ json: {
+      entries: [{ revision: head, summary: 'Merge art tools' }, { revision: first, summary: 'Initial import' }], total: 2, has_more: false,
+    } }));
+    await page.route(`${api}/revision-statuses?*`, (route) => {
+      const revision = new URL(route.request().url()).searchParams.get('revision');
+      return route.fulfill({ json: { revision, items: [{ context: 'asset-tests', state: 'success', description: 'Verified', target_url: '', updated_at: 1796083200 }] } });
+    });
+    await page.route(`${api}/commit-details?*`, (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const revision = params.get('revision');
+      if (revision === first) return route.fulfill({ json: {
+        revision, summary: 'Initial import', parents: [], selected_parent: 0, initial_files: ['art/tools & settings.txt'],
+      } });
+      if (revision !== head) return route.fulfill({ status: 404, json: { error: 'Commit not found' } });
+      const chosen = params.get('parent') === '2' ? 2 : 1;
+      const change = chosen === 1 ? 'first parent content' : 'second parent content';
+      return route.fulfill({ json: {
+        revision, summary: 'Merge art tools', committed_at: now, parents: [first, second], selected_parent: chosen,
+        comparison: {
+          repository_id: repo, base: chosen === 1 ? first : second, head, files_changed: 1, additions: 1, deletions: 0,
+          files: [{ path: 'notes.txt', action: 'add', patch: `@@ -0,0 +1 @@\n+${change}`, binary: false, additions: 1, deletions: 0 }],
+        },
+      } });
+    });
+
+    const href = `${repoPath}/commits/${head}`;
+    await page.goto(`${repoPath}/commits?revision=${head}`);
+    // Previously shared status links still open the correct status, while both
+    // new row links point to the same immutable changes page.
+    await expect(page.getByText('asset-tests')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Merge art tools' })).toHaveAttribute('href', href);
+    await expect(page.getByRole('link', { name: head.slice(0, 8) })).toHaveAttribute('href', href);
+    await page.getByRole('link', { name: sample.link, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/commits/${head}$`));
+    await expect(page.getByRole('heading', { name: 'Merge art tools' })).toBeVisible();
+    await expect(page.getByText('asset-tests')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Compare with first parent' })).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByText('first parent content')).toBeVisible();
+    await page.getByRole('link', { name: 'Compare with second parent' }).click();
+    await expect(page.getByText('second parent content')).toBeVisible();
+    await expect(page.getByText('first parent content')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Compare with second parent' })).toHaveAttribute('aria-current', 'true');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('link', { name: 'Open parent commit bbbbbbbb' }).click();
+    await expect(page.getByText('Initial commit. Files added to an empty tree.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'art/tools & settings.txt' })).toHaveAttribute(
+      'href', `${repoPath}?revision=${first}&file=art%2Ftools+%26+settings.txt`,
+    );
+    await page.goto(`${repoPath}/commits/${'d'.repeat(64)}`);
+    await expect(page.getByRole('heading', { name: 'Commit unavailable' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'All commits' })).toHaveAttribute('href', `${repoPath}/commits`);
+  });
+}
