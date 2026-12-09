@@ -17,22 +17,22 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
 
-const (
-	branchSnapshotBytes              = 4 << 30
-	branchSnapshotEntries            = 32 << 10
-	branchSnapshotPathBytes          = 16 << 20
-	branchSnapshotArchiveBytes int64 = branchSnapshotBytes + (128 << 20)
-	branchSnapshotTimeout            = 10 * time.Minute
-)
-
 var branchSnapshotSlots = make(chan struct{}, 2)
-var errBranchSnapshotSize = errors.New("snapshot exceeds the ZIP download limits (4 GiB tracked data, 32,768 paths, or 16 MiB of path metadata)")
+var errBranchSnapshotSize = errors.New("snapshot exceeds the configured ZIP download limits")
 var errBranchSnapshotTree = errors.New("this snapshot contains an unsupported or unverifiable Lore tree")
+
+type branchSnapshot struct {
+	files     []snapshotEntry
+	bytes     uint64
+	paths     int
+	pathBytes int
+}
 
 type snapshotEntry struct {
 	name string
@@ -70,12 +70,17 @@ type snapshotPath struct {
 	directory, explicit bool
 }
 
-func branchSnapshotManifest(walk func(func(string, json.RawMessage) error) error, revision string) ([]snapshotEntry, error) {
+func snapshotPathBudget(policy instanceconfig.SnapshotDownloadPolicy) int {
+	// Retain the historical default, scaling metadata only when an
+	// operator increases the maximum number of paths.
+	return max(16<<20, policy.MaxPaths*512)
+}
+
+func branchSnapshotManifest(walk func(func(string, json.RawMessage) error) error, revision string, policy instanceconfig.SnapshotDownloadPolicy) (branchSnapshot, error) {
 	begin, end := false, false
-	var files []snapshotEntry
+	var snapshot branchSnapshot
 	seen := make(map[string]snapshotPath)
-	var size uint64
-	var pathBytes int
+	pathBudget := snapshotPathBudget(policy)
 	err := walk(func(tag string, data json.RawMessage) error {
 		switch tag {
 		case "repositoryDumpBegin":
@@ -107,8 +112,8 @@ func branchSnapshotManifest(walk func(func(string, json.RawMessage) error) error
 					return errBranchSnapshotTree
 				}
 				if !exists {
-					pathBytes += len(candidate) + len(key)
-					if len(seen) >= branchSnapshotEntries || pathBytes > branchSnapshotPathBytes {
+					snapshot.pathBytes += len(candidate) + len(key)
+					if len(seen) >= policy.MaxPaths || snapshot.pathBytes > pathBudget {
 						return errBranchSnapshotSize
 					}
 				}
@@ -125,11 +130,11 @@ func branchSnapshotManifest(walk func(func(string, json.RawMessage) error) error
 			if name != row.Name || !strings.HasPrefix(row.TypeData, "addr ") || row.Mode > 0x1fff {
 				return errBranchSnapshotTree
 			}
-			if row.Size > branchSnapshotBytes-size {
+			if row.Size > policy.MaxBytes-snapshot.bytes {
 				return errBranchSnapshotSize
 			}
-			size += row.Size
-			files = append(files, snapshotEntry{name, int64(row.Size)})
+			snapshot.bytes += row.Size
+			snapshot.files = append(snapshot.files, snapshotEntry{name, int64(row.Size)})
 		case "repositoryDumpEnd":
 			if !begin || end {
 				return errBranchSnapshotTree
@@ -139,13 +144,14 @@ func branchSnapshotManifest(walk func(func(string, json.RawMessage) error) error
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return branchSnapshot{}, err
 	}
 	if !begin || !end {
-		return nil, errBranchSnapshotTree
+		return branchSnapshot{}, errBranchSnapshotTree
 	}
-	slices.SortFunc(files, func(a, b snapshotEntry) int { return strings.Compare(a.name, b.name) })
-	return files, nil
+	snapshot.paths = len(seen)
+	slices.SortFunc(snapshot.files, func(a, b snapshotEntry) int { return strings.Compare(a.name, b.name) })
+	return snapshot, nil
 }
 
 type snapshotReader struct {
@@ -174,13 +180,13 @@ func (w *snapshotWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func zipBranchSnapshot(ctx context.Context, dst io.Writer, dir string, files []snapshotEntry) error {
+func zipBranchSnapshot(ctx context.Context, dst io.Writer, dir string, files []snapshotEntry, archiveBytes uint64) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	z := zip.NewWriter(&snapshotWriter{Writer: dst, left: branchSnapshotArchiveBytes})
+	z := zip.NewWriter(&snapshotWriter{Writer: dst, left: int64(archiveBytes)})
 	for _, entry := range files {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -266,7 +272,8 @@ func (s *Server) downloadBranchSnapshot(w http.ResponseWriter, r *http.Request) 
 		fail(w, r, http.StatusServiceUnavailable, "snapshot downloads are busy; try again shortly")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), branchSnapshotTimeout)
+	policy := s.configuration.SnapshotDownloads()
+	ctx, cancel := context.WithTimeout(r.Context(), policy.PreparationTimeout)
 	defer cancel()
 	workspace, err := s.repositoryWorkspace(ctx, repo)
 	if err != nil {
@@ -289,20 +296,40 @@ func (s *Server) downloadBranchSnapshot(w http.ResponseWriter, r *http.Request) 
 		fail(w, r, http.StatusInternalServerError, "unable to prepare ZIP staging")
 		return
 	}
-	defer os.RemoveAll(staging)
+	var releaseDisk func()
+	defer func() {
+		_ = os.RemoveAll(staging)
+		if releaseDisk != nil {
+			releaseDisk()
+		}
+	}()
 	pin := id + "@" + revision
-	files, err := branchSnapshotManifest(func(visit func(string, json.RawMessage) error) error {
+	snapshot, err := branchSnapshotManifest(func(visit func(string, json.RawMessage) error) error {
 		env := cli.MirrorReadEnvironment(staging, token)
 		return mirrorbridge.WalkRemoteLoreDump(ctx, cli.BinaryPath(), workspace, pin, env, visit)
-	}, revision)
+	}, revision, policy)
 	if err != nil {
 		status, message := http.StatusServiceUnavailable, "unable to read the pinned Lore tree"
 		if errors.Is(err, errBranchSnapshotSize) {
-			status, message = http.StatusRequestEntityTooLarge, errBranchSnapshotSize.Error()
+			status = http.StatusRequestEntityTooLarge
+			message = fmt.Sprintf("%s (%d tracked bytes, %d paths, or %d bytes of path metadata)", errBranchSnapshotSize, policy.MaxBytes, policy.MaxPaths, snapshotPathBudget(policy))
 		} else if errors.Is(err, errBranchSnapshotTree) {
 			status, message = http.StatusConflict, errBranchSnapshotTree.Error()
 		}
 		fail(w, r, status, message)
+		return
+	}
+	archiveBytes := snapshot.archiveBudget()
+	guarded, release, err := reserveSnapshotDisk(ctx, staging, snapshot.diskBudget(archiveBytes))
+	if err != nil {
+		fail(w, r, http.StatusInsufficientStorage, errSnapshotDisk.Error())
+		return
+	}
+	// The deferred cleanup removes staging before freeing its disk budget.
+	releaseDisk = release
+	ctx = guarded
+	if ctx.Err() != nil {
+		fail(w, r, http.StatusServiceUnavailable, "ZIP staging did not finish")
 		return
 	}
 	// Mint a fresh native credential for the potentially longer clone.
@@ -315,7 +342,11 @@ func (s *Server) downloadBranchSnapshot(w http.ResponseWriter, r *http.Request) 
 	// --max-size is the private native store's compaction threshold, NOT
 	// a disk quota. Tracked bytes and final ZIP bytes are bounded separately.
 	err = cli.RunMirrorTransfer(ctx, staging, token, "--no-block", "clone", "--revision", pin,
-		"--max-size", fmt.Sprint(2*uint64(branchSnapshotBytes)), s.remoteURL(repo), dir)
+		"--max-size", fmt.Sprint(max(2*uint64(instanceconfig.DefaultSnapshotMaxBytes), 2*snapshot.bytes)), s.remoteURL(repo), dir)
+	if errors.Is(context.Cause(ctx), errSnapshotDisk) {
+		fail(w, r, http.StatusInsufficientStorage, errSnapshotDisk.Error())
+		return
+	}
 	if err != nil || !mergeCloneMatches(dir, repo) {
 		fail(w, r, http.StatusServiceUnavailable, "Lore could not materialize the pinned tree")
 		return
@@ -331,7 +362,11 @@ func (s *Server) downloadBranchSnapshot(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer archive.Close()
-	err = zipBranchSnapshot(ctx, archive, dir, files)
+	err = zipBranchSnapshot(ctx, archive, dir, snapshot.files, archiveBytes)
+	if errors.Is(context.Cause(ctx), errSnapshotDisk) {
+		fail(w, r, http.StatusInsufficientStorage, errSnapshotDisk.Error())
+		return
+	}
 	if errors.Is(err, errBranchSnapshotSize) {
 		fail(w, r, http.StatusRequestEntityTooLarge, "compressed ZIP exceeds the archive staging limit")
 		return
@@ -342,7 +377,12 @@ func (s *Server) downloadBranchSnapshot(w http.ResponseWriter, r *http.Request) 
 	}
 	// Surface deferred filesystem write failures before committing HTTP
 	// headers, rather than serving an apparently successful partial ZIP.
-	if err := archive.Sync(); err != nil || ctx.Err() != nil {
+	syncErr := archive.Sync()
+	if errors.Is(context.Cause(ctx), errSnapshotDisk) {
+		fail(w, r, http.StatusInsufficientStorage, errSnapshotDisk.Error())
+		return
+	}
+	if syncErr != nil || ctx.Err() != nil {
 		fail(w, r, http.StatusServiceUnavailable, "ZIP staging did not finish")
 		return
 	}
@@ -358,6 +398,14 @@ func (s *Server) downloadBranchSnapshot(w http.ResponseWriter, r *http.Request) 
 	}
 	if current.StorageID != repo.StorageID || current.ProvisioningState != "active" || !mergeCloneMatches(dir, current) {
 		fail(w, r, http.StatusConflict, "repository changed while preparing the ZIP")
+		return
+	}
+	if errors.Is(context.Cause(ctx), errSnapshotDisk) {
+		fail(w, r, http.StatusInsufficientStorage, errSnapshotDisk.Error())
+		return
+	}
+	if ctx.Err() != nil {
+		fail(w, r, http.StatusServiceUnavailable, "ZIP staging did not finish")
 		return
 	}
 	name := current.Slug + "-" + strings.ToLower(revision[:12]) + ".zip"
