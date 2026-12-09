@@ -166,3 +166,91 @@ func TestWebhookURLRequiresPublicHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWebhookManualRetryKeepsOriginalAndHonorsLiveSubscription(t *testing.T) {
+	for _, scenario := range []string{"receiver-recovered", "receiver-unavailable", "unsubscribed"} {
+		t.Run(scenario, func(t *testing.T) {
+			db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "retry.db")), &gorm.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := db.AutoMigrate(&Endpoint{}, &Delivery{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Exec("CREATE TABLE repositories (id TEXT PRIMARY KEY, archived BOOLEAN, provisioning_state TEXT)").Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Exec("INSERT INTO repositories VALUES ('repo',FALSE,'active')").Error; err != nil {
+				t.Fatal(err)
+			}
+			master := []byte(strings.Repeat("m", 48))
+			s := New(db, master)
+			now := time.Unix(1700000000, 0)
+			s.now = func() time.Time { return now }
+			e, err := s.Create(db, "repo", "https://ci.example.com/webhook", strings.Repeat("s", 48))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Enqueue(db, Payload{Event: ReleasePublished, RepositoryID: "repo"}, e.ID); err != nil {
+				t.Fatal(err)
+			}
+			var original Delivery
+			s.post = func(_ context.Context, _ Endpoint, d Delivery, _ []byte, _ int64) (int, error) {
+				original = d
+				return http.StatusBadRequest, nil
+			}
+			if ok, err := s.once(t.Context()); !ok || err != nil || original.ID == "" {
+				t.Fatalf("first dispatch: worked=%v err=%v id=%q", ok, err, original.ID)
+			}
+			if err := db.Transaction(func(tx *gorm.DB) error { return s.Retry(t.Context(), tx, e, original.ID) }); err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "unsubscribed" {
+				if _, err := s.SetEvents(db, e, []string{PullOpened}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			raw, err := db.DB()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer raw.Close()
+			// Discard the in-memory service; retry intent must be durable.
+			s = New(db, master)
+			s.now = func() time.Time { return now.Add(time.Minute) }
+			var calls int
+			s.post = func(_ context.Context, _ Endpoint, d Delivery, _ []byte, stamp int64) (int, error) {
+				calls++
+				if d.ID != original.ID || d.Payload != original.Payload || stamp != now.Add(time.Minute).Unix() {
+					t.Error("retry did not keep the original identity/payload and a fresh signing timestamp")
+				}
+				if scenario == "receiver-unavailable" {
+					return http.StatusServiceUnavailable, nil
+				}
+				return http.StatusNoContent, nil
+			}
+			if ok, err := s.once(t.Context()); !ok || err != nil {
+				t.Fatalf("manual retry: %v %v", ok, err)
+			}
+			items, err := s.List(t.Context(), e.ID)
+			if err != nil || len(items) != 1 || items[0].Attempts != 2 || items[0].RetryEligible(e) {
+				t.Fatalf("retry record: %+v %v", items, err)
+			}
+			d := items[0]
+			switch scenario {
+			case "receiver-recovered":
+				if calls != 1 || d.State != "delivered" || d.StatusCode != http.StatusNoContent {
+					t.Fatalf("not delivered: calls=%d %+v", calls, d)
+				}
+			case "receiver-unavailable":
+				if calls != 1 || d.State != "failed" || d.DueAt != 0 || d.StatusCode != http.StatusServiceUnavailable {
+					t.Fatalf("manual retry started automatic backoff: calls=%d %+v", calls, d)
+				}
+			case "unsubscribed":
+				if calls != 0 || d.State != "failed" || d.Error != "subscription_unavailable" {
+					t.Fatalf("dispatched after opt-out: calls=%d %+v", calls, d)
+				}
+			}
+		})
+	}
+}

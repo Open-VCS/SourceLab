@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addWebhook, listWebhookDeliveries, listWebhooks, pingWebhook, removeWebhook,
+  import { addWebhook, listWebhookDeliveries, listWebhooks, pingWebhook, removeWebhook, retryWebhookDelivery,
     updateWebhookEvents, type Webhook, type WebhookDelivery } from '$lib/api/webhooks';
 
   let { repoId, archived }: { repoId: string; archived: boolean } = $props();
@@ -69,6 +69,15 @@
     message = 'Test delivery queued. Refresh to check its result.';
   }
 
+  async function retryDelivery(hook: string, id: string) {
+    await retryWebhookDelivery(repoId, hook, id);
+    // Keep the history in view and disable the action immediately, even
+    // when reloading it fails after the server has accepted the retry.
+    deliveries = deliveries.map((item) => item.id === id ? { ...item, state: 'queued', can_retry: false } : item);
+    message = 'Retry queued for the original delivery.';
+    deliveries = (await listWebhookDeliveries(repoId, hook)).items;
+  }
+
   async function remove(id: string) {
     await removeWebhook(repoId, id);
     if (selected === id) selected = '';
@@ -78,6 +87,8 @@
   }
 
   function statusText(item: WebhookDelivery) {
+    if (item.error === 'subscription_unavailable') return 'Event subscription no longer permits delivery';
+    if (item.error === 'attempts_exhausted') return 'Delivery attempts exhausted';
     if (item.status_code) return `HTTP ${item.status_code}`;
     if (item.error === 'destination_blocked') return 'Destination blocked by network policy';
     if (item.error === 'key_unavailable') return 'Signing key unavailable';
@@ -141,6 +152,9 @@
                 {#if statusText(item)} · {statusText(item)}{/if}
                 {#if item.next_attempt_unix > 0 && item.attempts > 0 && item.state === 'queued'}
                   · Next try {new Date(item.next_attempt_unix * 1000).toLocaleString()}
+                {/if}
+                {#if !archived && item.can_retry}
+                  <button type="button" disabled={busy} onclick={() => run(() => retryDelivery(hook.id, item.id))}>Retry delivery</button>
                 {/if}
               </li>
             {/each}

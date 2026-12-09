@@ -40,6 +40,29 @@ endpoint. Terminal history is evicted first; if the queue is all pending,
 new subscribed events increment the visible dropped counter without blocking
 the repository operation. Test delivery reports a full queue as an error.
 
+### Retry a failed delivery
+
+After fixing your receiver, go to **Settings → Webhooks → View deliveries**
+and choose **Retry delivery** for a retained failed event. An administrator
+can queue one additional attempt after a receiver rejection, outage or
+exhausted automatic retries. The delivery ID, original event timestamp and
+payload stay the same; the retry has a fresh signing timestamp. Keep receiver
+deduplication enabled: a failed request may already have been processed at
+the receiver. The attempt count is cumulative. Refresh the delivery list to
+see the outcome.
+
+A retry does not restart automatic backoff or recreate an evicted delivery.
+SourceLab still requires the current event subscription, an active repository
+and any native branch observation authorization. It does not retry deliveries
+blocked by destination policy. The repository audit log records who queued it,
+not its payload or signing secret.
+
+The authenticated API action is
+`POST /api/v1/repos/{repo_id}/webhooks/{hook}/deliveries/{delivery}/retry`.
+Send the session's CSRF header. An accepted retry returns `202`; a delivery
+that is no longer eligible returns `409`. The delivery history response
+includes `can_retry` to indicate eligibility at the time it was read.
+
 Public HTTPS on port 443 only. Credentials, queries and fragments are not
 accepted in receiver URLs. Proxy environment settings and redirects are not
 used. At each connection the server resolves DNS, checks all returned
