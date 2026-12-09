@@ -5,6 +5,11 @@ import CodeDropdown from '../src/routes/[username]/[reponame]/CodeDropdown.svelt
 
 const remoteUrl = 'lore://example.test/alice/source-lab';
 
+function getInputValue(input: HTMLElement): string {
+  if (!(input instanceof HTMLInputElement)) throw new Error('Expected a clone text input');
+  return input.value;
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -21,14 +26,14 @@ describe('CodeDropdown', () => {
     await fireEvent.click(codeButton);
 
     // Then the clone menu is visible.
-    expect(view.getByRole('menu')).toBeTruthy();
+    expect(view.getByRole('region', { name: 'Clone with Lore' })).toBeTruthy();
     expect(codeButton.getAttribute('aria-expanded')).toBe('true');
 
     // When Escape is pressed on the window.
     await fireEvent.keyDown(window, { key: 'Escape' });
 
     // Then the clone menu is hidden.
-    expect(view.queryByRole('menu')).toBeNull();
+    expect(view.queryByRole('region', { name: 'Clone with Lore' })).toBeNull();
     expect(codeButton.getAttribute('aria-expanded')).toBe('false');
   });
 
@@ -38,11 +43,10 @@ describe('CodeDropdown', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Code' }));
 
     // When the URL tab is selected.
-    const urlInput =
-      view.container.querySelector<HTMLInputElement>('#clone-url');
+    const urlInput = view.getByRole('textbox');
 
     // Then the clone URL is displayed.
-    expect(urlInput?.value).toBe(remoteUrl);
+    expect(getInputValue(urlInput)).toBe(remoteUrl);
   });
 
   it('shows the Lore CLI command in the CLI tab', async () => {
@@ -55,7 +59,7 @@ describe('CodeDropdown', () => {
 
     // Then the Lore clone command is displayed.
     expect(
-      view.container.querySelector<HTMLInputElement>('#clone-url')?.value,
+      getInputValue(view.getByRole('textbox')),
     ).toBe(`lore clone ${remoteUrl}`);
   });
 
@@ -82,7 +86,7 @@ describe('CodeDropdown', () => {
     expect(view.getByText('lores://')).toBeTruthy();
     await fireEvent.click(view.getByRole('tab', { name: 'Lore CLI' }));
     expect(
-      view.container.querySelector<HTMLInputElement>('#clone-url')?.value,
+      getInputValue(view.getByRole('textbox')),
     ).toBe(`lore clone ${secureRemote}`);
   });
 
@@ -149,11 +153,11 @@ describe('CodeDropdown', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Code' }));
     await fireEvent.click(view.getByRole('tab', { name: 'Lore CLI' }));
     expect(
-      view.container.querySelector<HTMLInputElement>('#clone-url')?.value,
+      getInputValue(view.getByRole('textbox')),
     ).toBe(`lore clone ${remoteUrl}`);
     await fireEvent.click(view.getByRole('tab', { name: 'Lore URL' }));
     expect(
-      view.container.querySelector<HTMLInputElement>('#clone-url')?.value,
+      getInputValue(view.getByRole('textbox')),
     ).toBe(remoteUrl);
     await fireEvent.click(
       view.getByRole('button', { name: 'Copy to clipboard' }),
