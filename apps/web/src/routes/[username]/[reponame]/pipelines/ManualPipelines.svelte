@@ -1,0 +1,179 @@
+<script lang="ts">
+  import { fetchManualPipelines, isPipelinePin, queueManualPipeline, type ManualPipeline } from '$lib/api/ci-pool';
+  import { fetchBranchCatalog, fetchBranchTip, type RepositoryBranch } from '$lib/api/lore';
+  import { branchName } from '$lib/repositories/branches';
+  import SettingsSection from '../settings/SettingsSection.svelte';
+  import '../settings/ci-pool.css';
+
+  let { repoId, repoPath, canRun }: { repoId: string; repoPath: string; canRun: boolean } = $props();
+  let rows = $state<ManualPipeline[]>([]);
+  let branches = $state<RepositoryBranch[]>([]);
+  let selection = $state('');
+  let pin = $state<{ branchId: string; revision: string }>();
+  let branchError = $state('');
+  let pinError = $state('');
+  let runError = $state('');
+  let historyError = $state('');
+  let notice = $state('');
+  let historyLoading = $state(true);
+  let branchLoading = $state(true);
+  let pinLoading = $state(false);
+  let submitting = $state(false);
+  let reloadBranches = $state(0);
+  let lifetime: AbortController | undefined;
+  let historyVersion = 0;
+  const selected = $derived(branches.find((item) => item.id === selection));
+  const ready = $derived(pin?.branchId === selected?.id && pin?.revision === selected?.revision ? pin : undefined);
+  const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const states = { queued: 'Queued', running: 'Running', success: 'Passed', failure: 'Failed', cancelled: 'Cancelled' };
+  const runnerHref = $derived(`${repoPath}/settings/runners`);
+
+  async function refreshRuns(id: string, signal: AbortSignal, quiet = false) {
+    const version = ++historyVersion;
+    if (!quiet) { historyLoading = true; historyError = ''; }
+    try {
+      const result = await fetchManualPipelines(id, signal);
+      if (!signal.aborted && historyVersion === version) rows = result;
+    } catch (cause) {
+      if (!signal.aborted && historyVersion === version && !quiet)
+        historyError = cause instanceof Error ? cause.message : 'Could not load pipeline history.';
+    } finally { if (!signal.aborted && historyVersion === version) historyLoading = false; }
+  }
+
+  $effect(() => {
+    const id = repoId;
+    const controller = new AbortController();
+    lifetime = controller;
+    rows = [];
+    void refreshRuns(id, controller.signal);
+    return () => controller.abort();
+  });
+
+  $effect(() => {
+    void reloadBranches;
+    const id = repoId;
+    if (!canRun) { branchLoading = false; return; }
+    let current = true;
+    branchLoading = true;
+    branchError = '';
+    void fetchBranchCatalog(id).then((result) => {
+      if (!current) return;
+      branches = result.branches.filter((item) => isPipelinePin(item.id, item.revision));
+      selection = branches.find((item) => item.id === selection)?.id ??
+        branches.find((item) => item.id === result.default_id)?.id ?? branches[0]?.id ?? '';
+    }).catch((cause: unknown) => {
+      if (current) branchError = cause instanceof Error ? cause.message : 'Could not load native branches.';
+    }).finally(() => { if (current) branchLoading = false; });
+    return () => { current = false; };
+  });
+
+  $effect(() => {
+    const id = repoId;
+    const branch = selected;
+    const controller = new AbortController();
+    pin = undefined;
+    pinError = '';
+    pinLoading = Boolean(branch);
+    if (branch) void fetchBranchTip(id, branch, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      if (result.revision !== branch.revision) { pinError = 'Could not verify that branch revision. Reload branches and try again.'; return; }
+      pin = { branchId: branch.id, revision: result.revision };
+    }).catch((cause: unknown) => {
+      if (!controller.signal.aborted) pinError = cause instanceof Error ? cause.message : 'Could not verify the branch revision.';
+    }).finally(() => { if (!controller.signal.aborted) pinLoading = false; });
+    return () => controller.abort();
+  });
+
+  $effect(() => {
+    if (!rows.some((row) => row.state === 'queued' || row.state === 'running')) return;
+    const controller = new AbortController();
+    const id = repoId;
+    const timer = window.setInterval(() => {
+      if (!document.hidden && !historyLoading && !submitting) void refreshRuns(id, controller.signal, true);
+    }, 7000);
+    return () => { window.clearInterval(timer); controller.abort(); };
+  });
+
+  function manualRefresh() {
+    if (lifetime) void refreshRuns(repoId, lifetime.signal);
+  }
+
+  async function run(event: SubmitEvent) {
+    event.preventDefault();
+    const current = lifetime;
+    if (!current || !ready || !canRun || submitting || branchLoading) return;
+    submitting = true;
+    runError = '';
+    notice = '';
+    try {
+      const result = await queueManualPipeline(repoId, ready.branchId, ready.revision, current.signal);
+      if (current.signal.aborted) return;
+      historyVersion++;
+      historyLoading = false;
+      rows = [result, ...rows.filter((item) => item.id !== result.id)].slice(0, 30);
+      notice = 'Pipeline queued.';
+    } catch (cause) {
+      if (!current.signal.aborted) runError = cause instanceof Error ? cause.message : 'Could not queue pipeline.';
+    } finally { if (!current.signal.aborted) submitting = false; }
+  }
+
+  const branchLabel = (id: string) => {
+    const branch = branches.find((item) => item.id === id);
+    return branch ? branchName(branch) : id;
+  };
+
+  const revisionHref = (item: ManualPipeline) => `${repoPath}?${new URLSearchParams({ branch: item.branch_id, revision: item.revision })}`;
+</script>
+
+<SettingsSection id="run-pipeline" title="Run pipeline">
+  <div class="pool-content">
+    <p>Queue a run at the selected Lore revision. A <a href={runnerHref}>registered project runner</a> can claim the run when it polls.</p>
+    {#if branchError}<p role="alert">{branchError}</p>{/if}
+    {#if pinError}<p role="alert">{pinError}</p>{/if}
+    {#if runError}<p role="alert">{runError}</p>{/if}
+    {#if notice}<p role="status">{notice}</p>{/if}
+    {#if !canRun}
+      <p>Running a pipeline requires an active, managed Lore repository.</p>
+    {:else if branchLoading}
+      <p role="status">Loading native branches…</p>
+    {:else}
+      {#if branches.length}
+        <form onsubmit={run}>
+          <label>Branch <select bind:value={selection} disabled={submitting}>
+            {#each branches as item (item.id)}<option value={item.id}>{branchName(item)}</option>{/each}
+          </select></label>
+          <button type="submit" disabled={!ready || submitting || Boolean(branchError)}>{submitting ? 'Queuing…' : 'Run pipeline'}</button>
+        </form>
+        {#if pinLoading}<p role="status">Verifying the selected Lore revision…</p>{/if}
+        {#if ready}<p>Exact revision: <code>{ready.revision}</code></p>{/if}
+      {:else if !branchError}<p>No active branch has a source revision.</p>{/if}
+      <div class="pool-actions"><button type="button" disabled={submitting} onclick={() => { reloadBranches++; }}>Reload branches</button></div>
+    {/if}
+  </div>
+</SettingsSection>
+
+<SettingsSection id="pipeline-history" title="Pipeline history">
+  <div class="pool-content">
+    <p>Showing the latest 30 runs. Queued and running states refresh while this page is open.</p>
+    {#if historyError}<p role="alert">{historyError}</p>{/if}
+    {#if historyLoading}<p role="status">Loading pipelines…</p>{/if}
+    {#if rows.length}
+      <ul aria-label="Recent pipelines">
+        {#each rows as item (item.id)}
+          <li class="pool-row">
+            <div class="pool-stack">
+              <strong>{branchLabel(item.branch_id)}</strong>
+              <a href={revisionHref(item)} aria-label={`Open revision ${item.revision}`}><code>{item.revision.slice(0, 12)}</code></a>
+              <span class="pool-detail">Queued {date.format(new Date(item.created_at * 1000))} · Attempts {item.attempts}</span>
+              {#if item.finished_at}<span class="pool-detail">Finished {date.format(new Date(item.finished_at * 1000))}</span>{/if}
+            </div>
+            <span class={`pool-state pool-state--${item.state}`}>{states[item.state]}</span>
+          </li>
+        {/each}
+      </ul>
+    {:else if !historyLoading && !historyError}
+      <p>No pipelines have run yet.</p>
+    {/if}
+    <div class="pool-actions"><button type="button" disabled={historyLoading} onclick={manualRefresh}>Refresh pipelines</button></div>
+  </div>
+</SettingsSection>
