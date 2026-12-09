@@ -33,6 +33,7 @@ type config struct {
 	lorePort       int
 	lorePublicURL  string
 	loreAuthURL    string
+	webOIDC        oidcSettings
 }
 
 // loadConfig mirrors ServerConfig::from_env for the auth-related settings.
@@ -116,6 +117,7 @@ func activeConfig(managers ...*instanceconfig.Manager) config {
 		lorePort:       int(settings.Value("lore.port").(int64)),
 		lorePublicURL:  settings.Value("lore.public_url").(string),
 		loreAuthURL:    advertisedAuthURL(settings.Value("authentication.lore_auth_url").(string), publicURL),
+		webOIDC:        oidcConfig(settings, publicURL),
 	}
 }
 

@@ -169,6 +169,7 @@ func TestAuthenticationGateKeepsPublicEndpointsReachable(t *testing.T) {
 		"/sign-in":               http.StatusOK,
 		"/sign-in/":              http.StatusOK,
 		"/register":              http.StatusOK,
+		"/api/v1/auth/oidc":      http.StatusOK,
 		"/_app/missing.js":       http.StatusNotFound,
 		"/favicon.ico":           http.StatusNotFound,
 		"/.well-known/jwks.json": http.StatusNotFound,
@@ -181,6 +182,15 @@ func TestAuthenticationGateKeepsPublicEndpointsReachable(t *testing.T) {
 		if rec.Code != want {
 			t.Errorf("%s = %d, want %d (must bypass the gate): %s", path, rec.Code, want, rec.Body.String())
 		}
+	}
+
+	oidcStart := request(t, h, http.MethodPost, "/api/v1/auth/oidc/start", `{"action":"sign_in"}`)
+	if oidcStart.Code != http.StatusNotFound {
+		t.Fatalf("disabled OIDC start bypass = %d: %s", oidcStart.Code, oidcStart.Body.String())
+	}
+	oidcUnlink := request(t, h, http.MethodPost, "/api/v1/auth/oidc/unlink", `{}`)
+	if oidcUnlink.Code != http.StatusUnauthorized {
+		t.Fatalf("unlink escaped the auth gate = %d: %s", oidcUnlink.Code, oidcUnlink.Body.String())
 	}
 
 	// Login and registration must reach their handlers rather than the gate.
