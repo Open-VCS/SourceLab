@@ -55,3 +55,5 @@ Create a new token and revoke the old one to rotate it. Configuration is
 limited to 32 unexpired, unrevoked tokens per repository with up to 128
 retained records. Issuance can prune the oldest expired or revoked records.
 Creation and revocation are audited without the token or its hash.
+
+The same scope supports the [optional local SourceLab MCP server](SOURCELAB_MCP.md).
