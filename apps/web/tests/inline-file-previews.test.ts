@@ -53,9 +53,10 @@ describe('inline file previews', () => {
     const { unmount } = render(UnrealMetadataPreview, { repoId: 'repo', file });
     await waitFor(() => expect(inspect).toHaveBeenCalledExactlyOnceWith('repo', file, expect.any(AbortSignal), false, true));
     expect(screen.queryByRole('button', { name: 'Inspect Unreal package' })).toBeNull();
-    const signal = inspect.mock.calls[0][2];
+    const first = inspect.mock.calls[0];
+    if (!first) throw new Error('Initial inspection did not run');
     unmount();
-    expect(signal.aborted).toBe(true);
+    expect(first[2].aborted).toBe(true);
   });
 
   it('keeps size checks and exposes retry only after failed Unreal inspection', async () => {
