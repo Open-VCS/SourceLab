@@ -27,6 +27,8 @@ Open `http://localhost:8080`. Point `SOURCELAB_LORE_BIN` and `SOURCELAB_LORE_SER
 - Set `SOURCELAB_PUBLIC_URL` and `SOURCELAB_LORE_PUBLIC_URL` so the API advertises reachable endpoints and the matching TLS mode.
 - Back up application metadata and repository storage with `sourcelab backup <archive>`; `sourcelab verify` checks an archive, and `sourcelab restore <archive> --confirm` restores it. See `Docs/BACKUP_RESTORE.md` for consistency, backend tools, and restore safety.
 
+External web sign-in is optional and separate from Lore authentication. See the [external OIDC setup and linking guide](Docs/EXTERNAL_WEB_OIDC.md).
+
 ## Forgejo parity audit
 
 See [Docs/FORGEJO_GAP_AUDIT.md](Docs/FORGEJO_GAP_AUDIT.md) for a capability-by-capability comparison with Forgejo, including what Lore v0.15.0 supports, genuine upstream limits, and a prioritised roadmap for self-hosted collaboration.

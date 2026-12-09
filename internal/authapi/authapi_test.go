@@ -60,7 +60,8 @@ func newTestServer(t *testing.T) *server {
 			csrf_token TEXT NOT NULL DEFAULT '',
 			created_at TIMESTAMP NOT NULL,
 			expires_at TIMESTAMP NOT NULL,
-			last_rotated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+			last_rotated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			external_identity_id TEXT NOT NULL DEFAULT ''
 		)`,
 		`CREATE UNIQUE INDEX idx_sessions_session_token ON sessions (session_token)`,
 		`CREATE TABLE web_totp (user_id TEXT PRIMARY KEY, active BOOLEAN NOT NULL DEFAULT FALSE,

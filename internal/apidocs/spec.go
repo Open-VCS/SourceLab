@@ -2108,6 +2108,21 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/auth/oidc": {
+      "get": {"tags": ["auth"], "summary":"Get external web sign-in availability and caller-owned link status", "operationId":"webOIDCStatus", "security":[], "responses":{"200":{"description":"OIDC availability, link state and, for an authorized browser, its pending step."}}}
+    },
+    "/api/v1/auth/oidc/start": {
+      "post": {"tags": ["auth"], "summary":"Start external web sign-in or link an existing account", "operationId":"webOIDCStart", "security":[], "description":"Same-origin POST. Linking also requires a local session, CSRF token, password and any configured local MFA.","responses":{"200":{"description":"Verified provider authorization URL for this browser."},"404":{"description":"External sign-in disabled."},"429":{"description":"Authentication rate limit."},"503":{"description":"Provider unavailable."}}}
+    },
+    "/api/v1/auth/oidc/callback": {
+      "get": {"tags": ["auth"], "summary":"Verify the browser-bound OIDC authorization response", "operationId":"webOIDCCallback", "security":[], "parameters":[{"name":"state","in":"query","schema":{"type":"string"}},{"name":"code","in":"query","schema":{"type":"string"}}], "responses":{"303":{"description":"Continue or recover in the same-origin sign-in page."}}}
+    },
+    "/api/v1/auth/oidc/complete": {
+      "post": {"tags": ["auth"], "summary":"Complete a verified external web sign-in or account link", "operationId":"webOIDCComplete", "security":[], "description":"Same-origin POST, requiring a pending browser proof. Local MFA applies at sign-in; linking requires the original authenticated session and its CSRF token.","responses":{"204":{"description":"Completed."},"401":{"description":"Invalid or expired proof, or local MFA required."},"429":{"description":"Authentication rate limit."}}}
+    },
+    "/api/v1/auth/oidc/unlink": {
+      "post": {"tags": ["auth"], "summary":"Remove the linked external identity and revoke its SourceLab sessions", "operationId":"webOIDCUnlink", "parameters":[{"$ref":"#/components/parameters/CSRFToken"}], "responses":{"204":{"description":"External identity and derived local sessions removed."},"401":{"description":"Local password and applicable MFA reauthentication required."},"404":{"description":"No external identity linked."}}}
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": ["auth"],
