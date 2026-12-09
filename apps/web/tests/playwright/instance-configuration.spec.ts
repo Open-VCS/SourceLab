@@ -202,15 +202,18 @@ async function mockSignedInInstance(page: Page, admin = true, lockVisibility = f
       },
     }),
   );
-  await page.route('**/api/v1/user/default-project', (route) =>
+  await page.route('**/api/v1/user/repository-destinations', (route) =>
     route.fulfill({
-      json: {
+      json: [{
         id: '00000000-0000-4000-8000-000000000002',
         organisation_id: '00000000-0000-4000-8000-000000000003',
         name: 'Northstar',
+        organisation_name: 'Northstar',
+        organisation_slug: 'northstar',
+        personal_default: false,
         slug: 'northstar',
         created_at: '2026-01-01T00:00:00Z',
-      },
+      }],
     }),
   );
 
