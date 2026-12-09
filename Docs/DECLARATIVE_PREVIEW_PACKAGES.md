@@ -1,0 +1,84 @@
+# Signed preview packages
+
+Go to **Server settings → Plugins → Browse signed preview packages**.
+The catalog is local to the instance. It does not fetch remote registries,
+load third-party scripts, or give packages access to repositories.
+
+1. Verify the publisher's Ed25519 public key through a trusted channel, then
+   enter their name and public key under **Trust a publisher**.
+2. Paste the publisher's JSON envelope under **Import a signed package**.
+   SourceLab verifies the signature and validates the manifest. The matching
+   key must already be trusted: a package can never trust itself.
+3. Find the verified package in **Packages**, choose **Install**, then
+   **Enable**. Installing never enables it. Switch it off or uninstall it at
+   any time without restarting. Uninstalling retains the signed catalog entry;
+   **Remove from catalog** deletes it. To install another version of the same
+   package from that publisher, uninstall the current one first.
+4. Revoke a key if you no longer trust it. This immediately disables all of
+   its profiles on the server. Open repository pages see the updated profile
+   list when the page becomes visible again or on navigation. Trusting that
+   key again does not re-enable any package. After removing all of a revoked
+   publisher’s packages, you can also remove the revoked key record.
+
+Version 1 supports one specific capability: a custom suffix can add a
+**Preview** tab to an authorized text file. The normal **Source** view remains
+the default for those files. The preview uses SourceLab's existing Markdown
+renderer. Repository ref, permissions, raw/download files, and rendering
+safety restrictions are unchanged. It cannot read binary files, render
+truncated files, load package code or assets, add CSS, or claim a built-in suffix.
+
+## Authoring a package
+
+Create a UTF-8 JSON manifest file named `manifest.json` in your project:
+
+```json
+{
+  "schema_version": 1,
+  "id": "studio-notes",
+  "version": "1.0.0",
+  "name": "Studio notes",
+  "description": "Preview our .wikinote files as Markdown.",
+  "hook": "markdown-extension",
+  "extensions": ["wikinote"]
+}
+```
+
+Use lowercase extension names (one to eight per profile, no leading dot),
+a lowercase package ID, and an exact numeric version such as `1.0.0`.
+Extensions already claimed by a different enabled profile cannot be enabled
+twice. The same publisher/package/version cannot be overwritten with different
+bytes while retained in the catalog; publish a new version for edits. An instance can import up to 64
+packages, trust or retain up to 32 publisher keys, and enable up to 64
+extension mappings.
+
+Create and safeguard a dedicated Ed25519 signing key using OpenSSL 3 or
+later. Do not commit the private key or send it to the instance:
+
+```sh
+umask 077
+openssl genpkey -algorithm ED25519 -out preview-publisher.pem
+```
+
+For each version, generate `preview-package.json` with the exact manifest
+bytes. The NUL-terminated prefix separates this signature use from other
+protocols. Share the key in `public_key` through a trusted channel and
+distribute the signed package separately:
+
+```sh
+set -eu
+temp="$(mktemp)"
+trap 'rm -f "$temp"' EXIT
+{ printf 'SourceLab preview-plugin v1\000'; cat manifest.json; } >"$temp"
+key="$(openssl pkey -in preview-publisher.pem -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')"
+signature="$(openssl pkeyutl -sign -rawin -inkey preview-publisher.pem -in "$temp" | od -An -v -tx1 | tr -d ' \n')"
+jq -n --arg public_key "$key" --arg signature "$signature" \
+  --arg manifest "$(base64 -w0 manifest.json)" \
+  '{public_key: $public_key, signature: $signature, manifest: $manifest}' > preview-package.json
+```
+
+The envelope is JSON with 64 hexadecimal public-key characters, 128
+hexadecimal signature characters, and the standard base64 manifest (maximum
+8 KiB decoded; 12 KiB envelope). The signature covers the original manifest
+bytes, including whitespace. Keep the manifest alongside your source code;
+share the signed envelope, not the private key. This is not a public plugin
+directory, remote updater, or package runtime.

@@ -282,6 +282,12 @@
                   <h2 id={`heading-${section}`}>{title(section)}</h2>
                   <span>{settings.length} {settings.length === 1 ? 'setting' : 'settings'}</span>
                 </div>
+                {#if section === 'preview_plugins'}
+                  <div class="setting">
+                    <a class="plain-link" href={resolve('/admin/plugins')}>Browse signed preview packages</a>
+                    <p class="description">Install optional third-party file preview profiles from trusted publishers.</p>
+                  </div>
+                {/if}
                 {#each settings as setting (setting.key)}
                   {@const inputId = `config-${setting.key}`}
                   {@const helpIds = setting.constraints || setting.default !== undefined ? `${inputId}-help ${inputId}-limits` : `${inputId}-help`}
