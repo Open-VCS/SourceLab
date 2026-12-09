@@ -17,6 +17,8 @@
   let busy = $state(false);
   let loaded = $state(false);
   let query = $state('');
+  let folderEntry = $state('');
+  let folder = $state('');
   let error = $state('');
   let status = $state<CodeSearchState>();
   let results = $state<CodeSearchResults>();
@@ -57,7 +59,11 @@
   }
 
   $effect(() => {
-    if (owner && name && authState.isAuthenticated) void loadBranches(owner, name);
+    if (owner && name && authState.isAuthenticated) {
+      folderEntry = '';
+      folder = '';
+      void loadBranches(owner, name);
+    }
     else {
       reset();
       branches = [];
@@ -67,15 +73,40 @@
     return () => { generation++; if (timer) clearTimeout(timer); };
   });
 
+  function applyFolder(event: SubmitEvent) {
+    event.preventDefault();
+    const entry = folderEntry.replace(/\/$/, '');
+    if (folderEntry.startsWith('/') || entry.includes('\\') ||
+      (entry && entry.split('/').some((part) => !part || part === '.' || part === '..')) ||
+      (entry && entry.split('/').length > 8) || new TextEncoder().encode(entry).length > 256) {
+      error = 'Enter a repository-relative folder of at most eight levels and 256 bytes.';
+      return;
+    }
+    if (folder === entry) return;
+    folder = entry;
+    folderEntry = entry;
+    reset();
+    void inspect();
+  }
+
+  function pin(branch: RepositoryBranch) {
+    return { branch_id: branch.id, revision: branch.revision, ...(folder ? { folder } : {}) };
+  }
+
+  function matchesIndex(found: CodeSearchState, current: ReturnType<typeof pin>) {
+    return found.revision === current.revision && found.folder === (current.folder ?? '');
+  }
+
   async function inspect() {
     if (!selected || !repo) return;
     const current = generation;
     busy = true;
     error = '';
     try {
-      const found = await codeSearchStatus(repo, { branch_id: selected.id, revision: selected.revision });
+      const scope = pin(selected);
+      const found = await codeSearchStatus(repo, scope);
       if (generation !== current) return;
-      if (found.revision !== selected.revision) throw Error('The index revision did not match the selected branch.');
+      if (!matchesIndex(found, scope)) throw Error('The index did not match the selected revision and folder.');
       status = found;
       if (found.stage === 'building') timer = setTimeout(() => { void inspect(); }, 2400);
     } catch (cause) {
@@ -92,9 +123,10 @@
     error = '';
     results = undefined;
     try {
-      const next = await buildCodeSearch(repo, { branch_id: selected.id, revision: selected.revision });
+      const scope = pin(selected);
+      const next = await buildCodeSearch(repo, scope);
       if (generation !== current) return;
-      if (next.revision !== selected.revision) throw Error('The index revision did not match the selected branch.');
+      if (!matchesIndex(next, scope)) throw Error('The index did not match the selected revision and folder.');
       status = next;
       if (next.stage === 'building') timer = setTimeout(() => { void inspect(); }, 2400);
     } catch (cause) {
@@ -112,9 +144,10 @@
     error = '';
     results = undefined;
     try {
-      const next = await searchCode(repo, { branch_id: selected.id, revision: selected.revision }, query);
+      const scope = pin(selected);
+      const next = await searchCode(repo, scope, query);
       if (generation !== current) return;
-      if (next.revision !== selected.revision) throw Error('Search results were returned for another revision.');
+      if (!matchesIndex(next, scope)) throw Error('Search results were returned for another revision or folder.');
       results = next;
     } catch (cause) {
       if (generation === current) error = cause instanceof Error ? cause.message : 'Unable to search this revision.';
@@ -138,7 +171,7 @@
   </header>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if authState.status === 'anonymous'}
-    <a href={`/sign-in?return_to=${encodeURIComponent(repoHref + '/code-search')}`}>Sign in to search code</a>
+    <a href={`/sign-in?return_to=${encodeURIComponent(`${repoHref}/code-search`)}`}>Sign in to search code</a>
   {:else if authState.isAuthenticated}
     <div class="controls">
       <label>Branch
@@ -149,6 +182,11 @@
       <button type="button" onclick={() => loadBranches(owner,name)}>Refresh branches</button>
     </div>
     {#if selected}
+      <form class="controls" onsubmit={applyFolder}>
+        <label>Limit to folder <input type="text" bind:value={folderEntry} maxlength="256" placeholder="e.g. Source/Game" /></label>
+        <button type="submit" disabled={!selected}>Apply folder</button>
+      </form>
+      <p>Scope: <strong>{folder || 'Entire repository'}</strong>. Leave the folder blank to search the whole tree.</p>
       <p>Selected revision <code>{selected.revision}</code></p>
       {#if status?.stage === 'building'}
         <p role="status">Building your private index…</p>
@@ -161,7 +199,7 @@
         </form>
         <p>Case-sensitive literal search, 3–128 characters. Results point to the first matching line in each file.</p>
       {:else if status?.stage === 'missing' || status?.stage === 'failed'}
-        {#if status.stage === 'failed'}<p role="alert">The index could not be built. The revision may exceed the time, tree, or index budget.</p>{/if}
+        {#if status.stage === 'failed'}<p role="alert">The index could not be built. Check that the folder belongs to this repository, or narrow the scope if the tree exceeds the time or index budget.</p>{/if}
         <button type="button" disabled={busy} onclick={build}>Build index</button>
         <p>Each temporary index is limited to 300 files and 4 MiB of source; files over 128 KiB are skipped.</p>
       {:else if busy}
@@ -174,7 +212,7 @@
   {#if authState.isAuthenticated && results}
     <section aria-label="Code search results">
       <h2>{results.items.length ? 'Matching files' : 'No matches in the indexed files'}</h2>
-      {#if results.truncated}<p>Showing the first 50 matching files. Narrow the search to see other matches.</p>{/if}
+      {#if results.truncated}<p>Showing the first 50 matching files. Narrow your search or choose a folder to see other matches.</p>{/if}
       <ul>
         {#each results.items as hit (hit.path)}
           <li>
