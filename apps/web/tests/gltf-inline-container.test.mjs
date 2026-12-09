@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { admitGLB, maxGLBBytes, maxJSONBytes } from '../src/lib/glb-admission.mjs';
 import { inlineGLTFContainer } from '../src/lib/gltf-inline-container.mjs';
 
-const encode = (doc) => new TextEncoder().encode(JSON.stringify(doc)).buffer;
+const encode = (doc) => Uint8Array.from(new TextEncoder().encode(JSON.stringify(doc))).buffer;
 const fixture = () => {
   const points = new ArrayBuffer(36);
   const view = new DataView(points);
