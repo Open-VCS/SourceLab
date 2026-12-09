@@ -641,7 +641,7 @@ unreal = false
 # Environment: SOURCELAB_PREVIEW_MEDIA.
 media = false
 
-# Inspect pinned static, untextured GLB geometry in the isolated repository viewer.
+# Inspect pinned static, untextured GLB, self-contained glTF and OBJ geometry in the isolated repository viewer.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_PREVIEW_GLB.
 glb = false
