@@ -197,7 +197,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByLabel('Inline comment', { exact: true }).fill('**Check the new branch**');
     await split.click();
     await expect(split).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.diff-pane--base .hljs-keyword').first()).toHaveText('const');
+    await expect(page.locator('.diff-pane--base .hljs-type').first()).toHaveText('const');
     await expect(page.getByLabel('Inline comment', { exact: true })).toHaveValue('**Check the new branch**');
     await expect(page.getByLabel('Through line')).toHaveValue('8');
     const replacement = page.locator('.diff-pair').filter({
