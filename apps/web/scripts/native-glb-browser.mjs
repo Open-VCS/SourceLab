@@ -112,6 +112,31 @@ try {
     await page.close();
     console.log(`Stock Lore GLB comparison, matched viewpoints, live teardown: ${width}px ${colorScheme} passed`);
   }
+  for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+    const fetched = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith('/glb-preview')) fetched.push(url);
+    });
+    await page.goto(`${base}/owner/native-merge?file=geometry.gltf&revision=${second}`);
+    const launch = page.getByRole('button', { name: 'Open 3D preview' });
+    await expect(launch).toBeVisible();
+    assert.equal(fetched.length, 0);
+    assert.equal(await page.locator('iframe').count(), 0);
+    await launch.click();
+    const frame = page.frameLocator('iframe[title="Isolated 3D geometry viewer"]');
+    await expect(frame.locator('canvas[data-triangles="2"]')).toBeVisible({ timeout: 30_000 });
+    assert.deepEqual(fetched.map((u) => [u.searchParams.get('path'), u.searchParams.get('revision')]), [
+      ['geometry.gltf', second],
+    ]);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    await expect(page.getByRole('link', { name: 'Download original' })).toHaveAttribute('href', new RegExp(`path=geometry.gltf&revision=${second}&download=1$`));
+    await page.getByRole('button', { name: 'Close 3D preview' }).click();
+    await expect(page.locator('iframe')).toHaveCount(0);
+    await page.close();
+    console.log(`Self-contained static glTF with stock Lore: ${width}px ${colorScheme} passed`);
+  }
   const page = await browser.newPage();
   const probes = [];
   page.on('request', (r) => { if (r.url().endsWith('/inert.txt')) probes.push(r.url()); });
@@ -119,6 +144,10 @@ try {
   await page.getByRole('button', { name: 'Open 3D preview' }).click();
   await page.getByText('This model is not supported.', { exact: false }).waitFor();
   assert.deepEqual(probes, [], 'URI-bearing assets must not initiate a network request');
+  await page.goto(`${base}/owner/native-merge?file=external.gltf&revision=${second}`);
+  await page.getByRole('button', { name: 'Open 3D preview' }).click();
+  await expect(page.getByText('This model is not supported.', { exact: false })).toBeVisible({ timeout: 30_000 });
+  assert.deepEqual(probes, [], 'an external glTF buffer must not be fetched');
   await page.close();
 } finally {
   await browser.close();

@@ -1,6 +1,7 @@
 package repoapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"io"
@@ -17,6 +18,17 @@ import (
 const maxGLBPreviewBytes = 8 << 20
 
 var glbPreviewSlots = make(chan struct{}, 2)
+
+func geometryPreviewMIME(name string) string {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".glb":
+		return "model/gltf-binary"
+	case ".gltf":
+		return "model/gltf+json"
+	default:
+		return ""
+	}
+}
 
 func (s *Server) getGLBPreview(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePreviewPlugin(w, r, previewplugins.GLBGeometry) {
@@ -40,8 +52,9 @@ func (s *Server) getGLBPreview(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
-	if !strings.EqualFold(path.Ext(name), ".glb") {
-		fail(w, r, http.StatusUnsupportedMediaType, "only binary glTF models are supported")
+	mime := geometryPreviewMIME(name)
+	if mime == "" {
+		fail(w, r, http.StatusUnsupportedMediaType, "only GLB and self-contained glTF models are supported")
 		return
 	}
 	select {
@@ -85,16 +98,26 @@ func (s *Server) getGLBPreview(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "unable to verify pinned model size")
 		return
 	}
-	var prefix [20]byte
-	_, err = io.ReadFull(f, prefix[:])
-	if err != nil || !glbEnvelope(prefix, size) {
-		fail(w, r, http.StatusUnsupportedMediaType, "pinned file is not a supported GLB container")
-		return
+	// Only identify the container here. A JSON glTF is admitted and
+	// decoded by the isolated browser viewer, not by the forge.
+	if mime == "model/gltf+json" {
+		var prefix [512]byte
+		n, readErr := f.Read(prefix[:])
+		if (readErr != nil && readErr != io.EOF) || !bytes.HasPrefix(bytes.TrimLeft(prefix[:n], " \r\n\t"), []byte("{")) {
+			fail(w, r, http.StatusUnsupportedMediaType, "pinned file is not a glTF JSON container")
+			return
+		}
+	} else {
+		var prefix [20]byte
+		if _, err := io.ReadFull(f, prefix[:]); err != nil || !glbEnvelope(prefix, size) {
+			fail(w, r, http.StatusUnsupportedMediaType, "pinned file is not a supported GLB container")
+			return
+		}
 	}
 	if r.Context().Err() != nil {
 		return
 	}
-	w.Header().Set("Content-Type", "model/gltf-binary")
+	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Content-Disposition", "attachment")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
