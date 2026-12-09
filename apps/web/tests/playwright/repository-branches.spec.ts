@@ -29,7 +29,7 @@ test('production surface filters Lore branch activity and publishes a pinned bra
     can_view: true, can_write: true, can_admin: true, can_create_issue: true,
     archived: false, issues_enabled: true, pulls_enabled: true,
   } }));
-  await page.route(`**/api/v1/repos/${repoId}/branch-catalog`, (request) => request.fulfill({ json: {
+  await page.route(`**/api/v1/repos/${repoId}/branch-catalog*`, (request) => request.fulfill({ json: {
     branches: [main, feature, release], default_id: main.id, can_publish: true,
   } }));
   await page.route('**/branches/*/tip?*', (request) => {
@@ -63,6 +63,9 @@ test('production surface filters Lore branch activity and publishes a pinned bra
     expect(request.request().headers()['x-csrf-token']).toBe('test-csrf');
     expect(request.request().postDataJSON()).toEqual({ revision: feature.revision });
     archiveRequests++;
+    if (archiveRequests === 1) {
+      return request.fulfill({ status: 409, json: { error: 'The branch tip changed; refresh and try again.' } });
+    }
     return request.fulfill({ status: 204 });
   });
   await context.route(`**/branches/${feature.id}/snapshot?*`, async (request) => {
@@ -77,6 +80,11 @@ test('production surface filters Lore branch activity and publishes a pinned bra
   const active = page.getByRole('region', { name: 'Active branches' });
   const stale = page.getByRole('region', { name: 'Stale branches' });
   await expect(active.getByText('Default', { exact: true })).toBeVisible();
+  await active.locator('summary[aria-label="Actions for main"]').click();
+  const defaultArchive = active.getByRole('button', { name: 'Archive branch', exact: true });
+  await expect(defaultArchive).toBeDisabled();
+  await expect(defaultArchive).toHaveAccessibleDescription(/The default branch cannot be archived/);
+  await page.keyboard.press('Escape');
   await expect(active.getByRole('link', { name: 'Feature/Camera', exact: true })).toHaveAttribute('href', `/river/renderer?branch=${feature.id}&revision=${feature.revision}`);
   await expect(stale.getByText('Freeze renderer API', { exact: false })).toBeVisible();
   const featureRow = active.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Feature/Camera', exact: true }) });
@@ -89,7 +97,9 @@ test('production surface filters Lore branch activity and publishes a pinned bra
   await expect(protectedRow.getByText('Protected', { exact: true })).toBeVisible();
   await protectedRow.getByText('⋮', { exact: true }).click();
   await expect(protectedRow.getByRole('link', { name: 'Compare' })).toBeVisible();
-  await expect(protectedRow.getByRole('button', { name: 'Archive branch' })).toHaveCount(0);
+  const protectedArchive = protectedRow.getByRole('button', { name: 'Archive branch' });
+  await expect(protectedArchive).toBeDisabled();
+  await expect(protectedArchive).toHaveAccessibleDescription(/Native protection must be removed/);
   await page.keyboard.press('Escape');
   await page.getByRole('link', { name: 'All', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Filter by branch name' }).fill('camera');
@@ -108,12 +118,30 @@ test('production surface filters Lore branch activity and publishes a pinned bra
   await menuArchive.click();
   await page.getByRole('dialog', { name: 'Archive branch?' }).getByRole('button', { name: 'Cancel' }).click();
   expect(archiveRequests).toBe(0);
+  const dialog = page.getByRole('dialog', { name: 'Archive branch?' });
+  const confirm = dialog.getByRole('button', { name: 'Archive branch', exact: true });
+  const confirmation = dialog.getByRole('textbox', { name: 'Type the full branch name to confirm' });
   await visibleFeature.getByText('⋮', { exact: true }).click();
   await menuArchive.click();
-  await page.getByRole('dialog', { name: 'Archive branch?' }).getByRole('button', { name: 'Archive branch' }).click();
+  await expect(confirm).toBeDisabled();
+  await confirmation.fill('Camera');
+  await expect(confirm).toBeDisabled();
+  await confirmation.fill('Feature/Camera');
+  await confirm.click();
+  await expect(dialog.getByRole('alert')).toContainText('The branch tip changed');
+  await expect(confirm).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Refresh branches' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`[?&]check_branch=${feature.id}(?:&|$)`));
+  await expect(visibleFeature.getByRole('link', { name: 'Feature/Camera', exact: true })).toBeVisible();
+  await visibleFeature.getByText('⋮', { exact: true }).click();
+  await menuArchive.click();
+  await expect(confirm).toBeDisabled();
+  await confirmation.fill('Feature/Camera');
+  await confirm.click();
   await expect(page.getByText('Archived Feature/Camera.', { exact: true })).toBeVisible();
   await expect(visibleFeature).toHaveCount(0);
-  expect(archiveRequests).toBe(1);
+  expect(archiveRequests).toBe(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   // Releases share the browser-managed attachment, using their original pin.

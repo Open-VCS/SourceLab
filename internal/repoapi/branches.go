@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ func loreMillis(value int64) string {
 }
 
 func (s *Server) branchCatalog(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	user, repo, ok := s.workbenchRepo(w, r)
 	if !ok || !s.requireLore(w, r) {
 		return
@@ -38,25 +40,17 @@ func (s *Server) branchCatalog(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusServiceUnavailable, "unable to list readable Lore branches")
 		return
 	}
-	// The native list can briefly lag a just-published branch. When the
-	// browser reloads its publication URL, resolve that exact branch by ID
-	// under the same caller credential instead of inventing a list row.
+	// A targeted list refresh may follow a publish or archive. Native list
+	// responses can lag in either direction; an exact lookup always takes
+	// precedence for the requested ID, even if the list already includes it.
 	if include := r.URL.Query().Get("include"); s.remote != "" && fullMergeHash(include, 32) {
-		found := false
-		for _, branch := range list {
-			if strings.EqualFold(branch.ID, include) {
-				found = true
-				break
-			}
+		events, lookupErr := s.runLoreLimited(r.Context(), dir, user, false, "--remote", "branch", "info", strings.ToLower(include))
+		if lookupErr != nil {
+			// Leave the rest of the catalog useful but don't show an active
+			// row (or destructive action) for the branch we couldn't verify.
+			events = nil
 		}
-		if !found {
-			events, err := s.runLoreLimited(r.Context(), dir, user, false, "--remote", "branch", "info", include)
-			if err == nil {
-				if branch, ok := branchFromInfo(events, include); ok {
-					list = append(list, branch)
-				}
-			}
-		}
+		list = reconcileCatalogBranch(list, include, events)
 	}
 	args := []string{"repository", "info"}
 	if s.remote != "" {
@@ -67,6 +61,21 @@ func (s *Server) branchCatalog(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"branches": list, "default_id": defaultID, "can_publish": s.remote != "",
 	})
+}
+
+func reconcileCatalogBranch(list []workbenchBranch, id string, events []loreEvent) []workbenchBranch {
+	position := slices.IndexFunc(list, func(row workbenchBranch) bool { return strings.EqualFold(row.ID, id) })
+	// The exact lookup does not report the local current-branch flag.
+	wasCurrent := position >= 0 && list[position].Current
+	list = slices.DeleteFunc(list, func(row workbenchBranch) bool { return strings.EqualFold(row.ID, id) })
+	if exact, live := branchFromInfo(events, id); live {
+		exact.Current = wasCurrent
+		if position < 0 {
+			position = len(list)
+		}
+		return slices.Insert(list, position, exact)
+	}
+	return list
 }
 
 func branchFromInfo(events []loreEvent, id string) (workbenchBranch, bool) {

@@ -2,7 +2,7 @@
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { fetchBranchActions, type BranchActions } from '$lib/api/branch-actions';
   import BranchRowActions from './BranchRowActions.svelte';
-  import { goto } from '$app/navigation';
+  import { goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import { fetchBranchCatalog, fetchBranchTip, publishRepositoryBranch, type BranchTip, type RepositoryBranch } from '$lib/api/lore';
   import type { Repository } from '$lib/api/repos';
@@ -127,7 +127,8 @@
           if (!signal.aborted) permissions = result;
         }).catch(() => {});
         if (data.provisioning_state !== 'active') return;
-        const result = await fetchBranchCatalog(data.id, page.url.searchParams.get('published') ?? '');
+        const checkBranch = page.url.searchParams.get('check_branch') ?? page.url.searchParams.get('published') ?? '';
+        const result = await fetchBranchCatalog(data.id, checkBranch);
         if (signal.aborted) return;
         branches = result.branches;
         defaultID = result.default_id;
@@ -151,9 +152,38 @@
     }
   }
 
+  function archiveUnavailable(branch: RepositoryBranch): string | undefined {
+    if (branch.id === defaultID) return 'The default branch cannot be archived. This Lore release does not support changing the default branch.';
+    if (repo?.archived) return 'Archived repositories cannot change branches.';
+    if (!canPublish) return 'Native branch management is unavailable for this repository.';
+    if (!defaultID) return 'The default branch could not be verified.';
+    const protection = actions[branch.id]?.protected;
+    if (protection === true) return 'Native protection must be removed before this branch can be archived.';
+    if (protection !== false) return fetching && protection === undefined
+      ? 'Checking native branch protection…'
+      : 'Native branch protection could not be verified.';
+    return undefined;
+  }
+
+  // Ask the catalog for the exact native branch on immediate reload;
+  // Lore's branch list may still report pre-mutation metadata.
+  function rememberBranchCheck(branchId: string) {
+    const url = new URL(page.url);
+    url.searchParams.delete('published');
+    url.searchParams.set('check_branch', branchId);
+    replaceState(url, page.state);
+  }
+
+  function refreshBranches(branchId: string) {
+    rememberBranchCheck(branchId);
+    notice = '';
+    reload++;
+  }
+
   function archived(branchId: string) {
     const branch = branches.find((item) => item.id === branchId);
     if (!branch) return;
+    rememberBranchCheck(branchId);
     branches = branches.filter((item) => item.id !== branchId);
     notice = `Archived ${branchName(branch)}.`;
   }
@@ -227,7 +257,10 @@
                 browseHref={browseHref(branch)}
                 compareHref={defaultBranch && defaultID !== branch.id && branch.revision !== defaultBranch.revision ? compareHref(branch, defaultBranch) : undefined}
                 pullHref={canPull && defaultBranch && defaultID !== branch.id && branch.revision !== defaultBranch.revision ? pullHref(branch, defaultBranch) : undefined}
-                canArchive={canPublish && !repo.archived && permissions?.can_admin === true && !!defaultID && defaultID !== branch.id && actions[branch.id]?.protected === false}
+                showArchive={permissions?.can_admin === true}
+                archiveUnavailable={archiveUnavailable(branch)}
+                canRefreshArchive={canPublish && !repo.archived && (!defaultID || (defaultID !== branch.id && !fetching && actions[branch.id]?.protected == null))}
+                onRefresh={refreshBranches}
                 canDownload={canPublish}
                 canManageProtection={canPublish && !repo.archived && permissions?.can_admin === true}
                 onProtectionUpdated={protectionUpdated}
