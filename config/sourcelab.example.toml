@@ -300,6 +300,12 @@ trusted_lore_origins = []
 # Supported: One https://host or https://host:port origin per entry, with no repository path or credentials.
 trusted_private_git_origins = []
 
+[features]
+# Queue ordinary native Lore pull request merges so they can continue after the browser disconnects. Disabling stops new queue requests; existing jobs finish or reconcile without automatically repeating an uncertain push.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_BACKGROUND_PULL_MERGES.
+background_pull_merges = false
+
 [metrics]
 # Private HTTP listener for GET /metrics. Empty disables metrics. A separate bearer token is required when enabled.
 # Default: ''. Restart required: yes.

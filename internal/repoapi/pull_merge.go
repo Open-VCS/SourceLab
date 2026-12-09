@@ -293,6 +293,17 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 404, "pull request not found")
 		return
 	}
+	if s.mergeQueueWorker && !isMirror {
+		j, err := s.fetchMergeJob(ctx, repo.ID, pull.ID)
+		if err != nil {
+			fail(w, r, 503, "merge job status unavailable")
+			return
+		}
+		if (j != nil && mergeJobBlocksLegacy(j.State)) || (s.mergeQueueEnabled() && pull.MergeRevision == "") {
+			writeJSON(w, http.StatusConflict, blockedMerge("Use the background merge job for this pull request."))
+			return
+		}
+	}
 	if pull.Draft {
 		writeJSON(w, http.StatusConflict, blockedMerge("Mark this draft pull request ready for review before merging."))
 		return
@@ -340,10 +351,14 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, blockedMerge("The native branch heads changed or could not be verified. No push was attempted."))
 			return
 		}
+		queueFence := ""
+		if s.mergeQueueWorker {
+			queueFence = " AND NOT EXISTS (SELECT 1 FROM web_merge_jobs w WHERE w.pull_id=pull_requests.id AND w.state IN ('queued','preparing','publishing','indeterminate'))"
+		}
 		claim := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET merge_revision = ?
 			WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND COALESCE(merge_revision,'') = ''
 			AND base_revision = ? AND head_revision = ? AND source_branch_id = ? AND target_branch_id = ?
-			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy+" AND "+mergeRevisionPolicy,
+			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy+" AND "+mergeRevisionPolicy+queueFence,
 			revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user)
 		if claim.Error != nil {
 			fail(w, r, 500, "unable to reserve the verified merge revision")
