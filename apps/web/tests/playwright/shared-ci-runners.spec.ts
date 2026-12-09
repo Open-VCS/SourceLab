@@ -85,7 +85,24 @@ for (const [width, theme, executor] of [[1280, 'light', 'docker'], [390, 'dark',
       }
       const panel = scope === 'repository' ? page.getByRole('region', { name: 'Repository runners' }) : page;
       await expect(panel.getByText('No active runner registrations.')).toBeVisible();
-      await panel.getByLabel('Runner name', { exact: true }).fill(runner.name);
+      const runnerName = panel.getByLabel('Runner name', { exact: true });
+      const executorControl = panel.getByRole('combobox', { name: 'Executor', exact: true });
+      const registerButton = panel.getByRole('button', { name: 'Register shared runner' });
+      const refreshButton = panel.getByRole('button', { name: 'Refresh runners' });
+      const height = width === 390 ? '44px' : '40px';
+      for (const control of [runnerName, executorControl, registerButton, refreshButton]) {
+        await expect(control).toHaveCSS('height', height);
+      }
+      await expect(registerButton).toBeDisabled();
+      const quietColor = await refreshButton.evaluate((button) => getComputedStyle(button).backgroundColor);
+      await refreshButton.hover();
+      await expect(refreshButton).not.toHaveCSS('background-color', quietColor);
+      await page.keyboard.press('Tab');
+      await refreshButton.focus();
+      await expect(refreshButton).toHaveCSS('outline-style', 'solid');
+      await expect(refreshButton).toHaveCSS('outline-width', '2px');
+      await runnerName.fill(runner.name);
+      await expect(registerButton).not.toHaveCSS('background-color', quietColor);
       await panel.getByRole('combobox', { name: 'Executor', exact: true }).selectOption(executor);
       if (executor === 'docker') await panel.getByLabel('Architecture').selectOption('arm64');
       else await expect(panel.getByLabel('Architecture')).toHaveCount(0);
