@@ -3,9 +3,12 @@ package repoapi
 import (
 	"bytes"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -111,6 +114,45 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 			(item.want != nil && (!bytes.Equal(item.want, got.Body.Bytes()) || got.Header().Get("Cache-Control") != "private, no-store" ||
 				got.Header().Get("Content-Type") != "application/octet-stream" || got.Header().Get("X-Content-Type-Options") != "nosniff")) {
 			t.Fatalf("%s preview: %d, want %d (headers %v)", item.name, got.Code, item.status, got.Header())
+		}
+	}
+	if script := os.Getenv("SOURCELAB_TEST_UNREAL_BROWSER"); script != "" {
+		root := os.Getenv("SOURCELAB_TEST_UNREAL_WEB_ROOT")
+		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{"id": seed.OwnerID, "username": "owner", "email": "owner@example.com"}})
+		})
+		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]any{"name": "SourceLab", "default_repository_visibility": "private"})
+		})
+		mux.HandleFunc("POST /fixture/unreal", func(w http.ResponseWriter, r *http.Request) {
+			enabled := r.URL.Query().Get("enabled")
+			if enabled != "true" && enabled != "false" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{
+				"preview_plugins.unreal": json.RawMessage(enabled),
+			}); err != nil {
+				http.Error(w, "unable to change fixture Unreal plugin", http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+		mux.Handle("GET /_app/", http.FileServer(http.Dir(root)))
+		mux.Handle("GET /unreal-metadata.wasm", http.FileServer(http.Dir(root)))
+		mux.Handle("GET /unreal-metadata-worker.js", http.FileServer(http.Dir(root)))
+		mux.HandleFunc("GET /owner/native-merge", func(w http.ResponseWriter, r *http.Request) {
+			http.ServeFile(w, r, filepath.Join(root, "index.html"))
+		})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Header.Set("X-Test-User", seed.OwnerID)
+			mux.ServeHTTP(w, r)
+		}))
+		defer server.Close()
+		cmd := exec.CommandContext(t.Context(), "node", script, server.URL, head)
+		cmd.Stderr, cmd.Stdout = os.Stderr, os.Stdout
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
 		}
 	}
 	setTestPlugin(t, manager, previewplugins.Unreal, false)
