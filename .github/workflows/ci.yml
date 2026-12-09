@@ -104,34 +104,21 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # The release version comes from config/lore.version via scripts/lore-version.sh.
-      # The digests pin that release's assets and must change with the version.
-      # The runner is x86_64, so only the x86_64 assets are required.
-      - name: Resolve official Lore version
-        id: lore
-        run: |
-          set -euo pipefail
-          version="$(scripts/lore-version.sh)"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Stage official Lore release archives
+        run: scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/lore-input/archives"
 
-      - name: Download official Lore binaries
-        env:
-          LORE_VERSION: ${{ steps.lore.outputs.version }}
-          LORE_CLI_SHA256: 5da5feb601b350b22e70cd3a97f5da27f70528817f363d83b2583386b2904d20
-          LORE_SERVER_SHA256: 99e5ea68c9b555ab847d77e678faf3e9b4a57415f33547b3fa87393a0ae525ce
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Install staged Lore binaries with build networking disabled
         run: |
           set -euo pipefail
+          docker buildx build --target lore-bin --platform linux/amd64 \
+            --no-cache --network=none \
+            --build-context "lore-archives=$RUNNER_TEMP/lore-input" \
+            --output "type=local,dest=$RUNNER_TEMP/lore-stage" .
           bin="$RUNNER_TEMP/lore-bin"
           mkdir -p "$bin"
-          base="https://github.com/EpicGames/lore/releases/download/v${LORE_VERSION}"
-          cli_asset="lore-v${LORE_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
-          server_asset="loreserver-v${LORE_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
-          curl -fsSLo "$RUNNER_TEMP/lore.tar.gz" "$base/${cli_asset}"
-          curl -fsSLo "$RUNNER_TEMP/loreserver.tar.gz" "$base/${server_asset}"
-          echo "${LORE_CLI_SHA256}  $RUNNER_TEMP/lore.tar.gz" | sha256sum -c -
-          echo "${LORE_SERVER_SHA256}  $RUNNER_TEMP/loreserver.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/lore.tar.gz" -C "$bin" ./lore
-          tar -xzf "$RUNNER_TEMP/loreserver.tar.gz" -C "$bin" ./loreserver
+          install -m 0755 "$RUNNER_TEMP/lore-stage/out/lore" "$RUNNER_TEMP/lore-stage/out/loreserver" "$bin/"
           echo "$bin" >> "$GITHUB_PATH"
 
       # Older Lore Desktop builds ship this client protocol. This binary is
@@ -231,7 +218,7 @@ jobs:
   docker:
     name: Build and publish multi-arch image
     # Images are built for landed code only: pushes to Dev, v* tags, and manual
-    # dispatches. Pull requests run checks but never build or publish the image.
+    # dispatches. Pull requests can test individual stages but never build or publish the final image.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
