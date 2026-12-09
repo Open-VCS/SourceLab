@@ -38,30 +38,8 @@ func TestOfficialSharedRunnerRealDocker(t *testing.T) {
 	}
 	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
 	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")
-	d := startMirrorInstance(t, lore, daemon)
-	target, err := url.Parse(d.webURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reverse := httputil.NewSingleHostReverseProxy(target)
-	protocols := new(http.Protocols)
-	protocols.SetUnencryptedHTTP2(true)
-	reverse.Transport = &http.Transport{Protocols: protocols}
-	proxy := httptest.NewUnstartedServer(reverse)
-	proxy.EnableHTTP2 = true
-	certDir := t.TempDir()
-	tlsConfig, proxyCA, err := internaltls.Prepare(certDir, []string{"127.0.0.1", "localhost"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert, err := tls.LoadX509KeyPair(filepath.Join(certDir, "server.crt"), filepath.Join(certDir, "server.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tlsConfig.Certificates = []tls.Certificate{cert}
-	proxy.TLS = tlsConfig
-	proxy.StartTLS()
-	defer proxy.Close()
+	d := startMirrorInstanceWithAuth(t, lore, daemon, true)
+	machineURL, proxyCA := sharedRunnerHTTPSFixture(t, d)
 	repo := d.create(t, "shared-real-docker")
 	pipeline := `version: 1
 steps:
@@ -69,9 +47,20 @@ steps:
 `
 	pin := d.seed(t, repo, ".sourcelab-ci.yml", []byte(pipeline))
 	remote := d.loreURL + "/" + repo.Native
+	nativeRoots, err := os.ReadFile(d.ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authRoot, err := os.ReadFile(d.authCA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nativeRoots = append(nativeRoots, authRoot...)
+	nativeCA := filepath.Join(t.TempDir(), "native-ca.pem")
+	mirrorWrite(t, nativeCA, nativeRoots)
 	ownerHome := filepath.Join(t.TempDir(), "native-owner")
-	mirrorLogin(t, lore, t.TempDir(), ownerHome, d.ca, d.webURL, remote, d.owner.createManagedToken(t, "real-shared-docker"))
-	branch := mirrorField(t, mirrorCLI(t, lore, t.TempDir(), ownerHome, d.ca, "repository", "info", remote), "repositoryData", "defaultBranch")
+	mirrorLogin(t, lore, t.TempDir(), ownerHome, nativeCA, d.authURL, remote, d.owner.createManagedToken(t, "real-shared-docker"))
+	branch := mirrorField(t, mirrorCLI(t, lore, t.TempDir(), ownerHome, nativeCA, "repository", "info", remote), "repositoryData", "defaultBranch")
 
 	path := "/api/v1/repos/" + repo.ID
 	post := func(endpoint string, input map[string]any, key string) string {
@@ -93,12 +82,7 @@ steps:
 
 	dir := t.TempDir()
 	ca, credentials, cfg := filepath.Join(dir, "ca.pem"), filepath.Join(dir, "runner-token"), filepath.Join(dir, "runner.toml")
-	roots, err := os.ReadFile(d.ca)
-	if err != nil {
-		t.Fatal(err)
-	}
-	roots = append(roots, proxyCA...)
-	mirrorWrite(t, ca, roots)
+	mirrorWrite(t, ca, append(nativeRoots, proxyCA...))
 	mirrorWrite(t, credentials, []byte(token))
 	mirrorWrite(t, cfg, []byte(fmt.Sprintf(`
 trigger = "server_shared_jobs"
@@ -117,7 +101,7 @@ cpus = 1
 memory_mib = 512
 work_mib = 128
 timeout_seconds = 60
-`, filepath.Join(dir, "state"), root, proxy.URL, proxy.URL, d.loreURL, lore, docker, ca, credentials, image)))
+`, filepath.Join(dir, "state"), root, machineURL, d.authURL, d.loreURL, lore, docker, ca, credentials, image)))
 	ctx, cancel := context.WithCancel(t.Context())
 	cmd := exec.CommandContext(ctx, runnerBin, "-config", cfg)
 	output := &lockedBuffer{}
@@ -168,4 +152,31 @@ timeout_seconds = 60
 		time.Sleep(200 * time.Millisecond)
 	}
 	t.Fatalf("real shared runner never finished: %s", report())
+}
+
+// This TLS proxy serves only the runner machine API. Stock Lore uses the
+// endpoint advertised by the native fixture, with SourceLab's managed TLS.
+func sharedRunnerHTTPSFixture(t *testing.T, d mirrorInstance) (string, []byte) {
+	t.Helper()
+	target, err := url.Parse(d.webURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reverse := httputil.NewSingleHostReverseProxy(target)
+	proxy := httptest.NewUnstartedServer(reverse)
+	proxy.EnableHTTP2 = true
+	certDir := t.TempDir()
+	tlsConfig, proxyCA, err := internaltls.Prepare(certDir, []string{"127.0.0.1", "localhost"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := tls.LoadX509KeyPair(filepath.Join(certDir, "server.crt"), filepath.Join(certDir, "server.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsConfig.Certificates = []tls.Certificate{cert}
+	proxy.TLS = tlsConfig
+	proxy.StartTLS()
+	t.Cleanup(proxy.Close)
+	return proxy.URL, proxyCA
 }
