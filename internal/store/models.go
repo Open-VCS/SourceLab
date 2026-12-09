@@ -402,6 +402,8 @@ func schemaModels() []any {
 		&repositoryAuditEventModel{},
 		revisionStatusCredentialModel(),
 		revisionStatusReportModel(),
+		ciRunnerModel(),
+		ciJobModel(),
 		requiredRevisionCheckModel(),
 		&mirrorjob.Job{},
 		&mirrorconfig.ManagedPeer{},
