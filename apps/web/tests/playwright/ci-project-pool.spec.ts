@@ -96,7 +96,13 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
 
     await page.goto(`${repoHref}/settings/runners`);
     const navigation = page.getByRole('navigation', { name: 'Repository navigation' });
+    const mobileMenu = page.getByRole('button', { name: /^Repository menu, current section:/ });
+    if (width === 390) {
+      await expect(mobileMenu).toHaveAccessibleName('Repository menu, current section: Settings / Runners');
+      await mobileMenu.click();
+    }
     await expect(navigation.getByRole('link', { name: 'Runners', exact: true })).toHaveAttribute('aria-current', 'page');
+    if (width === 390) await mobileMenu.click();
     await expect(page.getByText('No active project runner registrations.')).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveCount(0);
     expect(branchReads).toBe(0);
@@ -108,6 +114,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await page.getByRole('button', { name: 'Hide runner token' }).click();
     await expect(page.getByLabel('Runner token', { exact: true })).toHaveCount(0);
 
+    if (width === 390) await mobileMenu.click();
     await navigation.getByRole('link', { name: 'Pipelines', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Pipelines', exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveValue(a.id);
