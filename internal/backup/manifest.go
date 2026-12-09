@@ -27,6 +27,7 @@ import (
 const FormatVersion = 1
 const ScopedFormatVersion = 2
 const PackageFormatVersion = 3
+const ObjectPackageFormatVersion = 4
 
 const maxManifestBytes = 10 << 20
 
@@ -124,9 +125,9 @@ func (m *Manifest) Validate() error {
 	case m.FormatVersion == FormatVersion && m.Scope == "":
 	case m.FormatVersion == ScopedFormatVersion && m.Scope == ScopeDatabase && len(m.Roots) == 0:
 	case m.FormatVersion == ScopedFormatVersion && m.Scope == ScopeFull && len(m.Roots) == 2:
-	case m.FormatVersion == PackageFormatVersion && m.Scope == ScopeDatabase && len(m.Roots) == 0 && len(m.PackageObjects) > 0:
-	case m.FormatVersion == PackageFormatVersion && m.Scope == ScopeFull && len(m.Roots) == 3:
-	case m.FormatVersion == PackageFormatVersion && m.Scope == "":
+	case m.isPackageArchive() && m.Scope == ScopeDatabase && len(m.Roots) == 0 && len(m.PackageObjects) > 0:
+	case m.isPackageArchive() && m.Scope == ScopeFull && len(m.Roots) == 3:
+	case m.isPackageArchive() && m.Scope == "":
 	default:
 		return fmt.Errorf("backup: unsupported manifest format version %d or archive scope %q", m.FormatVersion, m.Scope)
 	}
@@ -215,13 +216,20 @@ func (m *Manifest) Validate() error {
 	return nil
 }
 
+func (m *Manifest) isPackageArchive() bool {
+	return m.FormatVersion == PackageFormatVersion || m.FormatVersion == ObjectPackageFormatVersion
+}
+
 func (m *Manifest) validatePackageObjects(entries map[string]EntryManifest, roots map[string]struct{}) error {
 	_, hasRoot := roots[ArchivePackageObjects]
-	if m.FormatVersion != PackageFormatVersion {
+	if !m.isPackageArchive() {
 		if hasRoot || len(m.PackageObjects) != 0 {
 			return errors.New("backup: filesystem package metadata requires a package-aware manifest")
 		}
 		return nil
+	}
+	if hasS3PackageObjects(m.PackageObjects) != (m.FormatVersion == ObjectPackageFormatVersion) {
+		return errors.New("backup: S3 package references require an object-storage manifest")
 	}
 	if m.Scope != ScopeDatabase && !hasRoot {
 		return errors.New("backup: filesystem package archive has no package object root")

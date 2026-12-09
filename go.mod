@@ -3,6 +3,10 @@ module github.com/Open-VCS/SourceLab
 go 1.27.4
 
 require (
+	github.com/aws/aws-sdk-go-v2 v1.49.1
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.9
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.2
+	github.com/aws/smithy-go v1.29.0
 	github.com/felixge/httpsnoop v1.1.0
 	github.com/glebarez/go-sqlite v1.21.2
 	github.com/glebarez/sqlite v1.11.0
@@ -22,6 +26,22 @@ require (
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
 )
+
+require github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.30 // indirect
+
+require github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.16 // indirect
+
+require github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.16 // indirect
+
+require github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.16 // indirect
+
+require github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.28 // indirect
+
+require github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.17 // indirect
+
+require github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.16 // indirect
+
+require github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.16 // indirect
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect

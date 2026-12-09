@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Open-VCS/SourceLab/internal/packageblob"
+	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -31,6 +32,7 @@ const (
 	packageHistoryLimit      = 4096
 	packageBackendDatabase   = "database"
 	packageBackendFilesystem = "filesystem"
+	packageBackendS3         = "s3"
 )
 
 // Bound the live payload buffers independently of per-request upload limits.
@@ -323,6 +325,9 @@ func (s *Server) publishPackage(w http.ResponseWriter, r *http.Request) {
 		StorageBackend: packageBackendDatabase}
 	if input.staged != nil {
 		row.StorageBackend, row.SizeBytes, row.SHA256 = packageBackendFilesystem, input.staged.Size, input.staged.SHA256
+		if s.packageS3 != nil {
+			row.StorageBackend = packageBackendS3
+		}
 	} else {
 		digest := sha256.Sum256(input.payload)
 		row.SizeBytes, row.SHA256 = int64(len(input.payload)), hex.EncodeToString(digest[:])
@@ -346,34 +351,59 @@ func (s *Server) publishPackage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if row.StorageBackend == packageBackendS3 {
+		// Prove that the writer and version/quota are valid before a large
+		// remote transfer. Commit a cleanup receipt first. GC is fenced by
+		// the same lock across this receipt, the send, and final publication.
+		err := s.packageWrite(ctx, actor, repo.ID, func(tx *gorm.DB) error {
+			if err := validatePackagePublish(tx, row, limits); err != nil {
+				return err
+			}
+			return s.queueRemotePackageRemoval(tx, row.ID)
+		})
+		if err != nil {
+			s.packageWriteError(w, r, err)
+			return
+		}
+		// Transfer outside the SQL transaction; a slow bucket must not pin a
+		// SQLite writer. The shared publication lock still fences backup and
+		// GC through the final transaction, including ambiguous responses.
+		if err := s.packageS3.Publish(ctx, input.staged, row.ID); err != nil {
+			if ctx.Err() != nil {
+				fail(w, r, http.StatusRequestTimeout, "package upload timed out")
+			} else {
+				fail(w, r, http.StatusServiceUnavailable, "could not publish the package to S3 storage")
+			}
+			return
+		}
+		current, ok := s.caller(w, r, true)
+		if !ok {
+			return
+		}
+		if current != actor {
+			fail(w, r, http.StatusUnauthorized, "authentication changed during upload")
+			return
+		}
+	}
 	err = s.packageWrite(r.Context(), actor, repo.ID, func(tx *gorm.DB) error {
-		var already int64
-		if err := tx.Model(&packageRow{}).Where("repository_id = ? AND name = ? AND version_key = ?", repo.ID, row.Name, row.VersionKey).Count(&already).Error; err != nil {
+		if err := validatePackagePublish(tx, row, limits); err != nil {
 			return err
-		}
-		if already > 0 {
-			return &apiError{http.StatusConflict, "that package version was already published"}
-		}
-		var usage struct{ ActiveCount, TotalCount, TotalBytes int64 }
-		if err := tx.Model(&packageRow{}).Select(`COUNT(*) AS total_count,
-			COALESCE(SUM(CASE WHEN removed_at IS NULL THEN 1 ELSE 0 END), 0) AS active_count,
-			COALESCE(SUM(CASE WHEN removed_at IS NULL THEN size_bytes ELSE 0 END), 0) AS total_bytes`).
-			Where("repository_id = ?", repo.ID).Scan(&usage).Error; err != nil {
-			return err
-		}
-		if usage.TotalCount >= packageHistoryLimit {
-			return &apiError{http.StatusConflict, "repository has reached its limit of 4,096 published package versions"}
-		}
-		if usage.ActiveCount >= packageActiveLimit || usage.TotalBytes > limits.repository-row.SizeBytes {
-			return &apiError{http.StatusConflict, "repository package storage is full; remove a version before publishing another"}
 		}
 		if input.staged != nil {
 			// Keep the filesystem object on any ambiguous SQL error: an
 			// acknowledged failed response cannot prove a failed commit.
-			if err := s.packageBlobs.Publish(input.staged, row.ID); err != nil {
-				return &apiError{http.StatusInsufficientStorage, "could not finalize the package file"}
+			if row.StorageBackend == packageBackendFilesystem {
+				if err := s.packageBlobs.Publish(input.staged, row.ID); err != nil {
+					return &apiError{http.StatusInsufficientStorage, "could not finalize the package file"}
+				}
 			}
-			return tx.Create(&row).Error
+			if err := tx.Create(&row).Error; err != nil {
+				return err
+			}
+			if row.StorageBackend == packageBackendS3 {
+				return tx.Delete(&store.RemotePackageWrite{}, "id = ? AND scope = ?", row.ID, s.packageS3.Scope()).Error
+			}
+			return nil
 		}
 		if err := tx.Create(&row).Error; err != nil {
 			return err
@@ -386,6 +416,30 @@ func (s *Server) publishPackage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r.Context(), actor, repo.ID, "publish-package")
 	writeJSON(w, http.StatusCreated, projectPackage(row))
+}
+
+func validatePackagePublish(tx *gorm.DB, row packageRow, limits packageLimits) error {
+	var already int64
+	if err := tx.Model(&packageRow{}).Where("repository_id = ? AND name = ? AND version_key = ?", row.RepositoryID, row.Name, row.VersionKey).Count(&already).Error; err != nil {
+		return err
+	}
+	if already > 0 {
+		return &apiError{http.StatusConflict, "that package version was already published"}
+	}
+	var usage struct{ ActiveCount, TotalCount, TotalBytes int64 }
+	if err := tx.Model(&packageRow{}).Select(`COUNT(*) AS total_count,
+		COALESCE(SUM(CASE WHEN removed_at IS NULL THEN 1 ELSE 0 END), 0) AS active_count,
+		COALESCE(SUM(CASE WHEN removed_at IS NULL THEN size_bytes ELSE 0 END), 0) AS total_bytes`).
+		Where("repository_id = ?", row.RepositoryID).Scan(&usage).Error; err != nil {
+		return err
+	}
+	if usage.TotalCount >= packageHistoryLimit {
+		return &apiError{http.StatusConflict, "repository has reached its limit of 4,096 published package versions"}
+	}
+	if usage.ActiveCount >= packageActiveLimit || usage.TotalBytes > limits.repository-row.SizeBytes {
+		return &apiError{http.StatusConflict, "repository package storage is full; remove a version before publishing another"}
+	}
+	return nil
 }
 
 func (s *Server) removePackage(w http.ResponseWriter, r *http.Request) {
@@ -413,6 +467,17 @@ func (s *Server) removePackage(w http.ResponseWriter, r *http.Request) {
 		if result.RowsAffected == 0 {
 			return gorm.ErrRecordNotFound
 		}
+		if s.packageS3 != nil {
+			var remote int64
+			if err := tx.Model(&packageRow{}).Where("id = ? AND storage_backend = ?", id, packageBackendS3).Count(&remote).Error; err != nil {
+				return err
+			}
+			if remote == 1 {
+				if err := s.queueRemotePackageRemoval(tx, id); err != nil {
+					return err
+				}
+			}
+		}
 		return tx.Where("package_id = ?", id).Delete(&packageBlobRow{}).Error
 	})
 	if err != nil {
@@ -437,13 +502,76 @@ func (s *Server) acquirePackagePublication(ctx context.Context) (func(), error) 
 func (s *Server) cleanPackageObjects(ctx context.Context) error {
 	// Scripted failures and cancellations can leave a finalized object with
 	// no row. Confirm absence after a grace period, never on a write error.
-	return s.packageBlobs.Cleanup(ctx, func(ctx context.Context, id string) (bool, error) {
-		var count int64
-		err := s.orm.WithContext(ctx).Model(&packageRow{}).
-			Where("id = ? AND storage_backend = ? AND removed_at IS NULL", id, packageBackendFilesystem).
-			Count(&count).Error
-		return count != 0, err
-	}, time.Hour, 128)
+	lookup := func(backend string) func(context.Context, string) (bool, error) {
+		return func(ctx context.Context, id string) (bool, error) {
+			var count int64
+			err := s.orm.WithContext(ctx).Model(&packageRow{}).
+				Where("id = ? AND storage_backend = ? AND removed_at IS NULL", id, backend).
+				Count(&count).Error
+			return count != 0, err
+		}
+	}
+	localErr := s.packageBlobs.Cleanup(ctx, lookup(packageBackendFilesystem), time.Hour, 128)
+	if s.packageS3 == nil || ctx.Err() != nil {
+		return localErr
+	}
+	return errors.Join(localErr, s.cleanRemotePackageObjects(ctx, lookup(packageBackendS3)))
+}
+
+func (s *Server) queueRemotePackageRemoval(tx *gorm.DB, id string) error {
+	job := store.RemotePackageWrite{ID: id, Scope: s.packageS3.Scope(), CollectAfter: time.Now().Add(time.Hour).Unix()}
+	return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"scope", "collect_after"})}).Create(&job).Error
+}
+
+func (s *Server) queueDeletedRepositoryPackageRemovals(tx *gorm.DB, repoID string) error {
+	if s.packageS3 == nil {
+		return nil
+	}
+	var ids []string
+	if err := tx.Model(&packageRow{}).Where("repository_id = ? AND storage_backend = ? AND removed_at IS NULL",
+		repoID, packageBackendS3).Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := s.queueRemotePackageRemoval(tx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Server) cleanRemotePackageObjects(ctx context.Context, isLive func(context.Context, string) (bool, error)) error {
+	release, err := s.packageBlobs.Acquire(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer release()
+	db := s.orm.WithContext(ctx)
+	now := time.Now()
+	var jobs []store.RemotePackageWrite
+	if err := db.Where("scope = ? AND collect_after <= ?", s.packageS3.Scope(), now.Unix()).
+		Order("collect_after, id").Limit(128).Find(&jobs).Error; err != nil {
+		return err
+	}
+	var outcomes []error
+	for _, job := range jobs {
+		live, err := isLive(ctx, job.ID)
+		if err != nil {
+			return errors.Join(append(outcomes, err)...)
+		}
+		if !live {
+			if err := s.packageS3.Delete(ctx, job.ID); err != nil && !errors.Is(err, os.ErrNotExist) {
+				// Do not let a single inaccessible object starve later work.
+				outcomes = append(outcomes, err, db.Model(&job).Update("collect_after", now.Add(time.Hour).Unix()).Error)
+				continue
+			}
+		}
+		if err := db.Delete(&job).Error; err != nil {
+			return errors.Join(append(outcomes, err)...)
+		}
+	}
+	return errors.Join(outcomes...)
 }
 
 func (s *Server) packageWrite(ctx context.Context, actor, repoID string, write func(*gorm.DB) error) error {
@@ -529,8 +657,8 @@ func (s *Server) downloadPackage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		body = bytes.NewReader(blob.Payload)
-	case packageBackendFilesystem:
-		if s.packageBlobs == nil {
+	case packageBackendFilesystem, packageBackendS3:
+		if s.packageBlobs == nil || row.StorageBackend == packageBackendS3 && s.packageS3 == nil {
 			fail(w, r, http.StatusServiceUnavailable, "package file storage is unavailable")
 			return
 		}
@@ -542,7 +670,27 @@ func (s *Server) downloadPackage(w http.ResponseWriter, r *http.Request) {
 		writeDeadline = time.Now().Add(s.packageTimeout)
 		ctx, cancel := context.WithDeadline(r.Context(), writeDeadline)
 		defer cancel()
-		file, err := s.packageBlobs.OpenVerified(ctx, row.ID, row.SizeBytes, row.SHA256)
+		var file packageblob.VerifiedFile
+		if row.StorageBackend == packageBackendS3 {
+			file, err = s.packageS3.OpenVerified(ctx, s.packageBlobs, row.ID, row.SizeBytes, row.SHA256)
+			if err == nil {
+				// Recheck visibility after the slow external transfer and
+				// before sending any verified bytes to the browser.
+				if _, _, ok := s.workbenchRepo(w, r); !ok {
+					_ = file.Close()
+					return
+				}
+				var n int64
+				if err := s.orm.WithContext(ctx).Model(&packageRow{}).Where(
+					"id = ? AND repository_id = ? AND removed_at IS NULL", id, repo.ID).Count(&n).Error; err != nil || n != 1 {
+					_ = file.Close()
+					fail(w, r, http.StatusNotFound, "package not found")
+					return
+				}
+			}
+		} else {
+			file, err = s.packageBlobs.OpenVerified(ctx, row.ID, row.SizeBytes, row.SHA256)
+		}
 		if err != nil {
 			fail(w, r, http.StatusServiceUnavailable, "package file failed integrity verification")
 			return

@@ -38,3 +38,6 @@ func (*Store) OpenVerified(context.Context, string, int64, string) (*os.File, er
 func (*Store) Cleanup(context.Context, func(context.Context, string) (bool, error), time.Duration, int) error {
 	return unsupported
 }
+
+func (*Staged) withReader(func(io.ReadSeeker) error) error { return unsupported }
+func (*Staged) verifiedReader() (VerifiedFile, error)      { return nil, unsupported }

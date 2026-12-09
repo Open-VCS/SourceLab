@@ -65,6 +65,7 @@ var applicationTables = []string{
 	"repository_webhook_deliveries",
 	"repository_packages",
 	"repository_package_blobs",
+	"repository_package_remote_writes",
 	"lore_tokens",
 	"repository_lore_tokens",
 	"lore_device_codes",
