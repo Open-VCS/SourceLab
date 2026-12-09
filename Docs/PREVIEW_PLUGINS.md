@@ -11,19 +11,23 @@ The corresponding persistent settings are:
 raster = false
 media = false
 glb = false
+unreal = false
 ```
 
+[Unreal package metadata](UNREAL_METADATA_PREVIEW.md) is another independent
+preview and is also off by default.
+
 The usual environment override rules apply to `SOURCELAB_PREVIEW_RASTER`,
-`SOURCELAB_PREVIEW_MEDIA` and `SOURCELAB_PREVIEW_GLB`. Turn on only the previews
+`SOURCELAB_PREVIEW_MEDIA`, `SOURCELAB_PREVIEW_GLB` and `SOURCELAB_PREVIEW_UNREAL`. Turn on only the previews
 your users need. These are compiled-in features, not third-party code loading;
 turning off a preview does not shrink the container image.
 
-The repository page and compare views show only enabled controls. GLB and media
-still require an explicit click; normal repository permissions and exact
+The repository page and compare views show only enabled controls. GLB, media
+and Unreal inspection require an explicit click; normal repository permissions and exact
 revision checks apply to every preview request. Authorized public repository
 visitors can use enabled previews without an account. Disabling a plugin
 blocks new requests to its preview endpoints before scheduling preview hydration
-or decoding, and blocks the GLB viewer document itself. Requests already in
+or decoding, and blocks new GLB viewer document or Unreal parser requests. Requests already in
 flight may finish; a browser that has already downloaded an asset cannot be
 made to forget it. The browser refreshes availability when navigating to a viewer or returning to a visible tab.
 
@@ -48,7 +52,7 @@ otherwise unverifiable paths still use the existing file view and permissions.
 ## Extension boundary
 
 The registry uses stable plugin IDs and concrete preview entry points (raster
-file view, raster comparison, media playback and isolated GLB view). There is
+file view, raster comparison, media playback, isolated GLB view and Unreal metadata). There is
 no downloadable plugin format or installation surface yet. A separate extension
 system must define compatibility versions, review/permissions for capabilities
 such as repository access and outbound network, and an isolation and resource

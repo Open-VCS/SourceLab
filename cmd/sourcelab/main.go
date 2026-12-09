@@ -156,6 +156,25 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 		}
+		if name == "unreal-metadata-worker.js" || name == "unreal-metadata.wasm" {
+			w.Header().Set("Cache-Control", "private, no-store")
+			if len(managers) == 0 || !instanceconfig.PreviewPluginEnabled(managers[0], previewplugins.Unreal) {
+				http.NotFound(w, r)
+				return
+			}
+			// The worker accepts transferred bytes only. Scope permission
+			// for WASM execution to this isolated worker, never the app.
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'none'; worker-src 'none'")
+			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			if name == "unreal-metadata.wasm" {
+				w.Header().Set("Content-Type", "application/wasm")
+			} else {
+				w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			}
+			files.ServeHTTP(w, r)
+			return
+		}
 		if webDir == "" {
 			// API-only mode: send browsers to the configured UI instead of a
 			// bare 404. A same-origin public URL would loop, so only redirect

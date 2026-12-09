@@ -65,6 +65,13 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Build bounded Unreal metadata WASM
+        run: |
+          rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown
+          ../../scripts/build-unreal-metadata-wasm.sh
+          ../../scripts/fetch-unreal-metadata-fixtures.sh "$RUNNER_TEMP/unreal-metadata-fixtures"
+          echo "SOURCELAB_TEST_UNREAL_FIXTURES=$RUNNER_TEMP/unreal-metadata-fixtures" >> "$GITHUB_ENV"
+
       - name: Type check
         run: npm run check
 

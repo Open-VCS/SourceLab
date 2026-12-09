@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { requestJson } from './request';
 
-export const previewPluginIds = ['raster', 'media', 'glb'] as const;
+export const previewPluginIds = ['raster', 'media', 'glb', 'unreal'] as const;
 export type PreviewPluginId = typeof previewPluginIds[number];
 const pluginSchema = z.object({
   id: z.enum(previewPluginIds),
