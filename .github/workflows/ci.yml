@@ -70,7 +70,9 @@ jobs:
           rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown
           ../../scripts/build-unreal-metadata-wasm.sh
           ../../scripts/fetch-unreal-metadata-fixtures.sh "$RUNNER_TEMP/unreal-metadata-fixtures"
-          echo "SOURCELAB_TEST_UNREAL_FIXTURES=$RUNNER_TEMP/unreal-metadata-fixtures" >> "$GITHUB_ENV"
+          export SOURCELAB_TEST_UNREAL_FIXTURES="$RUNNER_TEMP/unreal-metadata-fixtures"
+          echo "SOURCELAB_TEST_UNREAL_FIXTURES=$SOURCELAB_TEST_UNREAL_FIXTURES" >> "$GITHUB_ENV"
+          cargo +1.91.1 test --locked --manifest-path ../../tools/unreal-metadata/Cargo.toml --lib
 
       - name: Type check
         run: npm run check

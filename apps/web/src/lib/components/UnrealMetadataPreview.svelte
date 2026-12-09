@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import UnrealGraphViewer from './UnrealGraphViewer.svelte';
+  import UnrealMaterialInstance from './UnrealMaterialInstance.svelte';
   import type { AssetMetadata } from '$lib/api/lore';
   import { unrealDependencyLabel } from '$lib/repositories/unreal-dependencies';
   import { inspectUnrealPackage, type UnrealPreview, unrealPreviewByteLimit } from '$lib/api/unreal-preview';
@@ -26,7 +28,7 @@
     result = null;
     error = '';
     try {
-      const value = await inspectUnrealPackage(repoId, file, controller.signal);
+      const value = await inspectUnrealPackage(repoId, file, controller.signal, false, true);
       if (active === controller) result = value;
     } catch {
       if (active === controller)
@@ -56,6 +58,8 @@
       <dt>Imports</dt><dd>{result.importCount}</dd>
       <dt>Exports</dt><dd>{result.exportCount}</dd>
     </dl>
+    {#if result.graphs}<UnrealGraphViewer after={result.graphs} />{/if}
+    {#if result.materialInstance}<UnrealMaterialInstance after={result.materialInstance} />{/if}
     <details>
       <summary>Recorded package dependencies ({result.dependencies.entries.length})</summary>
       {#if !result.dependencies.complete}<p>Only part of the dependency tables could be inspected.</p>{/if}
