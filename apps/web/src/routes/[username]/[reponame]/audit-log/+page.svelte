@@ -26,6 +26,7 @@
     update_pull_settings: 'Updated pull request settings',
     create_access_token: 'Created a repository access token',
     revoke_access_token: 'Revoked a repository access token',
+    retry_webhook_delivery: 'Queued a retry for a failed webhook delivery',
     publish_release: 'Published a release',
     edit_release: 'Edited a release',
   };

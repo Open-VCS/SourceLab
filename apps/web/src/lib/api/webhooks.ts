@@ -6,7 +6,7 @@ const endpoint = z.object({ id: z.string(), url: z.string(), dropped: z.number()
 const delivery = z.object({
   id: z.string(), event: z.string(), state: z.enum(['queued', 'sending', 'delivered', 'failed']),
   attempts: z.number(), status_code: z.number(), error: z.string(),
-  next_attempt_unix: z.number(), created_unix: z.number(),
+  next_attempt_unix: z.number(), created_unix: z.number(), can_retry: z.boolean().default(false),
 });
 
 export type Webhook = z.infer<typeof endpoint>;
@@ -40,4 +40,10 @@ export async function updateWebhookEvents(repo: string, hook: string, events: st
   return endpoint.parse(await requestJson(route(repo, hook), {
     method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify({ events }),
   }));
+}
+
+export async function retryWebhookDelivery(repo: string, hook: string, deliveryId: string) {
+  await requestJson(`${route(repo, hook)}/deliveries/${encodeURIComponent(deliveryId)}/retry`, {
+    method: 'POST', headers: mutationHeaders(),
+  });
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -125,6 +126,31 @@ func TestObservedBranchTipSignedRetryAndAuthorization(t *testing.T) {
 	heads[0].Revision = old
 	scan(true)
 	records(2)
+	var second Delivery
+	if err := db.Where("endpoint_id=? AND state='queued'", e.ID).Take(&second).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&second).Updates(map[string]any{"state": "failed", "attempts": 1, "error": "receiver_rejected"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	history := records(2)
+	s.MarkRetryable(t.Context(), e, history)
+	if len(history) != 2 || !history[0].CanRetry || history[0].ID != second.ID {
+		t.Fatalf("authorized failed branch event not retryable: %+v", history)
+	}
+	allowed = false
+	history = records(2)
+	s.MarkRetryable(t.Context(), e, history)
+	if history[0].CanRetry {
+		t.Fatal("revoked branch event still offered retry")
+	}
+	if err := db.Transaction(func(tx *gorm.DB) error { return s.Retry(t.Context(), tx, e, second.ID) }); !errors.Is(err, ErrRetryUnavailable) {
+		t.Fatalf("revoked branch delivery was accepted: %v", err)
+	}
+	allowed = true
+	if err := db.Transaction(func(tx *gorm.DB) error { return s.Retry(t.Context(), tx, e, second.ID) }); err != nil {
+		t.Fatal(err)
+	}
 	allowed = false
 	if worked, err := s.once(t.Context()); !worked || err != nil || deliveries.Load() != 2 {
 		t.Fatalf("revoked endpoint got delivery: %v %v", worked, err)
