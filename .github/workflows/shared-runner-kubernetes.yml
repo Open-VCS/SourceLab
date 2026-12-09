@@ -31,7 +31,7 @@ jobs:
           cache: true
       - name: Build exact Runner and gate with official Lore binaries
         env:
-          RUNNER_REVISION: 40024d2ad246eb4de2eb64dfb4d32d72fb73aaf5
+          RUNNER_REVISION: be8ab1ee4c6a239508baba7a039bff8daade927c
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/kubernetes-runner"
@@ -50,16 +50,10 @@ jobs:
           go test -c -o "$RUNNER_TEMP/test-sourcelab" ./cmd/sourcelab
       - name: Run an actual pinned SourceLab pipeline in a disposable gVisor cluster
         env:
-          PROOF_REVISION: 32a0c41703182a612955115ebaf2de5214f9b011
           SOURCELAB_TEST_ACTUAL_KUBE_GATE: "1"
         run: |
           set -euo pipefail
-          dir="$RUNNER_TEMP/kubernetes-proof"
-          git init -q "$dir"
-          git -C "$dir" fetch -q --depth=1 \
-            https://github.com/Open-VCS/sourcelab-runner.git "$PROOF_REVISION"
-          git -C "$dir" checkout --detach FETCH_HEAD
-          test "$(git -C "$dir" rev-parse HEAD)" = "$PROOF_REVISION"
+          dir="$RUNNER_TEMP/kubernetes-runner"
 
           credentials="$RUNNER_TEMP/kubernetes-no-swap"
           mkdir -m 0700 "$credentials"
