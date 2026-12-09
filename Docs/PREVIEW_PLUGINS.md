@@ -15,7 +15,7 @@ glb = false
 unreal = false
 ```
 
-[Unreal package metadata](UNREAL_METADATA_PREVIEW.md) is another independent
+[Unreal Engine Asset Inspector](UNREAL_METADATA_PREVIEW.md) is another independent
 preview and is also off by default.
 
 The usual environment override rules apply to `SOURCELAB_PREVIEW_RASTER`,
