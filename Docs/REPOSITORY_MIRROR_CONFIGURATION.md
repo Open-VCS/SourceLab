@@ -37,6 +37,64 @@ Keep that key with the database when restoring backups. Peer metadata views
 do not return saved tokens. Native Lore peers must use TLS trusted by the
 server; operators can use the optional file to supply a separate trust root.
 
+## Cut over an existing Git pull mirror to Lore-first
+
+Lore-first means normal development and release work happens in Lore. A
+**Two-way sync** mapping still accepts a change merged into the mapped Git
+branch, without using Git as the authoritative history. **Push from SourceLab**
+would publish Lore changes but never import a Git pull request.
+
+1. In **Repository settings → Mirrors**, verify the existing pair and record
+   both tip IDs (for example, Lore `main` and GitHub `Dev`). While doing the
+   cutover, pause merges on the Git side and keep the Lore branch quiet.
+   Run **Sync now** in the existing pull direction if both branches are ready
+   to receive pending updates. Confirm both have the same tracked files and
+   that no resolution PR is outstanding. A previous review that intentionally
+   left the trees different does not establish a shared snapshot. Resolve it
+   explicitly before switching; do not use overwrite to force a match.
+2. Confirm **Pull requests** are enabled on the SourceLab repository. The saved
+   Git credential now needs write access to that GitHub repository (for a
+   [fine-grained PAT](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens),
+   repository **Contents: Read and write**); a public read
+   does not prove a push can succeed. Check any GitHub ruleset, branch
+   protection, workflow-file permissions, and LFS quota with the intended
+   identity. Normal mirror pushes are not force pushes. Do not disable branch
+   protection simply to make mirroring succeed. For example, a GitHub rule
+   that requires all changes to enter via PR can block the mirror's direct
+   fast-forward push. If the hosted Git credential needs replacing and the
+   destination has no credential edit action, capture every affected mapping
+   and confirm the respective trees match before recreating them. A
+   file-managed peer can update the mounted token without changing its ID.
+3. **Edit** the existing branch mapping, choose **Two-way sync**, keep it
+   enabled, set the desired interval and save. Editing the mode in place
+   preserves the last shared snapshot; deleting and recreating a mapping
+   does not. A running job or outstanding resolution can block a mode edit.
+4. Push a small native Lore change, then verify that Git received it. Next,
+   merge a small GitHub PR **into the mapped destination branch** while the
+   Lore branch is unchanged and wait for the scheduled run. Check the new
+   native Lore revision and actual tracked file contents; a successful GitHub
+   merge alone does not prove import. A merge into an unmapped branch is not
+   imported. This is snapshot sync: the PR's resulting file changes come
+   over in a new Lore commit, not its Git SHA, parent graph, or discussion.
+   The mirror watches branch contents, not GitHub PR events: a permitted
+   direct Git push can also import. A clean import does not go through a
+   SourceLab web PR, so apply any required external contribution review on
+   GitHub before the merge.
+
+If both mapped branches change before SourceLab observes a shared snapshot
+again, the mirror opens a conflict-resolution pull request instead of choosing
+a winner, even if the edits are in different files. For the first GitHub PR
+after cutover, wait for the mirror's **Synced** status before editing the same
+Lore branch again. To pause without losing the checkpoint, edit the existing
+mapping and clear **Enabled** after the current run finishes. This does not
+revert any previously published changes. Reconcile both tips before enabling
+it again or changing direction.
+
+The native integration test
+`TestOfficialMirrorResolveKeepsIndependentChanges` rehearses this with stock
+Lore and a disposable authenticated Git HTTPS peer. It does not verify a
+particular GitHub ruleset, account credential, or production deployment.
+
 ## Optional operator-managed peers
 
 Operators may additionally supply a separate catalogue, for example to use
