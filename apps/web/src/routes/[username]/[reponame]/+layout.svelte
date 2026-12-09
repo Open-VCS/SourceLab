@@ -126,7 +126,7 @@
   @media (max-width: 840px) {
     .repository-shell--ready { display: block; padding: var(--space-2); }
     .repository-sidebar { position: static; }
-    .repository-shell--compact .repository-sidebar { position: relative; }
+    .repository-shell--compact .repository-sidebar { position: static; z-index: auto; }
     .repository-shell--ready > .repository-workspace { padding: var(--space-2); }
   }
 </style>
