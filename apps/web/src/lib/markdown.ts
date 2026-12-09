@@ -1,10 +1,12 @@
 import type { ElementContent } from 'hast';
 import { toHtml } from 'hast-util-to-html';
-import { toHast } from 'mdast-util-to-hast';
+import { defaultHandlers, toHast } from 'mdast-util-to-hast';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { resolveRepositoryMarkdownLink, type RepositoryMarkdownContext } from './repositories/markdown-links';
+
+export type HighlightFence = (source: string, tag: string) => ElementContent[] | undefined;
 
 const markdown = unified().use(remarkParse).use(remarkGfm).freeze();
 
@@ -53,11 +55,26 @@ function prepare(nodes: ElementContent[], noteLabelId: string, repository?: Repo
   });
 }
 
-export function renderMarkdown(source: string, scope: string, repository?: RepositoryMarkdownContext): string {
+export function renderMarkdown(source: string, scope: string, repository?: RepositoryMarkdownContext, highlightFence?: HighlightFence): string {
+  let highlightBudget = 96 * 1024;
   const tree = toHast(markdown.parse(source), {
     clobberPrefix: `markdown-${scope}-`,
     // Preserve old behaviour: authors can show tag text but cannot create DOM.
-    handlers: { html: (_state, node) => ({ type: 'text', value: node.value }) },
+    handlers: {
+      html: (_state, node) => ({ type: 'text', value: node.value }),
+      ...(highlightFence ? { code: (state, node) => {
+        const pre = defaultHandlers.code(state, node);
+        const code = pre.children[0];
+        const raw = code?.type === 'element' ? code.children[0] : undefined;
+        const tag = node.lang?.split(/\s+/, 1)[0];
+        if (code?.type === 'element' && raw?.type === 'text' && tag && raw.value.length <= highlightBudget) {
+          highlightBudget -= raw.value.length;
+          const children = highlightFence(raw.value, tag);
+          if (children) code.children = children;
+        }
+        return pre;
+      } } : {}),
+    },
   });
   if (tree.type === 'root') tree.children = tree.children.flatMap((node) =>
     node.type === 'doctype' ? [] : prepare([node], `markdown-${scope}-footnote-label`, repository),
