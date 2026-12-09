@@ -55,6 +55,8 @@ func startMirrorInstance(t *testing.T, binary, server string) mirrorInstance {
 		workspaces: filepath.Join(root, "workspaces"), ca: filepath.Join(root, "lore", "tls", "ca.crt")}
 	seedOrgProject(t, d.dbPath, mirrorOrgID, mirrorProjectID)
 	configPath := filepath.Join(root, "sourcelab.toml")
+	// Pin the file, not only the directory: TestMain supplies a per-process
+	// SOURCELAB_DATA_DIR unless it is set, which overrides the directory.
 	fixture := fmt.Sprintf(`[server]
 bind_address = %q
 public_url = %q
@@ -72,10 +74,11 @@ port = %d
 health_port = %d
 [security]
 signing_key_directory = %q
+signing_key_file = %q
 [database_backups]
 enabled = false
 `, listener.Addr().String(), d.webURL, "sqlite://"+d.dbPath, d.workspaces,
-		binary, server, filepath.Join(root, "lore"), d.loreURL, port, health, root)
+		binary, server, filepath.Join(root, "lore"), d.loreURL, port, health, root, filepath.Join(root, "lore-signing-key.pem"))
 	mirrorWrite(t, configPath, []byte(fixture))
 	d.stop = startMirrorProcess(t, root, d.webURL, configPath)
 	d.owner = newSessionClient(t, d.webURL)
@@ -218,6 +221,9 @@ func mirrorField(t *testing.T, out, tag, field string) string {
 func TestAuthenticatedLoreSnapshotMirrorBoundary(t *testing.T) {
 	binary, server := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
 	if binary == "" || server == "" {
+		if os.Getenv("SOURCELAB_TEST_MIRROR_OUTAGE") == "1" {
+			t.Fatal("the opted-in mirror outage drill requires both stock Lore tools")
+		}
 		t.Skip("official stock 0.15.0 binaries not supplied")
 	}
 	for _, bin := range []string{binary, server} {
@@ -478,4 +484,7 @@ ca_file = %q
 		t.Fatal("live Lore sync did not apply destination changes back to SourceLab")
 	}
 	t.Log("confirmed running SourceLab worker, no-default-overwrite, and authenticated two-way Lore transfer")
+	if os.Getenv("SOURCELAB_TEST_MIRROR_OUTAGE") == "1" {
+		runLiveLoreMirrorOutage(t, binary, src, dst, fromURL, toURL, mirrorsPath, job.ID, home, dstOwnerHome, targetCheckout)
+	}
 }

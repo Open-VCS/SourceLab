@@ -94,3 +94,6 @@ not create a Git commit for changes to empty directories alone. When a mirror
 writes new files to Lore it preserves existing empty directories, even with
 one-way overwrite enabled. A file conflicting with an existing empty
 directory prevents that write rather than removing the directory.
+
+For a disposable native mirror outage and timer retry check, see the
+[mirror outage drill](MIRROR_OUTAGE_DRILL.md).
