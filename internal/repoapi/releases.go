@@ -228,8 +228,12 @@ func (s *Server) publishRelease(w http.ResponseWriter, r *http.Request) {
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}
-		return s.hooks.Enqueue(tx, repositoryhook.Payload{Event: repositoryhook.ReleasePublished, RepositoryID: repo.ID,
-			RepositorySlug: repo.Slug, Release: &repositoryhook.Release{ID: row.ID, Version: row.Version, BranchID: row.BranchID, Revision: row.Revision}}, "")
+		payload := repositoryhook.Payload{Event: repositoryhook.ReleasePublished, RepositoryID: repo.ID,
+			RepositorySlug: repo.Slug, Release: &repositoryhook.Release{ID: row.ID, Version: row.Version, BranchID: row.BranchID, Revision: row.Revision}}
+		if err := s.hooks.Enqueue(tx, payload, ""); err != nil {
+			return err
+		}
+		return s.hooks.EnqueueOrganisationRelease(tx, payload)
 	})
 	if err != nil {
 		s.releaseWriteError(w, r, err)
