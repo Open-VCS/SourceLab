@@ -58,3 +58,18 @@ no downloadable plugin format or installation surface yet. A separate extension
 system must define compatibility versions, review/permissions for capabilities
 such as repository access and outbound network, and an isolation and resource
 model before allowing third-party formats, integrations or AI extensions.
+
+## Images in repository Markdown
+
+With **Raster image preview** previews enabled, a repository README or opened Markdown
+file can display relative PNG, JPEG, and basic SVG images from the same
+repository and the same immutable revision as the document. Use Markdown image
+syntax, for example `![Architecture](Docs/assets/sourcelab-architecture.svg)`.
+Raw author HTML is displayed as text and external images are not fetched. The
+preview also checks the reader's access to the underlying repository.
+
+SVG previews are limited to 256 KiB of passive shapes and text. SVGs with
+scripts, stylesheets, embedded images, links or other unsupported elements are
+not rendered inline. You can still open the original file through normal
+repository browsing. Disabling **Raster image preview** leaves the image's alt text
+in the Markdown and does not change file downloads.

@@ -84,12 +84,14 @@ it('uses only same-repository, revision-pinned image URLs with a per-document bo
   container.innerHTML = output;
   const images = container.querySelectorAll('img');
   expect(images).toHaveLength(16);
-  const path = new URL(images[0].src);
+  const first = images[0];
+  if (!first) throw new Error('Missing pinned architecture image');
+  const path = new URL(first.src);
   expect(path.pathname).toBe(`/api/v1/repos/${repository.repositoryId}/raw`);
   expect(path.searchParams.get('path')).toBe('docs/architecture.svg');
   expect(path.searchParams.get('revision')).toBe(repository.revision);
   expect(path.searchParams.get('preview')).toBe('markdown');
-  expect(images[0].alt).toBe('architecture');
+  expect(first.alt).toBe('architecture');
   expect(container.textContent).toContain('outside');
   expect(container.textContent).toContain('escaped root');
   expect(container.textContent).toContain('diagram 15');
