@@ -194,14 +194,15 @@ describe('new repository page', () => {
     }));
 
     const { default: NewRepositoryPage } = await import('../src/routes/repositories/new/+page.svelte');
-    const { fireEvent, render } = await import('@testing-library/svelte');
+    const { fireEvent, render, within } = await import('@testing-library/svelte');
     const view = render(NewRepositoryPage);
+    const form = within(view.container);
 
-    expect((await view.findByRole('alert')).textContent).toContain('Could not load projects');
-    await fireEvent.input(view.getByLabelText('Repository name *'), { target: { value: 'demo' } });
-    await fireEvent.click(view.getByRole('button', { name: 'Retry loading projects' }));
-    expect((await view.findByRole('status')).textContent).toContain('Maintainer or Owner');
-    const submit = view.getByRole('button', { name: 'Create repository' });
+    expect((await form.findByRole('alert')).textContent).toContain('Could not load projects');
+    await fireEvent.input(form.getByLabelText('Repository name *'), { target: { value: 'demo' } });
+    await fireEvent.click(form.getByRole('button', { name: 'Retry loading projects' }));
+    expect((await form.findByRole('status')).textContent).toContain('Maintainer or Owner');
+    const submit = form.getByRole('button', { name: 'Create repository' });
     expect(submit.hasAttribute('disabled')).toBe(true);
     expect(create).not.toHaveBeenCalled();
     view.unmount();
