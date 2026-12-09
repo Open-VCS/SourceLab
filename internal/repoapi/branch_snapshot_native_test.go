@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
@@ -35,9 +37,24 @@ func TestOfficialRemoteLargePinnedBranchZIP(t *testing.T) {
 	}
 	seed := seedBase(t, db)
 	scratch := t.TempDir()
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{
+		Getenv: func(string) (string, bool) { return "", false },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setLimits := func(bytes, paths int64) {
+		t.Helper()
+		if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{
+			instanceconfig.SnapshotMaxBytesKey: json.RawMessage(fmt.Sprint(bytes)),
+			instanceconfig.SnapshotMaxPathsKey: json.RawMessage(fmt.Sprint(paths)),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	mux := http.NewServeMux()
 	RegisterWithOptions(mux, db, testUserID, cli, Options{
-		Root: f.root, MirrorWorkspace: scratch, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
+		Configuration: manager, Root: f.root, MirrorWorkspace: scratch, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
 	})
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
@@ -72,7 +89,7 @@ func TestOfficialRemoteLargePinnedBranchZIP(t *testing.T) {
 	if copyErr != nil || n != size {
 		t.Fatalf("fixture byte count %d: %v", n, copyErr)
 	}
-	const files = 4100
+	const files = int(instanceconfig.DefaultSnapshotMaxPaths)
 	if err := os.Mkdir(filepath.Join(workspace, "entries"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -94,15 +111,33 @@ func TestOfficialRemoteLargePinnedBranchZIP(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	path := server.URL + "/api/v1/repos/" + repoID + "/branches/" + pin.ID + "/snapshot?revision=" + pin.Latest
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
-	if err != nil {
-		t.Fatal(err)
+	download := func() *http.Response {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Test-User", seed.OwnerID)
+		response, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response
 	}
-	req.Header.Set("X-Test-User", seed.OwnerID)
-	response, err := server.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
+	for _, limit := range [][2]int64{{int64(size - 1), int64(files + 2)}, {instanceconfig.DefaultSnapshotMaxBytes, int64(files)}, {int64(size + files), int64(files + 1)}} {
+		setLimits(limit[0], limit[1])
+		denied := download()
+		data, err := io.ReadAll(io.LimitReader(denied.Body, 4096))
+		_ = denied.Body.Close()
+		if err != nil || denied.StatusCode != http.StatusRequestEntityTooLarge ||
+			!strings.Contains(string(data), fmt.Sprintf("%d tracked bytes, %d paths", limit[0], limit[1])) {
+			t.Fatalf("operator limit not enforced: %d %s %v", denied.StatusCode, data, err)
+		}
 	}
+	// Raising the limits takes effect without restarting the server. The
+	// fixture is exactly on both limits, including its implicit directory.
+	setLimits(int64(size+files), int64(files+2))
+	response := download()
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "application/zip" || response.ContentLength <= 64<<20 {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
@@ -136,6 +171,15 @@ func TestOfficialRemoteLargePinnedBranchZIP(t *testing.T) {
 	}
 	t.Logf("verified %d-byte ZIP, %d entries, %d-byte SHA-256 checked asset", response.ContentLength, len(archive.File), n)
 	server.Close() // Wait for the request cleanup before checking scratch.
+	gotHead, err := (&Server{lore: cli}).actualMergeBranch(t.Context(), workspace, "", pin.ID)
+	if err != nil || gotHead != latest {
+		t.Fatalf("download moved the native branch: head=%q latest=%q err=%v", gotHead, latest, err)
+	}
+	later, err := os.ReadFile(filepath.Join(workspace, "later.txt"))
+	if err != nil || string(later) != "must be omitted from historical download" {
+		t.Fatalf("download mutated the existing workspace: %q %v", later, err)
+	}
+
 	matches, err := filepath.Glob(filepath.Join(scratch, ".branch-download-*"))
 	if err != nil || len(matches) != 0 {
 		t.Fatalf("download left staging directories: %v %v", matches, err)
