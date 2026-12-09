@@ -144,15 +144,17 @@ func (repositoryIconModel) TableName() string { return "repository_icons" }
 // Repository creation receipts reserve a native identity without creating
 // a repository visible to SourceLab users or granting native access.
 type repositoryCreationModel struct {
-	RepositoryID string `gorm:"column:repository_id;type:varchar(36);primaryKey"`
-	ProjectID    string `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repo_creations_project_slug,priority:1"`
-	Slug         string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repo_creations_project_slug,priority:2"`
-	OwnerID      string `gorm:"column:owner_id;type:varchar(36);not null"`
-	StorageID    string `gorm:"column:storage_id;type:varchar(36);not null"`
-	LoreID       string `gorm:"column:lore_id;type:varchar(32);not null"`
-	RemoteName   string `gorm:"column:remote_name;type:varchar(255);not null;uniqueIndex:idx_repo_creations_remote_name"`
-	LeaseID      string `gorm:"column:lease_id;type:varchar(36);not null"`
-	LeaseUntil   int64  `gorm:"column:lease_until;not null"`
+	RepositoryID    string  `gorm:"column:repository_id;type:varchar(36);primaryKey"`
+	ProjectID       string  `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repo_creations_project_slug,priority:1"`
+	Slug            string  `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repo_creations_project_slug,priority:2"`
+	OwnerID         string  `gorm:"column:owner_id;type:varchar(36);not null"`
+	StorageID       string  `gorm:"column:storage_id;type:varchar(36);not null"`
+	LoreID          string  `gorm:"column:lore_id;type:varchar(32);not null"`
+	RemoteName      string  `gorm:"column:remote_name;type:varchar(255);not null;uniqueIndex:idx_repo_creations_remote_name"`
+	LeaseID         string  `gorm:"column:lease_id;type:varchar(36);not null"`
+	LeaseUntil      int64   `gorm:"column:lease_until;not null"`
+	InitialFiles    *string `gorm:"column:initial_files;type:varchar(64)"`
+	InitialRevision *string `gorm:"column:initial_revision;type:varchar(64)"`
 }
 
 func (repositoryCreationModel) TableName() string { return "repository_creations" }

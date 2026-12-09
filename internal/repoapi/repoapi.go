@@ -132,6 +132,7 @@ type Server struct {
 	issueRunnerCheckoutToken func(context.Context, string) (string, error)
 	browseSyncs              browseSyncs
 	languageCache            languageCache
+	usageMeasurements        repositoryUsageMeasurements
 	lastChangeCache          lastChangeCache
 	reviewFiles              reviewFilesCache
 }

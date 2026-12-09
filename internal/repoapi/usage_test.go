@@ -3,9 +3,14 @@ package repoapi
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
+
+	"github.com/google/uuid"
 	"testing"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
@@ -50,6 +55,62 @@ func TestParseRepositoryUsage(t *testing.T) {
 	empty, err := parseRepositoryUsage(parseLoreEvents(usageDump(usageRevision)), usageRevision)
 	if err != nil || empty.Bytes != 0 || empty.Groups == nil || len(empty.Groups) != 0 {
 		t.Fatalf("empty = %+v, error = %v", empty, err)
+	}
+}
+
+func TestRepositoryUsageTypeAggregation(t *testing.T) {
+	nodes := []string{
+		`{"name":"Content/Foo.TXT","typeData":"addr content","size":10}`,
+		`{"name":"readme.txt","typeData":"addr content","size":15}`,
+		`{"name":"Content/.gitignore","typeData":"addr content","size":3}`,
+		`{"name":"Content/final.","typeData":"addr content","size":0}`,
+		`{"name":"README","typeData":"addr content","size":6}`,
+		`{"name":"Content/.config.JSON","typeData":"addr content","size":10}`,
+		`{"name":"Content/source.tar.GZ","typeData":"addr content","size":1000}`,
+		`{"name":"Content/a.A","typeData":"addr content","size":10}`,
+		`{"name":"folder.with.dot/file","typeData":"addr content","size":2}`,
+		`{"name":"Content/link.ZIP","typeData":"addr content","size":999,"flags":2}`,
+		`{"name":"symbolic.GZ","typeData":"addr content","size":999,"mode":40960}`,
+	}
+	report, err := parseRepositoryUsage(parseLoreEvents(usageDump(usageRevision, nodes...)), usageRevision)
+	if err != nil || report.Files != 9 || report.Bytes != 1056 || report.ExcludedEntries != 2 {
+		t.Fatalf("report = %+v, error = %v", report, err)
+	}
+	want := []repositoryUsageType{
+		{Extension: ".gz", Files: 1, Bytes: 1000},
+		{Extension: ".txt", Files: 2, Bytes: 25},
+		{Extension: "", Files: 4, Bytes: 11},
+		{Extension: ".a", Files: 1, Bytes: 10},
+		{Extension: ".json", Files: 1, Bytes: 10},
+	}
+	if !slices.Equal(report.types, want) {
+		t.Fatalf("types = %+v, want %+v", report.types, want)
+	}
+}
+
+func TestRepositoryUsageMeasurementRetention(t *testing.T) {
+	var measurements repositoryUsageMeasurements
+	now := time.Now()
+	first := measurements.add("first", repositoryUsageResponse{}, now)
+	if _, ok := measurements.get("other", first.id, now); ok {
+		t.Fatal("measurement escaped its repository")
+	}
+	for i := 0; i < maxUsageMeasurements-1; i++ {
+		measurements.add("another", repositoryUsageResponse{}, now)
+	}
+	if len(measurements.recent) != maxUsageMeasurements {
+		t.Fatalf("unexpected cache size: %d", len(measurements.recent))
+	}
+	if _, ok := measurements.get("first", first.id, now); !ok {
+		t.Fatal("removed a measurement early")
+	}
+	measurements.add("latest", repositoryUsageResponse{}, now)
+	if _, ok := measurements.get("first", first.id, now); ok {
+		t.Fatal("old measurement survived eviction")
+	}
+	measurements.get("first", first.id, now.Add(usageMeasurementTTL))
+	if len(measurements.recent) != 0 {
+		t.Fatal("expired measurements were retained")
 	}
 }
 
@@ -115,6 +176,66 @@ func TestRepositoryUsagePermissionAndFreshMeasurement(t *testing.T) {
 	}
 }
 
+func TestRepositoryUsageFileTypePagesReuseOneMeasurement(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	repoID, _ := insertRepositoryWithSlug(t, db, seed, "category-pages", "public")
+	otherRepo, _ := insertRepositoryWithSlug(t, db, seed, "other-category-pages", "public")
+	scans := 0
+	cli := &remoteCLI{runHook: func(_ string, args []string) (string, bool) {
+		switch strings.Join(args[1:], " ") {
+		case "--remote repository info":
+			return fmt.Sprintf(`{"tagName":"repositoryData","data":{"defaultBranch":%q}}`, usageBranchID), true
+		case "--remote branch info " + usageBranchID:
+			return fmt.Sprintf(`{"tagName":"branchInfo","data":{"id":%q,"name":"main","latestRemote":%q}}`, usageBranchID, usageRevision), true
+		case "--remote repository dump --revision " + usageBranchID + "@" + usageRevision:
+			scans++
+			var nodes []string
+			for i := 0; i < usageTypesPageSize+2; i++ {
+				nodes = append(nodes, fmt.Sprintf(`{"name":"Content/file.type%02d","typeData":"addr content","size":%d}`, i, scans))
+			}
+			return usageDump(usageRevision, nodes...), true
+		default:
+			t.Errorf("unexpected CLI calls: %v", args)
+			return "", true
+		}
+	}}
+	mux := http.NewServeMux()
+	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: t.TempDir(), RemoteBaseURL: "lore://127.0.0.1:41337"})
+	path := "/api/v1/repos/" + repoID + "/usage"
+	get := func(path, actor string, wanted int) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := request(t, mux, http.MethodGet, path, actor, nil)
+		if rec.Code != wanted {
+			t.Fatalf("get %s = %d, want %d; %s", path, rec.Code, wanted, rec.Body)
+		}
+		return rec
+	}
+	first := decode[repositoryUsageResponse](t, get(path, seed.OwnerID, 200))
+	paging := "?measurement=" + first.FileTypes.MeasurementID
+	if first.FileTypes.Page != 1 || first.FileTypes.Pages != 2 || first.FileTypes.Total != 22 ||
+		len(first.FileTypes.Groups) != usageTypesPageSize {
+		t.Fatalf("first page = %+v", first.FileTypes)
+	}
+	get(path+paging+"&page=2", seed.OutsiderID, 403)
+	get("/api/v1/repos/"+otherRepo+"/usage"+paging+"&page=2", seed.OwnerID, 404)
+	get(path+"?measurement="+uuid.NewString()+"&page=2", seed.OwnerID, 404)
+	get(path+"?measurement=invalid&page=2", seed.OwnerID, 422)
+	get(path+"?page=2", seed.OwnerID, 422)
+	get(path+paging+"&page=3", seed.OwnerID, 422)
+	// Recalculate gets a fresh scan without replacing the in-progress
+	// measurement used by another open page.
+	fresh := decode[repositoryUsageResponse](t, get(path, seed.OwnerID, 200))
+	rec := get(path+paging+"&page=2", seed.OwnerID, 200)
+	second := decode[repositoryUsageResponse](t, rec)
+	if scans != 2 || second.FileTypes.Page != 2 || len(second.FileTypes.Groups) != 2 ||
+		second.Revision != first.Revision || second.MeasuredAt != first.MeasuredAt ||
+		second.Bytes != first.Bytes || fresh.Bytes == first.Bytes ||
+		second.FileTypes.Groups[0].Extension != ".type20" || rec.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatalf("first=%+v fresh=%+v second=%+v; scanned %d times", first, fresh, second, scans)
+	}
+}
+
 func TestOfficialRemoteRepositoryUsageFollowsNativePush(t *testing.T) {
 	f := newNativeMergeTrial(t)
 	t.Setenv("HOME", f.home)
@@ -165,6 +286,12 @@ func TestOfficialRemoteRepositoryUsageFollowsNativePush(t *testing.T) {
 	if after.Revision == before.Revision || after.Branch != before.Branch ||
 		after.Files != before.Files+1 || after.Bytes != before.Bytes+4096 {
 		t.Fatalf("before = %+v; after = %+v", before, after)
+	}
+	if after.FileTypes == nil || !slices.Equal(after.FileTypes.Groups, []repositoryUsageType{
+		{Extension: ".bin", Files: 1, Bytes: 4096},
+		{Extension: ".md", Files: 1, Bytes: before.Bytes},
+	}) {
+		t.Fatalf("wrong native file types: %+v", after.FileTypes)
 	}
 	if after.Groups[0] != (repositoryUsageGroup{Kind: "directory", Name: "Assets", Files: 1, Bytes: 4096}) {
 		t.Fatalf("wrong measured folder: %+v", after.Groups)

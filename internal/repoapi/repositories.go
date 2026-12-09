@@ -46,9 +46,11 @@ func validLoreRepositoryID(value string) bool {
 }
 
 type createRepositoryRequest struct {
-	Slug        string `json:"slug"`
-	Description string `json:"description"`
-	Visibility  string `json:"visibility"`
+	Slug             string `json:"slug"`
+	Description      string `json:"description"`
+	Visibility       string `json:"visibility"`
+	InitializeReadme bool   `json:"initialize_readme"`
+	License          string `json:"license"`
 }
 
 type updateRepositoryRequest struct {
@@ -220,6 +222,10 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "description must be at most 350 characters")
 		return
 	}
+	if !supportedInitialLicense(body.License) {
+		fail(w, r, http.StatusUnprocessableEntity, "unsupported repository license")
+		return
+	}
 	if s.lore == nil {
 		fail(w, r, http.StatusServiceUnavailable, "lore adapter is not configured")
 		return
@@ -285,7 +291,16 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), repositoryCreationTimeout)
 	defer cancel()
-	provisioned, err := s.createRepositorySafely(ctx, repo, legacyID != "")
+	initial, err := makeRepositoryInitialFiles(body.InitializeReadme, body.License, repo)
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not load repository initial files")
+		return
+	}
+	if legacyID != "" && len(initial) != 0 {
+		fail(w, r, http.StatusConflict, "initialize options cannot modify an existing repository")
+		return
+	}
+	provisioned, err := s.createRepositorySafely(ctx, repo, legacyID != "", initial)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)

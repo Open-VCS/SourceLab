@@ -5,6 +5,24 @@ const api = `**/api/v1/repos/${repo}`;
 const pin = 'a'.repeat(64);
 const rootPath = '/river/renderer';
 const now = '2026-12-01T00:00:00Z';
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jQI0AAAAASUVORK5CYII=', 'base64');
+
+function pcmWav() {
+  const wav = Buffer.alloc(44 + 1600);
+  wav.write('RIFF');
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(16000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(1600, 40);
+  return wav;
+}
 
 test('production surface: instance permissions control anonymous viewer surfaces without removing original downloads', async ({ page }) => {
   // The fixture controls returns to the tab explicitly. Real visibility
@@ -28,7 +46,7 @@ test('production surface: instance permissions control anonymous viewer surfaces
   await page.route(`${api}/file?*`, (req) => {
     const path = new URL(req.request().url()).searchParams.get('path') ?? '';
     return req.fulfill({ json: { path, content: '', is_binary: true, revision: pin, size: 64,
-      mime: path.endsWith('.png') ? 'image/png' : 'application/octet-stream',
+      mime: path.endsWith('.png') ? 'image/png' : path.endsWith('.wav') ? 'audio/wav' : 'application/octet-stream',
     } });
   });
   const enabled = new Set<string>();
@@ -46,8 +64,17 @@ test('production surface: instance permissions control anonymous viewer surfaces
   });
   const rasterRequests: string[] = [];
   await page.route(`${api}/raw?*`, (req) => {
-    rasterRequests.push(req.request().url());
-    return req.fulfill({ status: 415 });
+    const url = new URL(req.request().url());
+    rasterRequests.push(url.href);
+    expect(url.searchParams.get('revision')).toBe(pin);
+    expect(url.searchParams.get('preview')).toBe('image');
+    return req.fulfill({ contentType: 'image/png', body: png });
+  });
+  await page.route(`${api}/media-preview?*`, (req) => {
+    const url = new URL(req.request().url());
+    expect(url.searchParams.get('revision')).toBe(pin);
+    expect(url.searchParams.get('path')).toBe('clip.wav');
+    return req.fulfill({ contentType: 'audio/wav', body: pcmWav() });
   });
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -69,7 +96,13 @@ test('production surface: instance permissions control anonymous viewer surfaces
     enabled.add(id);
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(control()).toBeVisible();
-    if (id === 'glb') {
+    if (id === 'raster') {
+      await expect.poll(() => control().evaluate((node) => node instanceof HTMLImageElement && node.naturalWidth)).toBe(1);
+    } else if (id === 'media') {
+      await control().click();
+      const audio = page.locator('audio');
+      await expect.poll(() => audio.evaluate((node) => node instanceof HTMLMediaElement && node.paused && node.duration)).toBe(0.1);
+    } else if (id === 'glb') {
       await page.route('**/api/v1/repos/*/glb-preview?*', (req) => req.fulfill({ status: 503 }));
       await control().click();
       await expect(page.getByText('This pinned geometry is unavailable.')).toBeVisible();
@@ -79,6 +112,7 @@ test('production surface: instance permissions control anonymous viewer surfaces
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await refresh;
     await expect(control()).toHaveCount(0);
+    if (id === 'media') await expect(page.locator('audio')).toHaveCount(0);
     await expect(download).toHaveAttribute('href', /download=1$/);
     expect(catalogRequests - beforeNavigation).toBe(3);
   }

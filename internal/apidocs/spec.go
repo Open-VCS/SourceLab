@@ -517,7 +517,10 @@ const openAPISpecJSON = `{
         "required": ["slug"],
         "properties": {
           "slug": { "type": "string", "minLength": 1, "maxLength": 255 },
-          "visibility": { "type": "string", "enum": ["public", "private"], "description": "Defaults to the instance's default_repository_visibility when omitted." }
+          "visibility": { "type": "string", "enum": ["public", "private"], "description": "Defaults to the instance's default_repository_visibility when omitted." },
+          "description": { "type": "string", "maxLength": 350 },
+          "initialize_readme": { "type": "boolean", "default": false, "description": "Commit a README.md on the initial Lore branch." },
+          "license": { "type": "string", "enum": ["", "MIT", "Apache-2.0", "GPL-3.0-only"], "default": "", "description": "Write the selected SPDX license to LICENSE in the initial commit. Empty omits it." }
         }
       },
       "RepositoryUpdate": {
@@ -585,6 +588,29 @@ const openAPISpecJSON = `{
           "bytes": { "type": "integer", "minimum": 0, "description": "Logical bytes of regular tracked files at the measured revision, not physical server storage." },
           "files": { "type": "integer", "minimum": 0 },
           "excluded_entries": { "type": "integer", "minimum": 0, "description": "Lore links or symlinks excluded from the measurement." },
+          "file_types": {
+            "type": "object",
+            "required": ["measurement_id", "page", "pages", "total", "groups"],
+            "properties": {
+              "measurement_id": { "type": "string", "format": "uuid", "description": "Short-lived identifier for the same pinned scan on this server." },
+              "page": { "type": "integer", "minimum": 1 },
+              "pages": { "type": "integer", "minimum": 1 },
+              "total": { "type": "integer", "minimum": 0, "description": "Number of distinct extension groups across all pages." },
+              "groups": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "required": ["extension", "bytes", "files"],
+                  "properties": {
+                    "extension": { "type": "string", "description": "Lowercase final suffix, including the dot. Empty denotes no extension." },
+                    "bytes": { "type": "integer", "minimum": 0 },
+                    "files": { "type": "integer", "minimum": 1 }
+                  }
+                }
+              }
+            }
+          },
           "groups": {
             "type": "array",
             "maxItems": 6,
@@ -2689,6 +2715,28 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/user/repository-destinations": {
+      "get": {
+        "tags": ["projects"],
+        "summary": "List projects where the caller can create repositories",
+        "description": "Includes only projects in organisations where the caller is a maintainer or owner. If the caller has no projects, the personal default project is created.",
+        "operationId": "listRepositoryDestinations",
+        "responses": {
+          "200": { "description": "Available destinations.", "content": { "application/json": { "schema": { "type": "array", "items": {
+            "allOf": [
+              { "$ref": "#/components/schemas/Project" },
+              { "type": "object", "required": ["organisation_name", "organisation_slug", "personal_default"], "properties": {
+                "organisation_name": { "type": "string" },
+                "organisation_slug": { "type": "string" },
+                "personal_default": { "type": "boolean" }
+              } }
+            ]
+          } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/api/v1/user/default-project": {
       "get": {
         "tags": ["projects"],
@@ -2728,6 +2776,8 @@ const openAPISpecJSON = `{
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Repository slug already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository options or unsupported license.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "502": { "description": "Native initialization failed; the repository was not published.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -3114,16 +3164,20 @@ const openAPISpecJSON = `{
       "get": {
         "tags": ["repositories"],
         "summary": "Measure tracked file usage at the Lore default branch tip",
-        "description": "Repository administrators only. Each request measures fresh tree metadata from a pinned revision and does not alter the repository.",
+        "description": "Repository administrators only. Without query parameters, measure fresh tree metadata from a pinned revision. Pass measurement and page together to read another file-type page from the same scan without rescanning. Does not download file contents or alter the repository.",
         "operationId": "getRepositoryUsage",
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "measurement", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Use the prior response's file_types.measurement_id with page." },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 }, "description": "One-based file type page for that measurement." }
+        ],
         "responses": {
-          "200": { "description": "Logical bytes and file counts partitioned by top-level directory.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryUsage" } } } },
+          "200": { "description": "Logical bytes and file counts by location and by file type.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryUsage" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Repository administration permission required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "Repository not found or measurement no longer available.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Repository is not provisioned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "422": { "description": "Invalid repository ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository ID or usage page parameters.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "No measurable revision or the scan is unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }

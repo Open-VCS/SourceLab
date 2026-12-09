@@ -86,7 +86,7 @@ describe('repository creation navigation missing behavior', () => {
       initialiseAuth: vi.fn(),
     }));
     vi.doMock('$lib/api/projects', () => ({
-      fetchUserDefaultProject: vi.fn(() => Promise.resolve({ id: projectId, name: 'Alice' })),
+      fetchRepositoryDestinations: vi.fn(() => Promise.resolve([{ id: projectId, name: 'Alice', personal_default: true }])),
     }));
     vi.doMock('$lib/api/create-repo', () => ({
       createRepository: vi
@@ -98,6 +98,7 @@ describe('repository creation navigation missing behavior', () => {
     const { default: NewRepositoryPage } = await import('../src/routes/repositories/new/+page.svelte');
     const view = render(NewRepositoryPage);
     const repositoryName = await waitFor(() => view.getByLabelText('Repository name *'));
+    await waitFor(() => expect((view.getByRole('combobox', { name: /^Project/ }) as HTMLSelectElement).value).toBe(projectId));
     const form = view.getByRole('button', { name: 'Create repository' }).closest('form');
     if (!(form instanceof HTMLFormElement)) throw new Error('Repository form was not rendered');
 

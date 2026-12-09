@@ -41,10 +41,24 @@ sessions retain their usual upstream revocation behavior.
 
 ## Teams
 
-Organisation owners can open **Teams**, create a named team, select existing
-organisation members, and assign write access to selected active repositories
-in that organisation. Edit a team to rename it, add or remove people, or change
-its repository assignments. Deleting a team removes all its grants.
+Organisation owners can open **Teams**, select **New team**, and choose a name.
+Open a team to change **Members**, grant write access to active
+**Repositories**, manage team-scoped CI **Runners**, or rename and delete it
+under **Settings**. Deleting a team removes its grants, not the organisation
+members or repositories themselves.
+
+The creator automatically joins as the team owner. Keep at least one team
+member. To remove the owner from the team or the organisation, transfer team
+ownership in **Settings** first. Team ownership is separate from organisation
+and repository ownership: a team owner can rename their team, but only an
+organisation owner can assign team membership, repository grants, ownership,
+and runners. Older teams have no recorded owner or creator. Organisation
+owners can assign an owner explicitly in **Settings** without guessing who
+created the team or modifying existing grants.
+
+New and renamed teams cannot contain whitespace. Use a name such as
+`build-tools`. Existing names with spaces and all existing access remain
+unchanged; the rule only applies when creating or renaming a team.
 
 The top-bar **Create → New team** shortcut is available when you own an
 organisation. If you own multiple organisations, choose where to create it.

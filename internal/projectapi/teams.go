@@ -7,12 +7,14 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
 
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const teamsRoute = "/api/v1/organisations/{org_id}/teams"
@@ -41,10 +43,11 @@ type teamIndex struct {
 }
 
 type teamInput struct {
-	Name          string              `json:"name"`
-	Revision      string              `json:"revision"`
-	MembershipIDs []string            `json:"membership_ids"`
-	Repositories  []teamRepoSelection `json:"repositories"`
+	Name              string              `json:"name"`
+	Revision          string              `json:"revision"`
+	OwnerMembershipID *string             `json:"owner_membership_id"`
+	MembershipIDs     []string            `json:"membership_ids"`
+	Repositories      []teamRepoSelection `json:"repositories"`
 }
 
 type teamAPI struct {
@@ -56,6 +59,7 @@ func (a teamAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+teamsRoute, a.list)
 	mux.HandleFunc("POST "+teamsRoute, a.save)
 	mux.HandleFunc("PUT "+teamsRoute+"/{team_id}", a.save)
+	mux.HandleFunc("PATCH "+teamsRoute+"/{team_id}/name", a.renameOwned)
 	mux.HandleFunc("DELETE "+teamsRoute+"/{team_id}", a.remove)
 }
 
@@ -85,6 +89,11 @@ func teamOwner(db *gorm.DB, actor, org string) error {
 	return err
 }
 
+func ownedTeams(tx *gorm.DB, org, actor string) *gorm.DB {
+	return tx.Model(&store.OrganisationTeam{}).Where("organisation_id=?", org).
+		Where("owner_membership_id IN (SELECT m.id FROM memberships m JOIN users u ON u.id=m.user_id AND u.suspended=FALSE WHERE m.organisation_id=? AND m.user_id=?)", org, actor)
+}
+
 func teamRepositories(db *gorm.DB, org string) *gorm.DB {
 	return db.Table("repositories r").Joins("JOIN projects p ON p.id=r.project_id").
 		Where("p.organisation_id=? AND r.archived=FALSE AND r.provisioning_state='active'", org)
@@ -97,15 +106,29 @@ func (a teamAPI) list(w http.ResponseWriter, r *http.Request) {
 	}
 	out := teamIndex{Teams: []teamResponse{}, Repositories: []teamRepo{}}
 	err := a.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
-		if err := teamOwner(tx, actor, org); err != nil {
+		index := tx.Model(&store.OrganisationTeam{}).Where("organisation_id=?", org)
+		ownedOnly := r.URL.Query().Get("ownership") == "owned"
+		if ownedOnly {
+			index = ownedTeams(tx, org, actor)
+		} else {
+			if err := teamOwner(tx, actor, org); err != nil {
+				return err
+			}
+			if err := teamRepositories(tx, org).Select("r.id, r.slug, p.slug AS project, r.team_grant_generation AS generation").
+				Order("p.slug, r.slug, r.id").Find(&out.Repositories).Error; err != nil {
+				return err
+			}
+		}
+		if err := index.Order("name_key, id").Find(&out.Teams).Error; err != nil {
 			return err
 		}
-		if err := teamRepositories(tx, org).Select("r.id, r.slug, p.slug AS project, r.team_grant_generation AS generation").
-			Order("p.slug, r.slug, r.id").Find(&out.Repositories).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&store.OrganisationTeam{}).Where("organisation_id=?", org).Order("name_key, id").Find(&out.Teams).Error; err != nil {
-			return err
+		if ownedOnly {
+			// The owner-only view doesn't disclose other organisation teams,
+			// the member roster, or the repository grant inventory.
+			for i := range out.Teams {
+				out.Teams[i].MembershipIDs, out.Teams[i].RepositoryIDs = []string{}, []string{}
+			}
+			return nil
 		}
 		generation := make(map[string]int64, len(out.Repositories))
 		for _, repo := range out.Repositories {
@@ -158,9 +181,11 @@ func decodeTeam(w http.ResponseWriter, r *http.Request, body *teamInput) error {
 	if d.Decode(body) != nil || d.Decode(new(any)) != io.EOF {
 		return errBadRequest("invalid team request")
 	}
-	body.Name = strings.TrimSpace(body.Name)
-	if len(body.Name) == 0 || len(body.Name) > 80 || len(strings.ToLower(body.Name)) > 80 || strings.ContainsFunc(body.Name, unicode.IsControl) {
-		return errInvalidOperation("team name must be 1 to 80 bytes and contain no control characters")
+	if err := validateTeamName(body.Name); err != nil {
+		return err
+	}
+	if body.OwnerMembershipID != nil && !validUUID(*body.OwnerMembershipID) {
+		return errInvalidOperation("choose a current organisation membership as team owner")
 	}
 	if len(body.MembershipIDs) > 500 || len(body.Repositories) > 500 {
 		return errInvalidOperation("choose at most 500 members and 500 repositories per team")
@@ -178,6 +203,20 @@ func decodeTeam(w http.ResponseWriter, r *http.Request, body *teamInput) error {
 			return errInvalidOperation("choose distinct valid repositories")
 		}
 		seen[repo.ID] = true
+	}
+	return nil
+}
+
+func validateTeamName(name string) error {
+	if len(name) == 0 || len(name) > 80 || len(strings.ToLower(name)) > 80 || strings.ContainsFunc(name, unicode.IsControl) {
+		return errInvalidOperation("team name must be 1 to 80 bytes and contain no control characters")
+	}
+	return nil
+}
+
+func validateChangedTeamName(name, current string) error {
+	if name != current && strings.ContainsFunc(name, unicode.IsSpace) {
+		return errInvalidOperation("team names must not contain whitespace")
 	}
 	return nil
 }
@@ -219,13 +258,62 @@ func (a teamAPI) save(w http.ResponseWriter, r *http.Request) {
 		ID: id, OrganisationID: org, Name: input.Name, NameKey: strings.ToLower(input.Name), Revision: newUUID(),
 	}, MembershipIDs: []string{}, RepositoryIDs: []string{}}
 	err := a.mutate(r.Context(), actor, org, func(tx *gorm.DB) error {
+		var current store.OrganisationTeam
+		if create {
+			if input.OwnerMembershipID != nil {
+				return errInvalidOperation("the creating member becomes the team owner")
+			}
+			var member membershipRow
+			if err := tx.Select("id").Where("organisation_id=? AND user_id=?", org, actor).Take(&member).Error; err != nil {
+				return err
+			}
+			out.OwnerMembershipID, out.CreatorUserID = &member.ID, &actor
+			if !slices.Contains(input.MembershipIDs, member.ID) {
+				input.MembershipIDs = append(input.MembershipIDs, member.ID)
+			}
+		} else {
+			err := tx.Where("id=? AND organisation_id=? AND revision=?", id, org, input.Revision).Take(&current).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errConflict("team changed or was removed; reload before saving")
+			}
+			if err != nil {
+				return err
+			}
+			out.OwnerMembershipID, out.CreatorUserID = current.OwnerMembershipID, current.CreatorUserID
+			if input.OwnerMembershipID != nil {
+				out.OwnerMembershipID = input.OwnerMembershipID
+			}
+		}
+		if err := validateChangedTeamName(input.Name, current.Name); err != nil {
+			return err
+		}
+		if len(input.MembershipIDs) == 0 || len(input.MembershipIDs) > 500 {
+			return errInvalidOperation("teams must have between 1 and 500 members")
+		}
+		if out.OwnerMembershipID != nil {
+			if !slices.Contains(input.MembershipIDs, *out.OwnerMembershipID) {
+				return errConflict("keep the team owner as a member or transfer ownership first")
+			}
+			ownerAccount := tx.Table("users u").Select("u.id").
+				Joins("JOIN memberships m ON m.user_id=u.id").
+				Where("m.id=? AND m.organisation_id=? AND u.suspended=FALSE", *out.OwnerMembershipID, org)
+			if tx.Dialector.Name() != "sqlite" {
+				ownerAccount = ownerAccount.Clauses(clause.Locking{Strength: "UPDATE"})
+			}
+			var activeOwner struct{ ID string }
+			if err := ownerAccount.Take(&activeOwner).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+				return errConflict("the team owner must be an active member of this organisation")
+			} else if err != nil {
+				return err
+			}
+		}
 		if create {
 			if err := tx.Create(&out.OrganisationTeam).Error; err != nil {
 				return err
 			}
 		} else {
 			result := tx.Model(&store.OrganisationTeam{}).Where("id=? AND organisation_id=? AND revision=?", id, org, input.Revision).
-				Updates(map[string]any{"name": out.Name, "name_key": out.NameKey, "revision": out.Revision})
+				Updates(map[string]any{"name": out.Name, "name_key": out.NameKey, "revision": out.Revision, "owner_membership_id": out.OwnerMembershipID})
 			if result.Error != nil {
 				return result.Error
 			}
@@ -296,6 +384,62 @@ func (a teamAPI) save(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusCreated
 	}
 	writeJSON(w, status, out)
+}
+
+// Team ownership on its own permits only renaming that team. Access
+// grants and runner administration still require organisation ownership.
+func (a teamAPI) renameOwned(w http.ResponseWriter, r *http.Request) {
+	actor, org, ok := a.authorize(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Name     string `json:"name"`
+		Revision string `json:"revision"`
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	d.DisallowUnknownFields()
+	if d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF {
+		teamError(w, errBadRequest("invalid team rename request"))
+		return
+	}
+	if err := validateTeamName(input.Name); err != nil {
+		teamError(w, err)
+		return
+	}
+	if !validUUID(input.Revision) {
+		teamError(w, errInvalidOperation("a current team revision is required when editing"))
+		return
+	}
+	var out teamResponse
+	id := r.PathValue("team_id")
+	err := a.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("UPDATE organisations SET id=id WHERE id=?", org).Error; err != nil {
+			return err
+		}
+		err := ownedTeams(tx, org, actor).Where("id=?", id).Take(&out.OrganisationTeam).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errPermissionDenied("only this team's owner can rename it")
+		}
+		if err != nil {
+			return err
+		}
+		if out.Revision != input.Revision {
+			return errConflict("team changed or was removed; reload before saving")
+		}
+		if err := validateChangedTeamName(input.Name, out.Name); err != nil {
+			return err
+		}
+		out.Name, out.NameKey, out.Revision = input.Name, strings.ToLower(input.Name), newUUID()
+		return tx.Model(&store.OrganisationTeam{}).Where("id=?", id).
+			Updates(map[string]any{"name": out.Name, "name_key": out.NameKey, "revision": out.Revision}).Error
+	})
+	if err != nil {
+		teamError(w, err)
+		return
+	}
+	out.MembershipIDs, out.RepositoryIDs = []string{}, []string{}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func deleteTeamLinks(tx *gorm.DB, id string) error {

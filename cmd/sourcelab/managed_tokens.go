@@ -161,14 +161,19 @@ func (e *managedTokenError) Error() string { return e.message }
 // LoreBranchReadToken is process-local, read-only, and pinned to exactly one
 // SourceLab and one native repository. The normal Lore ACL still applies.
 func (s *managedTokenStore) LoreBranchReadToken(ctx context.Context, actor, repo, native string) (string, func(), error) {
-	return s.ephemeralRepositoryToken(ctx, actor, repo, native, false, 20*time.Second)
+	return s.ephemeralRepositoryToken(ctx, actor, repo, native, false, false, 20*time.Second)
 }
 
 func (s *managedTokenStore) LoreMergeStageToken(ctx context.Context, actor, repo, native string, write bool) (string, func(), error) {
-	return s.ephemeralRepositoryToken(ctx, actor, repo, native, write, 2*time.Minute)
+	return s.ephemeralRepositoryToken(ctx, actor, repo, native, write, false, 2*time.Minute)
 }
 
-func (s *managedTokenStore) ephemeralRepositoryToken(ctx context.Context, actor, repo, native string, write bool, ttl time.Duration) (string, func(), error) {
+func (s *managedTokenStore) LoreRepositoryInitializationToken(ctx context.Context, actor, reservation, native string) (string, func(), error) {
+	// For initialization, the repository binding is the creation lease UUID.
+	return s.ephemeralRepositoryToken(ctx, actor, reservation, native, true, true, 90*time.Second)
+}
+
+func (s *managedTokenStore) ephemeralRepositoryToken(ctx context.Context, actor, repo, native string, write, initialization bool, ttl time.Duration) (string, func(), error) {
 	if err := ctx.Err(); err != nil {
 		return "", nil, err
 	}
@@ -194,6 +199,9 @@ func (s *managedTokenStore) ephemeralRepositoryToken(ctx context.Context, actor,
 	if write {
 		jti = loreauth.RepositoryMergeTokenJTI(id)
 		scope = loreauth.ScopeReadWrite
+	}
+	if initialization {
+		jti = loreauth.RepositoryInitializationTokenJTI(id)
 	}
 	expires := now.Add(ttl)
 	claims := loreauth.Claims{Subject: actor, Audience: append([]string(nil), s.audience...),

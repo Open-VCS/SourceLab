@@ -520,6 +520,47 @@ func TestDeleteUserRefusesOwnedRepositories(t *testing.T) {
 	}
 }
 
+func TestDeleteUserProtectsTeamOwnerAndLastLegacyMember(t *testing.T) {
+	env := newTestEnv(t)
+	alice := env.register("alice", "alice@example.com", "password-alice")
+	bob := env.register("bob", "bob@example.com", "password-bob")
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := env.db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	org, aliceMember, bobMember := "org", "alice-member", "bob-member"
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	exec("INSERT INTO organisations(id,slug,name,created_at) VALUES(?,'test','Test',?)", org, stamp)
+	exec("INSERT INTO memberships(id,organisation_id,user_id,role,created_at) VALUES(?,?,?,'owner',?),(?,?,?,'guest',?)",
+		aliceMember, org, alice.UserID, stamp, bobMember, org, bob.UserID, stamp)
+	exec("INSERT INTO organisation_teams(id,organisation_id,name,name_key,revision,owner_membership_id) VALUES('team',?,'Team','team','v1',?)", org, bobMember)
+	exec("INSERT INTO organisation_team_members(team_id,membership_id) VALUES('team',?),('team',?)", aliceMember, bobMember)
+	assertProtected := func() {
+		t.Helper()
+		rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, nil)
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "transfer team ownership") {
+			t.Fatalf("deleting a protected team member: %d %s", rec.Code, rec.Body)
+		}
+		if got := env.count("SELECT COUNT(*) FROM users WHERE id=?", bob.UserID); got != 1 {
+			t.Fatalf("protected user was deleted")
+		}
+	}
+	assertProtected()
+	exec("UPDATE organisation_teams SET owner_membership_id=? WHERE id='team'", aliceMember)
+	exec("INSERT INTO organisation_teams(id,organisation_id,name,name_key,revision) VALUES('legacy',?,'Legacy','legacy','v1')", org)
+	exec("INSERT INTO organisation_team_members(team_id,membership_id) VALUES('legacy',?)", bobMember)
+	assertProtected()
+	exec("INSERT INTO organisation_team_members(team_id,membership_id) VALUES('legacy',?)", aliceMember)
+	if rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete user after transferring ownership and repairing legacy team: %d %s", rec.Code, rec.Body)
+	}
+	if got := env.count("SELECT COUNT(*) FROM organisation_team_members WHERE membership_id=?", aliceMember); got != 2 {
+		t.Fatalf("wrong number of retained team memberships: %d", got)
+	}
+}
+
 func TestAdminStats(t *testing.T) {
 	env := newTestEnv(t)
 	alice := env.register("alice", "alice@example.com", "password-alice")

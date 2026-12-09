@@ -7,7 +7,11 @@ type OrganisationTeam struct {
 	OrganisationID string `gorm:"type:varchar(36);not null;uniqueIndex:idx_org_team_name,priority:1" json:"-"`
 	NameKey        string `gorm:"type:varchar(80);not null;uniqueIndex:idx_org_team_name,priority:2" json:"-"`
 	Name           string `gorm:"type:varchar(80);not null" json:"name"`
-	Revision       string `gorm:"type:varchar(36);not null" json:"revision"`
+	// Nullable for teams that predate ownership. Never infer a historical
+	// creator or automatically give an existing account additional access.
+	OwnerMembershipID *string `gorm:"type:varchar(36);index" json:"owner_membership_id"`
+	CreatorUserID     *string `gorm:"type:varchar(36)" json:"creator_user_id"`
+	Revision          string  `gorm:"type:varchar(36);not null" json:"revision"`
 }
 
 func (OrganisationTeam) TableName() string { return "organisation_teams" }

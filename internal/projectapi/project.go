@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 )
 
 func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
@@ -202,15 +204,23 @@ func (s *server) getOrCreateDefaultProject(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	p, _, err := s.createDefaultProject(r.Context(), callerID)
+	if err != nil {
+		writeInternal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p.response())
+}
+
+func (s *server) createDefaultProject(ctx context.Context, callerID string) (project, organisation, error) {
 	org := organisation{
 		ID:        newUUID(),
 		Slug:      "default-" + simpleUUID(callerID),
 		Name:      "Default Organisation",
 		CreatedAt: nowUTC(),
 	}
-	if err := s.store.CreateOrganisation(r.Context(), org, callerID); err != nil {
-		writeInternal(w, err)
-		return
+	if err := s.store.CreateOrganisation(ctx, org, callerID); err != nil {
+		return project{}, organisation{}, err
 	}
 	p := project{
 		ID:             newUUID(),
@@ -219,11 +229,10 @@ func (s *server) getOrCreateDefaultProject(w http.ResponseWriter, r *http.Reques
 		Name:           "Default Project",
 		CreatedAt:      nowUTC(),
 	}
-	if err := s.store.CreateProject(r.Context(), p); err != nil {
-		writeInternal(w, err)
-		return
+	if err := s.store.CreateProject(ctx, p); err != nil {
+		return project{}, organisation{}, err
 	}
-	writeJSON(w, http.StatusOK, p.response())
+	return p, org, nil
 }
 
 // userProjects returns the projects across every organisation the caller
@@ -242,4 +251,66 @@ func (s *server) userProjects(r *http.Request, callerID string) ([]project, erro
 		all = append(all, projects...)
 	}
 	return all, nil
+}
+
+type repositoryDestination struct {
+	projectResponse
+	OrganisationName string `json:"organisation_name"`
+	OrganisationSlug string `json:"organisation_slug"`
+	PersonalDefault  bool   `json:"personal_default"`
+}
+
+func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Request) {
+	callerID, ok := s.caller(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	memberships, err := s.store.ListMembershipsForUser(ctx, callerID)
+	if err != nil {
+		writeInternal(w, err)
+		return
+	}
+	out := make([]repositoryDestination, 0)
+	hasProjects := false
+	defaultOrgSlug := "default-" + simpleUUID(callerID)
+	add := func(p project, org organisation) {
+		out = append(out, repositoryDestination{p.response(), org.Name, org.Slug, org.Slug == defaultOrgSlug && p.Slug == "default"})
+	}
+	for _, m := range memberships {
+		canCreate := repositoryacl.MembershipAllows(string(m.Role), repositoryacl.ManageProject)
+		if hasProjects && !canCreate {
+			continue
+		}
+		projects, err := s.store.ListProjectsForOrganisation(ctx, m.OrganisationID)
+		if err != nil {
+			writeInternal(w, err)
+			return
+		}
+		if len(projects) == 0 {
+			continue
+		}
+		hasProjects = true
+		if !canCreate {
+			continue
+		}
+		org, err := s.store.GetOrganisation(ctx, m.OrganisationID)
+		if err != nil {
+			writeInternal(w, err)
+			return
+		}
+		for _, p := range projects {
+			add(p, *org)
+		}
+	}
+	// Preserve the existing first-time setup when no project exists.
+	if !hasProjects {
+		p, org, err := s.createDefaultProject(ctx, callerID)
+		if err != nil {
+			writeInternal(w, err)
+			return
+		}
+		add(p, org)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
