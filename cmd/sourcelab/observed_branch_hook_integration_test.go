@@ -140,11 +140,19 @@ func TestOfficialLoreObservedTipCanDriveExactCIStatus(t *testing.T) {
 		if latest == next {
 			t.Fatal("expected a different native tip before running")
 		}
-		runObservedLoreBuild(t, d, repo, event, raw, path, bin, latest)
+		runObservedLoreBuild(t, d, repo, event, raw, path, bin, latest, func() string {
+			mirrorWrite(t, filepath.Join(dir, "new.txt"), []byte("changed natively"))
+			mirrorWrite(t, filepath.Join(dir, "poll-only.txt"), []byte("a distinct revision observed without a listener"))
+			mirrorCLI(t, bin, dir, home, d.ca, "stage", "new.txt")
+			mirrorCLI(t, bin, dir, home, d.ca, "stage", "poll-only.txt")
+			mirrorCLI(t, bin, dir, home, d.ca, "commit", "Advance the branch while the observer is stopped")
+			mirrorCLI(t, bin, dir, home, d.ca, "push")
+			return mirrorField(t, mirrorCLI(t, bin, dir, home, d.ca, "--remote", "branch", "info", branch), "branchInfo", "latestRemote")
+		})
 	})
 }
 
-func runObservedLoreBuild(t *testing.T, d mirrorInstance, repo mirrorRepo, event repositoryhook.Payload, body, repoPath, bin, latest string) {
+func runObservedLoreBuild(t *testing.T, d mirrorInstance, repo mirrorRepo, event repositoryhook.Payload, body, repoPath, bin, latest string, advance func() string) {
 	t.Helper()
 	dir := t.TempDir()
 	upstream, err := url.Parse(d.webURL)
@@ -339,7 +347,7 @@ cpus = 1
 		}
 		t.Fatalf("runner state never reached %q: %s", want, got)
 	}
-	checkArtifact := func(pin, result, payload string) {
+	checkArtifact := func(stateDir, pin, result, payload string) {
 		t.Helper()
 		key := filepath.Join(stateDir, event.Branch.ID+"-"+pin)
 		archive, err := os.ReadFile(key + ".artifacts.tar")
@@ -383,7 +391,7 @@ cpus = 1
 	}
 
 	waitRecord(event.Branch.Revision, "reported")
-	checkArtifact(event.Branch.Revision, "success", "changed natively")
+	checkArtifact(stateDir, event.Branch.Revision, "success", "changed natively")
 	buildLog, err := os.ReadFile(filepath.Join(stateDir, event.Branch.ID+"-"+event.Branch.Revision+".log"))
 	if err != nil || !strings.Contains(string(buildLog), "pinned-lore-content-built") || strings.Contains(string(buildLog), credential.Token) {
 		t.Fatalf("expected real build output for the immutable pin: %q, %v", buildLog, err)
@@ -406,9 +414,101 @@ cpus = 1
 	revokedBody, _ := json.Marshal(revoked)
 	deliver(string(revokedBody), revoked, true, http.StatusAccepted)
 	waitRecord(latest, "report_failed")
-	checkArtifact(latest, "failure", "newer branch content")
+	checkArtifact(stateDir, latest, "failure", "newer branch content")
 	statusCode, view = d.owner.request(t, http.MethodGet, repoPath+"/revision-statuses?revision="+latest, nil)
 	if statusCode != 200 || strings.Contains(string(view), "ci/runner-fixture") {
 		t.Fatalf("revoked runner wrote a status: %d %s", statusCode, view)
 	}
+
+	// The webhook listener remains bound to cfg.Listen while running this
+	// slice. A successful polling worker thus proves it didn't bind any listener.
+	poll := cfg
+	poll.Trigger, poll.PollSeconds, poll.WebhookSecret = "lore_poll", 15, ""
+	poll.StateDirectory = filepath.Join(dir, "poll-state")
+	poll.StatusToken = filepath.Join(dir, "poll-status")
+	statusCode, credentialBody = d.owner.request(t, http.MethodPost, repoPath+"/revision-status-credentials",
+		map[string]any{"context": "ci/runner-poll", "expires_in_days": 1})
+	if statusCode != 201 || json.Unmarshal(credentialBody, &credential) != nil || credential.Token == "" {
+		t.Fatalf("create local polling status credential: HTTP %d", statusCode)
+	}
+	mirrorWrite(t, poll.StatusToken, []byte(credential.Token))
+
+	startPoll := func() (func(), <-chan error) {
+		pollCtx, stop := context.WithCancel(t.Context())
+		result := make(chan error, 1)
+		go func() { result <- runner.Serve(pollCtx, poll, log.New(os.Stderr, "", 0)) }()
+		t.Cleanup(stop)
+		return stop, result
+	}
+	waitPoll := func(result <-chan error, test func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(45 * time.Second)
+		for time.Now().Before(deadline) {
+			if test() {
+				return
+			}
+			select {
+			case err := <-result:
+				t.Fatalf("local polling stopped unexpectedly: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		t.Fatal("local polling did not reach the expected persisted result")
+	}
+	baselinePath := filepath.Join(poll.StateDirectory, "lore-poll-baseline")
+	stopPoll, polled := startPoll()
+	waitPoll(polled, func() bool {
+		raw, _ := os.ReadFile(baselinePath)
+		var got map[string]string
+		return json.Unmarshal(raw, &got) == nil && got[event.Branch.ID] == latest
+	})
+	entries, err := os.ReadDir(filepath.Join(poll.StateDirectory, "lore-poll-private", "metadata"))
+	if err != nil || len(entries) != 1 || entries[0].Name() != ".lore" {
+		t.Fatalf("local observation materialized files: %v %v", entries, err)
+	}
+	queued, err := filepath.Glob(filepath.Join(poll.StateDirectory, "*.json"))
+	if err != nil || len(queued) != 0 {
+		t.Fatalf("quiet observation queued history: %v %v", queued, err)
+	}
+	stopPoll()
+	if err := <-polled; err != nil {
+		t.Fatal(err)
+	}
+	pin := advance()
+	if pin == latest {
+		t.Fatal("expected an exact new native pin while the local observer was stopped")
+	}
+	stopPoll, polled = startPoll()
+	receiptPath := filepath.Join(poll.StateDirectory, event.Branch.ID+"-"+pin+".json")
+	waitPoll(polled, func() bool {
+		data, _ := os.ReadFile(receiptPath)
+		return strings.Contains(string(data), `"state": "reported"`)
+	})
+	checkArtifact(poll.StateDirectory, pin, "success", "changed natively")
+	statusCode, view = d.owner.request(t, http.MethodGet, repoPath+"/revision-statuses?revision="+pin, nil)
+	if statusCode != 200 || !strings.Contains(string(view), `"context":"ci/runner-poll"`) || !strings.Contains(string(view), `"state":"success"`) {
+		t.Fatalf("local observer did not report the correct exact pin: %d %s", statusCode, view)
+	}
+	stopPoll()
+	if err := <-polled; err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(receiptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopPoll, polled = startPoll()
+	waitPoll(polled, func() bool {
+		_, err := os.Stat(filepath.Join(poll.StateDirectory, "lore-poll-private", "metadata", ".lore", "id"))
+		return err == nil
+	})
+	stopPoll()
+	if err := <-polled; err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(receiptPath)
+	if err != nil || !bytes.Equal(after, original) {
+		t.Fatalf("restarting local observation altered a completed receipt: %v", err)
+	}
+
 }

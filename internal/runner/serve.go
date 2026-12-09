@@ -43,9 +43,14 @@ func Serve(ctx context.Context, c Config, logger *log.Logger) error {
 	for _, f := range []struct {
 		name, path string
 		limit      int
-	}{{"webhook", c.WebhookSecret, 256}, {"native read", c.LoreToken, 4096}, {"status", c.StatusToken, 4096}} {
+	}{{"native read", c.LoreToken, 4096}, {"status", c.StatusToken, 4096}} {
 		if _, err := readSecret(f.path, f.limit); err != nil {
 			return fmt.Errorf("%s credential: %w", f.name, err)
+		}
+	}
+	if !c.pollsLore() {
+		if _, err := readSecret(c.WebhookSecret, 256); err != nil {
+			return fmt.Errorf("webhook credential: %w", err)
 		}
 	}
 	client, err := statusClient(c.CAFile)
@@ -63,11 +68,14 @@ func Serve(ctx context.Context, c Config, logger *log.Logger) error {
 	if err := checkDocker(ctx, c); err != nil {
 		return err
 	}
+	s := &service{c: c, q: q, client: client, wake: make(chan struct{}, 1), logger: logger, now: time.Now, build: dockerBuild}
+	if c.pollsLore() {
+		return s.servePoll(ctx)
+	}
 	ln, err := net.Listen("tcp", c.Listen)
 	if err != nil {
 		return err
 	}
-	s := &service{c: c, q: q, client: client, wake: make(chan struct{}, 1), logger: logger, now: time.Now, build: dockerBuild}
 	return s.serve(ctx, ln)
 }
 

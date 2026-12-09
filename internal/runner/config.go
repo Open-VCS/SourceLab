@@ -21,6 +21,8 @@ import (
 // Configuration is trusted operator input, separate from the build checkout.
 type Config struct {
 	Listen           string   `toml:"listen"`
+	Trigger          string   `toml:"trigger"`
+	PollSeconds      int      `toml:"poll_interval_seconds"`
 	StateDirectory   string   `toml:"state_directory"`
 	SourceLabURL     string   `toml:"sourcelab_url"`
 	LoreURL          string   `toml:"lore_url"`
@@ -58,7 +60,7 @@ func LoadConfig(path string) (Config, error) {
 	if err != nil {
 		return Config{}, errors.New("cannot read runner config")
 	}
-	c := Config{Listen: "127.0.0.1:9088", TimeoutSeconds: 900, MemoryMiB: 2048, WorkMiB: 1024, CPUs: 2, RetainedMiB: 512, DockerSocket: "/var/run/docker.sock"}
+	c := Config{Listen: "127.0.0.1:9088", Trigger: "webhook", PollSeconds: 60, TimeoutSeconds: 900, MemoryMiB: 2048, WorkMiB: 1024, CPUs: 2, RetainedMiB: 512, DockerSocket: "/var/run/docker.sock"}
 	if err := toml.NewDecoder(bytes.NewReader(b)).DisallowUnknownFields().Decode(&c); err != nil {
 		return Config{}, errors.New("invalid runner TOML or unknown setting")
 	}
@@ -105,9 +107,18 @@ func loopbackOrigin(raw string) bool {
 }
 
 func (c Config) validate() error {
-	host, port, err := net.SplitHostPort(c.Listen)
-	if err != nil || port == "" || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
-		return errors.New("listen must be a loopback IP and port")
+	switch c.Trigger {
+	case "", "webhook":
+		host, port, err := net.SplitHostPort(c.Listen)
+		if err != nil || port == "" || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
+			return errors.New("listen must be a loopback IP and port")
+		}
+	case "lore_poll":
+		if c.PollSeconds < 15 || c.PollSeconds > 1800 || c.WebhookSecret != "" {
+			return errors.New("lore_poll requires a 15–1800 second interval and no webhook secret")
+		}
+	default:
+		return errors.New("trigger must be webhook or lore_poll")
 	}
 	if !origin(c.SourceLabURL, "https", false) || !origin(c.LoreURL, "lores", true) {
 		return errors.New("set an HTTPS SourceLab origin and a TLS lores:// repository URL")
@@ -115,7 +126,11 @@ func (c Config) validate() error {
 	if !origin(c.authURL(), "https", false) && !loopbackOrigin(c.authURL()) {
 		return errors.New("Lore auth must use an HTTPS origin (HTTP only on loopback)")
 	}
-	for _, p := range []string{c.StateDirectory, c.LoreBinary, c.DockerBinary, c.DockerSocket, c.WebhookSecret, c.LoreToken, c.StatusToken} {
+	paths := []string{c.StateDirectory, c.LoreBinary, c.DockerBinary, c.DockerSocket, c.LoreToken, c.StatusToken}
+	if !c.pollsLore() {
+		paths = append(paths, c.WebhookSecret)
+	}
+	for _, p := range paths {
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p || strings.ContainsAny(p, ",\r\n\x00") {
 			return errors.New("state, executable and secret paths must be clean absolute paths without commas")
 		}
@@ -173,6 +188,8 @@ func readSecret(path string, maximum int) (string, error) {
 	}
 	return value, nil
 }
+
+func (c Config) pollsLore() bool { return c.Trigger == "lore_poll" }
 
 func (c Config) timeout() time.Duration { return time.Duration(c.TimeoutSeconds) * time.Second }
 
