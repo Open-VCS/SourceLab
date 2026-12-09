@@ -108,11 +108,12 @@ func SchemaModels() []any {
 }
 
 type Bundle struct {
-	ID          string   `json:"id"`
-	PublisherID string   `json:"publisher_id"`
-	Manifest    Manifest `json:"manifest"`
-	Installed   bool     `json:"installed"`
-	Enabled     bool     `json:"enabled"`
+	ID             string   `json:"id"`
+	PublisherID    string   `json:"publisher_id"`
+	Manifest       Manifest `json:"manifest"`
+	Installed      bool     `json:"installed"`
+	Enabled        bool     `json:"enabled"`
+	ManifestDigest string   `json:"manifest_digest"`
 }
 
 type Catalog struct {
@@ -154,7 +155,7 @@ func (s Store) List(ctx context.Context) (Catalog, error) {
 		if err != nil {
 			return out, err
 		}
-		out.Bundles = append(out.Bundles, Bundle{row.ID, row.PublisherID, m, row.Installed, row.Enabled})
+		out.Bundles = append(out.Bundles, Bundle{row.ID, row.PublisherID, m, row.Installed, row.Enabled, manifestDigest(row.Manifest)})
 	}
 	return out, nil
 }
@@ -398,14 +399,9 @@ func (s Store) Apply(ctx context.Context, id, action string) error {
 			}
 			return tx.Model(&row).Updates(map[string]any{"enabled": false, "installed": row.Installed && action != "uninstall"}).Error
 		case "install", "enable":
-			p, err := trustedPublisher(tx, row.PublisherID)
+			m, err := verifiedManifest(tx, row)
 			if err != nil {
 				return err
-			}
-			key, _, err := publisherKey(p.PublicKey)
-			m, decodeErr := decodeManifest([]byte(row.Manifest))
-			if err != nil || decodeErr != nil || !verify(key, []byte(row.Manifest), row.Signature) {
-				return ErrInvalid
 			}
 			if action == "install" {
 				var count int64
@@ -423,28 +419,114 @@ func (s Store) Apply(ctx context.Context, id, action string) error {
 			if row.Enabled {
 				return nil
 			}
-			var count int64
-			if err := tx.Model(&aliasRow{}).Count(&count).Error; err != nil {
+			if err := addAliases(tx, id, m.Extensions); err != nil {
 				return err
-			}
-			if count+int64(len(m.Extensions)) > MaxActiveExtensions {
-				return ErrCapacity
-			}
-			for _, ext := range m.Extensions {
-				var claimed int64
-				if err := tx.Model(&aliasRow{}).Where("extension=?", ext).Count(&claimed).Error; err != nil {
-					return err
-				}
-				if claimed != 0 {
-					return ErrConflict
-				}
-				if err := tx.Create(&aliasRow{ext, id}).Error; err != nil {
-					return err
-				}
 			}
 			return tx.Model(&row).UpdateColumn("enabled", true).Error
 		default:
 			return ErrInvalid
 		}
+	})
+}
+
+func manifestDigest(raw string) string {
+	h := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(h[:])
+}
+
+func verifiedManifest(tx *gorm.DB, row bundleRow) (Manifest, error) {
+	p, err := trustedPublisher(tx, row.PublisherID)
+	if err != nil {
+		return Manifest{}, err
+	}
+	key, fingerprint, keyErr := publisherKey(p.PublicKey)
+	m, decodeErr := decodeManifest([]byte(row.Manifest))
+	if keyErr != nil || fingerprint != row.PublisherID || decodeErr != nil || m.ID != row.PluginID ||
+		!verify(key, []byte(row.Manifest), row.Signature) {
+		return Manifest{}, ErrInvalid
+	}
+	return m, nil
+}
+
+func addAliases(tx *gorm.DB, id string, extensions []string) error {
+	var count int64
+	if err := tx.Model(&aliasRow{}).Count(&count).Error; err != nil {
+		return err
+	}
+	if count+int64(len(extensions)) > MaxActiveExtensions {
+		return ErrCapacity
+	}
+	for _, ext := range extensions {
+		var claimed int64
+		if err := tx.Model(&aliasRow{}).Where("extension=?", ext).Count(&claimed).Error; err != nil {
+			return err
+		}
+		if claimed != 0 {
+			return ErrConflict
+		}
+		if err := tx.Create(&aliasRow{ext, id}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// VersionReview describes the two packages and the state reviewed by an
+// administrator. IDs alone are insufficient: an uninstalled version can be
+// removed and imported again between the review and the switch.
+type VersionReview struct {
+	CurrentID     string `json:"current_id"`
+	CurrentDigest string `json:"current_digest"`
+	TargetDigest  string `json:"target_digest"`
+	Enabled       *bool  `json:"enabled"`
+}
+
+// SwitchVersion replaces an installed version without an intermediate gap in
+// the active profile, and retains the previous version for manual rollback.
+func (s Store) SwitchVersion(ctx context.Context, id string, review VersionReview) error {
+	if !hexKey.MatchString(id) {
+		return ErrMissing
+	}
+	if !hexKey.MatchString(review.CurrentID) || !hexKey.MatchString(review.CurrentDigest) ||
+		!hexKey.MatchString(review.TargetDigest) || review.Enabled == nil {
+		return ErrInvalid
+	}
+	return s.mutation(ctx, func(tx *gorm.DB) error {
+		var current, target bundleRow
+		if err := tx.Where("id=?", id).Take(&target).Error; err != nil {
+			return missing(err)
+		}
+		err := tx.Where("id=?", review.CurrentID).Take(&current).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		if !current.Installed || target.Installed || target.Enabled || current.Enabled != *review.Enabled ||
+			current.PublisherID != target.PublisherID || current.PluginID != target.PluginID ||
+			manifestDigest(current.Manifest) != review.CurrentDigest || manifestDigest(target.Manifest) != review.TargetDigest {
+			return ErrConflict
+		}
+		if _, err := verifiedManifest(tx, current); err != nil {
+			return err
+		}
+		m, err := verifiedManifest(tx, target)
+		if err != nil {
+			return err
+		}
+		if err := tx.Where("bundle_id=?", current.ID).Delete(&aliasRow{}).Error; err != nil {
+			return err
+		}
+		enabled := current.Enabled
+		if enabled {
+			if err := addAliases(tx, target.ID, m.Extensions); err != nil {
+				return err
+			}
+		}
+		if err := tx.Model(&current).Updates(map[string]any{"enabled": false, "installed": false}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&target).Updates(map[string]any{"enabled": enabled, "installed": true}).Error
 	})
 }

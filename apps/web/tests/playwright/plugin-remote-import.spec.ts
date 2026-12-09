@@ -6,7 +6,7 @@ const fingerprint = 'a'.repeat(64);
 const publisher = { fingerprint, name: 'Studio publisher', trusted: true };
 const revoked = { fingerprint: 'b'.repeat(64), name: 'Revoked publisher', trusted: false };
 const bundle = {
-  id: 'c'.repeat(64), publisher_id: fingerprint, installed: false, enabled: false,
+  id: 'c'.repeat(64), publisher_id: fingerprint, manifest_digest: 'd'.repeat(64), installed: false, enabled: false,
   manifest: { schema_version: 1, id: 'studio-notes', version: '1.0.0', name: 'Studio Notes',
     description: 'A signed Markdown preview', hook: 'markdown-extension', extensions: ['studionote'] },
 };
