@@ -59,17 +59,25 @@ system must define compatibility versions, review/permissions for capabilities
 such as repository access and outbound network, and an isolation and resource
 model before allowing third-party formats, integrations or AI extensions.
 
-## Images in repository Markdown
+## Repository Markdown layout and images
 
-With **Raster image preview** previews enabled, a repository README or opened Markdown
-file can display relative PNG, JPEG, and basic SVG images from the same
-repository and the same immutable revision as the document. Use Markdown image
-syntax, for example `![Architecture](Docs/assets/sourcelab-architecture.svg)`.
-Raw author HTML is displayed as text and external images are not fetched. The
-preview also checks the reader's access to the underlying repository.
+A README or opened repository Markdown file supports common, allowlisted HTML
+elements for layout, text, headings, links and images, including centered text
+and heading fragments. Scripts, embedded documents, forms, inline SVG,
+author-defined IDs, styles and event handlers cannot become DOM nodes or
+attributes. Markdown in discussions still displays author HTML as text.
 
-SVG previews are limited to 256 KiB of passive shapes and text. SVGs with
-scripts, stylesheets, embedded images, links or other unsupported elements are
-not rendered inline. You can still open the original file through normal
-repository browsing. Disabling **Raster image preview** leaves the image's alt text
-in the Markdown and does not change file downloads.
+With **Raster image preview** enabled, relative PNG, JPEG and passive SVG
+images use the same repository and exact immutable revision as the document.
+The preview checks the reader's repository access. SVG previews are limited to
+256 KiB of passive shapes and text; scripts, stylesheets, embedded images and
+links are not rendered inline. File downloads are unchanged.
+
+Raster preview also allows simple static Shields.io badges. The exact public
+SourceLab Dev workflow badge uses the corresponding Shields.io status image
+because GitHub's image response does not enable cross-origin credential-free
+loading. Its link still points to GitHub. These browser requests go only to
+the allowlisted Shields.io routes and omit credentials and the referrer. The
+browser still sends its origin for CORS. SourceLab does not proxy external
+images. Other external images display their alt text, as do all images when
+Raster preview is disabled.

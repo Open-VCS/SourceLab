@@ -29,6 +29,8 @@
     "vitest": "^3.2.4"
   },
   "dependencies": {
+    "github-slugger": "^2.0.0",
+    "hast-util-raw": "^9.2.2",
     "hast-util-to-html": "^9.0.7",
     "highlight.js": "~11.11.2",
     "lowlight": "^3.3.0",
