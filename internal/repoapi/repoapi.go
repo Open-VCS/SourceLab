@@ -67,6 +67,7 @@ type Options struct {
 	SetMirrorRunner  func(mirrorjob.Runner)
 	SetWebhookWorker func(*repositoryhook.Service)
 	SetMergeWorker   func(func(context.Context, func()))
+	SetCIWorker      func(func(context.Context))
 	Configuration    *instanceconfig.Manager
 	// Root is the directory holding per-repository workspaces. Each workspace is
 	// named by the repository's generated storage UUID.
@@ -293,6 +294,10 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/history", server.getHistory)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/compare", server.getCompare)
 	server.registerRevisionStatuses(mux)
+	server.registerCIQueue(mux)
+	if opts.SetCIWorker != nil {
+		opts.SetCIWorker(server.runCIObserver)
+	}
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pull-branches", server.listPullBranches)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls", server.createPull)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls/{id}/merge", server.pullMergeStatus)

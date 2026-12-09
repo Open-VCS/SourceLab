@@ -1,0 +1,33 @@
+// Package cijob defines the forge-owned job queue and runner credentials.
+package cijob
+
+type Runner struct {
+	ID           string `gorm:"type:varchar(36);primaryKey" json:"id"`
+	RepositoryID string `gorm:"type:varchar(36);not null;index" json:"repository_id"`
+	ActorID      string `gorm:"type:varchar(36);not null" json:"-"`
+	NativeID     string `gorm:"type:varchar(32);not null" json:"native_repository_id"`
+	Branch       string `gorm:"type:varchar(32);not null" json:"branch_id"`
+	Context      string `gorm:"column:status_context;type:varchar(80);not null" json:"context"`
+	Digest       string `gorm:"type:varchar(64);not null" json:"-"`
+	ExpiresAt    int64  `gorm:"not null" json:"expires_at"`
+	RevokedAt    int64  `gorm:"not null;default:0" json:"-"`
+	NextScan     int64  `gorm:"not null;default:0;index" json:"-"`
+	LastRevision string `gorm:"type:varchar(64);not null" json:"-"`
+	ScanLease    string `gorm:"type:varchar(36);not null" json:"-"`
+}
+
+func (Runner) TableName() string { return "ci_runners" }
+
+type Job struct {
+	ID         string `gorm:"type:varchar(36);primaryKey" json:"id"`
+	RunnerID   string `gorm:"type:varchar(36);not null;uniqueIndex:idx_ci_revision;index:idx_ci_dispatch" json:"-"`
+	Revision   string `gorm:"type:varchar(64);not null;uniqueIndex:idx_ci_revision" json:"revision"`
+	Lease      string `gorm:"type:varchar(36);not null" json:"-"`
+	Attempts   int    `gorm:"not null;default:0" json:"-"`
+	LeaseUntil int64  `gorm:"not null;index:idx_ci_dispatch" json:"-"`
+	State      string `gorm:"type:varchar(16);not null;index:idx_ci_dispatch" json:"state"`
+	Created    int64  `gorm:"not null" json:"created_at"`
+	Finished   int64  `gorm:"not null" json:"finished_at"`
+}
+
+func (Job) TableName() string { return "ci_runner_jobs" }
