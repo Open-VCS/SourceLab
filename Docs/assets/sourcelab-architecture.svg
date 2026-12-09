@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 514" role="img" aria-labelledby="title desc">
+  <title id="title">How SourceLab fits together</title>
+  <desc id="desc">SourceLab architecture: the web and API use SQL, native clients connect to the official Lore server, and optional Runner and Git mirrors build or sync revisions.</desc>
+  <rect width="640" height="514" rx="28" fill="#11161f"/>
+  <text x="42" y="61" fill="#f5f8ff" font-family="system-ui, sans-serif" font-size="31" font-weight="700">How SourceLab fits together</text>
+  <g font-family="system-ui, sans-serif">
+    <rect x="41" y="89" width="558" height="82" rx="15" fill="#202b3b" stroke="#41546d" stroke-width="2"/>
+    <circle cx="72" cy="121" r="14" fill="#86dcff"/>
+    <text x="72" y="127" text-anchor="middle" fill="#11202c" font-size="16" font-weight="700">1</text>
+    <text x="100" y="122" fill="#eff6ff" font-size="25" font-weight="700">Browser and native clients</text>
+    <text x="100" y="151" fill="#c2d4e9" font-size="19">Web: HTTPS. Native Lore: TCP and UDP.</text>
+  </g>
+  <path d="M320 173v14m-5-5 5 5 5-5" fill="none" stroke="#86dcff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="system-ui, sans-serif">
+    <rect x="41" y="191" width="558" height="82" rx="15" fill="#202b3b" stroke="#41546d" stroke-width="2"/>
+    <circle cx="72" cy="223" r="14" fill="#86dcff"/>
+    <text x="72" y="229" text-anchor="middle" fill="#11202c" font-size="16" font-weight="700">2</text>
+    <text x="100" y="224" fill="#eff6ff" font-size="25" font-weight="700">SourceLab web and API</text>
+    <text x="100" y="253" fill="#c2d4e9" font-size="19">Accounts, permissions and reviews in SQL.</text>
+  </g>
+  <path d="M320 275v14m-5-5 5 5 5-5" fill="none" stroke="#86dcff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="system-ui, sans-serif">
+    <rect x="41" y="293" width="558" height="82" rx="15" fill="#202b3b" stroke="#41546d" stroke-width="2"/>
+    <circle cx="72" cy="325" r="14" fill="#86dcff"/>
+    <text x="72" y="331" text-anchor="middle" fill="#11202c" font-size="16" font-weight="700">3</text>
+    <text x="100" y="326" fill="#eff6ff" font-size="25" font-weight="700">Official Lore server</text>
+    <text x="100" y="355" fill="#c2d4e9" font-size="19">Stores revisions and serves native clients.</text>
+  </g>
+  <path d="M320 377v14m-5-5 5 5 5-5" fill="none" stroke="#86dcff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="system-ui, sans-serif">
+    <rect x="41" y="395" width="558" height="82" rx="15" fill="#202b3b" stroke="#41546d" stroke-width="2"/>
+    <circle cx="72" cy="427" r="14" fill="#86dcff"/>
+    <text x="72" y="433" text-anchor="middle" fill="#11202c" font-size="16" font-weight="700">4</text>
+    <text x="100" y="428" fill="#eff6ff" font-size="25" font-weight="700">Optional Runner and mirrors</text>
+    <text x="100" y="457" fill="#c2d4e9" font-size="19">Run pinned builds or sync Git content.</text>
+  </g>
+</svg>
