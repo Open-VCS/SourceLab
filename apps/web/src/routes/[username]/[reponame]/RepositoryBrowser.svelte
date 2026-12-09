@@ -469,11 +469,13 @@ onMount(() => {
         {/if}
       {/snippet}
       {#if assetMetadata}
-        <div class="file-content__toolbar">
+        <div class="file-content__toolbar asset-toolbar">
           <span class="file-meta">{assetMetadata.path} · {assetMetadata.size} bytes · {assetMetadata.revision.slice(0, 12)}</span>
-          <a href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision)}>Raw</a>
-          <a href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision, true)}>Download original</a>
-          <button type="button" onclick={() => assetMetadata && loadFile(assetMetadata.path, assetMetadata.revision, true)}>View file contents</button>
+          <div class="asset-actions" role="group" aria-label="File actions">
+            <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision)}>Raw</a>
+            <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision, true)}>Download original</a>
+            <button class="browse-button" type="button" onclick={() => assetMetadata && loadFile(assetMetadata.path, assetMetadata.revision, true)}>View file contents</button>
+          </div>
         </div>
         {#if assetMetadata.preview_plugin === 'raster' && previewPlugins.visible('raster')}
           {@render rasterPreview(assetMetadata)}
@@ -652,6 +654,10 @@ onMount(() => {
   :global(.file-content__toolbar) { display: flex; justify-content: flex-end; padding: var(--space-2) var(--space-4) 0; }
   :global(.file-content__toolbar) { align-items: center; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-start; color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   :global(.file-meta) { margin-right: auto; }
+  .asset-toolbar { row-gap: var(--space-2); }
+  .asset-toolbar .file-meta { margin-right: 0; overflow-wrap: anywhere; }
+  .asset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+  .asset-actions .browse-button { text-decoration: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   :global(.image-preview) { padding: var(--space-6); text-align: center; background: var(--color-surface-2); }
   :global(.image-preview img) { max-width: 100%; max-height: 70vh; object-fit: contain; }
   :global(.file-content__views) { display: flex; gap: var(--space-1); padding: 3px; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }

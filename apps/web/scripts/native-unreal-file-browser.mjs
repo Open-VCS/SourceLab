@@ -39,6 +39,19 @@ try {
     assert.ok(panelBox && headingBox && fileBox);
     assert.ok(headingBox.x - panelBox.x >= 12, 'inspector content must not hug the card border');
     assert.ok(Math.abs(headingBox.x - fileBox.x) < 1, 'inspector heading should align with file heading');
+    const actions = page.getByRole('group', { name: 'File actions' });
+    const fileActions = [
+      actions.getByRole('link', { name: 'Raw', exact: true }),
+      actions.getByRole('link', { name: 'Download original' }),
+      actions.getByRole('button', { name: 'View file contents' }),
+    ];
+    for (const action of fileActions) {
+      await expect(action).toBeVisible();
+      const box = await action.boundingBox();
+      assert.ok(box && box.x >= fileBox.x - 1 && box.x + box.width <= panelBox.x + panelBox.width - 10,
+        'actions must fit inside the inset card at either width');
+    }
+    await expect(inspector.getByRole('button', { name: 'Close metadata' })).toHaveCount(0);
     await expect(inspector.getByText('Object version', { exact: true })).toBeVisible();
     await expect(inspector.getByRole('button', { name: 'Inspect Unreal package', exact: true })).toHaveCount(0);
     const asset = requests.filter((url) => url.pathname.endsWith('/unreal-metadata-preview'));
