@@ -432,3 +432,35 @@ func (s *Store) OpenVerified(ctx context.Context, id string, size int64, digest 
 	success = true
 	return f, nil
 }
+
+// withReader keeps the private staged descriptor leased while an S3 SDK
+// invocation streams it. Reading never opens a user-named path.
+func (st *Staged) withReader(use func(io.ReadSeeker) error) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.closed || st.linked || st.file == nil {
+		return ErrCorrupt
+	}
+	info, err := st.file.Stat()
+	if err != nil || info.Size() != st.Size {
+		return ErrCorrupt
+	}
+	if _, err := st.file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return use(st.file)
+}
+
+type stagedVerifiedReader struct {
+	*os.File
+	staged *Staged
+}
+
+func (f stagedVerifiedReader) Close() error { return f.staged.Close() }
+
+func (st *Staged) verifiedReader() (VerifiedFile, error) {
+	if _, err := st.file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return stagedVerifiedReader{File: st.file, staged: st}, nil
+}

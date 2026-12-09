@@ -98,3 +98,25 @@ func TestPackageCleanupIsBoundedAndCanceled(t *testing.T) {
 		t.Fatalf("shutdown cancellation should not be reported as a cleanup failure: %s", messages.String())
 	}
 }
+
+func TestS3PackageStartupRejectsMissingConfiguration(t *testing.T) {
+	root := t.TempDir()
+	cfg := config{databaseURL: "sqlite://" + filepath.Join(root, "sourcelab.db"), packageRoot: filepath.Join(root, "packages")}
+	db, err := openMigratedDatabase(t.Context(), cfg.databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	got, err := openRemotePackageStore(t.Context(), db, cfg)
+	if err != nil || got != nil {
+		t.Fatalf("an ordinary installation attempted S3: %p %v", got, err)
+	}
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO repository_packages
+		(id, repository_id, name, version, version_key, filename, sha256, size_bytes, created_at, storage_backend)
+		VALUES ('fixture-id', 'repo', 'artifact', 'v1', 'v1', 'artifact.zip', 'digest', 3, 'now', 's3')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openRemotePackageStore(t.Context(), db, cfg); err == nil || !strings.Contains(err.Error(), "active S3 packages require") {
+		t.Fatalf("an active remote row without object storage could start: %v", err)
+	}
+}

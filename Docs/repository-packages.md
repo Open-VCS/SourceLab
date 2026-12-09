@@ -26,8 +26,77 @@ The default filesystem limits in this example are 256 MiB per non-empty upload, 
 
 Only new uploads use the filesystem once enabled; already published SQL bytes stay readable without a conversion. SourceLab stages data privately, hashes it while streaming, and installs a durable object before publishing the version in the database. It rechecks authorization and quota when publication finishes. Downloads fail without sending the file if it is missing or its checksum is wrong. Use the same volume after restart, and do not unset the root, replace it with an empty directory, or downgrade to a release without filesystem storage while filesystem-backed rows remain.
 
+## Optional S3-compatible storage
+
+On Linux, set an existing private bucket and a dedicated, per-instance key
+prefix. Keep the private local mount: SourceLab stages uploads there while
+hashing, and verifies a complete download on private disk before serving any
+of it, including byte ranges. Verified downloads use the existing SourceLab
+URL and access checks. Neither an object URL nor the storage credentials are
+sent to the browser. There is no public bucket, presigned download, or direct
+browser-to-bucket upload. Do not grant anonymous access to the bucket.
+
+```toml
+[packages]
+storage_root = "/data/packages"
+s3_bucket = "private-sourcelab-packages"
+s3_prefix = "my-instance/packages"
+s3_region = "us-east-1"
+s3_endpoint = "https://objects.example.com"
+s3_path_style = true
+s3_access_key_file = "/run/secrets/package-s3-access"
+s3_secret_key_file = "/run/secrets/package-s3-secret"
+```
+
+Leave the endpoint empty for AWS S3. For a compatible provider, configure the
+exact HTTPS origin, signing region, and path-style flag it expects. SourceLab
+uses the system trust store, rejects redirects, and does not use ambient AWS
+profiles, default credentials, IMDS, or proxy environment variables. Use
+prefix-scoped permissions for listing the configured prefix and for
+`GetObject` (including HEAD), `PutObject` and `DeleteObject` on its keys.
+The provider must support SigV4, create-only `If-None-Match: *` on PUT, and
+explicit upload SHA-256 checksums. Enable bucket encryption/versioning and
+set retention separately to match your recovery policy. A versioned bucket
+may still retain deleted versions until its own lifecycle policy expires them.
+
+You can also supply `SOURCELAB_PACKAGE_S3_ACCESS_KEY`,
+`SOURCELAB_PACKAGE_S3_SECRET_KEY`, or their `_FILE` forms.
+`SOURCELAB_PACKAGE_S3_SESSION_TOKEN` (also `_FILE`) is optional for
+temporary credentials; restart with fresh credentials before they expire.
+Protect the config file and mounted secrets; don't store keys in source
+control. Changes require a restart. SourceLab checks access to the configured
+prefix and samples an existing object on startup. Missing configuration
+with active S3-backed rows, an unreachable bucket, or a wrong prefix fails
+startup rather than treating published packages as empty.
+
+This changes **new uploads only**; database and filesystem versions remain
+readable. The filesystem upload/quota ceilings also govern S3 uploads.
+Budget local scratch for two uploads and four downloads per SourceLab
+process, up to the configured file size each; backups use additional private
+staging for one object at a time. No payload-sized heap buffer is needed.
+A published S3 payload is assigned an immutable UUID key. For failed
+publishes and explicit removals, a durable SQL receipt authorizes a bounded
+cleanup attempt after one hour; cleanup will never delete an unknown key
+merely because it is under the prefix. Use one instance and its backup
+commands sharing the database and private lock volume. Do not reuse one
+bucket prefix across live instances or point multiple independent databases
+at the same prefix.
+
 ## Backup and restore
 
-Use SourceLab's full archive backup or full-scope incremental Restic backup to protect the database and filesystem packages together. Save the instance configuration separately and set the restored instance's package storage root to its intended private volume. Database-only backups still contain legacy database bytes and package metadata, not external package bytes. SourceLab marks a database-only archive that references filesystem packages and refuses to restore it as though it contained the files. To recover external payloads use a full archive or paired incremental snapshot. A database-only tar can restore the database if the original or separately recovered package volume already contains every verified payload. For PostgreSQL/MySQL/MariaDB, restore into a dedicated empty database and only use it after SourceLab finishes verifying the imported package inventory.
+Use SourceLab's full archive backup or full-scope incremental Restic backup to protect the database and filesystem packages together. Save the instance configuration separately and set the restored instance's package storage root to its intended private volume. Database-only backups still contain legacy database bytes and package metadata, not external package bytes. SourceLab marks a database-only archive that references filesystem or S3 packages and refuses to restore it as though it contained the files. To recover external payloads use a full archive or paired incremental snapshot. A database-only tar can restore the database if the original or separately recovered package volume already contains every verified payload. For PostgreSQL/MySQL/MariaDB, restore into a dedicated empty database and only use it after SourceLab finishes verifying the imported package inventory.
 
 Incremental backups are supported with full scope and include only committed package files, plus a verified database snapshot. Restore both from the same snapshot with the offline paired restore workflow in [Backup and restore](BACKUP_RESTORE.md#filesystem-package-storage). Database-only incremental mode does not include filesystem packages. Existing database-only deployments retain their original backup options.
+
+
+With S3 enabled, use a **full tar archive** (`.tar.gz` or `.tar.xz`) to
+include live package bytes from every backend. Full restore checks or
+recreates the remote payloads in the destination bucket before installing
+the database. It never overwrites a conflicting object; use a new empty
+prefix if repair is needed. The independent database-only schedule still
+runs and includes S3 object IDs, sizes, and checksums, not their bytes.
+For a database-only recovery, recover the matching bucket/prefix independently
+and verify it with SourceLab's restore command before the database is installed.
+See [S3 package recovery](BACKUP_RESTORE.md#s3-package-storage).
+Restic incremental backups of S3 packages are not supported; SourceLab
+rejects this combination rather than claiming the objects were protected.

@@ -49,6 +49,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/metrics"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/projectapi"
 	"github.com/Open-VCS/SourceLab/internal/repoapi"
@@ -84,6 +85,7 @@ type config struct {
 	webDir         string
 	repoRoot       string
 	packageRoot    string
+	packageS3      packageblob.S3Config
 	packageMaxFile int64
 	packageMaxRepo int64
 	packageTimeout time.Duration
@@ -496,6 +498,10 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 			}
 		}()
 	}
+	remotePackages, err := openRemotePackageStore(ctx, db, cfg)
+	if err != nil {
+		return err
+	}
 	stopReload := listenConfigurationReload(ctx, cfg.configuration, opts.stderr)
 	defer stopReload()
 	cli, err := lore.Open(cfg.loreBinary)
@@ -626,6 +632,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		CodeSearch:           searchWorker,
 		Root:                 cfg.repoRoot,
 		PackageBlobs:         packages,
+		PackageS3:            remotePackages,
 		PackageMaxFile:       cfg.packageMaxFile,
 		PackageMaxRepo:       cfg.packageMaxRepo,
 		PackageTimeout:       cfg.packageTimeout,

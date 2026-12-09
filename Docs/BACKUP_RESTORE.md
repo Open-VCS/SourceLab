@@ -463,3 +463,37 @@ immutable package objects before installing the referencing database. An
 already present object with the correct digest is reused. If an object at the
 destination is damaged, restore into an empty package store; restore never
 overwrites an existing package object, even with `--overwrite`.
+
+
+### S3 package storage
+
+A full tar archive includes each live S3-backed package and its verified
+database reference, mixed with any existing database and filesystem
+packages. A version-4 package inventory identifies which immutable object
+goes to S3; older SourceLab versions cannot read that archive format. The
+manifest does not include endpoint URLs, bucket names, prefixes, or
+credentials. Save your deployment settings and secrets separately. Resetting
+or restoring a package archive never changes credentials or migrates
+packages from one backend to another.
+
+For a full recovery, stop the instance, configure the dedicated local
+package staging volume and a private destination bucket/prefix, then use
+the usual confirmed restore command. Existing byte-identical objects may
+be reused; a conflict or unreadable object stops restore. Use a dedicated,
+empty PostgreSQL/MySQL/MariaDB database when the archive contains S3
+references, and don't use it if import or inventory validation fails.
+If a full restore is interrupted, objects made durable before the database
+install are reusable by a retry. If you abandon an interrupted restore to
+a newly dedicated prefix, clean that abandoned prefix separately; SourceLab
+cannot prove it owns restore remnants from another target database.
+
+For an independent database-only archive, the payloads must already exist
+in the separately recovered S3 destination (and filesystem package volume,
+if applicable). `restore <archive> --database-only --confirm` verifies
+every external object's exact bytes before publishing the SQL database.
+The ordinary archive verification command checks the archive itself; it
+does not contact the bucket. Retain bucket versions or retain self-contained
+full archives for recovery past the package deletion grace period.
+S3 packages are not part of the local Restic incremental workflow; configure
+full tar backups instead. Existing database and filesystem-only incremental
+arrangements still work without S3.
