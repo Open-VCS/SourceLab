@@ -51,19 +51,7 @@ Want CI? Install [SourceLab Runner](https://github.com/Open-VCS/sourcelab-runner
 
 ## How it fits together
 
-```mermaid
-flowchart LR
-    accTitle: SourceLab architecture
-    accDescr: Browsers use the SourceLab web app. Lore clients use the native Lore endpoint. An optional Runner polls SourceLab and builds verified revisions. Git mirrors are optional.
-    Web["Web browser"] -->|HTTPS| Forge["SourceLab web and API"]
-    Native["Lore CLI or Desktop"] -->|TCP and UDP| Lore["Official loreserver"]
-    Forge -->|Supervises| Lore
-    Forge --> SQL["SQL metadata"]
-    Lore --> Data["Lore repository storage"]
-    Runner["SourceLab Runner"] -->|Polls and reports over HTTPS| Forge
-    Runner -->|Checks out a pinned revision| Lore
-    Forge <-->|Optional content mirror| Git["Git remote"]
-```
+![SourceLab architecture: the web and API use SQL, native clients connect to the official Lore server, and optional Runner and Git mirrors build or sync revisions.](Docs/assets/sourcelab-architecture.svg)
 
 ## Documentation
 
