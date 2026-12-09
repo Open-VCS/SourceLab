@@ -5,6 +5,7 @@ import { requestJson } from './request';
 const state = z.object({
   stage: z.enum(['missing', 'building', 'ready', 'failed']),
   revision: z.string(),
+  folder: z.string().default(''),
   coverage: z.object({ indexed: z.number(), source_bytes: z.number(), excluded: z.number(), limited: z.number() }),
 });
 const results = state.extend({
@@ -13,7 +14,7 @@ const results = state.extend({
 });
 export type CodeSearchState = z.infer<typeof state>;
 export type CodeSearchResults = z.infer<typeof results>;
-export type CodeSearchPin = { branch_id: string; revision: string };
+export type CodeSearchPin = { branch_id: string; revision: string; folder?: string };
 
 const endpoint = (id: string) => `/api/v1/repos/${encodeURIComponent(id)}/code-search`;
 

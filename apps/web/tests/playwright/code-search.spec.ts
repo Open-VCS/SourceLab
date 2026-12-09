@@ -5,10 +5,11 @@ const user = '00000000-0000-4000-8000-000000000012';
 const revision = 'a'.repeat(64);
 const branch = 'b'.repeat(32);
 
-test('production surface builds explicitly, reports partial coverage and links pinned code matches', async ({ page, context, baseURL }) => {
+for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, theme: 'light' }] as const) {
+test(`production surface scopes exact-pinned code search at ${width}px (${theme})`, async ({ page, context, baseURL }) => {
   if (!baseURL) throw Error('Preview URL required');
-  await page.setViewportSize({ width: 390, height: 850 });
-  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width, height: 850 });
+  await page.emulateMedia({ colorScheme: theme });
   await context.addCookies([{ name: 'sourcelab_csrf', value: 'search-fixture', url: baseURL }]);
   const api = `**/api/v1/repos/${repo}`;
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: { id: user, username: 'river', email: 'river@example.test' } } }));
@@ -31,24 +32,30 @@ test('production surface builds explicitly, reports partial coverage and links p
   } }));
   const coverage = { indexed: 1, source_bytes: 182, excluded: 2, limited: 1 };
   let builds = 0;
+  const builtFolders = new Set<string>();
   await page.route(`${api}/code-search/build`, (route) => {
     builds++;
     expect(route.request().method()).toBe('POST');
     expect(route.request().headers()['x-csrf-token']).toBe('search-fixture');
-    expect(route.request().postDataJSON()).toEqual({ branch_id: branch, revision });
-    return route.fulfill({ status: 202, json: { stage: 'building', revision, coverage } });
+    const payload = route.request().postDataJSON();
+    const folder = payload.folder ?? '';
+    expect(payload).toEqual({ branch_id: branch, revision, ...(folder ? { folder } : {}) });
+    builtFolders.add(folder);
+    return route.fulfill({ status: 202, json: { stage: 'building', revision, coverage, folder } });
   });
   await page.route(`${api}/code-search?*`, (route) => {
     const query = new URL(route.request().url()).searchParams;
     expect(query.get('branch_id')).toBe(branch);
     expect(query.get('revision')).toBe(revision);
+    const folder = query.get('folder') ?? '';
     if (query.has('q')) {
       expect(query.get('q')).toBe('std::vector');
-      return route.fulfill({ json: { stage: 'ready', revision, coverage, truncated: false,
-        items: [{ path: 'src/test.cpp', line: 7, text: '<b>std::vector</b>' }],
+      expect(builtFolders.has(folder)).toBe(true);
+      return route.fulfill({ json: { stage: 'ready', revision, coverage, folder, truncated: false,
+        items: [{ path: folder ? 'src/Game/scoped.cpp' : 'src/test.cpp', line: 7, text: '<b>std::vector</b>' }],
       } });
     }
-    return route.fulfill({ json: { stage: builds ? 'ready' : 'missing', revision, coverage } });
+    return route.fulfill({ json: { stage: builtFolders.has(folder) ? 'ready' : 'missing', revision, coverage, folder } });
   });
 
   await page.goto('/river/search-fixture/code-search');
@@ -62,5 +69,20 @@ test('production surface builds explicitly, reports partial coverage and links p
   await expect(page.getByRole('link', { name: 'src/test.cpp:7' })).toHaveAttribute('href',
     `/river/search-fixture?file=src%2Ftest.cpp&revision=${revision}&line=7#L7`);
   await expect(page.getByText('<b>std::vector</b>', { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.getByLabel('Limit to folder').fill('../other-repo');
+  await page.getByRole('button', { name: 'Apply folder' }).click();
+  await expect(page.getByRole('alert')).toContainText('repository-relative folder');
+  expect(builds).toBe(1);
+  await page.getByLabel('Limit to folder').fill('src/Game/');
+  await page.getByRole('button', { name: 'Apply folder' }).click();
+  await expect(page.getByText('src/Game', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'src/test.cpp:7' })).toHaveCount(0);
+  await button.click();
+  await expect(page.getByRole('button', { name: 'Search code', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Search code', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'src/Game/scoped.cpp:7' })).toHaveAttribute('href',
+    `/river/search-fixture?file=src%2FGame%2Fscoped.cpp&revision=${revision}&line=7#L7`);
+  expect(builds).toBe(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 });
+}
