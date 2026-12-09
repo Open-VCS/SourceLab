@@ -31,6 +31,7 @@ var applicationTables = []string{
 	"revision_status_credentials",
 	"revision_status_reports",
 	"required_revision_checks",
+	"revision_status_service_identities",
 	"repository_icons",
 	"repository_creations",
 	"issues",

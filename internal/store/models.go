@@ -392,6 +392,7 @@ func schemaModels() []any {
 		revisionStatusCredentialModel(),
 		revisionStatusReportModel(),
 		requiredRevisionCheckModel(),
+		ciServiceIdentityModel(),
 		&mirrorjob.Job{},
 		&mirrorconfig.ManagedPeer{},
 		&mirrorjob.ResolutionRecord{},
