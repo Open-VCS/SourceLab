@@ -39,11 +39,16 @@ retries once after all concurrent readers finish. The concurrent attempt
 and serial retry are reported separately. A merge timing is an observation,
 not a throughput or latency guarantee.
 
-The fixture uses native bulk staging for setup. An initial experiment seeding
-the 256 entries through the web commit API reached the test client's
-30-second timeout on a busy host. That endpoint starts one Lore stage
-process per selected path; batching the native stages is worth measuring
-separately. This observation does not diagnose a slow production instance.
+The load fixture uses native bulk staging for setup to keep setup out of the
+mixed-operation timing. For a separate measure of the web commit endpoint,
+run the stock-Lore `TestOfficialRemoteBulkWebCommitStagesOnlySelectedFiles`
+test in `./internal/repoapi` with the same two binary variables. Its
+`bulk` case measures the HTTP commit, including the native push, for 256
+small additions and one deletion. It clones the exact result and verifies
+that an unselected dirty edit and unselected new file stayed out of the
+commit. The endpoint passes literal requested paths to Lore in bounded
+batches, not a recursive workspace scan. The result is a local small-file
+measurement, not a prediction for large binaries or a production latency SLA.
 
 For a deployment rehearsal, use a disposable copy of a representative
 Unreal project on separate test storage. Record Lore and SourceLab versions,
