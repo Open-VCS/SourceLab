@@ -65,6 +65,45 @@ versions, test results, elapsed downtime and any manual steps. See
 [Backup and restore](BACKUP_RESTORE.md) for supported commands and the data
 included for each backup mode.
 
+## PostgreSQL and TLS S3 package-recovery drill
+
+Run the following as a regular Linux user from a SourceLab checkout. Use the Go
+version in `go.mod`, `python3`, `curl` with SigV4 support, OpenSSL, matching
+PostgreSQL server and client tools (`initdb`, `postgres`, `pg_dump`, `psql` on
+`PATH`), and the [RustFS 1.0.7 release](https://github.com/rustfs/rustfs/releases/tag/1.0.7).
+
+```sh
+SOURCELAB_TEST_RUSTFS=/absolute/path/to/rustfs \
+bash scripts/test-source-s3-recovery.sh
+```
+
+The script starts a fresh PostgreSQL cluster and a RustFS server bound to
+random loopback ports, creates three empty databases and two private test
+buckets, and uses a generated TLS certificate trusted only by the drill. It
+starts no SourceLab or Lore service, accepts no production credentials or
+destinations, and removes the local services and their scratch volumes when
+it exits. The Go tests exercise the actual backup/restore commands underneath
+the SourceLab CLI and test the equivalent SQLite and PostgreSQL paths.
+
+On each SQL backend the fixture:
+
+1. Archives mixed SQL BLOBs, local filesystem packages and confirmed TLS S3
+   objects; verifies the archive, backend and exact package inventory.
+2. Rejects a full restore without S3 configuration, checks that dry run
+   creates neither restored storage roots nor the remote object (nor a
+   PostgreSQL schema), then restores and verifies the package bytes into a
+   different dedicated store and bucket.
+3. Tries a database-only restore with a missing remote object and confirms
+   SQL remains uninstalled. It retries with the verified object store and
+   checks the imported database references.
+
+This test is not an end-to-end SourceLab version upgrade on PostgreSQL, does
+not restore real Lore revisions from the PostgreSQL fixture's empty native
+roots, and does not qualify a public S3 provider. The SQLite/Lore upgrade
+drill above covers real native recovery; rehearse the combined deployment
+using the intended SQL version, provider and production-shaped disposable
+data before signing off on that topology.
+
 ## Why this drill takes an offline archive
 
 [Stock Lore v0.15.0 server configuration](https://github.com/EpicGames/lore/blob/v0.15.0/docs/reference/lore-server-config.md#store-settings)

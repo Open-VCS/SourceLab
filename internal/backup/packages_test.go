@@ -23,10 +23,18 @@ const packageOrphanID = "38a4f5a9-65f5-4e4f-9f2b-fbac9d7b1eff"
 
 func createPackageBackupFixture(t *testing.T) (CreateOptions, *packageblob.Store, PackageObject, []byte, []byte) {
 	t.Helper()
+	return createPackageBackupFixtureForDatabase(t, "")
+}
+
+func createPackageBackupFixtureForDatabase(t *testing.T, databaseURL string) (CreateOptions, *packageblob.Store, PackageObject, []byte, []byte) {
+	t.Helper()
 	ctx := t.Context()
 	dir := t.TempDir()
+	if databaseURL == "" {
+		databaseURL = "sqlite://" + filepath.Join(dir, "db.sqlite")
+	}
 	config := CreateOptions{
-		DatabaseURL:      "sqlite://" + filepath.Join(dir, "db.sqlite"),
+		DatabaseURL:      databaseURL,
 		PackageRoot:      filepath.Join(dir, "package-store"),
 		OutputPath:       filepath.Join(dir, "full.tar.gz"),
 		SourceLabVersion: "package-backup-test",
