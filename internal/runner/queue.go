@@ -24,16 +24,19 @@ const (
 )
 
 type job struct {
-	ID       string    `json:"delivery_id"`
-	Branch   string    `json:"branch_id"`
-	Revision string    `json:"revision"`
-	Created  time.Time `json:"created_at"`
-	Updated  time.Time `json:"updated_at"`
-	State    string    `json:"state"`
-	Result   string    `json:"result,omitempty"`
-	Message  string    `json:"message,omitempty"`
-	Attempts int       `json:"status_attempts,omitempty"`
-	Next     time.Time `json:"next_status_attempt_at,omitempty"`
+	ID              string    `json:"delivery_id"`
+	Branch          string    `json:"branch_id"`
+	Revision        string    `json:"revision"`
+	Created         time.Time `json:"created_at"`
+	Updated         time.Time `json:"updated_at"`
+	State           string    `json:"state"`
+	Result          string    `json:"result,omitempty"`
+	Message         string    `json:"message,omitempty"`
+	Attempts        int       `json:"status_attempts,omitempty"`
+	Next            time.Time `json:"next_status_attempt_at,omitempty"`
+	ArtifactBytes   int64     `json:"artifact_bytes,omitempty"`
+	ArtifactSHA256  string    `json:"artifact_sha256,omitempty"`
+	ArtifactEvicted bool      `json:"artifact_evicted,omitempty"`
 }
 
 func (j job) terminal() bool { return j.State == "reported" || j.State == "report_failed" }
@@ -69,6 +72,10 @@ func openQueue(c Config) (*queue, error) {
 	}
 	q := &queue{dir: root, lock: f, rows: make(map[string]job)}
 	if err := q.load(c); err != nil {
+		f.Close()
+		return nil, err
+	}
+	if err := q.reconcileArtifacts(); err != nil {
 		f.Close()
 		return nil, err
 	}
@@ -118,7 +125,7 @@ func (q *queue) load(c Config) error {
 			f.Close()
 			if err != nil || len(b) > 4096 || json.Unmarshal(b, &j) != nil ||
 				!uuidID(j.ID) || !hexID(j.Branch, 32) || !hexID(j.Revision, 64) || name != j.key()+".json" ||
-				!validJobState(j.State) || j.Created.IsZero() || j.Updated.IsZero() {
+				!validJobState(j.State) || j.Created.IsZero() || j.Updated.IsZero() || !validArtifactReceipt(j) {
 				return errors.New("invalid runner job record")
 			}
 			if len(q.rows) >= maxRecords {
@@ -133,6 +140,14 @@ func (q *queue) load(c Config) error {
 			return readErr
 		}
 	}
+}
+
+func validArtifactReceipt(j job) bool {
+	if j.ArtifactBytes == 0 {
+		return j.ArtifactSHA256 == "" && (!j.ArtifactEvicted || j.State != "queued" && j.State != "building")
+	}
+	return !j.ArtifactEvicted && j.State != "queued" && j.State != "building" && j.ArtifactBytes > 0 &&
+		j.ArtifactBytes <= int64(maxArtifactMiB+artifactOverheadMiB)<<20 && hexID(j.ArtifactSHA256, 64)
 }
 
 func validJobState(state string) bool {
@@ -213,7 +228,7 @@ func (q *queue) enqueue(e event, now time.Time) error {
 		}
 		sort.Slice(evict, func(i, k int) bool { return evict[i].Updated.Before(evict[k].Updated) })
 		old := evict[0].key()
-		for _, ext := range []string{".log", ".json"} {
+		for _, ext := range []string{artifactSuffix, ".log", ".json"} {
 			if err := os.Remove(filepath.Join(q.dir, old+ext)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("prune finished job: %w", err)
 			}

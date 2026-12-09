@@ -191,13 +191,22 @@ func verifiedStatus(out []byte, repository string, j job) bool {
 
 func dockerBuildArgs(c Config, checkout, name string) []string {
 	mem := strconv.Itoa(c.MemoryMiB) + "m"
-	return append([]string{"run", "--rm", "--pull=never", "--name", name, "--network=none", "--log-driver=none",
+	args := []string{"run", "--rm", "--pull=never", "--name", name, "--network=none", "--log-driver=none",
 		"--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=256",
 		"--user=65532:65532", "--memory=" + mem, "--memory-swap=" + mem, "--cpus=" + strconv.Itoa(c.CPUs),
 		"--env=HOME=/tmp", "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777",
 		fmt.Sprintf("--tmpfs=/work:rw,exec,nosuid,nodev,size=%dm,mode=1777", c.WorkMiB),
-		"--mount=type=bind,src=" + checkout + ",dst=/source,readonly,bind-recursive=disabled",
-		"--workdir=/work", "--entrypoint=/bin/sh", c.Image, "-ec", "cp -R /source/. /work; exec \"$@\"", "sourcelab-build"}, c.Command...)
+		"--mount=type=bind,src=" + checkout + ",dst=/source,readonly,bind-recursive=disabled"}
+	script := `cp -R /source/. /work; exec "$@"`
+	if c.ArtifactMiB > 0 {
+		args = append(args, "--env=SOURCELAB_ARTIFACT_DIR=/artifacts",
+			fmt.Sprintf("--tmpfs=/artifacts:rw,noexec,nosuid,nodev,size=%dm,nr_inodes=%d,mode=1777", c.ArtifactMiB, maxArtifactEntries+1))
+		// The build's output is log-only. The trusted image's tar writes the
+		// separate stream, which the runner still treats as untrusted data.
+		script = `cp -R /source/. /work; result=0; "$@" >&2 || result=1; tar -C /artifacts -cf - . || exit 125; exit "$result"`
+	}
+	args = append(args, "--workdir=/work", "--entrypoint=/bin/sh", c.Image, "-ec", script, "sourcelab-build")
+	return append(args, c.Command...)
 }
 
 func dockerCommand(ctx context.Context, c Config, args ...string) *exec.Cmd {
@@ -254,6 +263,23 @@ func dockerBuild(ctx context.Context, c Config, j job, checkout string, log io.W
 	name := containerName(c.StateDirectory, j.ID)
 	cmd := dockerCommand(ctx, c, dockerBuildArgs(c, checkout, name)...)
 	cmd.Stdout, cmd.Stderr = log, log
+	var file *os.File
+	var capture *artifactWriter
+	if c.ArtifactMiB > 0 {
+		var err error
+		file, err = os.OpenFile(filepath.Join(filepath.Dir(checkout), artifactCapture), os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+		if err != nil {
+			return errArtifactExport
+		}
+		capture = &artifactWriter{file: file, left: artifactLimit(c)}
+		cmd.Stdout = capture
+	}
 	err := cmd.Run()
+	if file != nil {
+		var exit *exec.ExitError
+		if closeErr := file.Close(); closeErr != nil || capture.exceeded || capture.failed || errors.As(err, &exit) && exit.ExitCode() == 125 {
+			err = errors.Join(err, errArtifactExport)
+		}
+	}
 	return errors.Join(err, dockerCleanup(c, name))
 }

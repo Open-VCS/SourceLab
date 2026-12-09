@@ -41,6 +41,8 @@ type Config struct {
 	MemoryMiB        int      `toml:"memory_mib"`
 	WorkMiB          int      `toml:"work_mib"`
 	CPUs             int      `toml:"cpus"`
+	ArtifactMiB      int      `toml:"artifact_mib"`
+	RetainedMiB      int      `toml:"artifact_retained_mib"`
 }
 
 const maxConfig = 32 << 10
@@ -56,7 +58,7 @@ func LoadConfig(path string) (Config, error) {
 	if err != nil {
 		return Config{}, errors.New("cannot read runner config")
 	}
-	c := Config{Listen: "127.0.0.1:9088", TimeoutSeconds: 900, MemoryMiB: 2048, WorkMiB: 1024, CPUs: 2, DockerSocket: "/var/run/docker.sock"}
+	c := Config{Listen: "127.0.0.1:9088", TimeoutSeconds: 900, MemoryMiB: 2048, WorkMiB: 1024, CPUs: 2, RetainedMiB: 512, DockerSocket: "/var/run/docker.sock"}
 	if err := toml.NewDecoder(bytes.NewReader(b)).DisallowUnknownFields().Decode(&c); err != nil {
 		return Config{}, errors.New("invalid runner TOML or unknown setting")
 	}
@@ -142,6 +144,11 @@ func (c Config) validate() error {
 	if c.TimeoutSeconds < 15 || c.TimeoutSeconds > 7200 || c.MemoryMiB < 128 || c.MemoryMiB > 32768 ||
 		c.WorkMiB < 64 || c.WorkMiB > c.MemoryMiB || c.CPUs < 1 || c.CPUs > 32 {
 		return errors.New("invalid runner timeout, CPU, memory, or workdir limit")
+	}
+	if c.ArtifactMiB < 0 || c.ArtifactMiB > maxArtifactMiB || c.ArtifactMiB > c.MemoryMiB ||
+		c.RetainedMiB < 0 || c.RetainedMiB > 16384 ||
+		c.ArtifactMiB > 0 && c.RetainedMiB < c.ArtifactMiB+artifactOverheadMiB {
+		return errors.New("invalid per-build or retained artifact limit")
 	}
 	return nil
 }

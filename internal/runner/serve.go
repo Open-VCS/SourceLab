@@ -175,7 +175,7 @@ func (s *service) work(ctx context.Context) error {
 				return err
 			}
 			var fatalErr error
-			j.Result, j.Message, fatalErr = s.execute(ctx, j)
+			j.Result, j.Message, fatalErr = s.execute(ctx, &j)
 			if fatalErr != nil {
 				return fatalErr
 			}
@@ -184,6 +184,9 @@ func (s *service) work(ctx context.Context) error {
 			// A former process may have launched a container but cannot
 			// prove the exit result. Do not claim success or re-run it.
 			if err := dockerCleanup(s.c, containerName(s.c.StateDirectory, j.ID)); err != nil {
+				return err
+			}
+			if err := os.Remove(filepath.Join(s.q.dir, j.key()+artifactSuffix)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
 			if err := os.RemoveAll(filepath.Join(s.q.dir, j.key()+".work")); err != nil {
@@ -203,7 +206,7 @@ func (s *service) work(ctx context.Context) error {
 	return nil
 }
 
-func (s *service) execute(parent context.Context, j job) (string, string, error) {
+func (s *service) execute(parent context.Context, j *job) (string, string, error) {
 	if !slices.Contains(s.c.Branches, j.Branch) {
 		return "cancelled", "Branch is no longer enabled in the runner", nil
 	}
@@ -226,7 +229,7 @@ func (s *service) execute(parent context.Context, j job) (string, string, error)
 	defer logfile.Close()
 	_, _ = fmt.Fprintf(logfile, "Delivery: %s\nBranch: %s\nRevision: %s\n", j.ID, j.Branch, j.Revision)
 	out := &boundedLog{w: logfile, n: maxLogSize}
-	checkout, err := checkOut(ctx, s.c, j, scratch)
+	checkout, err := checkOut(ctx, s.c, *j, scratch)
 	if err != nil {
 		_, _ = fmt.Fprintln(out, err)
 		if ctx.Err() != nil {
@@ -234,13 +237,28 @@ func (s *service) execute(parent context.Context, j job) (string, string, error)
 		}
 		return "failure", "SourceLab runner could not verify the exact Lore checkout", nil
 	}
-	err = s.build(ctx, s.c, j, checkout, out)
+	err = s.build(ctx, s.c, *j, checkout, out)
 	if errors.Is(err, errDockerCleanup) {
 		cleanup = false
 		return "", "", err
 	}
 	if ctx.Err() != nil {
 		return "cancelled", "SourceLab runner timed out or stopped before completing the build", nil
+	}
+	if s.c.ArtifactMiB > 0 {
+		var exportErr error
+		if errors.Is(err, errArtifactExport) {
+			exportErr = errArtifactExport
+		} else {
+			exportErr = s.q.retainArtifacts(ctx, s.c, j, scratch, s.now().UTC())
+		}
+		if exportErr != nil && ctx.Err() != nil {
+			return "cancelled", "SourceLab runner timed out or stopped before retaining artifacts", nil
+		}
+		if exportErr != nil {
+			_, _ = fmt.Fprintln(out, "Runner: artifact output rejected or unavailable")
+			return "failure", "SourceLab runner could not retain artifact output; see its local log", nil
+		}
 	}
 	if err != nil {
 		_, _ = fmt.Fprintln(out, "Runner: isolated build exited unsuccessfully")

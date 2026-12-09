@@ -81,6 +81,8 @@ timeout_seconds = 900
 memory_mib = 2048
 work_mib = 1024
 cpus = 2
+# artifact_mib = 16
+# artifact_retained_mib = 512
 ```
 
 The configured command is an argument list. For a compound command use an
@@ -91,6 +93,41 @@ source mount without `.lore`, makes a writable copy in its private tmpfs,
 runs as a non-root UID without added capabilities, and is disconnected from
 external networks. It cannot receive host tokens, host config, or the daemon's
 socket from the runner. Do not bake production credentials into an image.
+
+## Optional local build artifacts
+
+Set `artifact_mib` to 1–256 to enable local artifacts; the default is 0.
+Set `artifact_retained_mib` to bound retained archives (default 512, maximum
+16,384 MiB; at least `artifact_mib + 4` when enabled). Include a compatible
+`tar` alongside `/bin/sh` and `cp` in the pinned image. The build may copy
+its chosen outputs to `$SOURCELAB_ARTIFACT_DIR`. E.g., after testing, copy a
+report with `cp test-results.txt "$SOURCELAB_ARTIFACT_DIR/"`.
+
+The output directory is a separate non-executable container tmpfs with a
+byte and inode limit, not a writable mount from the runner host. It shares
+the build's overall memory budget. No credential or Docker socket is made
+available. The runner collects only ordinary files and directories (up to
+2,048 entries, within the configured expanded byte limit) using its own
+normalized, private tar. Path traversal, duplicate/conflicting paths,
+symlinks, hard links, special files and extended tar metadata are rejected.
+Use short relative UTF-8 names supported by POSIX USTAR. Empty output
+produces no archive. An otherwise passing job is reported as failed if
+configured output cannot be safely retained.
+
+After a completed successful **or failed** build, look for
+`<state_directory>/<branch-id>-<revision>.artifacts.tar`. Its byte length
+and SHA-256 are recorded in the adjacent JSON, alongside the exact branch,
+revision and delivery ID. No archive is attached to an interrupted build.
+At the retained archive limit, only finished artifacts at least 24 hours
+old are eligible for removal, starting with the oldest. Their receipts stay
+and indicate that the artifact was evicted. Removing a finished receipt at
+the normal history limit also removes its artifact. Budget host disk for
+the checkout and for temporary capture/repacking in addition to retained
+archives. Keep this directory on a dedicated, quota-controlled volume.
+
+These are **operator-local files**, never published by the listener or
+SourceLab. Open or transfer them only through your existing, authorized
+operator workflow. Treat the contents as untrusted build output.
 
 ## Logs, failures, and updates
 
@@ -116,6 +153,6 @@ socket from the runner. Do not bake production credentials into an image.
   reuse the state directory with a different repository or endpoint. To
   revoke access, disable the webhook and revoke both credentials in
   SourceLab; a build that has already cloned may finish locally.
-- This is not a repository-controlled workflow engine, a runner fleet, or an
+- This is not a repository-controlled workflow engine, a runner fleet, or a hosted
   artifact store. It does not add web build logs, schedules, re-run buttons,
   or enforcement for direct native pushes.

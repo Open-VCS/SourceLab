@@ -220,6 +220,10 @@ func TestInterruptedBuildReportsCancelledWithoutRerun(t *testing.T) {
 	if err := q.replace(j); err != nil {
 		t.Fatal(err)
 	}
+	orphan := filepath.Join(q.dir, j.key()+artifactSuffix)
+	if err := os.WriteFile(orphan, []byte("archive not yet recorded"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := q.lock.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -239,6 +243,9 @@ func TestInterruptedBuildReportsCancelledWithoutRerun(t *testing.T) {
 	go func() { finished <- s.work(ctx) }()
 	select {
 	case state := <-got:
+		if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+			t.Errorf("partial archive survived interrupted build: %v", err)
+		}
 		if state != "cancelled" {
 			t.Errorf("reported %q instead of cancelled", state)
 		}

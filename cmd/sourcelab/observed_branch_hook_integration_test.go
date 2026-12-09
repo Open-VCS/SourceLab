@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -210,6 +211,7 @@ esac
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --network=none) network=yes;;
+    --tmpfs=/artifacts:rw,noexec,nosuid,nodev,size=4m,nr_inodes=2049,mode=1777) artifacts=yes;;
     --mount=type=bind,src=*,dst=/source,readonly,bind-recursive=disabled)
       src=${1#--mount=type=bind,src=}
       src=${src%,dst=/source,readonly,bind-recursive=disabled};;
@@ -218,8 +220,15 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 test "$network" = yes
+test "$artifacts" = yes
 cd "$src"
-exec "$@"
+artifactdir="$(mktemp -d)"
+trap 'rm -rf "$artifactdir"' EXIT
+export SOURCELAB_ARTIFACT_DIR="$artifactdir"
+result=0
+"$@" >&2 || result=1
+tar -C "$artifactdir" -cf - . || exit 125
+exit "$result"
 `
 		if err := os.WriteFile(docker, []byte(fixture), 0o700); err != nil {
 			t.Fatal(err)
@@ -230,10 +239,10 @@ exec "$@"
 	status := "127.0.0.1:" + strconv.Itoa(freePort(t))
 	stateDir := filepath.Join(dir, "state")
 	config := filepath.Join(dir, "runner.toml")
-	command := `set -eu; test ! -e .lore; test "$(cat new.txt)" = "changed natively"; test -z "${LORE_TOKEN:-}${LORE_ACCESS_TOKEN:-}${SOURCELAB_STATUS_TOKEN:-}"; printf '%s
+	command := `set -eu; test ! -e .lore; test -z "${LORE_TOKEN:-}${LORE_ACCESS_TOKEN:-}${SOURCELAB_STATUS_TOKEN:-}"; cp new.txt "$SOURCELAB_ARTIFACT_DIR/pin.txt"; test "$(cat new.txt)" = "changed natively"; printf '%s
 ' pinned-lore-content-built`
 	if os.Getenv("SOURCELAB_TEST_RUNNER_DOCKER") != "" {
-		command = `test "$(id -u)" -eq 65532 && test ! -w /source && test -w /work; ` + command
+		command = `test "$(id -u)" -eq 65532 && test ! -w /source && test -w /work && test -w /artifacts && test ! -e /var/run/docker.sock; ` + command
 	}
 	mirrorWrite(t, config, []byte(fmt.Sprintf(`
 listen = %q
@@ -255,6 +264,8 @@ command = ["/bin/sh", "-c", %q]
 timeout_seconds = 50
 memory_mib = 256
 work_mib = 128
+artifact_mib = 4
+artifact_retained_mib = 16
 cpus = 1
 `, status, stateDir, proxyOrigin, d.loreURL+"/"+repo.Native, d.webURL, bin, docker, bundle, repo.ID,
 		event.NativeRepositoryID, event.Branch.ID, hookSecret, loreToken, statusToken, image, command)))
@@ -328,7 +339,51 @@ cpus = 1
 		}
 		t.Fatalf("runner state never reached %q: %s", want, got)
 	}
+	checkArtifact := func(pin, result, payload string) {
+		t.Helper()
+		key := filepath.Join(stateDir, event.Branch.ID+"-"+pin)
+		archive, err := os.ReadFile(key + ".artifacts.tar")
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(key + ".artifacts.tar")
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("artifact not private: %v %v", info, err)
+		}
+		tr := tar.NewReader(bytes.NewReader(archive))
+		h, err := tr.Next()
+		if err != nil || h.Name != "pin.txt" || h.Typeflag != tar.TypeReg {
+			t.Fatalf("unexpected read-only artifact member: %+v %v", h, err)
+		}
+		actual, err := io.ReadAll(tr)
+		if string(actual) != payload || err != nil {
+			t.Fatalf("artifact did not match the pinned build input: %q %v", actual, err)
+		}
+		if _, err := tr.Next(); err != io.EOF {
+			t.Fatalf("unexpected extra output in artifact: %v", err)
+		}
+		var receipt struct {
+			Result string `json:"result"`
+			Size   int    `json:"artifact_bytes"`
+			Hash   string `json:"artifact_sha256"`
+		}
+		record, err := os.ReadFile(key + ".json")
+		sum := sha256.Sum256(archive)
+		if err != nil || json.Unmarshal(record, &receipt) != nil || receipt.Result != result || receipt.Size != len(archive) || receipt.Hash != hex.EncodeToString(sum[:]) {
+			t.Fatalf("artifact ownership receipt wrong: %s, %v", record, err)
+		}
+		resp, err := client.Get("http://" + status + "/" + filepath.Base(key) + ".artifacts.tar")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("artifact unexpectedly served by webhook listener: %d", resp.StatusCode)
+		}
+	}
+
 	waitRecord(event.Branch.Revision, "reported")
+	checkArtifact(event.Branch.Revision, "success", "changed natively")
 	buildLog, err := os.ReadFile(filepath.Join(stateDir, event.Branch.ID+"-"+event.Branch.Revision+".log"))
 	if err != nil || !strings.Contains(string(buildLog), "pinned-lore-content-built") || strings.Contains(string(buildLog), credential.Token) {
 		t.Fatalf("expected real build output for the immutable pin: %q, %v", buildLog, err)
@@ -351,6 +406,7 @@ cpus = 1
 	revokedBody, _ := json.Marshal(revoked)
 	deliver(string(revokedBody), revoked, true, http.StatusAccepted)
 	waitRecord(latest, "report_failed")
+	checkArtifact(latest, "failure", "newer branch content")
 	statusCode, view = d.owner.request(t, http.MethodGet, repoPath+"/revision-statuses?revision="+latest, nil)
 	if statusCode != 200 || strings.Contains(string(view), "ci/runner-fixture") {
 		t.Fatalf("revoked runner wrote a status: %d %s", statusCode, view)
