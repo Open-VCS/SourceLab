@@ -1,5 +1,10 @@
 // Small SourceLab ABI around the pinned rust-uasset package-header parser.
 // No filesystem, host imports, or network functionality.
+mod blueprint_graph;
+mod material_instances;
+mod material_graph;
+mod metasound_graph;
+
 use std::{collections::BTreeMap, sync::Mutex};
 
 use rust_uasset::{
@@ -181,14 +186,23 @@ fn selected_properties(package: &Package) -> Value {
     json!({ "complete":complete, "entries":entries })
 }
 
-fn inspect(input: Vec<u8>, include_properties: bool) -> Option<Value> {
+fn inspect(input: Vec<u8>, include_properties: bool, include_graphs: bool) -> Option<Value> {
     let package = Package::from_bytes(input).ok()?;
     let summary = &package.summary;
     let version = &summary.saved_by;
     if summary.unversioned || summary.package_flags & PKG_COOKED != 0 || summary.compression_flags != 0 {
         return None;
     }
+    // Legacy UE 5.0.3 packages are admitted only for verified graph families.
+    let legacy = (version.major, version.minor, version.patch, summary.file_version_ue5) == (5, 0, 3, 1004);
+    let legacy_metasound = if legacy && include_graphs {
+        metasound_graph::metasound_graph(&package)
+    } else { None };
+    let legacy_widget = legacy && include_graphs && package.exports.iter().any(|e| {
+        e.outer_index == 0 && e.is_asset && package.obj_name(e.class_index) == "WidgetBlueprint"
+    });
     let saved_by = match (version.major, version.minor, summary.file_version_ue5) {
+        (5, 0, 1004) if legacy_widget || legacy_metasound.is_some() => Some("5.0.3".into()),
         (5, 1, 1008) | (5, 4, 1012) | (5, 6, 1017) | (5, 7, 1018) | (5, 8, 1018) => {
             Some(format!("{}.{}.{}", version.major, version.minor, version.patch))
         }
@@ -199,7 +213,7 @@ fn inspect(input: Vec<u8>, include_properties: bool) -> Option<Value> {
         .map(|p| json!({ "name":text(&p.object_name), "class":text(&p.class_name), "package":text(&p.package_name) })).collect();
     let exports: Vec<_> = package.exports.iter().take(ROW_LIMIT)
         .map(|p| json!({ "name":text(&p.object_name), "class":text(&package.obj_name(p.class_index)) })).collect();
-    Some(json!({
+    let mut value = json!({
         "savedBy":saved_by,
         "packageName":text(&summary.package_name),
         "objectVersion":summary.file_version_ue5,
@@ -210,18 +224,36 @@ fn inspect(input: Vec<u8>, include_properties: bool) -> Option<Value> {
         "exports":exports,
         "dependencies":dependencies(&package),
         "properties":if include_properties { selected_properties(&package) } else { json!({ "complete":false, "entries":[] }) },
-    }))
+    });
+    if include_graphs {
+        let graphs = legacy_metasound
+            .or_else(|| metasound_graph::metasound_graph(&package))
+            .or_else(|| material_graph::inspect_material_graphs(&package))
+            .unwrap_or_else(|| blueprint_graph::inspect_graphs(&package));
+        let is_empty = graphs["entries"].as_array().is_some_and(Vec::is_empty);
+        if !is_empty || package.exports.iter().any(|export| {
+            matches!(package.obj_name(export.class_index).as_str(), "Blueprint" | "WidgetBlueprint" | "AnimBlueprint" | "LevelScriptBlueprint")
+        }) {
+            value["graphs"] = graphs;
+        }
+        if let Some(instance) = material_instances::material_instance(&package) {
+            value["materialInstance"] = instance;
+        }
+    }
+    Some(value)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn inspect_package(include_properties: u32) -> u32 {
+pub extern "C" fn inspect_package(flags: u32) -> u32 {
     let input = std::mem::take(&mut *INPUT.lock().unwrap());
-    let bytes = inspect(input, include_properties == 1).and_then(|mut value| {
+    let bytes = inspect(input, flags & 1 != 0, flags & 2 != 0).and_then(|mut value| {
         let mut encoded = serde_json::to_vec(&value).ok()?;
-        for section in ["properties", "dependencies"] {
+        for section in ["properties", "dependencies", "graphs", "materialInstance"] {
             if encoded.len() <= OUTPUT_LIMIT { break }
-            value[section] = json!({ "complete":false, "entries":[] });
-            encoded = serde_json::to_vec(&value).ok()?;
+            if let Some(part) = value.get_mut(section) {
+                *part = json!({ "complete":false, "entries":[] });
+                encoded = serde_json::to_vec(&value).ok()?;
+            }
         }
         Some(encoded)
     }).unwrap_or_default();

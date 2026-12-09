@@ -16,6 +16,10 @@ for (const sample of [
   { file: 'MEC_Visualization.uasset', width: 390, theme: 'light', editor: 'Unreal Engine 5.6.0', name: 'MEC_Visualization', version: 1017 },
   { file: 'DT_UE57.uasset', width: 1440, theme: 'dark', editor: 'Not recorded in this package', name: 'DT_UE57', version: 1018 },
   { file: 'BP_GRTManager.uasset', width: 390, theme: 'dark', editor: 'Unreal Engine 5.8.2', name: '/GRT/Blueprints/BP_GRTManager', version: 1018 },
+  { file: 'BP_BrushBaker.uasset', width: 1440, theme: 'dark', editor: 'Unreal Engine 5.8.2', name: 'BP_BrushBaker', version: 1018 },
+  { file: 'ABP_01_01_RootBone.uasset', width: 390, theme: 'light', editor: 'Unreal Engine 5.8.4', name: 'ABP_01_01_RootBone', version: 1018 },
+  { file: 'WB_RadialSlider.uasset', width: 1440, theme: 'dark', editor: 'Unreal Engine 5.0.3', name: 'None', version: 1004 },
+  { file: 'MS_VolumeNode_UE58.uasset', width: 390, theme: 'dark', editor: 'Unreal Engine 5.8.0', name: 'VolumeNode_MetaSound', version: 1018 },
   { file: 'NewWorld.umap', width: 1440, theme: 'light', editor: 'Unreal Engine 5.8.2', name: '/GRT/Maps/NewWorld', version: 1018 },
 ] as const) {
   test(`production surface: inspect real Unreal ${sample.file} only on demand at ${sample.width}px`, async ({ page }) => {
@@ -67,20 +71,39 @@ for (const sample of [
     });
     await page.setViewportSize({ width: sample.width, height: 860 });
     await page.emulateMedia({ colorScheme: sample.theme });
-    await page.goto(origin);
-    await page.getByRole('button', { name: sample.file, exact: true }).click();
+    const graphSample = sample.file === 'BP_BrushBaker.uasset' || sample.file === 'ABP_01_01_RootBone.uasset' ||
+      sample.file === 'WB_RadialSlider.uasset' || sample.file === 'MS_VolumeNode_UE58.uasset';
+    if (graphSample) {
+      await page.goto(`${origin}?${new URLSearchParams({ file: sample.file, revision: pin })}`);
+    } else {
+      await page.goto(origin);
+      await page.getByRole('button', { name: sample.file, exact: true }).click();
+    }
     await expect(page.getByRole('button', { name: 'Inspect Unreal package' })).toBeVisible();
     expect(opened).toEqual([]);
     await page.getByRole('button', { name: 'Inspect Unreal package' }).click();
     const panel = page.getByRole('region', { name: 'Unreal package metadata' });
     await expect(panel.getByText(sample.editor, { exact: true })).toBeVisible();
     await expect(panel.getByText(String(sample.version), { exact: true })).toBeVisible();
-    await expect(panel.getByText(sample.name, { exact: false }).first()).toBeVisible();
+    await expect(panel.locator('dl').getByText(sample.name, { exact: false }).first()).toBeVisible();
     expect(opened).toEqual(expect.arrayContaining([sample.file, 'wasm', 'worker']));
     if (sample.file === 'BP_GRTManager.uasset') {
       await panel.getByText('Recorded package dependencies', { exact: false }).click();
       await expect(panel.getByText('/Game/TerraDyne/Blueprints/BP_TerraDyneManager', { exact: true })).toBeVisible();
       await expect(panel.getByText('/Script/GRT', { exact: true })).toBeVisible();
+    }
+    if (graphSample) {
+      const graph = panel.getByRole('region', { name: 'Unreal graph viewer' });
+      await expect(graph).toBeVisible();
+      const chooser = graph.getByLabel('Graph', { exact: true });
+      if (sample.file !== 'MS_VolumeNode_UE58.uasset') {
+        const option = chooser.getByRole('option', { name: sample.file === 'ABP_01_01_RootBone.uasset' ? /^AnimGraph\s+\(/ : /^EventGraph\s+\(/ });
+        await expect(option).toHaveCount(1);
+        await chooser.selectOption(await option.getAttribute('value') ?? '');
+      }
+      const wires = sample.file === 'BP_BrushBaker.uasset' ? 7 : sample.file === 'ABP_01_01_RootBone.uasset' ? 4 :
+        sample.file === 'WB_RadialSlider.uasset' ? 2 : 5;
+      await expect(graph.locator('path.wire')).toHaveCount(wires);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('link', { name: 'Back to directory' }).click();

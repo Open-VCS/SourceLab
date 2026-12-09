@@ -72,3 +72,50 @@ SHA-256-verified fixtures with
 Set `SOURCELAB_TEST_UNREAL_FIXTURES` to that directory for the browser checks
 and the native Lore integration test. No fixture binaries are committed to
 SourceLab.
+
+## Editor graphs and authored material overrides
+
+Enable **Unreal package metadata** in Server settings → Plugins. Open a
+supported Unreal package in the repository browser and select **Inspect
+Unreal package**. In repository Compare or pull request Changes, expand the
+Unreal comparison to view the exact two Lore revisions. The two panes use
+the same zoom and position. Choose a graph, then select a node to inspect
+its pin names, types and saved defaults. Drag the canvas with a mouse or
+use the keyboard-accessible zoom and pan buttons.
+
+- **Blueprint graphs:** Supported editor K2 graphs show stored node
+  identities and coordinates, typed pins, and resolved serialized links.
+  Added/removed nodes and wires are marked only when both required snapshots
+  decoded completely. On partial snapshots, only changes seen on both
+  sides are marked; missing records are not reported as deleted.
+- **Materials:** The graph uses saved material expressions and editor
+  connections, including their exact linked output slots. It does not
+  compile or render a shader or load other packages.
+- **Constant material instances:** The comparison shows the parent path and
+  directly authored scalar, texture and supported vector overrides keyed
+  by name and layer association. It does not evaluate inherited values,
+  render textures, or substitute a graph for an instance.
+- **Animation and Widget Blueprints:** Supported Animation Graphs include
+  saved pose wires. Supported UMG event graphs include saved Blueprint
+  pins and connections, not the UMG Designer layout. No animation or widget
+  is run or rendered.
+- **MetaSounds:** Source graphs use saved frontend nodes, vertices and links.
+  Only supported/default pages are shown; audio is not run or previewed.
+
+The viewer uses a request-scoped browser worker and the same authorized,
+revision-pinned asset endpoint as metadata inspection. Package bytes are
+never executed. Discovery and rendering are opt-in, have bounded record and
+byte counts, and do not fetch asset dependencies or launch Unreal Editor.
+This is not the Unreal editor: cooked, stripped, unsupported, and oversized
+packages may have no graphs or a partial result. The existing raw/download
+paths remain available. When a node lacks an editor position, the visualizer
+places it for display without recording or comparing a guessed coordinate.
+
+The test fixture script downloads hash-pinned authored packages and their
+licences to a temporary directory. It does not add binary assets to Git.
+Coverage includes UE 5.7.1/5.8.2 versions of the same Blueprint changing a
+saved default without changing its wires, real 5.8.2 material expression
+wiring and overrides, two revisions of a UE 5.0.3 MetaSound with stored node moves,
+a UE 5.8.0 MetaSound Source, a UE 5.8.4 Animation Blueprint, and an
+uncooked UE 5.0.3 Widget Blueprint event graph. Graph support is verified for those fixtures, not all editor or
+custom-plugin serialization versions.
