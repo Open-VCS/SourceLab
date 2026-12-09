@@ -11,7 +11,9 @@ let { repoId, file, showDownload = true, side, onView, onViewpoint }: {
   onView?: (view: GeometryView | undefined) => void;
   onViewpoint?: (position: Viewpoint | undefined) => void;
 } = $props();
-const cap = 8 * 1024 * 1024;
+const obj = $derived(/\.obj$/i.test(file.path));
+const limitMiB = $derived(obj ? 4 : 8);
+const cap = $derived(limitMiB * 1024 * 1024);
 const inline = $derived(/\.gltf$/i.test(file.path));
 const oversized = $derived((file.size ?? 0) > cap);
 let open = $state(false);
@@ -79,10 +81,12 @@ function deliver() {
     } else if (event.data?.kind === 'graphics-unavailable') {
       fail('3D graphics are unavailable in this browser.');
     } else if (event.data?.kind === 'unsupported') {
-      fail('This model is not supported. Use an untextured static GLB or glTF with one embedded geometry buffer.');
+      fail(obj ? 'This model is not supported. Use a triangulated OBJ without materials or textures.'
+        : 'This model is not supported. Use an untextured static GLB or glTF with one embedded geometry buffer.');
     }
   };
-  const payload = inline ? { kind: 'open-inline-gltf', buffer: queued }
+  const payload = obj ? { kind: 'open-obj', buffer: queued }
+    : inline ? { kind: 'open-inline-gltf', buffer: queued }
     : side ? { kind: 'open-comparison', buffer: queued } : queued;
   frame.contentWindow.postMessage(payload, '*', [pair.port2, queued]);
   queued = undefined;
@@ -115,14 +119,14 @@ async function start() {
     const response = await fetch(`/api/v1/repos/${encodeURIComponent(repoId)}/glb-preview?${query}`, {
       signal: controller.signal, redirect: 'error', credentials: 'same-origin', cache: 'no-store',
     });
-    const expectedType = inline ? 'model/gltf+json' : 'model/gltf-binary';
+    const expectedType = obj ? 'model/obj' : inline ? 'model/gltf+json' : 'model/gltf-binary';
     if (!response.ok || response.headers.get('content-type') !== expectedType || !response.body) {
-      fail(response.status === 413 ? 'This file exceeds the 8 MiB preview limit.' : 'This pinned geometry is unavailable.');
+      fail(response.status === 413 ? `This file exceeds the ${limitMiB} MiB preview limit.` : 'This pinned geometry is unavailable.');
       return;
     }
     const body = response.body.getReader();
     const expected = Number(response.headers.get('Content-Length'));
-    if (!Number.isSafeInteger(expected) || expected < 32 || expected > cap) {
+    if (!Number.isSafeInteger(expected) || expected < (obj ? 1 : 32) || expected > cap) {
       await body.cancel();
       fail('This file does not meet the geometry preview limits.');
       return;
@@ -152,7 +156,7 @@ async function start() {
 
 <section class="geometry-preview" aria-label={side ? `${side} geometry` : '3D geometry preview'} class:compact={side !== undefined}>
   {#if oversized}
-    <p>This file exceeds the 8 MiB preview limit. You can still download the original.</p>
+    <p>This file exceeds the {limitMiB} MiB preview limit. You can still download the original.</p>
   {:else if open}
     <button type="button" onclick={close}>{side ? `Close ${side.toLowerCase()} 3D preview` : 'Close 3D preview'}</button>
     <iframe bind:this={frame} title={side ? `${side} isolated 3D geometry viewer` : 'Isolated 3D geometry viewer'} src="/isolated-glb.html" sandbox="allow-scripts" referrerpolicy="no-referrer" aria-busy={loading}></iframe>
