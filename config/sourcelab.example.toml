@@ -631,7 +631,7 @@ s3_session_token_file = ''
 # Environment: SOURCELAB_PREVIEW_RASTER.
 raster = false
 
-# Inspect verified editor .uasset and .umap package headers in a bounded browser worker.
+# Inspect supported Unreal editor packages, recorded dependencies, graphs, widget hierarchies, and material overrides in a bounded browser worker.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_PREVIEW_UNREAL.
 unreal = false

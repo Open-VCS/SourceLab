@@ -4,6 +4,7 @@ mod blueprint_graph;
 mod material_instances;
 mod material_graph;
 mod metasound_graph;
+mod widget_tree;
 
 use std::{collections::BTreeMap, sync::Mutex};
 
@@ -236,6 +237,9 @@ fn inspect(input: Vec<u8>, include_properties: bool, include_graphs: bool) -> Op
         }) {
             value["graphs"] = graphs;
         }
+        if let Some(hierarchy) = widget_tree::inspect_widget_tree(&package) {
+            value["widgetTree"] = hierarchy;
+        }
         if let Some(instance) = material_instances::material_instance(&package) {
             value["materialInstance"] = instance;
         }
@@ -248,7 +252,7 @@ pub extern "C" fn inspect_package(flags: u32) -> u32 {
     let input = std::mem::take(&mut *INPUT.lock().unwrap());
     let bytes = inspect(input, flags & 1 != 0, flags & 2 != 0).and_then(|mut value| {
         let mut encoded = serde_json::to_vec(&value).ok()?;
-        for section in ["properties", "dependencies", "graphs", "materialInstance"] {
+        for section in ["widgetTree", "properties", "dependencies", "graphs", "materialInstance"] {
             if encoded.len() <= OUTPUT_LIMIT { break }
             if let Some(part) = value.get_mut(section) {
                 *part = json!({ "complete":false, "entries":[] });
