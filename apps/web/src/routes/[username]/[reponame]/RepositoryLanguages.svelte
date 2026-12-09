@@ -1,5 +1,4 @@
 <script lang="ts">
-import Icon from '$lib/components/Icon.svelte';
 import { fetchRepositoryLanguages, type RepositoryLanguages } from '$lib/api/repository-languages';
 
 type Props = {
@@ -8,7 +7,6 @@ type Props = {
 };
 
 let { repoId, revision }: Props = $props();
-let open = $state(false);
 let retry = $state(0);
 let result = $state.raw<RepositoryLanguages | null>(null);
 let failure = $state(false);
@@ -18,7 +16,7 @@ const colors = ['#45a2c2', '#aa81da', '#e98255', '#d0a737', '#57a784', '#d46f9d'
 const otherColor = '#8791a3';
 
 $effect(() => {
-  if (!open || !revision) return;
+  if (!revision) return;
   const controller = new AbortController();
   void retry;
   result = null;
@@ -44,54 +42,42 @@ function share(bytes: number, total: number): string {
 </script>
 
 <section class="repository-languages" aria-label="Languages">
-  <details bind:open>
-    <summary><span>Languages</span><Icon name="chevron-down" /></summary>
-    {#if open}
-      {#if !revision}
-        <p>No measured revision is available.</p>
-      {:else if failure}
-        <p role="status">Language breakdown is unavailable.</p>
-        <button type="button" onclick={() => retry += 1}>Try again</button>
-      {:else if !result}
-        <p role="status">Measuring languages…</p>
-      {:else if result.bytes === 0}
-        <p role="status">No recognised source files at this revision.</p>
-      {:else}
-        <div class="language-bar" aria-hidden="true">
-          {#each result.groups as group, index (group.name)}
-            <span style:--share={group.bytes / result.bytes} style:--swatch={color(group.name, index)}></span>
-          {/each}
-        </div>
-        <ul aria-label="Share of recognised source bytes">
-          {#each result.groups as group, index (group.name)}
-            <li>
-              <span class="swatch" style:--swatch={color(group.name, index)} aria-hidden="true"></span>
-              <span class="language-name">{group.name}</span>
-              <span class="language-percent">{share(group.bytes, result.bytes)}</span>
-            </li>
-          {/each}
-        </ul>
-        <p>Share of recognised source bytes, based on filenames.</p>
-      {/if}
-    {/if}
-  </details>
+  <h2>Languages</h2>
+  {#if !revision}
+    <p>No measured revision is available.</p>
+  {:else if failure}
+    <p role="status">Language breakdown is unavailable.</p>
+    <button type="button" onclick={() => retry += 1}>Try again</button>
+  {:else if !result}
+    <p role="status">Measuring languages…</p>
+  {:else if result.bytes === 0}
+    <p role="status">No recognised source files at this revision.</p>
+  {:else}
+    <div class="language-bar" aria-hidden="true">
+      {#each result.groups as group, index (group.name)}
+        <span style:--share={group.bytes / result.bytes} style:--swatch={color(group.name, index)}></span>
+      {/each}
+    </div>
+    <ul aria-label="Share of recognised source bytes">
+      {#each result.groups as group, index (group.name)}
+        <li>
+          <span class="swatch" style:--swatch={color(group.name, index)} aria-hidden="true"></span>
+          <span class="language-name">{group.name}</span>
+          <span class="language-percent">{share(group.bytes, result.bytes)}</span>
+        </li>
+      {/each}
+    </ul>
+    <p>Share of recognised source bytes, based on filenames.</p>
+  {/if}
 </section>
 
 <style>
-  summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    min-height: 28px;
-    cursor: pointer;
+  h2 {
+    margin: 0;
     color: var(--color-ink-1);
     font: 650 var(--type-meta) var(--font-ui);
-    list-style: none;
   }
-  summary::-webkit-details-marker { display: none; }
-  summary:hover, button:hover { color: var(--color-signal-1); }
-  details[open] summary :global(svg) { transform: rotate(180deg); }
+  button:hover { color: var(--color-signal-1); }
   .language-bar {
     display: flex;
     gap: 1px;
