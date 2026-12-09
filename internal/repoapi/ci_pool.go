@@ -34,6 +34,7 @@ func (s *Server) registerCIPool(mux *http.ServeMux) {
 	const run = "/api/v1/repos/{repo_id}/ci-pipelines"
 	mux.HandleFunc("GET "+run, s.listCIPoolRuns)
 	mux.HandleFunc("POST "+run, s.createCIPoolRun)
+	mux.HandleFunc("POST "+run+"/{run_id}/cancel", s.cancelCIPoolRun)
 }
 
 func (s *Server) ciPoolScope(ctx context.Context, db *gorm.DB, repoID, nativeID, actor string, lock bool) error {
@@ -170,6 +171,49 @@ func (s *Server) listCIPoolRuns(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, rows)
+}
+
+// Cancel the queue entry and revoke its lease in the same transaction. A
+// running worker stops when SourceLab rejects its next heartbeat; no late
+// heartbeat, checkout or finish can revive this attempt.
+func (s *Server) cancelCIPoolRun(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	repo, actor, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("run_id")
+	if !isUUID(id) {
+		fail(w, r, http.StatusNotFound, "pipeline not found")
+		return
+	}
+	var run cijob.PoolRun
+	err := s.auditMutation(r.Context(), actor, repo.ID, "cancel_ci_pool_run", func(tx *Server) error {
+		result := tx.orm.Model(&cijob.PoolRun{}).
+			Where("id=? AND repository_id=? AND finished=0 AND state IN ?", id, repo.ID, []string{"queued", "running"}).
+			Updates(map[string]any{"state": "cancelled", "finished": time.Now().Unix(), "lease": "", "lease_until": 0})
+		if result.Error != nil {
+			return result.Error
+		}
+		if err := tx.orm.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND repository_id=?", id, repo.ID).Take(&run).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return &apiError{http.StatusNotFound, "pipeline not found"}
+			}
+			return err
+		}
+		if result.RowsAffected == 1 {
+			return nil
+		}
+		if run.State == "cancelled" && run.Finished != 0 {
+			return errAuditNoChange
+		}
+		return &apiError{http.StatusConflict, "pipeline has already finished"}
+	})
+	if err != nil {
+		statusMutationError(w, r, err, "could not cancel pipeline")
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
 }
 
 func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
