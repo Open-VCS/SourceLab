@@ -9,11 +9,13 @@ and counts and names from the package's import and export tables. At most
 import packages and soft package or object references, grouped by package
 path. Script and engine packages appear alongside project and plugin packages.
 
-On a repository **Compare** page or a pull request's **Changes** tab, choose
-**Compare Unreal dependencies and properties** for a changed Unreal package. SourceLab loads
-only the exact before and after pins (including different paths for renames)
-and lists added, removed or differently referenced packages. The operation is
-opt-in and uses the same bounded worker and repository file checks above.
+In a pull request's **Changes** tab, an enabled comparison opens automatically
+when its changed Unreal file is visible. Only one comparison is active at a
+time: scroll to another file or select it from **Changed files**. Use **Hide
+Unreal comparison** to stop or dismiss a preview. The repository **Compare**
+page still opens comparisons on demand. Both use the same bounded worker and
+load only the pinned before and after revisions, including the correct paths
+for renames.
 A real deletion or addition can have one side; a failed/unsupported read is
 not treated as a missing package. If either dependency list exceeds the
 256-package comparison budget or cannot be read, no diff is shown.
