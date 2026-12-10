@@ -330,6 +330,12 @@ snapshot_max_paths = 32768
 # Environment: SOURCELAB_SNAPSHOT_TIMEOUT_SECONDS.
 snapshot_timeout_seconds = 600
 
+[labs]
+# Experimental. Allow repository admins to replay individual commits on one-way Lore-to-Git push mappings. Replay is slower and uses more network, CPU and temporary disk than snapshot sync. Requires linear Lore history and a matching or empty Git destination; up to 64 commits per run.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_LABS_MIRROR_COMMIT_REPLAY.
+mirror_commit_replay = false
+
 [mirroring]
 # Optional catalogue of approved Git and Lore peers. Save a TOML filename from the mirror-manifests folder next to the instance configuration to switch catalogues without restarting. Leave blank if you only use destinations set up under Repository settings → Mirrors.
 # Default: ''. Restart required: no (live).
