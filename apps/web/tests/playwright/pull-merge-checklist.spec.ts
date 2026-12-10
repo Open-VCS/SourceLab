@@ -31,6 +31,21 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.route(`${path}/discussion?*`, (route) => route.fulfill({ json: {
       can_comment: true, can_review: false, items: [], next_offset: null, summary: { approved: 0, changes_requested: 1 },
     } }));
+    let conflictReads = 0;
+    const conflictFile = 'Content/BP_InGameCharacter.uasset';
+    const conflicts = `**/api/v1/repos/${repo}/pulls/${pull}/conflicts`;
+    await page.route(conflicts, (route) => {
+      expect(route.request().method()).toBe('GET');
+      const report = ++conflictReads === 1
+        ? { state: 'conflicting', count: 1, paths: [conflictFile], detail: 'Resolve the conflict in Lore.' }
+        : { state: 'stale', count: 0, paths: [], detail: 'A branch moved.' };
+      return route.fulfill({ json: { ...report, base_revision: base, head_revision: head } });
+    });
+    await page.route(`**/api/v1/repos/${repo}/compare?*`, (route) => route.fulfill({ json: {
+      base, head, files_changed: 1, additions: 0, deletions: 0, files: [
+        { path: conflictFile, action: 'keep', binary: true, patch: '', additions: 0, deletions: 0 },
+      ],
+    } }));
     let reads = 0;
     await page.route(`**/api/v1/repos/${repo}/pulls/${pull}/merge-job`, (route) =>
       route.fulfill({ json: { enabled: false, job: null } }),
@@ -58,7 +73,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     const checklist = page.getByRole('region', { name: 'Merge readiness checklist' });
     const row = (label: string) => checklist.getByRole('listitem').filter({ hasText: label });
     await expect(row('Source revision')).toContainText('Not checked');
-    await expect(row('File conflicts')).toContainText('Not checked');
+    await expect(row('File conflicts')).toHaveCount(0);
     await page.getByRole('button', { name: 'Check merge', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('Temporary connection error');
     await expect(row('Target revision')).toContainText('Unavailable');
@@ -71,7 +86,16 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(row('Required external checks')).toContainText('ci/build: not reported.');
     await expect(row('Required external checks')).toContainText('Pending');
     await expect(row('Previous merge attempt')).toContainText('Pending');
-    await expect(row('File conflicts')).toContainText('Not checked');
+    await expect(row('File conflicts')).toHaveCount(0);
+    const conflict = page.getByRole('region', { name: 'Lore merge conflicts' });
+    await expect(conflict.getByText('1 conflicted file')).toBeVisible();
+    await expect(conflict.getByRole('list', { name: 'Conflicted files' })).toContainText(conflictFile);
+    await page.getByRole('button', { name: 'Changes', exact: true }).click();
+    await expect(conflict.getByText('1 conflicted file')).toBeVisible();
+    expect(conflictReads).toBe(1);
+    await conflict.getByRole('button', { name: 'Recheck conflicts' }).click();
+    await expect(conflict.getByText('Conflict check is out of date')).toBeVisible();
+    await expect(conflict.getByText(conflictFile)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Merge pull request', exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/workaccess"
 	"github.com/Open-VCS/SourceLab/internal/workqueue"
@@ -45,6 +46,15 @@ func TestOfficialBrowserRepositoryPullCreation(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
 	seed := seedBase(t, db)
 	base := strings.TrimSuffix(f.remoteURL, "/owner/native-merge")
+	var mainDir, headPin, basePin, sourceID, targetID string
+	fixtures := os.Getenv("SOURCELAB_TEST_UNREAL_FIXTURES")
+	readAsset := func(name string) string {
+		data, err := os.ReadFile(filepath.Join(fixtures, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
 	setup := func(slug string, feature, archived, pullsEnabled bool) string {
 		t.Helper()
 		id, storage := uuid.NewString(), uuid.NewString()
@@ -60,10 +70,25 @@ func TestOfficialBrowserRepositoryPullCreation(t *testing.T) {
 		}
 		f.commit(dir, "base.txt", "base")
 		if feature {
+			if fixtures != "" {
+				mainDir = dir
+				f.commit(dir, "map.uasset", readAsset("DT_MyTable1.uasset"))
+			}
 			f.run(dir, "branch", "create", "feature", "--scope", "default")
 			f.run(dir, "branch", "switch", "feature")
 			f.commit(dir, "feature.txt", "a real branch change")
+			if fixtures != "" {
+				f.commit(dir, "map.uasset", readAsset("BP_BrushBaker.uasset"))
+				featureState := f.get(dir, "feature", false)
+				headPin, sourceID = featureState.Latest, featureState.ID
+				f.run(dir, "push", featureState.ID)
+			}
 			f.run(dir, "branch", "switch", "main")
+			if fixtures != "" {
+				f.commit(dir, "map.uasset", readAsset("BP_BrushBaker_Before.uasset"))
+				targetState := f.get(dir, "main", false)
+				basePin, targetID = targetState.Latest, targetState.ID
+			}
 		}
 		if _, err := db.Exec(`INSERT INTO repositories
 			(id, project_id, storage_id, owner_id, slug, visibility, lore_repository_id, lore_remote_name, provisioning_state, archived, pulls_enabled, created_at)
@@ -82,7 +107,7 @@ func TestOfficialBrowserRepositoryPullCreation(t *testing.T) {
 	}
 
 	mux := http.NewServeMux()
-	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: f.root, RemoteBaseURL: base})
+	RegisterWithOptions(mux, db, testUserID, cli, Options{Configuration: testPreviewManager(t, previewplugins.Unreal), Root: f.root, RemoteBaseURL: base})
 	workqueue.RegisterManaged(mux, db, testUserID, true)
 	workaccess.Register(mux, orm, testUserID)
 	mux.Handle("GET /_app/", http.FileServer(http.Dir(root)))
@@ -110,9 +135,34 @@ func TestOfficialBrowserRepositoryPullCreation(t *testing.T) {
 		mux.ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	cmd := exec.CommandContext(t.Context(), "node", script, srv.URL, repo)
+	mux.Handle("GET /unreal-metadata.wasm", http.FileServer(http.Dir(root)))
+	mux.Handle("GET /unreal-metadata-worker.js", http.FileServer(http.Dir(root)))
+	getRemote := func(id string) (string, error) {
+		return (&Server{lore: cli}).actualMergeBranch(t.Context(), mainDir, "", id)
+	}
+	if fixtures != "" {
+		mux.HandleFunc("POST /fixture/advance-target", func(w http.ResponseWriter, _ *http.Request) {
+			source, sourceErr := getRemote(sourceID)
+			target, targetErr := getRemote(targetID)
+			if sourceErr != nil || targetErr != nil || source != headPin || target != basePin {
+				http.Error(w, "conflict check altered a branch", http.StatusConflict)
+				return
+			}
+			f.commit(mainDir, "another.txt", "advance target independently")
+			w.WriteHeader(http.StatusNoContent)
+		})
+	}
+	cmd := exec.CommandContext(t.Context(), "node", script, srv.URL, repo, basePin, headPin)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
+	}
+	if fixtures != "" {
+		if actual, err := getRemote(sourceID); err != nil || actual != headPin {
+			t.Fatal("source tip moved")
+		}
+		if actual, err := getRemote(targetID); err != nil || actual == basePin {
+			t.Fatal("fixture did not move target")
+		}
 	}
 }
