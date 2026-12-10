@@ -92,6 +92,11 @@ func (s *Server) repositoryAuditLog(w http.ResponseWriter, r *http.Request) {
 // SQL transaction. A failure appending the event rolls the change back.
 // Request validation and any native interaction must happen before calling it.
 func (s *Server) auditMutation(ctx context.Context, actor, repoID, action string, mutate func(*Server) error) error {
+	return s.auditRepositoryMutation(ctx, actor, repoID, action,
+		func(tx *Server, repo *repository) (bool, error) { return tx.canAdmin(ctx, repo, actor) }, mutate)
+}
+
+func (s *Server) auditRepositoryMutation(ctx context.Context, actor, repoID, action string, authorize func(*Server, *repository) (bool, error), mutate func(*Server) error) error {
 	// GORM can interpolate attempted update values in its default error log.
 	// Keep the audit trail and its companion process line payload-free.
 	db := s.orm.WithContext(ctx).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)})
@@ -108,7 +113,7 @@ func (s *Server) auditMutation(ctx context.Context, actor, repoID, action string
 			return &apiError{http.StatusNotFound, "repository not found"}
 		}
 		store := &Server{orm: tx}
-		ok, err := store.canAdmin(ctx, &repo, actor)
+		ok, err := authorize(store, &repo)
 		if err != nil {
 			return err
 		}

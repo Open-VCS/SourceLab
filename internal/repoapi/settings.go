@@ -282,20 +282,7 @@ func (s *Server) setArchived(w http.ResponseWriter, r *http.Request, archived bo
 		s.respondRepository(r.Context(), w, http.StatusOK, repo, "")
 		return
 	}
-	action := "archive"
-	if !archived {
-		action = "unarchive"
-	}
-	if err := s.auditMutation(r.Context(), callerID, repo.ID, action, func(tx *Server) error {
-		current, err := tx.findRepository(r.Context(), repo.ID)
-		if err != nil {
-			return err
-		}
-		if current != nil && current.Archived == archived {
-			return errAuditNoChange
-		}
-		return tx.updateRepositorySettings(r.Context(), repo.ID, map[string]any{"archived": archived})
-	}); err != nil {
+	if err := s.changeRepositoryArchive(r.Context(), callerID, repo.ID, archived, false); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
 		return
@@ -307,6 +294,38 @@ func (s *Server) setArchived(w http.ResponseWriter, r *http.Request, archived bo
 		return
 	}
 	s.respondRepository(r.Context(), w, http.StatusOK, updated, "")
+}
+
+func (s *Server) changeRepositoryArchive(ctx context.Context, actor, id string, archived, instanceAdmin bool) error {
+	action := "archive"
+	if !archived {
+		action = "unarchive"
+	}
+	mutate := func(tx *Server) error {
+		current, err := tx.findRepository(ctx, id)
+		if err != nil {
+			return err
+		}
+		if current == nil {
+			return &apiError{http.StatusNotFound, "repository not found"}
+		}
+		if current.Archived == archived {
+			return errAuditNoChange
+		}
+		return tx.updateRepositorySettings(ctx, id, map[string]any{"archived": archived})
+	}
+	if instanceAdmin {
+		return s.auditRepositoryMutation(ctx, actor, id, action,
+			func(tx *Server, _ *repository) (bool, error) {
+				// Serialize authority with account suspension and role changes,
+				// including SQLite, before committing the repository update.
+				if err := tx.orm.Exec("UPDATE users SET id=id WHERE id=?", actor).Error; err != nil {
+					return false, err
+				}
+				return tx.canAdministerRepositoryInventory(ctx, actor)
+			}, mutate)
+	}
+	return s.auditMutation(ctx, actor, id, action, mutate)
 }
 
 func (s *Server) transferRepository(w http.ResponseWriter, r *http.Request) {

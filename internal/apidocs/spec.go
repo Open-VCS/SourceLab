@@ -1816,6 +1816,40 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/repositories": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "List instance-wide repository administration metadata",
+        "operationId": "listInstanceRepositoryInventory",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 255 } },
+          { "name": "visibility", "in": "query", "schema": { "type": "string", "enum": ["public", "private"] } },
+          { "name": "state", "in": "query", "schema": { "type": "string", "enum": ["active", "archived", "unavailable"] } },
+          { "name": "after", "in": "query", "schema": { "type": "string" }, "description": "Opaque next_after from the previous page." }
+        ],
+        "responses": {
+          "200": { "description": "Administration metadata for public and private repositories. Does not grant access to repository contents." },
+          "400": { "description": "Invalid search filter or cursor." },
+          "401": { "description": "Sign-in required." },
+          "403": { "description": "Instance administrator access required." }
+        }
+      }
+    },
+    "/api/v1/admin/repositories/{repo_id}/archived": {
+      "put": {
+        "tags": ["admin"],
+        "summary": "Archive or unarchive an active instance repository",
+        "operationId": "setInstanceRepositoryArchived",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["archived"], "properties": { "archived": { "type": "boolean" } } } } } },
+        "responses": {
+          "204": { "description": "Operation complete. Archiving removes team repository grants and writes an audit event; unarchiving does not restore grants." },
+          "401": { "description": "Sign-in required." },
+          "403": { "description": "Instance administrator access required." },
+          "404": { "description": "Active repository not found." }
+        }
+      }
+    },
     "/api/v1/admin/repository-reports": {
       "get": {
         "summary": "List repository reports without exposing reporter identity.",
