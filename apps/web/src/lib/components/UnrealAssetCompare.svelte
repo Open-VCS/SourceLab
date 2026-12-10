@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
   import UnrealGraphViewer from './UnrealGraphViewer.svelte';
   import UnrealMaterialInstance from './UnrealMaterialInstance.svelte';
   import { inspectUnrealPackage, type UnrealPreview } from '$lib/api/unreal-preview';
@@ -9,7 +8,11 @@
     compareUnrealDependencies, type UnrealDependencyChange, unrealDependencyLabel,
   } from '$lib/repositories/unreal-dependencies';
 
-  let { sides, expanded, onToggle }: { sides: PinnedAssetSides; expanded: boolean; onToggle: () => void } = $props();
+  let { sides, expanded, onToggle, automatic = false }: {
+    sides: PinnedAssetSides; expanded: boolean; onToggle?: () => void; automatic?: boolean;
+  } = $props();
+  let hidden = $state(false);
+  const showing = $derived(expanded && !hidden);
   let changes = $state<UnrealDependencyChange[]>();
   let propertyChanges = $state<UnrealPropertyChange[]>();
   let snapshots = $state.raw<{ before?: UnrealPreview; after?: UnrealPreview }>();
@@ -27,19 +30,13 @@
     error = '';
   }
 
-  onDestroy(reset);
-
   $effect(() => {
-    if (!expanded) reset();
+    if (!showing) return;
+    void load();
+    return reset;
   });
 
-  async function toggle() {
-    const open = !expanded;
-    onToggle();
-    if (!open) {
-      reset();
-      return;
-    }
+  async function load() {
     reset();
     const controller = new AbortController();
     request = controller;
@@ -64,18 +61,24 @@
   }
 </script>
 
+{#if !automatic || expanded}
 <section class="comparison" aria-label="Unreal package comparison">
-  <button type="button" aria-expanded={expanded} onclick={toggle}>{expanded ? 'Close Unreal comparison' : 'Compare Unreal asset'}</button>
-  {#if expanded}
+  {#if !automatic}
+    <button type="button" aria-expanded={expanded} onclick={onToggle}>{expanded ? 'Close Unreal comparison' : 'Compare Unreal asset'}</button>
+  {:else if expanded}
+    <button type="button" aria-expanded={showing} onclick={() => { hidden = !hidden; }}>{hidden ? 'Show Unreal comparison' : 'Hide Unreal comparison'}</button>
+  {/if}
+  {#if showing}
     <p class="pins">
       {#if sides.before}Before <code title={sides.before.revision}>{sides.before.revision.slice(0, 12)}</code>{/if}
       {#if sides.before && sides.after} · {/if}
       {#if sides.after}After <code title={sides.after.revision}>{sides.after.revision.slice(0, 12)}</code>{/if}
     </p>
-    {#if pending}
-      <p role="status">Reading pinned Unreal package revisions…</p>
-    {:else if error}
+    {#if error}
       <p role="status">{error}</p>
+      <button type="button" onclick={load}>Retry comparison</button>
+    {:else if pending || !snapshots}
+      <p role="status">Reading pinned Unreal package revisions…</p>
     {:else}
       {#if snapshots?.before?.graphs || snapshots?.after?.graphs}
         <UnrealGraphViewer comparison before={snapshots?.before?.graphs} after={snapshots?.after?.graphs}
@@ -124,6 +127,7 @@
     {/if}
   {/if}
 </section>
+{/if}
 
 <style>
   .comparison { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); min-width: 0; overflow-wrap: anywhere; }

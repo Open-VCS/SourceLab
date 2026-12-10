@@ -16,6 +16,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/workqueue"
 	"github.com/google/uuid"
 )
 
@@ -125,7 +126,19 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 			t.Fatalf("%s preview: %d, want %d (headers %v)", item.name, got.Code, item.status, got.Header())
 		}
 	}
-	if script := os.Getenv("SOURCELAB_TEST_UNREAL_BROWSER"); script != "" {
+	extra := os.Getenv("SOURCELAB_TEST_PULL_UNREAL_BROWSER")
+	script := os.Getenv("SOURCELAB_TEST_UNREAL_BROWSER")
+	if script != "" || extra != "" {
+		pullID := uuid.NewString()
+		if extra != "" {
+			workqueue.RegisterManaged(mux, db, testUserID, true)
+			if _, err := db.Exec(`INSERT INTO pull_requests
+        (id,repository_id,author_id,title,description,state,source_branch,target_branch,created_at,updated_at,base_revision,head_revision)
+        VALUES (?,?,?,'Compare pinned editor packages','','open','feature','main',?,?,?,?)`,
+				pullID, id, seed.OwnerID, nowTimestamp(), nowTimestamp(), old.Latest, head); err != nil {
+				t.Fatal(err)
+			}
+		}
 		root := os.Getenv("SOURCELAB_TEST_UNREAL_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{"id": seed.OwnerID, "username": "owner", "email": "owner@example.com"}})
@@ -153,16 +166,27 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 		mux.HandleFunc("GET /owner/native-merge", func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFile(w, r, filepath.Join(root, "index.html"))
 		})
+		mux.HandleFunc("GET /dashboard/pulls/"+pullID, func(w http.ResponseWriter, r *http.Request) {
+			http.ServeFile(w, r, filepath.Join(root, "index.html"))
+		})
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set("X-Test-User", seed.OwnerID)
 			mux.ServeHTTP(w, r)
 		}))
 		defer server.Close()
-		cmd := exec.CommandContext(t.Context(), "node", script, server.URL, head, old.Latest)
-		cmd.Stderr, cmd.Stdout = os.Stderr, os.Stdout
-		if err := cmd.Run(); err != nil {
-			t.Fatal(err)
+		run := func(browserScript string, args ...string) {
+			t.Helper()
+			if browserScript == "" {
+				return
+			}
+			cmd := exec.CommandContext(t.Context(), "node", append([]string{browserScript, server.URL, head, old.Latest}, args...)...)
+			cmd.Stderr, cmd.Stdout = os.Stderr, os.Stdout
+			if err := cmd.Run(); err != nil {
+				t.Fatal(err)
+			}
 		}
+		run(script)
+		run(extra, pullID)
 	}
 	setTestPlugin(t, manager, previewplugins.Unreal, false)
 	if got := request(t, mux, http.MethodGet, endpoint("unreal-metadata-preview", "world.umap", head), seed.OwnerID, nil); got.Code != 404 {

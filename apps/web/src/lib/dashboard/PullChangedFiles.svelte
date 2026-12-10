@@ -7,6 +7,7 @@
     files: readonly CompareFile[];
     fileHref: (path: string) => string;
     reviewControl?: Snippet<[string]>;
+    selectFile?: (path: string) => void;
   };
 
   type Directory = {
@@ -14,7 +15,7 @@
     files: { file: CompareFile; name: string }[];
   };
 
-  let { files, fileHref, reviewControl }: Props = $props();
+  let { files, fileHref, reviewControl, selectFile }: Props = $props();
   const statuses = { add: 'Added', delete: 'Deleted', keep: 'Modified', move: 'Moved' } as const;
   const directory = (): Directory => ({ directories: new Map(), files: [] });
 
@@ -83,7 +84,9 @@
     {/each}
     {#each node.files as { file, name } (file.path)}
       <li class="file-entry">
-        <a href={fileHref(file.path)} title={file.path}>
+        <a href={fileHref(file.path)} title={file.path} onclick={(event) => {
+          if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.button === 0) selectFile?.(file.path);
+        }}>
           <span class="file-status" data-action={file.action} title={statuses[file.action]}>
             <span aria-hidden="true">{file.action === 'move' ? '↪' : statuses[file.action][0]}</span>
             <span class="sr-only">{statuses[file.action]}:</span>
