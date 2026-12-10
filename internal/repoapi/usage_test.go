@@ -1,6 +1,8 @@
 package repoapi
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +16,21 @@ import (
 	"testing"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/store"
 )
+
+func newUsageTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "usage.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
 
 const usageRevision = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
 const usageBranchID = "cdef0123456789abcdef0123456789ab"
@@ -132,7 +148,7 @@ func TestParseRepositoryUsageRejectsInexactTree(t *testing.T) {
 }
 
 func TestRepositoryUsagePermissionAndFreshMeasurement(t *testing.T) {
-	db := newTestDB(t)
+	db := newUsageTestDB(t)
 	seed := seedBase(t, db)
 	repoID, _ := insertRepositoryWithSlug(t, db, seed, "usage-test", "public")
 	root := t.TempDir()
@@ -177,7 +193,7 @@ func TestRepositoryUsagePermissionAndFreshMeasurement(t *testing.T) {
 }
 
 func TestRepositoryUsageFileTypePagesReuseOneMeasurement(t *testing.T) {
-	db := newTestDB(t)
+	db := newUsageTestDB(t)
 	seed := seedBase(t, db)
 	repoID, _ := insertRepositoryWithSlug(t, db, seed, "category-pages", "public")
 	otherRepo, _ := insertRepositoryWithSlug(t, db, seed, "other-category-pages", "public")
@@ -236,20 +252,52 @@ func TestRepositoryUsageFileTypePagesReuseOneMeasurement(t *testing.T) {
 	}
 }
 
+type usageNativeProbe struct {
+	lore.CLI
+	calls []string
+}
+
+func (p *usageNativeProbe) RunLimitedWithAccessToken(ctx context.Context, dir, token string, limit int, args ...string) (string, error) {
+	if token != "fixture-scoped-token" || limit != maxCompareOutputBytes {
+		return "", fmt.Errorf("unexpected fixture token or CLI limit")
+	}
+	p.calls = append(p.calls, strings.Join(args[3:], " "))
+	// The stock daemon in this fixture runs without auth. Production uses
+	// the exact scoped credential, separately exercised by loreauth tests.
+	return p.CLI.RunLimited(ctx, dir, false, limit, args...)
+}
+
+type usageProbeTokens struct {
+	actor, repository, native string
+	issued, released          bool
+}
+
+func (p *usageProbeTokens) LoreAccessToken(context.Context, string) (string, error) {
+	return "", nil
+}
+func (p *usageProbeTokens) LoreBranchReadToken(_ context.Context, actor, repo, native string) (string, func(), error) {
+	if actor != p.actor || repo != p.repository || native != p.native {
+		return "", nil, fmt.Errorf("incorrect usage credential scope")
+	}
+	p.issued = true
+	return "fixture-scoped-token", func() { p.released = true }, nil
+}
+
 func TestOfficialRemoteRepositoryUsageFollowsNativePush(t *testing.T) {
 	f := newNativeMergeTrial(t)
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
-	db := newTestDB(t)
+	db := newUsageTestDB(t)
 	seed := seedBase(t, db)
 	cli, err := lore.Open(f.bin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	RegisterWithOptions(mux, db, testUserID, cli, Options{
-		Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
+	probe, tokens := &usageNativeProbe{CLI: cli}, &usageProbeTokens{actor: seed.OwnerID}
+	server := RegisterWithOptions(mux, db, testUserID, probe, Options{
+		Tokens: tokens, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
 	})
 	rec := request(t, mux, http.MethodPost, "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID,
 		map[string]string{"slug": "native-merge", "visibility": "private"})
@@ -275,6 +323,18 @@ func TestOfficialRemoteRepositoryUsageFollowsNativePush(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.commit(filepath.Join(f.root, storageID), "README.md", "Native baseline")
+	var nativeID string
+	if err := db.QueryRow("SELECT lore_repository_id FROM repositories WHERE id = ?", repo.ID).Scan(&nativeID); err != nil {
+		t.Fatal(err)
+	}
+	tokens.repository, tokens.native = repo.ID, nativeID
+	server.observeOneRepositoryUsage(t.Context(), time.Now())
+	ranking, err := store.ReadRepositoryUsageRanking(t.Context(), db)
+	if err != nil || ranking.EligibleCount != 1 || ranking.MeasuredCount != 1 ||
+		len(ranking.TopRepositories) != 1 || ranking.TopRepositories[0].LogicalBytes != 15 ||
+		!tokens.issued || !tokens.released || len(probe.calls) != 3 {
+		t.Fatalf("stock metadata scan did not publish expected rank: %+v %v; native calls: %v", ranking, err, probe.calls)
+	}
 	before := read()
 	client := filepath.Join(f.root, "client")
 	f.run(f.root, "clone", f.remoteURL, client)
@@ -295,5 +355,50 @@ func TestOfficialRemoteRepositoryUsageFollowsNativePush(t *testing.T) {
 	}
 	if after.Groups[0] != (repositoryUsageGroup{Kind: "directory", Name: "Assets", Files: 1, Bytes: 4096}) {
 		t.Fatalf("wrong measured folder: %+v", after.Groups)
+	}
+	ranking, err = store.ReadRepositoryUsageRanking(t.Context(), db)
+	if err != nil || len(ranking.TopRepositories) != 1 ||
+		ranking.TopRepositories[0].LogicalBytes != int64(after.Bytes) {
+		t.Fatalf("stored rank did not advance after native push: %+v %v", ranking, err)
+	}
+
+}
+
+func TestRepositoryUsageObservationCannotReplaceNewerPinOrUnavailableState(t *testing.T) {
+	db := newUsageTestDB(t)
+	seed := seedBase(t, db)
+	id, _ := insertRepositoryWithSlug(t, db, seed, "usage-observed-order", "private")
+	server := RegisterWithOptions(http.NewServeMux(), db, testUserID, nil, Options{})
+	repo, err := server.findRepository(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	at := time.Now()
+	newer := repositoryUsageResponse{Bytes: 15, Revision: usageRevision}
+	older := repositoryUsageResponse{Bytes: 999, Revision: strings.Repeat("a", 64)}
+	if err := server.recordRepositoryUsage(t.Context(), repo, newer, usageBranchID, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.recordRepositoryUsage(t.Context(), repo, older, usageBranchID, at.Add(-time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE repositories SET provisioning_state = 'failed' WHERE id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.recordRepositoryUsage(t.Context(), repo, older, usageBranchID, at.Add(time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	var bytes int64
+	var captured string
+	if err := db.QueryRow("SELECT usage_logical_bytes, usage_revision FROM repositories WHERE id = ?", id).Scan(&bytes, &captured); err != nil {
+		t.Fatal(err)
+	}
+	if bytes != int64(newer.Bytes) || captured != newer.Revision {
+		t.Fatalf("new snapshot replaced: %d %s", bytes, captured)
+	}
+	ranking, err := store.ReadRepositoryUsageRanking(t.Context(), db)
+	if err != nil || ranking.EligibleCount != 0 || len(ranking.TopRepositories) != 0 {
+		t.Fatalf("unavailable repository escaped filter: %+v %v", ranking, err)
 	}
 }
