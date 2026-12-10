@@ -2460,6 +2460,39 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/organisation-profiles/{slug}": {
+      "get": {
+        "tags": ["organisations"],
+        "summary": "Open an organisation member workspace or public profile",
+        "operationId": "getOrganisationProfile",
+        "security": [{}, { "sessionCookie": [] }],
+        "parameters": [
+          { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "view", "in": "query", "schema": { "type": "string", "enum": ["public"] }, "description": "Preview the public profile as a member." },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0 } }
+        ],
+        "responses": {
+          "200": { "description": "Workspace identity or public repository page; only the applicable view's README repository reference is returned." },
+          "404": { "description": "Missing or unpublished organisation for a non-member." },
+          "422": { "description": "Invalid view or offset." }
+        }
+      }
+    },
+    "/api/v1/organisations/{org_id}/profile-visibility": {
+      "put": {
+        "tags": ["organisations"],
+        "summary": "Publish or unpublish the organisation profile as its owner",
+        "operationId": "setOrganisationProfileVisibility",
+        "parameters": [{ "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["published"], "properties": { "published": { "type": "boolean" } } } } } },
+        "responses": {
+          "204": { "description": "Visibility updated; no repository permissions changed." },
+          "401": { "description": "Sign-in required." },
+          "403": { "description": "Not an organisation owner." },
+          "422": { "description": "Missing or invalid visibility choice." }
+        }
+      }
+    },
     "/api/v1/organisations": {
       "get": {
         "tags": ["organisations"],

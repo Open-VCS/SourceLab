@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"gorm.io/gorm"
 )
 
@@ -153,9 +154,10 @@ func repoQuery(q *gorm.DB, userID string) *gorm.DB {
 func organisationRepos(db *gorm.DB, userID, id string, offset int) ([]entry, error) {
 	var rows []repoEntry
 	err := repoQuery(db, userID).
+		Joins("JOIN organisations AS organisation ON organisation.id = p.organisation_id").
 		Where(`p.organisation_id = ? AND EXISTS (SELECT 1 FROM memberships m
 			WHERE m.organisation_id = p.organisation_id AND m.user_id = ? AND m.role IN ?)`, id, userID, membershipRoles).
-		Select("r.id, r.slug AS title, r.description, p.name AS context, r.visibility AS state, u.username AS owner, r.slug").
+		Select("r.id, r.slug AS title, r.description, p.name AS context, r.visibility AS state, CASE WHEN r.slug IN ? THEN organisation.slug ELSE u.username END AS owner, r.slug", []string{organisationprofile.PublicRepository, organisationprofile.PrivateRepository}).
 		Order("p.name ASC, r.slug ASC, r.id ASC").Limit(pageSize + 1).Offset(offset).Scan(&rows).Error
 	items := make([]entry, 0, len(rows))
 	for _, row := range rows {

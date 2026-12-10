@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
 
 export const projectResponseSchema = z.object({
@@ -38,3 +39,14 @@ export const fetchRepositoryDestinations = async (signal?: AbortSignal): Promise
   const payload = await requestJson('/api/v1/user/repository-destinations', { signal });
   return z.array(repositoryDestinationSchema).parse(payload);
 };
+
+const projectCollection = (id: string) => `/api/v1/organisations/${encodeURIComponent(id)}/projects`;
+export async function fetchOrganisationProjects(id: string, signal?: AbortSignal): Promise<Project[]> {
+  return userProjectsResponseSchema.parse(await requestJson(projectCollection(id), { signal, cache: 'no-store' }));
+}
+
+export async function createOrganisationProject(id: string, name: string, slug: string): Promise<Project> {
+  return projectResponseSchema.parse(await requestJson(projectCollection(id), {
+    method: 'POST', headers: mutationHeaders(), body: JSON.stringify({ name, slug }),
+  }));
+}
