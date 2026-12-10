@@ -62,14 +62,33 @@ func (s *server) mfaTransaction(ctx context.Context, user userRecord, fn func(*s
 }
 
 func (s *server) mfaTransactionWithLoginNamespace(ctx context.Context, user userRecord, lockIdentifiers bool, fn func(*server) error) error {
+	return s.mfaTransactionWithAccountLocks(ctx, user, "", lockIdentifiers, fn)
+}
+
+// mfaTransactionWithAccountLocks takes the optional admin lifecycle lock,
+// then the identifier lock, then both account rows before any ordinary read.
+// Holding both rows before the first consistent read matters on InnoDB:
+// linking an external identity or changing an authenticator may not use the
+// identifier lock, but it always takes its own account row lock.
+func (s *server) mfaTransactionWithAccountLocks(ctx context.Context, user userRecord, adminTarget string, lockIdentifiers bool, fn func(*server) error) error {
 	return s.orm.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(db *gorm.DB) error {
-		if lockIdentifiers {
+		if adminTarget != "" {
+			if err := store.LockInstanceAdminLifecycle(db); err != nil {
+				return err
+			}
+		}
+		if lockIdentifiers || adminTarget != "" {
 			if err := store.LockAccountIdentifiers(db); err != nil {
 				return err
 			}
 		}
 		if e := db.Exec("UPDATE users SET id = id WHERE id = ?", user.id).Error; e != nil {
 			return e
+		}
+		if adminTarget != "" && adminTarget != user.id {
+			if err := db.Exec("UPDATE users SET id=id WHERE id=?", adminTarget).Error; err != nil {
+				return err
+			}
 		}
 		tx := *s
 		tx.orm = db

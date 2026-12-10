@@ -6,6 +6,7 @@
     listAdminUsers, setAdminUserDisplayName, updateAdminUser,
   } from '$lib/api/admin-users';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import AccountSecurityDialog from './AccountSecurityDialog.svelte';
 
   initialiseAuth();
 
@@ -27,6 +28,7 @@
   let loading = $state(false);
   let listError = $state('');
   let notice = $state('');
+  let securityAccount = $state<AdminAccount | null>(null);
   let dialog = $state<HTMLDialogElement>();
   let draft = $state<{ account: AdminAccount; action: Action } | null>(null);
   let username = $state('');
@@ -190,6 +192,7 @@
               {:else}
                 <fieldset class="row-actions" aria-label={`Actions for @${account.username}`}>
                   <button type="button" onclick={() => openDialog('display-name', account)}>Edit display name</button>
+                  <button type="button" onclick={() => { securityAccount = account; }}>Account security</button>
                   <button type="button" onclick={() => openDialog(account.suspended ? 'restore' : 'suspend', account)}>{account.suspended ? 'Restore' : 'Suspend'}</button>
                   {#if !account.suspended || account.is_admin}
                     <button type="button" onclick={() => openDialog(account.is_admin ? 'revoke' : 'grant', account)}>{account.is_admin ? 'Remove admin' : 'Make admin'}</button>
@@ -212,6 +215,12 @@
           <button type="button" disabled={page >= pageCount} onclick={() => page++}>Next</button>
         </nav>
       {/if}
+    {/if}
+
+    {#if securityAccount}
+      <AccountSecurityDialog account={securityAccount}
+        close={() => { securityAccount = null; }}
+        saved={(message) => { securityAccount = null; notice = message; reload++; }} />
     {/if}
 
     <dialog bind:this={dialog} onclose={clearDialog} oncancel={(event) => { if (busy) event.preventDefault(); }} aria-labelledby="user-dialog-title">
