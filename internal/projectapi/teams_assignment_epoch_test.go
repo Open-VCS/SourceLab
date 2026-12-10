@@ -30,6 +30,9 @@ func TestTeamRepositoryAssignmentEpochLifecycle(t *testing.T) {
 		id varchar(36) PRIMARY KEY, organisation_id varchar(36) not null,
 		name_key varchar(80) not null, name varchar(80) not null, revision varchar(36) not null)`)
 	exec("INSERT INTO organisation_teams VALUES(?,?,'legacy team','Legacy Team',?)", legacyTeam, newUUID(), legacyRevision)
+	exec(`CREATE TABLE team_repository_creation_policies (project_id TEXT PRIMARY KEY, organisation_id TEXT, team_id TEXT, revision TEXT)`)
+	exec(`CREATE TABLE team_repository_lineage (repository_id TEXT PRIMARY KEY,team_id TEXT,project_id TEXT,organisation_id TEXT)`)
+	exec(`CREATE TABLE team_repository_creation_members (project_id TEXT, membership_id TEXT)`)
 	exec(`CREATE TABLE organisation_team_repositories (
 		team_id varchar(36), repository_id varchar(36), generation integer not null,
 		PRIMARY KEY(team_id,repository_id))`)

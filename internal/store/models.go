@@ -6,6 +6,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/Open-VCS/SourceLab/internal/workaccess"
 	"github.com/Open-VCS/SourceLab/internal/workfeed"
 	"github.com/Open-VCS/SourceLab/internal/workqueue"
@@ -145,6 +146,9 @@ func (repositoryIconModel) TableName() string { return "repository_icons" }
 // Repository creation receipts reserve a native identity without creating
 // a repository visible to SourceLab users or granting native access.
 type repositoryCreationModel struct {
+	GoverningTeamID *string `gorm:"type:varchar(36);index"`
+	GoverningOrgID  *string `gorm:"type:varchar(36);index"`
+	NativeAttempted bool    `gorm:"not null;default:false"`
 	RepositoryID    string  `gorm:"column:repository_id;type:varchar(36);primaryKey"`
 	ProjectID       string  `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repo_creations_project_slug,priority:1"`
 	Slug            string  `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repo_creations_project_slug,priority:2"`
@@ -427,6 +431,10 @@ func schemaModels() []any {
 		&mirrorjob.ResolutionRecord{},
 		&repositoryIconModel{},
 		&repositoryCreationModel{},
+		&teamcreation.Policy{},
+		&teamcreation.AllowedCreator{},
+		&teamcreation.Lineage{},
+		&teamcreation.Audit{},
 		&issueModel{},
 		&IssueBoard{},
 		&IssueBoardCard{},

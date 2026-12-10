@@ -366,14 +366,17 @@
           <section class="panel danger-zone" aria-labelledby="team-delete-heading">
             <div>
               <h3 id="team-delete-heading">Delete team</h3>
-              <p>Deleting this team removes its repository write grants. It does not remove organisation memberships or delete repositories.</p>
+              <p>Team deletion never deletes repositories. Delete any repositories created under this team’s governing policy first, even if archived. Ordinary repository access grants do not count as ownership.</p>
+              {#if selected.governed_repository_count}
+                <p role="status">{selected.governed_repository_count} governed {selected.governed_repository_count === 1 ? 'repository prevents' : 'repositories prevent'} deletion.</p>
+              {/if}
             </div>
             <div class="actions">
               {#if removing}
-                <button class="control danger" type="button" onclick={() => void remove()} disabled={busy}>Confirm deletion</button>
+                <button class="control danger" type="button" onclick={() => void remove()} disabled={busy || Boolean(selected.governed_repository_count)}>Confirm deletion</button>
                 <button class="control" type="button" onclick={() => { removing = false; }} disabled={busy}>Cancel deletion</button>
               {:else}
-                <button class="control danger" type="button" onclick={() => { removing = true; }} disabled={busy || !!dirty}>
+                <button class="control danger" type="button" onclick={() => { removing = true; }} disabled={busy || !!dirty || Boolean(selected.governed_repository_count)}>
                   Delete {selected.name}
                 </button>
               {/if}

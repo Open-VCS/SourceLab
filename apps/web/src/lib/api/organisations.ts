@@ -60,6 +60,7 @@ const team = z.object({
   id: z.uuid(), name: z.string(), revision: z.uuid(),
   membership_ids: z.array(z.uuid()), repository_ids: z.array(z.uuid()),
   owner_membership_id: z.uuid().nullish(), creator_user_id: z.uuid().nullish(),
+  governed_repository_count: z.number().int().nonnegative().optional(),
 });
 const teamRepository = z.object({
   id: z.uuid(), slug: z.string(), project: z.string(), generation: z.number().int().nonnegative(),
