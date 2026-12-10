@@ -33,6 +33,19 @@ type LFSUpload struct {
 // from its own intended tree, not the runner's working tree, attributes file or
 // a checkout filter. The caller must pin the parent again before publishing.
 func GitCandidateWithLFS(ctx context.Context, dir, parent string, source Snapshot) (Result, []LFSUpload, error) {
+	return gitCandidate(ctx, dir, parent, source, nil)
+}
+
+// GitReplayCandidate also records zero-tree-change commits, since they are
+// still real entries in the native history being replayed.
+func GitReplayCandidate(ctx context.Context, dir, parent string, source Snapshot, message string) (Result, []LFSUpload, error) {
+	if len(message) > 64<<10 || strings.ContainsRune(message, 0) {
+		return Result{}, nil, errors.New("native commit message could not be represented")
+	}
+	return gitCandidate(ctx, dir, parent, source, &message)
+}
+
+func gitCandidate(ctx context.Context, dir, parent string, source Snapshot, replayMessage *string) (Result, []LFSUpload, error) {
 	if !filepath.IsAbs(dir) || (parent != "" && !validRevision(parent, 40, 64)) {
 		return Result{}, nil, errors.New("Git mirror requires an absolute workspace and immutable parent")
 	}
@@ -43,6 +56,9 @@ func GitCandidateWithLFS(ctx context.Context, dir, parent string, source Snapsho
 	message, err := sourceMessage(source)
 	if err != nil {
 		return Result{}, nil, err
+	}
+	if replayMessage != nil {
+		message = *replayMessage
 	}
 	digest, err := source.DigestContext(ctx)
 	if err != nil {
@@ -134,7 +150,7 @@ func GitCandidateWithLFS(ctx context.Context, dir, parent string, source Snapsho
 	if err != nil {
 		return Result{}, nil, err
 	}
-	if tree == parentTree {
+	if tree == parentTree && replayMessage == nil {
 		return Result{Revision: parent, Digest: digest, Changed: false}, nil, nil
 	}
 	args := []string{"commit-tree", tree, "-F", "-"}

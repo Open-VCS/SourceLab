@@ -26,6 +26,8 @@ const (
 	DefaultRepositoryRoot = ".data/go-lore/repos"
 )
 
+const MirrorCommitReplayKey = "labs.mirror_commit_replay"
+
 var repositoryVisibilityChoices = []string{"private", "public"}
 var operationalLogFormats = []string{"text", "json"}
 
@@ -91,6 +93,10 @@ var Schema = append(append(append(append(append([]Setting{
 	{Key: SnapshotMaxBytesKey, Label: "ZIP snapshot tracked bytes", Description: "Maximum tracked file bytes in a pinned branch or release ZIP. Raising this does not change repository storage or native downloads.", Constraints: "1–68719476736 bytes (64 GiB).", Default: DefaultSnapshotMaxBytes, Env: []string{"SOURCELAB_SNAPSHOT_MAX_BYTES"}, Editable: true, Validate: integerRange(1, 64<<30)},
 	{Key: SnapshotMaxPathsKey, Label: "ZIP snapshot paths", Description: "Maximum file and directory paths in a pinned branch or release ZIP, including implicit directories.", Constraints: "1–262144 paths.", Default: DefaultSnapshotMaxPaths, Env: []string{"SOURCELAB_SNAPSHOT_MAX_PATHS"}, Editable: true, Validate: integerRange(1, 256<<10)},
 	{Key: SnapshotTimeoutKey, Label: "ZIP snapshot preparation timeout", Description: "Time budget to read, verify, and stage a pinned branch or release ZIP before sending it. Configure the reverse proxy to allow this preparation time.", Constraints: "30–3600 seconds.", Default: DefaultSnapshotTimeout, Env: []string{"SOURCELAB_SNAPSHOT_TIMEOUT_SECONDS"}, Editable: true, Validate: integerRange(30, 3600)},
+
+	{Key: MirrorCommitReplayKey, Label: "Mirror commit replay",
+		Description: "Experimental. Allow repository admins to replay individual commits on one-way Lore-to-Git push mappings. Replay is slower and uses more network, CPU and temporary disk than snapshot sync. Requires linear Lore history and a matching or empty Git destination; up to 64 commits per run.",
+		Default:     false, Editable: true, Env: []string{"SOURCELAB_LABS_MIRROR_COMMIT_REPLAY"}},
 
 	{Key: "mirroring.peer_manifest", Label: "Repository mirror peer manifest",
 		Description: "Optional catalogue of approved Git and Lore peers. Save a TOML filename from the mirror-manifests folder next to the instance configuration to switch catalogues without restarting. Leave blank if you only use destinations set up under Repository settings → Mirrors.",

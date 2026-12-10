@@ -74,7 +74,7 @@ test('production surface manages mirror destinations in the browser without show
       expect(input).toEqual({
         local_branch: mappings.length ? release : branch,
         peer_ref: peerId, peer_branch: mappings.length ? 'stable/1.0' : 'Dev',
-        direction: 'pull', overwrite: false, interval_minutes: 60, enabled: true,
+        direction: 'pull', overwrite: false, replay: false, interval_minutes: 60, enabled: true,
       });
       const mapping = { ...input, id: `mapping-${mappings.length + 1}`, running: false, status: 'pending' };
       mappings.push(mapping);

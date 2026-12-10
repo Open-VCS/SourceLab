@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
@@ -173,11 +174,52 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	if !strings.Contains(dump, `"name":"empty/nested/"`) {
 		t.Fatal("publishing the Git snapshot removed a native empty directory")
 	}
-	checkScheduledGitLoreMirror(t, f, endpoint, db, seed.OutsiderID)
+	checkScheduledGitLoreMirror(t, f, endpoint, db, seed.OutsiderID, false)
 
 }
 
-func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMirrorEndpoint, sqlDB *sql.DB, outsider string) {
+func TestOfficialMirrorReplaysLoreCommitsToGit(t *testing.T) {
+	f := newNativeMergeTrial(t)
+	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "replay.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	cli, err := lore.Open(f.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := seedBase(t, db)
+	repoID, storage := uuid.NewString(), uuid.NewString()
+	work := filepath.Join(f.root, storage)
+	if err := os.Mkdir(work, 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.run(work, "repository", "create", f.remoteURL)
+	identity, err := os.ReadFile(filepath.Join(work, ".lore", "id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO repositories (id,project_id,storage_id,owner_id,slug,visibility,lore_repository_id,lore_remote_name,provisioning_state,created_at)
+		VALUES (?,?,?,?,'native-merge','private',?,'owner/native-merge','active',?)`,
+		repoID, seed.ProjectID, storage, seed.OwnerID, hex.EncodeToString(identity), nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	f.commit(work, "common.txt", "common")
+	main := f.get(work, "main", false)
+	t.Setenv("HOME", f.home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
+	mux := http.NewServeMux()
+	server := RegisterWithOptions(mux, db, testUserID, cli, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	local := localMirrorEndpoint{server: server, repositoryID: repoID, branch: main.ID, actor: seed.OwnerID, binary: f.bin, workspace: t.TempDir()}
+	checkScheduledGitLoreMirror(t, f, local, db, seed.OutsiderID, true)
+}
+
+func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMirrorEndpoint, sqlDB *sql.DB, outsider string, replayOnly bool) {
 	t.Helper()
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -285,11 +327,27 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 			URL: cfg.URL, AllowedOrigin: cfg.AllowedOrigin, Branch: cfg.Branch, Username: cfg.Username, SecretFile: secretPath, CAFile: cfg.CAFile},
 		{ID: "not-yours", Label: "Other", Kind: "git", RepositoryID: otherPeer, Branch: "other"},
 	}}
+	if replayOnly {
+		fresh := operator.Peers[0]
+		fresh.ID, fresh.Label, fresh.Branch = "fresh-replay", "Empty Git branch", "from-lore"
+		operator.Peers = append(operator.Peers, fresh)
+	}
+
 	db := local.server.orm
 	mux := http.NewServeMux()
 	var runner mirrorjob.Runner
+	config, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowReplay := func(enabled string) {
+		t.Helper()
+		if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.MirrorCommitReplayKey: json.RawMessage(enabled)}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	RegisterWithOptions(mux, sqlDB, testUserID, local.server.lore, Options{
-		Root: local.server.root, RemoteBaseURL: local.server.remote, Mirrors: operator, MirrorBinary: local.binary,
+		Root: local.server.root, RemoteBaseURL: local.server.remote, Mirrors: operator, MirrorBinary: local.binary, Configuration: config,
 		SetMirrorRunner: func(r mirrorjob.Runner) { runner = r },
 	})
 	worker, cancelWorker := context.WithCancel(ctx)
@@ -360,6 +418,116 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		!strings.HasPrefix(string(out), "version https://git-lfs.github.com/spec/v1\n") {
 		t.Fatalf("real SourceLab worker did not publish an LFS pointer: %s %v", out, err)
 	}
+	if replayOnly {
+		// Turn on Labs and the per-mapping mode through the same APIs used by
+		// instance operators and repository admins. The existing synced pair is
+		// the anchor; no rewriting of past snapshot commits.
+		jobPath := path + "/" + job.ID
+		patchReplay := func(direction string, replay, overwrite bool, want int) {
+			t.Helper()
+			if got := request(t, mux, http.MethodPatch, jobPath, local.actor, map[string]any{"direction": direction, "replay": replay, "overwrite": overwrite}); got.Code != want {
+				t.Fatalf("replay mapping %d: %s", got.Code, got.Body)
+			}
+		}
+		patchReplay("push", true, false, 422)
+		allowReplay("true")
+		patchReplay("two_way", true, false, 422)
+		patchReplay("push", true, true, 422)
+		patchReplay("push", true, false, 200)
+		anchor := finish("replay_baseline_saved", false)
+		if anchor.ReplayPeer == "" || !anchor.Replay {
+			t.Fatalf("missing replay anchor: %+v", anchor)
+		}
+
+		replayWriter := f.clone("replay-writer", "main")
+		f.commit(replayWriter, "replay-one.txt", "first replay LFS payload")
+		f.commit(replayWriter, "replay-two.md", "second replay ordinary blob")
+		f.commit(replayWriter, "replay-one.txt", "third replay LFS payload")
+		doneReplay := run("synced")
+		if doneReplay.ReplayPeer == anchor.ReplayPeer || doneReplay.ReplayCandidate != "" {
+			t.Fatalf("invalid replay completion: %+v", doneReplay)
+		}
+		replayGit := func(args ...string) string {
+			t.Helper()
+			out, err := exec.CommandContext(ctx, git, append([]string{"--git-dir", bare}, args...)...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("git %v: %v %s", args, err, out)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		wantTitles := "change replay-one.txt\nchange replay-two.md\nchange replay-one.txt"
+		if got := replayGit("log", "--reverse", "--format=%s", anchor.ReplayPeer+".."+doneReplay.ReplayPeer); got != wantTitles {
+			t.Fatalf("replayed titles/order: %q", got)
+		}
+		revs := strings.Fields(replayGit("rev-list", "--reverse", anchor.ReplayPeer+".."+doneReplay.ReplayPeer))
+		if len(revs) != 3 || replayGit("show", revs[1]+":replay-two.md") != "second replay ordinary blob" {
+			t.Fatalf("wrong sequence: %v", revs)
+		}
+		for index, value := range map[int]string{0: "first replay LFS payload", 2: "third replay LFS payload"} {
+			hash := sha256.Sum256([]byte(value))
+			oid := hex.EncodeToString(hash[:])
+			got, ok := objects.Load(oid)
+			if !ok || string(got.([]byte)) != value || !strings.Contains(replayGit("show", revs[index]+":replay-one.txt"), "oid sha256:"+oid) {
+				t.Fatalf("missing LFS object at replay commit %d", index)
+			}
+		}
+
+		// Emulate a process crash after the target CAS but before DB completion.
+		// The existing exact reviewed endpoint must be adopted; not replayed.
+		if err := db.Model(&mirrorjob.Job{}).Where("id=?", job.ID).Updates(map[string]any{
+			"common_local_revision": anchor.CommonLocalRevision, "common_snapshot": anchor.CommonSnapshot,
+			"replay_peer": anchor.ReplayPeer, "replay_candidate": doneReplay.ReplayPeer, "replay_source": doneReplay.CommonLocalRevision, "replay_digest": doneReplay.CommonSnapshot,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if recovered := run("synced"); recovered.ReplayPeer != doneReplay.ReplayPeer || recovered.ReplayCandidate != "" {
+			t.Fatalf("publication not recovered: %+v", recovered)
+		}
+		if unchanged := run("synced"); unchanged.ReplayPeer != doneReplay.ReplayPeer || replayGit("rev-parse", "refs/heads/main") != doneReplay.ReplayPeer {
+			t.Fatal("no-op replay changed destination")
+		}
+		allowReplay("false")
+		run("replay_unavailable")
+		allowReplay("true")
+		patchReplay("push", false, false, 200)
+		finish("synced", false)
+
+		if deleted := request(t, mux, http.MethodDelete, jobPath, local.actor, nil); deleted.Code != http.StatusNoContent {
+			t.Fatalf("remove verified mapping: %d %s", deleted.Code, deleted.Body)
+		}
+		freshInput := map[string]any{"local_branch": local.branch, "peer_ref": "fresh-replay",
+			"direction": "push", "replay": true, "enabled": true, "interval_minutes": 60}
+		fresh := request(t, mux, http.MethodPost, path, local.actor, freshInput)
+		if fresh.Code != http.StatusCreated {
+			t.Fatalf("create empty-target replay: %d %s", fresh.Code, fresh.Body)
+		}
+		job = decode[mirrorView](t, fresh)
+		last = 0
+		firstReplay := finish("synced", false)
+		freshTitles := replayGit("log", "--format=%s", "refs/heads/from-lore")
+		if firstReplay.ReplayPeer == "" || firstReplay.ReplayCandidate != "" ||
+			!strings.HasPrefix(freshTitles, "change replay-one.txt\nchange replay-two.md\nchange replay-one.txt\n") ||
+			!strings.Contains(freshTitles, "\nchange common.txt") ||
+			replayGit("rev-list", "--count", "--max-parents=0", "refs/heads/from-lore") != "1" {
+			t.Fatalf("missing linear history on empty Git destination: titles=%q job=%+v", freshTitles, firstReplay)
+		}
+
+		f.run(replayWriter, "branch", "create", "replay-merge-test", "--scope", "default")
+		f.run(replayWriter, "branch", "switch", "replay-merge-test")
+		f.commit(replayWriter, "replay-side.md", "merged feature side")
+		feature := f.get(replayWriter, "replay-merge-test", false)
+		f.run(replayWriter, "branch", "switch", "main")
+		f.commit(replayWriter, "replay-main.md", "merged main side")
+		f.run(replayWriter, "--cache", "branch", "merge", "start", "--ignore-links", feature.ID, "--message", "do not flatten this Lore merge")
+		f.run(replayWriter, "push")
+		paused := run("replay_ancestry_unavailable")
+		if paused.ReplayCandidate != "" || replayGit("rev-parse", "refs/heads/from-lore") != firstReplay.ReplayPeer {
+			t.Fatal("unsupported Lore merge changed the Git target")
+		}
+
+		return
+	}
+
 	gitSide := func(newName string) {
 		t.Helper()
 		ep, close, err := mirrorjob.OpenGitEndpoint(ctx, root, cfg)
@@ -545,6 +713,7 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		t.Fatal(synced)
 	}
 	gitSide("")
+
 	if rec := request(t, mux, http.MethodDelete, path+"/"+job.ID, local.actor, nil); rec.Code != http.StatusNoContent {
 		t.Fatal(rec.Code)
 	}
