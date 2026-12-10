@@ -37,6 +37,7 @@ func newTestServer(t *testing.T) *server {
 	t.Cleanup(func() { _ = db.Close() })
 
 	schema := []string{
+		`CREATE TABLE username_aliases (name_key TEXT PRIMARY KEY, user_id TEXT NOT NULL)`,
 		`CREATE TABLE users (
 			id TEXT PRIMARY KEY,
 			username TEXT NOT NULL,

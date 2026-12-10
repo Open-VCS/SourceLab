@@ -398,6 +398,7 @@ func schemaModels() []any {
 		&appMetadataModel{},
 		&appSchemaVersionModel{},
 		&userModel{},
+		&UsernameAlias{},
 		&PersonalProfile{},
 		&sessionModel{},
 		&WebTOTP{},

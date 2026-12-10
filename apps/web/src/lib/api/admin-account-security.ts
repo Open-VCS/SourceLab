@@ -4,6 +4,7 @@ import { readWithDeadline } from './read-deadline';
 import { requestJson } from './request';
 
 const capabilitySchema = z.object({
+  target_is_actor: z.boolean().default(false),
   actor_can_reauthenticate: z.boolean(),
   actor_requires_factor: z.boolean(),
   target_has_local_password: z.boolean(),
@@ -13,7 +14,7 @@ const capabilitySchema = z.object({
 const endpoint = (id: string) => `/api/v1/admin/users/${encodeURIComponent(id)}/credentials`;
 export type AdminCredentialCapabilities = z.infer<typeof capabilitySchema>;
 type Proof = { current_password: string; code: string };
-type Action = { email: string } | { new_password: string } | { disable_totp: true };
+type Action = { username: string } | { email: string } | { new_password: string } | { disable_totp: true };
 
 export async function readAdminAccountSecurity(id: string, cancel: AbortSignal): Promise<AdminCredentialCapabilities> {
   return capabilitySchema.parse(await readWithDeadline((deadline) =>

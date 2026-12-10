@@ -2,6 +2,7 @@
   import { instanceInfo } from '$lib/instance-info.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import { fetchPersonalProfile, savePersonalProfile, type PersonalProfile, type ProfileContent } from '$lib/api/personal-profile';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
@@ -83,7 +84,12 @@
     edit = undefined;
     error = false;
     void fetchPersonalProfile(name).then((value) => {
-      if (active) profile = value;
+      if (!active) return;
+      profile = value;
+      if (name && value && name !== value.username) {
+        void goto(resolve('/users/[username]/profile', { username: value.username }) + page.url.search + page.url.hash,
+          { replaceState: true }).catch(() => undefined);
+      }
     }).catch(() => {
       if (active) error = true;
     }).finally(() => {

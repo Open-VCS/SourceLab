@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"gorm.io/gorm"
@@ -221,7 +222,7 @@ func (s *Server) candidatesForOwnerSlug(ctx context.Context, owner, slug string)
 			Where("organisations.slug = ? AND repositories.slug = ?", owner, slug)
 	} else {
 		query = query.Joins("JOIN users ON users.id = repositories.owner_id").
-			Where("users.username = ? AND repositories.slug = ?", owner, slug)
+			Where(accountnamespace.UsernameOrAliasSQL("users")+" AND repositories.slug = ?", owner, accountnamespace.AliasKey(owner), slug)
 	}
 	if err := query.Order("repositories.created_at ASC").Find(&rows).Error; err != nil {
 		return nil, err

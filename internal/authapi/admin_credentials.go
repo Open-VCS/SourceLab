@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/clientip"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
@@ -20,11 +21,13 @@ type adminCredentialChange struct {
 	CurrentPassword string  `json:"current_password"`
 	Code            string  `json:"code"`
 	Email           *string `json:"email,omitempty"`
+	Username        *string `json:"username,omitempty"`
 	NewPassword     *string `json:"new_password,omitempty"`
 	DisableTOTP     bool    `json:"disable_totp,omitempty"`
 }
 
 type adminCredentialState struct {
+	TargetIsActor          bool `json:"target_is_actor"`
 	ActorCanReauthenticate bool `json:"actor_can_reauthenticate"`
 	ActorRequiresFactor    bool `json:"actor_requires_factor"`
 	TargetHasLocalPassword bool `json:"target_has_local_password"`
@@ -53,9 +56,6 @@ func (s *server) adminCredentialActors(r *http.Request) (sessionRecord, userReco
 	id, err := uuid.Parse(r.PathValue("user_id"))
 	if err != nil {
 		return sessionRecord{}, userRecord{}, userRecord{}, errInvalidOperation("invalid account")
-	}
-	if id.String() == actor.id {
-		return sessionRecord{}, userRecord{}, userRecord{}, newError(http.StatusConflict, "Use your own account security settings instead.")
 	}
 	target, err := s.findUserByID(ctx, id.String())
 	if err != nil {
@@ -96,7 +96,7 @@ func (s *server) adminCredentialStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, adminCredentialState{
-		ActorCanReauthenticate: hasLocalPassword(actor), ActorRequiresFactor: actorFactor != nil && actorFactor.Active,
+		TargetIsActor: actor.id == target.id, ActorCanReauthenticate: hasLocalPassword(actor), ActorRequiresFactor: actorFactor != nil && actorFactor.Active,
 		TargetHasLocalPassword: hasLocalPassword(target), TargetHasWebFactor: targetFactor != nil && targetFactor.Active, TargetLinkedProvider: linked,
 	})
 }
@@ -139,13 +139,24 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 		return errInvalidOperation("enter your current administrator password")
 	}
 	actions := 0
-	action, email := "", ""
+	action, email, nextUsername := "", "", ""
 	if in.Email != nil {
 		actions++
 		action = "change_login_email"
 		email = normalizedIdentity(*in.Email)
 		if !validLoginAddress(email) || email == normalizedIdentity(target.email) {
 			return errInvalidOperation("enter a different valid login email")
+		}
+	}
+	if in.Username != nil {
+		actions++
+		action = "change_username"
+		nextUsername = strings.ToLower(strings.TrimSpace(*in.Username))
+		if !validNewUsername(nextUsername) || nextUsername == accountnamespace.AliasKey(target.username) {
+			return errInvalidOperation("enter a different username: 2–39 lowercase letters, numbers, or single separating hyphens")
+		}
+		if reservedUsername(nextUsername) {
+			return newError(http.StatusConflict, "That username is reserved for this site.")
 		}
 	}
 	if in.NewPassword != nil {
@@ -158,6 +169,9 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 	if in.DisableTOTP {
 		actions++
 		action = "reset_web_authenticator"
+	}
+	if target.id == actor.id && nextUsername == "" {
+		return newError(http.StatusConflict, "Use your own account security settings instead.")
 	}
 	if actions != 1 {
 		return errInvalidOperation("choose exactly one account security action")
@@ -229,8 +243,14 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 		if err != nil {
 			return err
 		}
-		if live.passwordHash != target.passwordHash || live.email != target.email {
+		if live.passwordHash != target.passwordHash || live.email != target.email || live.username != target.username {
 			return newError(http.StatusConflict, "The target's sign-in details changed. Refresh and try again.")
+		}
+		if nextUsername != "" {
+			// This is an identity label change, not a credential reset.
+			// The immutable account ID, linked providers and Lore authorizations
+			// remain intact, and old native clone URLs continue to work.
+			return renameAdminUsername(tx.orm, target.id, live.username, nextUsername)
 		}
 		if !in.DisableTOTP {
 			linked, err := tx.providerLinked(ctx, target.id)
