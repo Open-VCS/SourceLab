@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
+import { readWithDeadline } from './read-deadline';
 import { requestJson } from './request';
 
 const endpoint = '/api/v1/admin/users';
@@ -25,7 +26,9 @@ type NewAccount = { username: string; email: string; password: string; is_admin:
 
 export async function listAdminUsers(query: string, page: number, signal: AbortSignal): Promise<AdminAccountPage> {
   const params = new URLSearchParams({ query, page: String(page), per_page: '25' });
-  return listSchema.parse(await requestJson(`${endpoint}?${params}`, { cache: 'no-store', signal, errorLabel: 'Users API' }));
+  return listSchema.parse(await readWithDeadline((deadline) => requestJson(`${endpoint}?${params}`, {
+    cache: 'no-store', signal: AbortSignal.any([signal, deadline]), errorLabel: 'Users API',
+  }), 'The users directory did not respond. Try again.'));
 }
 
 export async function createAdminUser(input: NewAccount): Promise<AdminAccount> {
