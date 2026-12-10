@@ -49,6 +49,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/metrics"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/projectapi"
@@ -192,7 +193,8 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 			files.ServeHTTP(w, r)
 			return
 		}
-		if strings.HasPrefix(name, "_app/") || strings.Contains(r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:], ".") {
+		_, profileRepo := organisationprofile.RequiredVisibility(r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
+		if strings.HasPrefix(name, "_app/") || (!profileRepo && strings.Contains(r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:], ".")) {
 			http.NotFound(w, r)
 			return
 		}
@@ -1119,7 +1121,8 @@ func authenticationExemptPath(path string) bool {
 		return true
 	}
 	name := path[strings.LastIndex(path, "/")+1:]
-	return strings.Contains(name, ".")
+	_, profileRepo := organisationprofile.RequiredVisibility(name)
+	return !profileRepo && strings.Contains(name, ".")
 }
 
 func isAPIPath(path string) bool {

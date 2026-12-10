@@ -86,7 +86,7 @@ func (s *Server) searchRepositories(w http.ResponseWriter, r *http.Request) {
 		if len(responses) == limit {
 			break
 		}
-		owner, err := s.ownerUsernameForRepository(r.Context(), repos[i].ID)
+		owner, err := s.repositoryRouteNamespace(r.Context(), &repos[i])
 		if err != nil {
 			api := normalizeError(err)
 			fail(w, r, api.status, api.message)

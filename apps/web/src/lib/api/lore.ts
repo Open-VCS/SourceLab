@@ -193,6 +193,15 @@ export const fetchHistory = async (
 /**
  * Fetch README content from a repository.
  */
+export async function fetchOptionalReadme(repoId: string, signal?: AbortSignal): Promise<ReadmeResponse | undefined> {
+  const response = await fetch(`/api/v1/repos/${encodeURIComponent(repoId)}/readme`, {
+    credentials: 'same-origin', cache: 'no-store', signal,
+  });
+  if (response.status === 404) return undefined;
+  if (!response.ok) throw new Error('Could not load the organisation README.');
+  return readmeResponseSchema.parse(await response.json());
+}
+
 export const fetchReadme = async (repoId: string, revision?: string): Promise<ReadmeResponse> => {
   const query = revision ? `?${new URLSearchParams({revision})}` : '';
   const payload = await requestJson(`/api/v1/repos/${repoId}/readme${query}`);

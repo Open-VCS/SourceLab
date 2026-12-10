@@ -6,6 +6,7 @@
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
   import MilestoneDirectory from '$lib/dashboard/MilestoneDirectory.svelte';
+  import { organisationHref } from '$lib/organisation-links';
   import OrganisationCreate from '$lib/dashboard/OrganisationCreate.svelte';
   import OrganisationDetail from '$lib/dashboard/OrganisationDetail.svelte';
 
@@ -71,7 +72,7 @@
         {#each items as item (item.id)}
           <li>
             <div>
-              <a href={item.href}>{item.title}</a>
+              <a href={view === 'organisations' ? organisationHref(item.context, item.id) : item.href}>{item.title}</a>
               <span>{item.context}{item.description ? ` · ${item.description}` : ''}</span>
             </div>
             <span class="state">{item.state}</span>

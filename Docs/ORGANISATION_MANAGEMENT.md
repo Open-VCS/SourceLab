@@ -2,7 +2,30 @@
 
 Go to **Your work → Organisations** to browse organisations you belong to or
 create one. When you create an organisation, SourceLab makes you its owner.
-Open it to browse repositories by project or view its members.
+Choose an organisation to open its own namespace page, for example `/testing`.
+From **View as**, members can switch between **Member** and **Public**. The
+member view contains repositories and organisation tools; it uses the same
+permissions as before. Public is a preview until an owner chooses **Publish
+profile**. It shows the organisation name and active public repositories,
+never private repositories or member and team management. Existing organisations
+are not published by default. Instance-wide sign-in requirements still apply.
+
+### Organisation READMEs
+
+Create the following repositories in a project owned by your organisation
+and commit a root `README.md` using SourceLab or a stock Lore client:
+
+| Repository | View | Repository visibility |
+| --- | --- | --- |
+| `.sourcelab` | Public and its member preview | Public |
+| `.sourcelab-private` | Member only | Private |
+
+Both names are reserved per organisation. SourceLab fixes their visibility
+and uses repository permissions to read their existing native Lore history.
+Nothing is generated if a README is absent. Publishing a profile does not
+change any repository's visibility. In particular, the public README
+repository follows the same visibility rules as other public repositories,
+even before the organisation profile itself is published.
 
 Under **Members**, owners can add an existing active SourceLab account by its
 exact username, change non-owner roles or remove a membership. This grants

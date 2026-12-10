@@ -10,8 +10,8 @@
   import DashboardSubpage from './DashboardSubpage.svelte';
   import OrganisationTeams from './OrganisationTeams.svelte';
 
-  let { id, children, createTeam = false, onTeamRequestHandled }:
-    { id: string; children: Snippet; createTeam?: boolean; onTeamRequestHandled?: () => void } = $props();
+  let { id, children, standalone = false, createTeam = false, onTeamRequestHandled }:
+    { id: string; children: Snippet; standalone?: boolean; createTeam?: boolean; onTeamRequestHandled?: () => void } = $props();
   let org = $state<Organisation>();
   let members = $state<OrganisationMembership[]>([]);
   let loading = $state(true);
@@ -201,8 +201,8 @@
   }
 </script>
 
-<DashboardSubpage title={org?.name ?? 'Organisation'} intro={org ? `${org.slug}${currentRole ? ` · Your role: ${currentRole}` : ''}` : undefined}>
-  <p><a href={resolve('/dashboard/directory')}>All organisations</a></p>
+{#snippet details()}
+  {#if !standalone}<p><a href={resolve('/dashboard/directory')}>All organisations</a></p>{/if}
   {#if loading && !org}
     <p role="status">Loading organisation…</p>
   {:else if error}
@@ -300,7 +300,16 @@
       </section>
     {/if}
   {/if}
-</DashboardSubpage>
+{/snippet}
+
+{#if standalone}
+  {#if currentRole}<p class="role-note">Your role: <strong>{currentRole}</strong></p>{/if}
+  {@render details()}
+{:else}
+  <DashboardSubpage title={org?.name ?? 'Organisation'} intro={org ? `${org.slug}${currentRole ? ` · Your role: ${currentRole}` : ''}` : undefined}>
+    {@render details()}
+  </DashboardSubpage>
+{/if}
 
 <style>
   a { color: var(--color-signal-1); }
