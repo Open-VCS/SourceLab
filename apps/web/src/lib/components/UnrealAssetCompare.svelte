@@ -3,13 +3,15 @@
   import UnrealMaterialInstance from './UnrealMaterialInstance.svelte';
   import { inspectUnrealPackage, type UnrealPreview } from '$lib/api/unreal-preview';
   import { compareUnrealProperties, type UnrealPropertyChange } from '$lib/repositories/unreal-properties';
+  import { compareUnrealNodeConflicts } from '$lib/repositories/unreal-node-conflicts';
   import type { PinnedAssetSides } from '$lib/repositories/asset-comparison';
   import {
     compareUnrealDependencies, type UnrealDependencyChange, unrealDependencyLabel,
   } from '$lib/repositories/unreal-dependencies';
 
-  let { sides, expanded, onToggle, automatic = false }: {
+  let { sides, expanded, onToggle, automatic = false, conflictFile = false, ancestorRevision }: {
     sides: PinnedAssetSides; expanded: boolean; onToggle?: () => void; automatic?: boolean;
+    conflictFile?: boolean; ancestorRevision?: string;
   } = $props();
   let hidden = $state(false);
   const showing = $derived(expanded && !hidden);
@@ -17,6 +19,26 @@
   let propertyChanges = $state<UnrealPropertyChange[]>();
   let snapshots = $state.raw<{ before?: UnrealPreview; after?: UnrealPreview }>();
   let pending = $state(false);
+  let ancestor = $state.raw<UnrealPreview>();
+  let ancestorPending = $state(false);
+  const nodeConflicts = $derived(ancestor?.graphs && snapshots?.before?.graphs && snapshots?.after?.graphs
+    ? compareUnrealNodeConflicts(ancestor.graphs, snapshots.before.graphs, snapshots.after.graphs) : undefined);
+  const count = $derived(nodeConflicts ? [...nodeConflicts.values()].reduce((total, graph) => total + graph.size, 0) : 0);
+
+  $effect(() => {
+    const revision = ancestorRevision;
+    ancestor = undefined;
+    ancestorPending = false;
+    if (!showing || !conflictFile || !revision || !sides.before || !snapshots?.before?.graphs?.entries.length ||
+      !snapshots?.after?.graphs?.entries.length) return;
+    const controller = new AbortController();
+    ancestorPending = true;
+    void inspectUnrealPackage(sides.repoId, { path: sides.before.path, revision }, controller.signal, true, true)
+      .then((value) => { if (!controller.signal.aborted) ancestor = value; })
+      .catch(() => {})
+      .finally(() => { if (!controller.signal.aborted) ancestorPending = false; });
+    return () => controller.abort();
+  });
   let error = $state('');
   let request: AbortController | undefined;
 
@@ -74,6 +96,16 @@
       {#if sides.before && sides.after} · {/if}
       {#if sides.after}After <code title={sides.after.revision}>{sides.after.revision.slice(0, 12)}</code>{/if}
     </p>
+    {#if conflictFile && !pending}
+      {#if ancestorPending}
+        <p role="status">Comparing both Blueprint graphs with their common ancestor…</p>
+      {:else if count}
+        <p role="status" class="node-conflicts"><strong>{count} {count === 1 ? 'node has' : 'nodes have'} conflicting graph edits.</strong>
+          The highlighted fields changed differently on both branches. Other package conflicts may remain.</p>
+      {:else}
+        <p role="status">Lore found a file conflict, but no conflicting node edits could be verified from the decoded graph data.</p>
+      {/if}
+    {/if}
     {#if error}
       <p role="status">{error}</p>
       <button type="button" onclick={load}>Retry comparison</button>
@@ -82,7 +114,7 @@
     {:else}
       {#if snapshots?.before?.graphs || snapshots?.after?.graphs}
         <UnrealGraphViewer comparison before={snapshots?.before?.graphs} after={snapshots?.after?.graphs}
-          beforeMissing={!sides.before} afterMissing={!sides.after} />
+          beforeMissing={!sides.before} afterMissing={!sides.after} {nodeConflicts} conflictReview={conflictFile} />
       {/if}
       {#if snapshots?.before?.materialInstance || snapshots?.after?.materialInstance}
         <UnrealMaterialInstance comparison before={snapshots?.before?.materialInstance} after={snapshots?.after?.materialInstance}
@@ -130,6 +162,7 @@
 {/if}
 
 <style>
+  .node-conflicts { color: var(--color-status-error); }
   .comparison { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); min-width: 0; overflow-wrap: anywhere; }
   button { justify-self: start; padding: var(--space-2) var(--space-3); font: inherit; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
   h4, p, ul { margin: 0; }

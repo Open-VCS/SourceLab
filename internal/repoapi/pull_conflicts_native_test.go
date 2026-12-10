@@ -3,13 +3,17 @@ package repoapi
 import (
 	"encoding/hex"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/workqueue"
 	"github.com/google/uuid"
 )
 
@@ -39,6 +43,23 @@ func TestNativeConflictEvidenceRequiresSuccessfulExactlyPinnedComparison(t *test
 		if _, _, ok := parse(events...); ok {
 			t.Fatal("accepted incomplete, inconsistent, different revision or writing preflight")
 		}
+	}
+}
+
+func TestNativeConflictGraphEvidenceDoesNotGuessPaths(t *testing.T) {
+	ancestor := strings.Repeat("c", 64)
+	raw := `{"tagName":"branchDiffBegin","data":{"baseRevision":"` + ancestor + `"}}
+{"tagName":"branchDiffConflict","data":{"sourceChange":{"action":"keep","path":"good.uasset"},"targetChange":{"action":"keep","path":"good.uasset"}}}
+{"tagName":"branchDiffConflict","data":{"sourceChange":{"action":"move","path":"renamed.uasset","fromPath":"old.uasset"},"targetChange":{"action":"keep","path":"old.uasset"}}}
+{"tagName":"branchDiffConflict","data":{"sourceChange":{"action":"keep","path":"not-listed.uasset"},"targetChange":{"action":"keep","path":"not-listed.uasset"}}}`
+	paths := []string{"good.uasset", "renamed.uasset"}
+	revision, found := nativeConflictGraphEvidence(parseLoreEvents(raw), paths)
+	if revision != ancestor || strings.Join(found, ",") != "good.uasset" {
+		t.Fatalf("incorrect candidate paths or ancestor: %q %v", revision, found)
+	}
+	revision, found = nativeConflictGraphEvidence(parseLoreEvents(strings.Replace(raw, ancestor, "invalid", 1)), paths)
+	if revision != "" || len(found) != 0 {
+		t.Fatalf("invalid ancestor yielded graph candidates: %q %v", revision, found)
 	}
 }
 
@@ -85,9 +106,15 @@ func TestOfficialPullConflictCheckBinaryIdenticalCleanTextAndStale(t *testing.T)
 		return string(data)
 	}
 	baseline, sourceAsset, targetAsset := binary("DT_MyTable1.uasset", 'A'), binary("DT_UE57.uasset", 'B'), binary("BP_BrushBaker.uasset", 'C')
+	browser, web := os.Getenv("SOURCELAB_TEST_NODE_CONFLICT_BROWSER"), os.Getenv("SOURCELAB_TEST_NODE_CONFLICT_WEB")
+	if root := os.Getenv("SOURCELAB_TEST_NODE_CONFLICT_ASSETS"); root != "" {
+		fixtures = root
+		baseline, sourceAsset, targetAsset = binary("ancestor.uasset", 'A'), binary("source.uasset", 'B'), binary("target.uasset", 'C')
+	}
 	text := "first\n\nsecond\n\nthird\n\nfourth\n\nfifth\n\nlast\n"
 	f.commit(work, "map.uasset", baseline)
 	f.commit(work, "notes.txt", text)
+	ancestor := f.get(work, "main", false).Latest
 	f.run(work, "branch", "create", "feature", "--scope", "default")
 	f.run(work, "branch", "switch", "feature")
 	f.commit(work, "map.uasset", sourceAsset)
@@ -110,7 +137,7 @@ func TestOfficialPullConflictCheckBinaryIdenticalCleanTextAndStale(t *testing.T)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
 	mux := http.NewServeMux()
-	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	RegisterWithOptions(mux, db, testUserID, cli, Options{Configuration: testPreviewManager(t, previewplugins.Unreal), Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
 	url := "/api/v1/repos/" + repoID + "/pulls/" + id + "/conflicts"
 	get := func(want string) pullConflictResult {
 		t.Helper()
@@ -128,6 +155,34 @@ func TestOfficialPullConflictCheckBinaryIdenticalCleanTextAndStale(t *testing.T)
 	if got.Count != 1 || strings.Join(got.Paths, ",") != "map.uasset" || got.HeadRevision != source.Latest || got.BaseRevision != target.Latest {
 		t.Fatalf("expected only the binary conflict, not the unrelated auto-mergeable text: %+v", got)
 	}
+	if got.AncestorRevision != ancestor || strings.Join(got.GraphPaths, ",") != "map.uasset" {
+		t.Fatalf("native conflict does not carry the exact common ancestor and unchanged paths: %+v", got)
+	}
+	if browser != "" && web != "" {
+		workqueue.RegisterManaged(mux, db, testUserID, true)
+		mux.Handle("GET /_app/", http.FileServer(http.Dir(web)))
+		mux.Handle("GET /unreal-metadata.wasm", http.FileServer(http.Dir(web)))
+		mux.Handle("GET /unreal-metadata-worker.js", http.FileServer(http.Dir(web)))
+		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, 200, map[string]any{"user": map[string]string{"id": seed.OwnerID, "username": "owner", "email": "owner@example.com"}})
+		})
+		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, 200, map[string]any{"name": "SourceLab", "default_repository_visibility": "private"})
+		})
+		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+			http.ServeFile(w, r, filepath.Join(web, "index.html"))
+		})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Header.Set("X-Test-User", seed.OwnerID)
+			mux.ServeHTTP(w, r)
+		}))
+		defer srv.Close()
+		cmd := exec.CommandContext(t.Context(), "node", browser, srv.URL, id, ancestor, target.Latest, source.Latest)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if tip := f.get(work, "main", true); tip.Latest != target.Latest {
 		t.Fatalf("conflict preflight moved target: %+v", tip)
 	}
@@ -137,7 +192,7 @@ func TestOfficialPullConflictCheckBinaryIdenticalCleanTextAndStale(t *testing.T)
 	}
 	f.commit(work, "map.uasset", sourceAsset)
 	newTarget := f.get(work, "main", false)
-	if outdated := get("stale"); outdated.Count != 0 || len(outdated.Paths) != 0 {
+	if outdated := get("stale"); outdated.Count != 0 || len(outdated.Paths) != 0 || outdated.AncestorRevision != "" || len(outdated.GraphPaths) != 0 {
 		t.Fatalf("old conflict leaked into stale state: %+v", outdated)
 	}
 	if _, err := db.Exec("UPDATE pull_requests SET base_revision=? WHERE id=?", newTarget.Latest, id); err != nil {

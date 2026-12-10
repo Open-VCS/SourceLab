@@ -4430,7 +4430,7 @@ const openAPISpecJSON = `{
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
         ],
         "responses": {
-          "200": { "description": "Clean, conflicting, stale, or unavailable for the stated source and target revision. File conflicts are independent of approval/status checks." },
+          "200": { "description": "Clean, conflicting, stale, or unavailable for the stated source and target revision. File conflicts are independent of approval/status checks. Eligible unrenamed Unreal conflicts also return ancestor_revision and graph_paths for optional three-way graph review." },
           "401": { "description": "Sign-in required." },
           "404": { "description": "Repository or pull request not found." }
         }

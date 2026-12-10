@@ -1,11 +1,13 @@
 <script lang="ts">
+  import type { NodeConflictField } from '$lib/repositories/unreal-node-conflicts';
   import {
     compareUnrealGraphs, graphBounds, graphCardWidth, graphLayout, unrealEdgeKey, unrealPinKey,
     type GraphBounds, type GraphLayout, type UnrealGraph, type UnrealGraphNode, type UnrealGraphs,
   } from '$lib/repositories/unreal-graphs';
 
-  let { before, after, comparison = false, beforeMissing = false, afterMissing = false }: {
-    before?: UnrealGraphs; after?: UnrealGraphs; comparison?: boolean; beforeMissing?: boolean; afterMissing?: boolean;
+  let { before, after, comparison = false, beforeMissing = false, afterMissing = false, conflictReview = false, nodeConflicts }: {
+    before?: UnrealGraphs; after?: UnrealGraphs; comparison?: boolean; beforeMissing?: boolean; afterMissing?: boolean; conflictReview?: boolean;
+    nodeConflicts?: ReadonlyMap<string, ReadonlyMap<string, readonly NodeConflictField[]>>;
   } = $props();
   const graphChoiceId = $props.id();
   let selectedGraph = $state('');
@@ -17,9 +19,11 @@
     const rows = new Map<string, UnrealGraph>();
     for (const graph of before?.entries ?? []) rows.set(graph.id, graph);
     for (const graph of after?.entries ?? []) rows.set(graph.id, graph);
-    return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    return [...rows.values()].sort((a, b) => Number(nodeConflicts?.has(b.id) ?? false) - Number(nodeConflicts?.has(a.id) ?? false) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   });
   const graphId = $derived(choices.some((g) => g.id === selectedGraph) ? selectedGraph : (choices[0]?.id ?? ''));
+  const conflictNodes = $derived(nodeConflicts?.get(graphId));
+  const selectedConflicts = $derived(conflictNodes?.get(selectedNode));
   const oldGraph = $derived(before?.entries.find((g) => g.id === graphId));
   const newGraph = $derived(after?.entries.find((g) => g.id === graphId));
   const oldLayout = $derived(graphLayout(oldGraph));
@@ -35,7 +39,7 @@
     const rows = new Map<string, UnrealGraphNode>();
     for (const n of oldGraph?.nodes ?? []) rows.set(n.id, n);
     for (const n of newGraph?.nodes ?? []) rows.set(n.id, n);
-    return [...rows.values()].sort((a, b) => Number(delta?.nodes.has(b.id) ?? false) - Number(delta?.nodes.has(a.id) ?? false) || a.title.localeCompare(b.title));
+    return [...rows.values()].sort((a, b) => Number(conflictNodes?.has(b.id) ?? false) - Number(conflictNodes?.has(a.id) ?? false) || Number(delta?.nodes.has(b.id) ?? false) - Number(delta?.nodes.has(a.id) ?? false) || a.title.localeCompare(b.title));
   });
 
   function chooseGraph(value: string) {
@@ -130,10 +134,11 @@
         {/each}
         {#each layout.cards as card (card.node.id)}
           {@const state = delta?.nodes.get(card.node.id)}
+          {@const conflict = conflictNodes?.has(card.node.id) ?? false}
           <g transform={`translate(${card.x} ${card.y})`} class="node" class:active={card.node.id === selectedNode}
             class:added={state === 'added'} class:removed={state === 'removed'} class:changed={state === 'changed'} class:moved={state === 'moved'}
-            data-node-change={state}>
-            <title>{card.node.title}{state ? ` · ${state}` : ''}</title>
+            class:conflict data-node-conflict={conflict ? 'true' : undefined} data-node-change={state}>
+            <title>{card.node.title}{conflict ? ' · conflicting edit' : ''}{state ? ` · ${state}` : ''}</title>
             <rect class="card" width={graphCardWidth} height={card.height} rx="8" />
             <text class="name" x="11" y="17">{shorten(card.node.title, 28)}</text>
             <text class="kind" x="11" y="33">{shorten(card.node.kind, 35)}</text>
@@ -182,7 +187,7 @@
         <select value={selectedNode} onchange={(e) => selectNode(e.currentTarget.value)}>
           <option value="">Select a node</option>
           {#each nodes as row (row.id)}
-            <option value={row.id}>{delta?.nodes.get(row.id) ? `${delta.nodes.get(row.id)}: ` : ''}{row.title}</option>
+            <option value={row.id}>{conflictNodes?.has(row.id) ? 'Conflict: ' : delta?.nodes.get(row.id) ? `${delta.nodes.get(row.id)}: ` : ''}{row.title}</option>
           {/each}
         </select>
       </label>
@@ -207,10 +212,26 @@
         {#if canCompare}<span>{delta.edges.size} connection {delta.edges.size === 1 ? 'change' : 'changes'}</span>{/if}
       </p>
     {/if}
+    {#if conflictNodes?.size}
+      <section class="toolbar conflict-list" aria-label="Conflicting graph nodes">
+        <strong>Conflicting nodes</strong>
+        {#each nodes.filter((node) => conflictNodes?.has(node.id)) as node (node.id)}
+          <button type="button" aria-pressed={selectedNode === node.id} onclick={() => selectNode(node.id)}>{node.title}</button>
+        {/each}
+      </section>
+    {/if}
     <div class="panes" class:paired={comparison}>
-      {#if comparison}{@render diagram('Before', oldGraph, oldLayout)}{/if}
-      {@render diagram(comparison ? 'After' : 'Graph view', newGraph, newLayout)}
+      {#if comparison}{@render diagram(conflictReview ? 'Target branch' : 'Before', oldGraph, oldLayout)}{/if}
+      {@render diagram(comparison ? (conflictReview ? 'Source branch' : 'After') : 'Graph view', newGraph, newLayout)}
     </div>
+    {#if selectedConflicts?.length}
+      <section aria-label="Conflicting fields" class="conflict-details">
+        <h5>Conflicting fields</h5>
+        <ul>{#each selectedConflicts as field}
+          <li><strong>{field.label}</strong> · Common ancestor: <code>{field.ancestor ?? 'None'}</code> · Target: <code>{field.target ?? 'None'}</code> · Source: <code>{field.source ?? 'None'}</code></li>
+        {/each}</ul>
+      </section>
+    {/if}
     {#if selectedNode}
       <div class="details" class:paired={comparison}>
         {#if comparison}{@render pinDetails('Before node pins', oldGraph?.nodes.find((n) => n.id === selectedNode))}{/if}
@@ -236,6 +257,8 @@
   .graph { display: block; cursor: grab; user-select: none; width: 100%; height: clamp(18rem, 42vw, 29rem); background: radial-gradient(circle, var(--color-line-1) 1px, transparent 1px) 0 0 / 16px 16px, var(--color-canvas); border-radius: var(--radius-control); }
   .graph:active { cursor: grabbing; }
   .card { fill: var(--color-surface-3); stroke: var(--graph-tone, var(--color-line-2)); stroke-width: 2; }
+  .node.conflict .card { stroke: var(--color-status-error); stroke-width: 4; }
+  .conflict-list, .conflict-details { border: 1px solid var(--color-status-error); border-radius: var(--radius-control); padding: var(--space-2); }
   .node.active .card { stroke-width: 5; }
   .name, .kind, .pin-label { fill: var(--color-ink-1); font: 12px var(--font-ui); }
   .name { font-weight: 650; }
