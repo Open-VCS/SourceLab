@@ -11,6 +11,7 @@
   import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
   import PullDiscussion from '$lib/dashboard/PullDiscussion.svelte';
   import RevisionStatuses from '$lib/components/RevisionStatuses.svelte';
+  import PullConflictStatus from '$lib/dashboard/PullConflictStatus.svelte';
   import PullMerge from '$lib/dashboard/PullMerge.svelte';
   import PullSourceStatus from '$lib/dashboard/PullSourceStatus.svelte';
   import PullPeople from '$lib/dashboard/PullPeople.svelte';
@@ -201,6 +202,7 @@
     {#if detail.draft && detail.state === 'open'}<p class="draft-banner">Work in progress. Mark this pull request ready before merging.</p>{/if}
     {#if readinessMessage}<p role="status">{readinessMessage}</p>{/if}
     {#if stateError}<p role="alert">{stateError}</p>{/if}
+    <PullConflictStatus pull={detail} />
     <fieldset aria-label="Pull request view" class="views">
       <button type="button" aria-pressed={!showChanges} onclick={() => switchView(false)}>{repositoryId ? 'Overview' : 'Conversation'}</button>
       {#if detail.base_revision && detail.head_revision}
