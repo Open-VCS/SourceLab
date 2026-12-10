@@ -12,7 +12,9 @@ remembers its collapse state for this user in this browser.
   requests. Open **New pull request**, pick a repository you can write to,
   and select two different Lore branches with commits. For managed
   repositories these choices are read from the actual native Lore remote.
-  SourceLab stores the request and the two comparison revision hashes.
+  SourceLab stores the request and the two comparison revision hashes. When you
+  start from a repository's **Pull requests** or **Branches** page, creation
+  and review stay in that repository. You do not need to pick it again.
 - The pull request has a Markdown description, discussion with Markdown
   preview, review requests, assignees, and a **Changes** view backed by
   the official Lore CLI. An authorised reviewer can approve or request

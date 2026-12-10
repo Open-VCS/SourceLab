@@ -75,7 +75,14 @@
   .heading, li div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
   h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   code { color: var(--color-ink-2); font: var(--type-meta) var(--font-mono); }
-  button { margin-inline-start: auto; cursor: pointer; }
+  button {
+    margin-inline-start: auto; min-height: 36px; padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--color-line-2); border-radius: var(--radius-control);
+    color: var(--color-ink-1); background: var(--color-surface-2);
+    font: 650 var(--type-meta) var(--font-ui); cursor: pointer;
+  }
+  button:not(:disabled):hover { background: var(--color-surface-3); }
+  @media (max-width: 640px) { button { min-height: 44px; } }
   button:disabled { opacity: .6; cursor: wait; }
   ul { list-style: none; padding: 0; margin: var(--space-2) 0 0; }
   li { border-top: 1px solid var(--color-line-1); padding-block: var(--space-2); overflow-wrap: anywhere; }
