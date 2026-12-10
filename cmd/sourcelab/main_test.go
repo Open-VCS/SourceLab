@@ -164,7 +164,7 @@ func TestWebAndHealth(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := routes(lore.CLI{}, nil, dir)
-	for path, want := range map[string]int{"/health": 200, "/ready": 503, "/dashboard": 200, "/api/v1/missing": 404, "/_app/missing.js": 404} {
+	for path, want := range map[string]int{"/health": 200, "/ready": 503, "/dashboard": 200, "/testing": 200, "/testing/.sourcelab": 200, "/testing/.sourcelab-private": 200, "/testing/missing.js": 404, "/api/v1/missing": 404, "/_app/missing.js": 404} {
 		r := httptest.NewRecorder()
 		h.ServeHTTP(r, httptest.NewRequest(http.MethodGet, path, nil))
 		if r.Code != want {

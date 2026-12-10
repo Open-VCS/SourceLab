@@ -94,3 +94,32 @@ export async function deleteOrganisationTeam(id: string, team: OrganisationTeam)
   const url = `${teamsEndpoint(id)}/${encodeURIComponent(team.id)}?revision=${encodeURIComponent(team.revision)}`;
   await requestJson(url, { method: 'DELETE', cache: 'no-store', headers: mutationHeaders() });
 }
+
+const profileRepository = z.object({ id: z.uuid(), title: z.string(), description: z.string().optional(), href: z.string() });
+const organisationProfile = z.object({
+  name: z.string(),
+  slug: z.string(),
+  view: z.enum(['member', 'public']),
+  member_organisation_id: z.uuid().optional(),
+  can_publish: z.boolean().optional(),
+  can_create_project: z.boolean().optional(),
+  published: z.boolean().optional(),
+  repositories: z.array(profileRepository),
+  readme_repository: profileRepository.optional(),
+  next_offset: z.number().int().nonnegative().nullable(),
+});
+export type OrganisationProfile = z.infer<typeof organisationProfile>;
+
+export async function fetchOrganisationProfile(slug: string, publicView: boolean, offset: number, signal?: AbortSignal) {
+  const query = new URLSearchParams({ offset: String(offset) });
+  if (publicView) query.set('view', 'public');
+  const path = `/api/v1/organisation-profiles/${encodeURIComponent(slug)}?${query}`;
+  const result = await fetch(path, { cache: 'no-store', credentials: 'same-origin', signal });
+  if (result.status === 404) return undefined;
+  if (!result.ok) throw new Error('Could not load the organisation.');
+  return organisationProfile.parse(await result.json());
+}
+
+export async function setOrganisationProfileVisibility(id: string, published: boolean) {
+  await requestJson(`${endpoint(id)}/profile-visibility`, write('PUT', { published }));
+}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"gorm.io/gorm"
 )
@@ -213,13 +214,16 @@ func (s *Server) listRepositoriesByOrg(ctx context.Context, orgID string) ([]rep
 // membership.
 func (s *Server) candidatesForOwnerSlug(ctx context.Context, owner, slug string) ([]repository, error) {
 	var rows []repositoryRow
-	if err := s.orm.WithContext(ctx).
-		Model(&repositoryRow{}).
-		Select("repositories.*").
-		Joins("JOIN users ON users.id = repositories.owner_id").
-		Where("users.username = ? AND repositories.slug = ?", owner, slug).
-		Order("repositories.created_at ASC").
-		Find(&rows).Error; err != nil {
+	query := s.orm.WithContext(ctx).Model(&repositoryRow{}).Select("repositories.*")
+	if _, special := organisationprofile.RequiredVisibility(slug); special {
+		query = query.Joins("JOIN projects ON projects.id = repositories.project_id").
+			Joins("JOIN organisations ON organisations.id = projects.organisation_id").
+			Where("organisations.slug = ? AND repositories.slug = ?", owner, slug)
+	} else {
+		query = query.Joins("JOIN users ON users.id = repositories.owner_id").
+			Where("users.username = ? AND repositories.slug = ?", owner, slug)
+	}
+	if err := query.Order("repositories.created_at ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	return repositoriesFromRows(rows), nil
@@ -306,6 +310,24 @@ func (s *Server) userIDByUsername(ctx context.Context, username string) (string,
 	return row.ID, nil
 }
 
+func (s *Server) organisationSlugByID(ctx context.Context, id string) (string, error) {
+	var row struct{ Slug string }
+	if err := s.orm.WithContext(ctx).Table("organisations").Select("slug").Where("id = ?", id).Take(&row).Error; err != nil {
+		return "", err
+	}
+	return row.Slug, nil
+}
+
+func (s *Server) repositoryRouteNamespace(ctx context.Context, repo *repository) (string, error) {
+	if _, special := organisationprofile.RequiredVisibility(repo.Slug); special {
+		id, err := s.projectOrg(ctx, repo.ProjectID)
+		if err != nil {
+			return "", err
+		}
+		return s.organisationSlugByID(ctx, id)
+	}
+	return s.ownerUsernameForRepository(ctx, repo.ID)
+}
 func (s *Server) ownerUsernameForRepository(ctx context.Context, repoID string) (string, error) {
 	var row userRow
 	err := s.orm.WithContext(ctx).
@@ -395,6 +417,10 @@ func (s *Server) updateCollaboratorRole(ctx context.Context, repoID, userID, rol
 // is already owned by userID. It prevents two repositories addressing the same
 // owner/name path after a rename or ownership transfer.
 func (s *Server) repositorySlugOwnedBy(ctx context.Context, ownerID, slug, excludeID string) (bool, error) {
+	if _, special := organisationprofile.RequiredVisibility(slug); special {
+		// Profile names are scoped to the organisation via their stable, unique native name.
+		return false, nil
+	}
 	var count int64
 	err := s.orm.WithContext(ctx).
 		Model(&repositoryRow{}).

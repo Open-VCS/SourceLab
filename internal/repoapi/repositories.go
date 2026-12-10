@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/instance"
+	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/google/uuid"
 )
@@ -115,7 +116,7 @@ func (s *Server) repositoryResponseFor(repo *repository, owner string) repositor
 
 func (s *Server) respondRepository(ctx context.Context, w http.ResponseWriter, status int, repo *repository, owner string) {
 	if owner == "" {
-		resolved, err := s.ownerUsernameForRepository(ctx, repo.ID)
+		resolved, err := s.repositoryRouteNamespace(ctx, repo)
 		if err != nil {
 			fail(w, nil, normalizeError(err).status, normalizeError(err).message)
 			return
@@ -168,7 +169,7 @@ func (s *Server) listProjectRepositories(w http.ResponseWriter, r *http.Request)
 		if !showAll && !repos[i].isPublic() {
 			continue
 		}
-		owner, err := s.ownerUsernameForRepository(r.Context(), repos[i].ID)
+		owner, err := s.repositoryRouteNamespace(r.Context(), &repos[i])
 		if err != nil {
 			api := normalizeError(err)
 			fail(w, r, api.status, api.message)
@@ -198,6 +199,14 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	slug, err := normalizeRepositoryName(body.Slug)
 	if err != nil {
 		fail(w, r, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	requiredVisibility, special := organisationprofile.RequiredVisibility(slug)
+	if special && body.Visibility == "" {
+		body.Visibility = requiredVisibility
+	}
+	if special && body.Visibility != requiredVisibility {
+		fail(w, r, http.StatusUnprocessableEntity, "organisation profile repositories require "+requiredVisibility+" visibility")
 		return
 	}
 	if body.Visibility == "" {
@@ -273,6 +282,9 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, err := s.usernameByID(r.Context(), callerID)
+	if special {
+		owner, err = s.organisationSlugByID(r.Context(), orgID)
+	}
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
@@ -283,6 +295,9 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		ID: uuid.NewString(), ProjectID: projectID, StorageID: uuid.NewString(), OwnerID: callerID, Slug: slug,
 		Description: strings.TrimSpace(body.Description), Visibility: body.Visibility,
 		IssuesEnabled: true, PullsEnabled: true, LoreRemoteName: owner + "/" + slug, CreatedAt: nowTimestamp(),
+	}
+	if special {
+		repo.LoreRemoteName = organisationprofile.RemoteName(orgID, slug)
 	}
 	if existing != nil {
 		// Keep history and the original workspace for an interrupted legacy
@@ -483,6 +498,11 @@ func (s *Server) repositoryUpdates(
 			return nil, &apiError{status: http.StatusUnprocessableEntity, message: err.Error()}
 		}
 		if slug != repo.Slug {
+			_, fromSpecial := organisationprofile.RequiredVisibility(repo.Slug)
+			_, toSpecial := organisationprofile.RequiredVisibility(slug)
+			if fromSpecial || toSpecial {
+				return nil, &apiError{status: http.StatusUnprocessableEntity, message: "profile repository names are reserved and cannot be renamed"}
+			}
 			conflict, err := s.getRepositoryByProjectSlug(r.Context(), repo.ProjectID, slug)
 			if err != nil {
 				return nil, err
@@ -528,6 +548,9 @@ func (s *Server) repositoryUpdates(
 		updates["topics_data"] = topics
 	}
 	if body.Visibility != nil {
+		if required, special := organisationprofile.RequiredVisibility(repo.Slug); special && required != *body.Visibility {
+			return nil, &apiError{status: http.StatusUnprocessableEntity, message: "organisation profile repositories require " + required + " visibility"}
+		}
 		if !validVisibility(*body.Visibility) {
 			return nil, &apiError{status: http.StatusUnprocessableEntity, message: "invalid visibility"}
 		}
@@ -686,10 +709,12 @@ func (s *Server) getRepositoryByPath(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusNotFound, "repository not found")
 		return
 	}
-	if _, err := s.userIDByUsername(r.Context(), owner); err != nil {
-		api := normalizeError(err)
-		fail(w, r, api.status, api.message)
-		return
+	if _, special := organisationprofile.RequiredVisibility(slug); !special {
+		if _, err := s.userIDByUsername(r.Context(), owner); err != nil {
+			api := normalizeError(err)
+			fail(w, r, api.status, api.message)
+			return
+		}
 	}
 
 	candidates, err := s.candidatesForOwnerSlug(r.Context(), owner, slug)
@@ -775,7 +800,7 @@ func (s *Server) listUserRepositories(w http.ResponseWriter, r *http.Request) {
 		if !repos[i].isUserVisible() {
 			continue
 		}
-		owner, err := s.ownerUsernameForRepository(r.Context(), repos[i].ID)
+		owner, err := s.repositoryRouteNamespace(r.Context(), &repos[i])
 		if err != nil {
 			api := normalizeError(err)
 			fail(w, r, api.status, api.message)
