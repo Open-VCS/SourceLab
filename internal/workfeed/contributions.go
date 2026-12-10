@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"gorm.io/gorm"
 )
@@ -90,7 +91,7 @@ func loadContributions(ctx context.Context, db *gorm.DB, username, viewer, from,
 	if viewer != "" {
 		targetQuery = targetQuery.Where("u.id = ?", viewer)
 	} else {
-		targetQuery = targetQuery.Where("u.username = ? AND EXISTS (SELECT 1 FROM personal_profiles pf WHERE pf.user_id = u.id AND pf.published = TRUE)", username)
+		targetQuery = targetQuery.Where(accountnamespace.UsernameOrAliasSQL("u")+" AND EXISTS (SELECT 1 FROM personal_profiles pf WHERE pf.user_id = u.id AND pf.published = TRUE)", username, accountnamespace.AliasKey(username))
 	}
 	if err := targetQuery.Take(&target).Error; err != nil {
 		return result, err

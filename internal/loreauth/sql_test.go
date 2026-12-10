@@ -19,6 +19,7 @@ func newSQLTestDB(t *testing.T) *sql.DB {
 	t.Cleanup(func() { _ = db.Close() })
 
 	statements := []string{
+		`CREATE TABLE username_aliases (name_key TEXT PRIMARY KEY, user_id TEXT NOT NULL)`,
 		`CREATE TABLE users (id text NOT NULL PRIMARY KEY, username text NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
 		`CREATE TABLE organisations (id TEXT PRIMARY KEY)`,
 		`CREATE TABLE lore_tokens (
@@ -86,6 +87,17 @@ func TestSQLUserDirectory(t *testing.T) {
 	if err != nil || !found || info.UserID != "alice" {
 		t.Fatalf("UserIDByDisplayName = %+v, %v, %v", info, found, err)
 	}
+	if _, err := db.Exec(`INSERT INTO username_aliases (name_key,user_id) VALUES ('former-alice','alice'),('retired-owner','gone')`); err != nil {
+		t.Fatal(err)
+	}
+	info, found, err = directory.UserIDByDisplayName(t.Context(), "", "FORMER-ALICE")
+	if err != nil || !found || info.UserID != "alice" || info.DisplayName != "alice" {
+		t.Fatalf("alias did not resolve to canonical native identity: %+v, %v, %v", info, found, err)
+	}
+	if _, found, err := directory.UserIDByDisplayName(t.Context(), "", "retired-owner"); err != nil || found {
+		t.Fatalf("alias resolved an absent user: %v, %v", found, err)
+	}
+
 }
 
 func TestSQLRepositoryAccessPrecedence(t *testing.T) {

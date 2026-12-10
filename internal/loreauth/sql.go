@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 )
 
@@ -89,14 +90,14 @@ func (d SQLUserDirectory) UserInfo(ctx context.Context, _ string, userIDs []stri
 	return infos, nil
 }
 
-// UserIDByDisplayName resolves a canonical SourceLab username to its user ID.
+// UserIDByDisplayName resolves a canonical or former SourceLab username to its stable user ID.
 func (d SQLUserDirectory) UserIDByDisplayName(ctx context.Context, _ string, displayName string) (UserInfo, bool, error) {
 	if d.DB == nil {
 		return UserInfo{}, false, errors.New("loreauth: user directory has no database")
 	}
 	var userID, username string
 	err := d.DB.QueryRowContext(ctx,
-		`SELECT id, username FROM users WHERE username = ? LIMIT 1`, displayName,
+		`SELECT u.id, u.username FROM users u WHERE `+accountnamespace.UsernameOrAliasSQL("u")+` LIMIT 1`, displayName, accountnamespace.AliasKey(displayName),
 	).Scan(&userID, &username)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UserInfo{}, false, nil

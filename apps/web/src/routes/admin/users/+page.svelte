@@ -189,7 +189,9 @@
                 {#if Number.isFinite(created.getTime())}<span>Joined <time datetime={account.created_at}>{date.format(created)}</time></span>{/if}
               </div>
               {#if ownAccount}
-                <span class="muted">You can’t change your own account here.</span>
+                <div class="row-actions">
+                  <button type="button" onclick={() => { securityAccount = account; }}>Change username</button>
+                </div>
               {:else}
                 <fieldset class="row-actions" aria-label={`Actions for @${account.username}`}>
                   <button type="button" onclick={() => openDialog('display-name', account)}>Edit display name</button>

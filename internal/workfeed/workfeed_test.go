@@ -32,6 +32,7 @@ func database(t *testing.T) *gorm.DB {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	for _, stmt := range []string{
+		"CREATE TABLE username_aliases (name_key TEXT PRIMARY KEY, user_id TEXT NOT NULL)",
 		"CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT, email TEXT, created_at TEXT)",
 		"CREATE TABLE organisations (id TEXT PRIMARY KEY, slug TEXT, name TEXT, created_at TEXT)",
 		"CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT, slug TEXT, name TEXT, created_at TEXT)",

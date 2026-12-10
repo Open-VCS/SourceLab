@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
@@ -56,7 +57,7 @@ func (s *Server) readPersonalProfile(ctx context.Context, ownerID, username stri
 	if own {
 		view = view.Where("u.id = ?", ownerID)
 	} else {
-		view = view.Where("u.username = ? AND p.published = TRUE", username)
+		view = view.Where(accountnamespace.UsernameOrAliasSQL("u")+" AND p.published = TRUE", username, accountnamespace.AliasKey(username))
 	}
 	if err := view.Take(&identity).Error; err != nil {
 		return personalProfile{}, err
