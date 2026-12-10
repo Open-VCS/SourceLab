@@ -41,6 +41,18 @@ test('production surface creates an organisation and manages members on mobile',
     members = [{ id: ownerMembership, user_id: owner, organisation_id: orgId, role: 'owner', username: 'fern', created_at: created }];
     return route.fulfill({ status: 201, json: details });
   });
+  await page.route('**/api/v1/organisation-profiles/open-lab?*', (route) => {
+    if (!details || !members.some(({ user_id }) => user_id === actor)) {
+      return route.fulfill({ status: 404, json: { error: 'not found: organisation' } });
+    }
+    const view = new URL(route.request().url()).searchParams.get('view') === 'public' ? 'public' : 'member';
+    return route.fulfill({ json: {
+      name: details.name, slug: details.slug, view, member_organisation_id: orgId,
+      can_publish: actor === owner, can_create_project: actor === owner, published: false,
+      repositories: [], next_offset: null,
+    } });
+  });
+  await page.route(`${path}/projects`, (route) => route.fulfill({ json: [] }));
   await page.route(path, (route) => route.fulfill({ json: details }));
   await page.route(`${path}/members**`, (route) => {
     const req = route.request();
@@ -72,7 +84,13 @@ test('production surface creates an organisation and manages members on mobile',
   await page.getByLabel('Organisation name').fill('Open Lab');
   await expect(page.getByLabel('Slug', { exact: true })).toHaveValue('open-lab');
   await page.getByRole('button', { name: 'Create organisation', exact: true }).click();
+  await expect(page).toHaveURL(/\/open-lab$/);
   await expect(page.getByRole('heading', { name: 'Open Lab', exact: true })).toBeVisible();
+  const views = page.getByRole('navigation', { name: 'Organisation view' });
+  await views.getByRole('link', { name: 'Public', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Public repositories' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Members', exact: true })).toHaveCount(0);
+  await views.getByRole('link', { name: 'Member', exact: true }).click();
   await page.getByRole('button', { name: 'Members', exact: true }).click();
   const roster = page.getByRole('region', { name: 'Organisation members' });
   await expect(roster.getByText('fern', { exact: true })).toBeVisible();
