@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { fetchPersonalProfile, savePersonalProfile, type PersonalProfile, type ProfileContent } from '$lib/api/personal-profile';
@@ -160,7 +161,7 @@
         <section aria-labelledby="owned-repositories">
           <div class="section-heading">
             <h2 id="owned-repositories">{username ? 'Public repositories' : 'Personal repositories'}</h2>
-            {#if !username}<a href={resolve('/repositories/new')}>New repository</a>{/if}
+            {#if !username && instanceInfo.canCreateRepository}<a href={resolve('/repositories/new')}>New repository</a>{/if}
           </div>
           {#if profile.repositories.length}
             <ul class="repository-list">

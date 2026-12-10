@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { page } from '$app/state';
   import { untrack } from 'svelte';
   import { fetchOrganisationProfile, setOrganisationProfileVisibility, type OrganisationProfile } from '$lib/api/organisations';
@@ -251,7 +252,7 @@
             <div class="repo-heading">
               <h2>Repositories</h2>
               {#if profile?.can_create_project}
-                {#if projects[0]}<a class="repo-action" href={`/repositories/new?project=${encodeURIComponent(projects[0].id)}`}>New repository</a>{/if}
+                {#if projects[0] && instanceInfo.canCreateRepository}<a class="repo-action" href={`/repositories/new?project=${encodeURIComponent(projects[0].id)}`}>New repository</a>{/if}
                 <button type="button" aria-expanded={newProject} onclick={() => { newProject = !newProject; }}>{newProject ? 'Cancel' : 'New project'}</button>
               {/if}
             </div>

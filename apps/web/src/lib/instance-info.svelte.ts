@@ -1,8 +1,11 @@
 import { fetchInstanceInfo, type InstanceInfo } from './api/instance-info';
+import { authState } from './auth.svelte';
 
 const fallback: InstanceInfo = {
   name: 'SourceLab',
   allow_public_registration: true,
+  allow_user_repository_creation: true,
+  allow_user_team_creation: true,
   default_repository_visibility: 'private',
 };
 let current = $state(fallback);
@@ -17,6 +20,12 @@ export const instanceInfo = {
   },
   get allowPublicRegistration(): boolean {
     return current.allow_public_registration;
+  },
+  get canCreateRepository(): boolean {
+    return current.allow_user_repository_creation || authState.isAdmin;
+  },
+  get canCreateTeam(): boolean {
+    return current.allow_user_team_creation || authState.isAdmin;
   },
   get defaultRepositoryVisibility(): 'public' | 'private' {
     return current.default_repository_visibility;
