@@ -1,6 +1,5 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { page } from '$app/state';
 
   import { createRepository } from '$lib/api/create-repo';
   import { fetchRepositoryDestinations, type RepositoryDestination } from '$lib/api/projects';
@@ -9,7 +8,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
 
-  export const prerender = false;
+  let { data }: { data?: { project: string | null } } = $props();
 
   initialiseAuth();
 
@@ -32,13 +31,12 @@
     }
   });
 
-  const loadDestinations = async (signal: AbortSignal): Promise<void> => {
+  const loadDestinations = async (requested: string | null | undefined, signal: AbortSignal): Promise<void> => {
     destinationState = 'loading';
     try {
       const projects = await fetchRepositoryDestinations(signal);
       if (signal.aborted) return;
       destinations = projects;
-      const requested = page.url.searchParams.get('project');
       projectId = requested ? projects.find((project) => project.id === requested)?.id ?? '' :
         projects.find((project) => project.personal_default)?.id ?? projects[0]?.id ?? '';
       destinationState = 'ready';
@@ -51,7 +49,7 @@
     void retry;
     if (!authState.isAuthenticated) return;
     const controller = new AbortController();
-    void loadDestinations(controller.signal);
+    void loadDestinations(data?.project, controller.signal);
     return () => controller.abort();
   });
 
