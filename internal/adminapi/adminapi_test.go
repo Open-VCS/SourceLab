@@ -56,11 +56,12 @@ func newTestEnv(t *testing.T) *testEnv {
 	}
 
 	mux := http.NewServeMux()
-	authapi.Register(mux, db)
+	proof := authapi.Register(mux, db)
 	Register(mux, db, func(r *http.Request) (string, error) {
 		return authapi.UserID(r, db)
 	}, Options{
-		Version: "test-version",
+		ReauthenticateAdmin: proof,
+		Version:             "test-version",
 		LoreStatus: func(context.Context) LoreStatus {
 			return LoreStatus{Status: "available", Version: "0.15.0", Message: "test"}
 		},
@@ -491,7 +492,7 @@ func TestDeleteUserRefusesOwnedRepositories(t *testing.T) {
 	bob := env.register("bob", "bob@example.com", "password-bob")
 
 	insertRepository(t, env.db, bob.UserID, "bob-repo")
-	rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, nil)
+	rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, map[string]string{"confirmation": bob.Username, "current_password": "password-alice"})
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "owns 1 repositories") {
 		t.Fatalf("delete user with repositories = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -502,7 +503,7 @@ func TestDeleteUserRefusesOwnedRepositories(t *testing.T) {
 	if _, err := env.db.Exec(`DELETE FROM repositories WHERE owner_id = ?`, bob.UserID); err != nil {
 		t.Fatalf("delete repository: %v", err)
 	}
-	if rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, nil); rec.Code != http.StatusNoContent {
+	if rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, map[string]string{"confirmation": bob.Username, "current_password": "password-alice"}); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete user = %d: %s", rec.Code, rec.Body.String())
 	}
 	if got := env.count(`SELECT COUNT(*) FROM users WHERE id = ?`, bob.UserID); got != 0 {
@@ -512,7 +513,7 @@ func TestDeleteUserRefusesOwnedRepositories(t *testing.T) {
 		t.Fatalf("sessions still exist after delete")
 	}
 
-	if rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, nil); rec.Code != http.StatusNotFound {
+	if rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, map[string]string{"confirmation": bob.Username, "current_password": "password-alice"}); rec.Code != http.StatusNotFound {
 		t.Fatalf("delete missing user = %d, want 404", rec.Code)
 	}
 	if rec := env.request(http.MethodDelete, "/api/v1/admin/users/not-a-uuid", alice, nil); rec.Code != http.StatusUnprocessableEntity {
@@ -539,7 +540,7 @@ func TestDeleteUserProtectsTeamOwnerAndLastLegacyMember(t *testing.T) {
 	exec("INSERT INTO organisation_team_members(team_id,membership_id) VALUES('team',?),('team',?)", aliceMember, bobMember)
 	assertProtected := func() {
 		t.Helper()
-		rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, nil)
+		rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, map[string]string{"confirmation": bob.Username, "current_password": "password-alice"})
 		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "transfer team ownership") {
 			t.Fatalf("deleting a protected team member: %d %s", rec.Code, rec.Body)
 		}
@@ -553,7 +554,7 @@ func TestDeleteUserProtectsTeamOwnerAndLastLegacyMember(t *testing.T) {
 	exec("INSERT INTO organisation_team_members(team_id,membership_id) VALUES('legacy',?)", bobMember)
 	assertProtected()
 	exec("INSERT INTO organisation_team_members(team_id,membership_id) VALUES('legacy',?)", aliceMember)
-	if rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, nil); rec.Code != http.StatusNoContent {
+	if rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, map[string]string{"confirmation": bob.Username, "current_password": "password-alice"}); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete user after transferring ownership and repairing legacy team: %d %s", rec.Code, rec.Body)
 	}
 	if got := env.count("SELECT COUNT(*) FROM organisation_team_members WHERE membership_id=?", aliceMember); got != 2 {

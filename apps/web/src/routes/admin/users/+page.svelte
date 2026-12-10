@@ -5,6 +5,7 @@
     type AdminAccount, type AdminAccountPage, createAdminUser, deleteAdminUser,
     listAdminUsers, setAdminUserDisplayName, updateAdminUser,
   } from '$lib/api/admin-users';
+  import { type AdminCredentialCapabilities, readAdminAccountSecurity } from '$lib/api/admin-account-security';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import AccountSecurityDialog from './AccountSecurityDialog.svelte';
 
@@ -37,6 +38,10 @@
   let password = $state('');
   let admin = $state(false);
   let confirmation = $state('');
+  let deletePassword = $state('');
+  let deleteCode = $state('');
+  let deleteCapabilities = $state<AdminCredentialCapabilities>();
+  let deleteCheck: AbortController | undefined;
   let busy = $state(false);
   let formError = $state('');
   const pageCount = $derived(accounts ? Math.max(1, Math.ceil(accounts.total / accounts.per_page)) : 1);
@@ -87,6 +92,10 @@
     if (account?.id === authState.user?.id || busy) return;
     draft = action && account ? { action, account } : null;
     confirmation = '';
+    deletePassword = '';
+    deleteCode = '';
+    deleteCapabilities = undefined;
+    deleteCheck?.abort();
     formError = '';
     username = '';
     email = '';
@@ -95,9 +104,22 @@
     admin = false;
     await tick();
     dialog?.showModal();
+    if (action === 'delete' && account) {
+      const request = new AbortController();
+      deleteCheck = request;
+      try {
+        const result = await readAdminAccountSecurity(account.id, request.signal);
+        if (!request.signal.aborted) deleteCapabilities = result;
+      } catch (cause) {
+        if (!request.signal.aborted) formError = message(cause, 'Could not check administrator reauthentication.');
+      }
+    }
   }
 
   function clearDialog(): void {
+    deleteCheck?.abort();
+    deletePassword = '';
+    deleteCode = '';
     password = '';
     draft = null;
   }
@@ -106,7 +128,7 @@
     event.preventDefault();
     if (busy || !authState.isAdmin || (draft && draft.account.id === authState.user?.id)) return;
     const choice = draft;
-    if (choice?.action === 'delete' && confirmation !== choice.account.username) return;
+    if (choice?.action === 'delete' && (confirmation !== choice.account.username || !deleteCapabilities?.actor_can_reauthenticate || !deletePassword || (deleteCapabilities.actor_requires_factor && !deleteCode))) return;
     busy = true;
     formError = '';
     notice = '';
@@ -117,7 +139,7 @@
       } else {
         const { action, account } = choice;
         if (action === 'display-name') await setAdminUserDisplayName(account.id, displayName);
-        else if (action === 'delete') await deleteAdminUser(account.id);
+        else if (action === 'delete') await deleteAdminUser(account.id, confirmation, deletePassword, deleteCode);
         else if (action === 'suspend' || action === 'restore') await updateAdminUser(account.id, { suspended: action === 'suspend' });
         else await updateAdminUser(account.id, { is_admin: action === 'grant' });
         notice = `@${account.username}: ${actions[action].success}`;
@@ -128,6 +150,8 @@
       formError = message(cause, 'Could not save the account change.');
     } finally {
       busy = false;
+      deletePassword = '';
+      deleteCode = '';
     }
   }
 </script>
@@ -237,6 +261,18 @@
           {:else if draft.action === 'delete'}
             <label for="user-delete-confirm">Type the username to confirm: <strong>{draft.account.username}</strong></label>
             <input id="user-delete-confirm" autocomplete="off" bind:value={confirmation} disabled={busy} required />
+            {#if deleteCapabilities?.actor_can_reauthenticate}
+              <label for="user-delete-password">Your administrator password</label>
+              <input id="user-delete-password" type="password" autocomplete="current-password" bind:value={deletePassword} disabled={busy} required />
+              {#if deleteCapabilities.actor_requires_factor}
+                <label for="user-delete-code">Your authenticator or recovery code</label>
+                <input id="user-delete-code" autocomplete="one-time-code" bind:value={deleteCode} disabled={busy} required />
+              {/if}
+            {:else if deleteCapabilities}
+              <p>Another administrator with a local password must perform this action.</p>
+            {:else if !formError}
+              <p role="status">Checking administrator reauthentication…</p>
+            {/if}
           {/if}
         {:else}
           <label for="user-create-name">Username</label>
@@ -251,7 +287,7 @@
         {#if formError}<p class="alert" role="alert">{formError}</p>{/if}
         <div class="dialog-actions">
           <button type="button" disabled={busy} onclick={() => dialog?.close()}>Cancel</button>
-          <button class="primary" class:danger={draft?.action === 'delete'} type="submit" disabled={busy || (draft?.action === 'delete' && confirmation !== draft.account.username)}>
+          <button class="primary" class:danger={draft?.action === 'delete'} type="submit" disabled={busy || (draft?.action === 'delete' && (confirmation !== draft.account.username || !deleteCapabilities?.actor_can_reauthenticate || !deletePassword || (deleteCapabilities.actor_requires_factor && !deleteCode)))}>
             {busy ? 'Saving…' : draft?.action === 'display-name' ? 'Save display name' : draft ? actions[draft.action].label : 'Create account'}
           </button>
         </div>

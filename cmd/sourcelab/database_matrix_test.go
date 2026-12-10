@@ -290,6 +290,21 @@ func TestDatabaseMatrix(t *testing.T) {
 	// pools and handlers (not merely an in-process mutex or SQLite test).
 	adminPath := "/api/v1/admin/users/" + ownerID
 	memberPath := "/api/v1/admin/users/" + memberID
+	const deleteOwner = "matrix-delete-target"
+	createDeleteTarget := request(http.MethodPost, "/api/v1/admin/users",
+		fmt.Sprintf(`{"username":%q,"email":"delete-target@example.test","password":%q}`, deleteOwner, password), admin, http.StatusCreated)
+	var deleteTarget struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(createDeleteTarget.Body.Bytes(), &deleteTarget); err != nil || deleteTarget.ID == "" {
+		t.Fatalf("create deletion fixture: %v", err)
+	}
+	deletePath := "/api/v1/admin/users/" + deleteTarget.ID
+	request(http.MethodDelete, deletePath, `{}`, admin, http.StatusUnprocessableEntity)
+	request(http.MethodDelete, deletePath,
+		fmt.Sprintf(`{"confirmation":"not-the-current-username","current_password":%q}`, password), admin, http.StatusUnprocessableEntity)
+	request(http.MethodDelete, deletePath,
+		fmt.Sprintf(`{"confirmation":%q,"current_password":%q}`, deleteOwner, password), admin, http.StatusNoContent)
 	request(http.MethodGet, memberPath+"/credentials", "", admin, http.StatusOK)
 	request(http.MethodGet, adminPath+"/credentials", "", member, http.StatusForbidden)
 	request(http.MethodPatch, memberPath+"/credentials",

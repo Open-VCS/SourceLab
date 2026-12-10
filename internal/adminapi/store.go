@@ -38,10 +38,11 @@ type adminUserRow struct {
 func (adminUserRow) TableName() string { return "users" }
 
 var (
-	errUserExists         = errors.New("user already exists")
-	errUserNotFound       = errors.New("user not found")
-	errActorNoLongerAdmin = errors.New("administrator access required")
-	errLastActiveAdmin    = errors.New("cannot remove the last active administrator")
+	errUserExists             = errors.New("user already exists")
+	errUserNotFound           = errors.New("user not found")
+	errUserDeleteConfirmation = errors.New("type the target account’s exact username to confirm deletion")
+	errActorNoLongerAdmin     = errors.New("administrator access required")
+	errLastActiveAdmin        = errors.New("cannot remove the last active administrator")
 )
 
 // ownedRepositoriesError reports that deletion would orphan repositories. The
@@ -205,64 +206,62 @@ func (s *server) patchUser(
 // transferred or deleted deliberately first. Issues, comments, and pull
 // requests authored by the user are retained as historical records; only their
 // author ID no longer resolves to an account.
-func (s *server) removeUser(ctx context.Context, actorID, id string) error {
-	return s.adminLifecycle(ctx, actorID, true, func(tx *gorm.DB) error {
-		var target adminUserRow
-		err := tx.Model(&adminUserRow{}).
-			Select("id, is_admin, suspended").
-			Where("id = ?", id).
-			Take(&target).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return errUserNotFound
-		}
+func (s *server) removeUserLocked(tx *gorm.DB, id, confirmation string) error {
+	var target adminUserRow
+	err := tx.Model(&adminUserRow{}).
+		Select("id, username, is_admin, suspended").
+		Where("id = ?", id).
+		Take(&target).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return errUserNotFound
+	}
+	if err != nil {
+		return err
+	}
+
+	if target.Username != confirmation {
+		return errUserDeleteConfirmation
+	}
+
+	if target.IsAdmin && !target.Suspended {
+		remaining, err := countActiveAdmins(tx)
 		if err != nil {
 			return err
 		}
-
-		if target.IsAdmin && !target.Suspended {
-			remaining, err := countActiveAdmins(tx)
-			if err != nil {
-				return err
-			}
-			if remaining <= 1 {
-				return errLastActiveAdmin
-			}
+		if remaining <= 1 {
+			return errLastActiveAdmin
 		}
+	}
 
-		var owned int64
-		if err := tx.Table("repositories").Where("owner_id = ?", id).Count(&owned).Error; err != nil {
+	var owned int64
+	if err := tx.Table("repositories").Where("owner_id = ?", id).Count(&owned).Error; err != nil {
+		return err
+	}
+	if owned > 0 {
+		return &ownedRepositoriesError{Count: owned}
+	}
+
+	if err := store.GuardTeamMembershipRemoval(tx, "", id); err != nil {
+		return err
+	}
+	statements := []string{
+		"DELETE FROM sessions WHERE user_id = ?",
+		"DELETE FROM web_totp WHERE user_id = ?",
+		"DELETE FROM web_oidc_identities WHERE user_id = ?",
+		"DELETE FROM web_oidc_flows WHERE user_id = ?",
+		"DELETE FROM lore_tokens WHERE user_id = ?",
+		"DELETE FROM repository_lore_tokens WHERE user_id = ?",
+		"DELETE FROM repository_collaborators WHERE user_id = ?",
+		"DELETE FROM organisation_team_members WHERE membership_id IN (SELECT id FROM memberships WHERE user_id = ?)",
+		"DELETE FROM memberships WHERE user_id = ?",
+		"DELETE FROM users WHERE id = ?",
+	}
+	for _, statement := range statements {
+		if err := tx.Exec(statement, id).Error; err != nil {
 			return err
 		}
-		if owned > 0 {
-			return &ownedRepositoriesError{Count: owned}
-		}
-
-		if err := store.GuardTeamMembershipRemoval(tx, "", id); err != nil {
-			return err
-		}
-		// Serialize dependent credential cleanup with enrollment and login.
-		if err := tx.Exec("UPDATE users SET id = id WHERE id = ?", id).Error; err != nil {
-			return err
-		}
-		statements := []string{
-			"DELETE FROM sessions WHERE user_id = ?",
-			"DELETE FROM web_totp WHERE user_id = ?",
-			"DELETE FROM web_oidc_identities WHERE user_id = ?",
-			"DELETE FROM web_oidc_flows WHERE user_id = ?",
-			"DELETE FROM lore_tokens WHERE user_id = ?",
-			"DELETE FROM repository_lore_tokens WHERE user_id = ?",
-			"DELETE FROM repository_collaborators WHERE user_id = ?",
-			"DELETE FROM organisation_team_members WHERE membership_id IN (SELECT id FROM memberships WHERE user_id = ?)",
-			"DELETE FROM memberships WHERE user_id = ?",
-			"DELETE FROM users WHERE id = ?",
-		}
-		for _, statement := range statements {
-			if err := tx.Exec(statement, id).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // countActiveAdmins must run only under the lifecycle lock. All admin changes
@@ -280,6 +279,8 @@ func (s *server) writeUserError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, errActorNoLongerAdmin.Error())
 	case errors.Is(err, errUserNotFound):
 		writeError(w, http.StatusNotFound, "user not found")
+	case errors.Is(err, errUserDeleteConfirmation):
+		writeError(w, http.StatusUnprocessableEntity, errUserDeleteConfirmation.Error())
 	case errors.Is(err, errLastActiveAdmin):
 		writeError(w, http.StatusConflict, errLastActiveAdmin.Error())
 	case errors.Is(err, store.ErrTeamMembershipRequired):

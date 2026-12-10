@@ -87,7 +87,7 @@ func userResponseFrom(record userRecord) userResponse {
 
 // Register installs the authentication routes on mux. The serving process
 // supplies its validated instance configuration.
-func Register(mux *http.ServeMux, db *sql.DB, managers ...*instanceconfig.Manager) {
+func Register(mux *http.ServeMux, db *sql.DB, managers ...*instanceconfig.Manager) AdminDestructiveProof {
 	s := newServer(db, activeConfig(managers...))
 	if len(managers) > 0 {
 		s.instanceManager = managers[0]
@@ -97,6 +97,7 @@ func Register(mux *http.ServeMux, db *sql.DB, managers ...*instanceconfig.Manage
 		s.loginProxies, _ = clientip.TrustedProxies(s.instanceManager.Value("authentication.login_trusted_proxies").([]string))
 	}
 	s.routes(mux)
+	return s.destructiveAdminProof
 }
 
 // LoreTokenIssuer mints the JWT handed to a native Lore client. cmd wires the

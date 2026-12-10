@@ -969,8 +969,9 @@ func applicationWithRepoOptions(
 	mux := routesWithState(cli, db, webDir, state, manager)
 	userID := func(r *http.Request) (string, error) { return authapi.UserID(r, db, manager) }
 	mux.HandleFunc("GET /api/v1/diagnostics", diagnostics(db, cli))
-	authapi.Register(mux, db, manager)
+	reauthenticateAdmin := authapi.Register(mux, db, manager)
 	adminapi.Register(mux, db, userID, adminapi.Options{
+		ReauthenticateAdmin:  reauthenticateAdmin,
 		Version:              version,
 		Configuration:        manager,
 		BackupStatus:         backupStatus(manager),
