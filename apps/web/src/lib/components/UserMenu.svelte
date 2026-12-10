@@ -156,7 +156,7 @@
         class="user-menu__item"
         role="menuitem"
         tabindex="-1"
-        href={resolve('/dashboard')}
+        href={resolve('/@me')}
         onclick={() => closeMenu()}
       >Profile</a>
 

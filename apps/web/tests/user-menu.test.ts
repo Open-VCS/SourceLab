@@ -145,7 +145,7 @@ describe('UserMenu', () => {
 
     expect(
       view.getByRole('menuitem', { name: 'Profile' }).getAttribute('href'),
-    ).toBe('/dashboard');
+    ).toBe('/@me');
     expect(
       view.getByRole('menuitem', { name: 'Settings' }).getAttribute('href'),
     ).toBe('/@me/preferences');
