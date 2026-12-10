@@ -26,6 +26,7 @@ var applicationTables = []string{
 	"organisation_teams",
 	"organisation_team_members",
 	"organisation_team_repositories",
+	"admin_team_audit",
 	"projects",
 	"repositories",
 	"repository_reports",
