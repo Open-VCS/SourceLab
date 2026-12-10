@@ -285,6 +285,59 @@ func TestDatabaseMatrix(t *testing.T) {
 	if err := json.Unmarshal(stats.Body.Bytes(), &result); err != nil || result.Users != 2 || result.Database.Backend != string(dialect) {
 		t.Fatalf("post-restart stats: got %+v, want 2 users and %s backend, error = %v", result, dialect, err)
 	}
+
+	// The same invariant must hold across independently opened database
+	// pools and handlers (not merely an in-process mutex or SQLite test).
+	adminPath := "/api/v1/admin/users/" + ownerID
+	memberPath := "/api/v1/admin/users/" + memberID
+	request(http.MethodPost, "/api/v1/admin/users",
+		`{"username":"casefold-test","email":" MATRIX-MEMBER@EXAMPLE.TEST ","password":"disposable-matrix-password","is_admin":true}`, admin, http.StatusConflict)
+	request(http.MethodPost, "/api/v1/admin/users",
+		`{"username":"MATRIX-MEMBER@EXAMPLE.TEST","email":"other@example.test","password":"disposable-matrix-password","is_admin":true}`, admin, http.StatusConflict)
+	request(http.MethodPatch, memberPath, `{"is_admin":true}`, member, http.StatusForbidden)
+	request(http.MethodPatch, memberPath, `{"is_admin":true}`, admin, http.StatusOK)
+	secondPool, err := store.Open(ctx, dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secondPool.Close()
+	otherInstance := application(lore.CLI{}, secondPool, "", repoRoot)
+	startRace := make(chan struct{})
+	replies := make(chan *httptest.ResponseRecorder, 2)
+	mutate := func(target http.Handler, path, update string, cookies []*http.Cookie) {
+		<-startRace
+		r := httptest.NewRequest(http.MethodPatch, path, strings.NewReader(update))
+		r.Header.Set("Origin", "http://localhost:8080")
+		r.Header.Set("Content-Type", "application/json")
+		for _, cookie := range cookies {
+			r.AddCookie(cookie)
+			if cookie.Name == "sourcelab_csrf" {
+				r.Header.Set("X-CSRF-Token", cookie.Value)
+			}
+		}
+		w := httptest.NewRecorder()
+		target.ServeHTTP(w, r)
+		replies <- w
+	}
+	go mutate(handler, memberPath, `{"suspended":true}`, admin)
+	go mutate(otherInstance, adminPath, `{"is_admin":false}`, member)
+	close(startRace)
+	successes := 0
+	for range 2 {
+		reply := <-replies
+		switch reply.Code {
+		case http.StatusOK:
+			successes++
+		case http.StatusUnauthorized, http.StatusForbidden, http.StatusConflict:
+			// The losing actor loses authority or cannot remove the last one.
+		default:
+			t.Fatalf("cross-instance administrator mutation: %d %s", reply.Code, reply.Body)
+		}
+	}
+	var active int
+	if err := db.QueryRow("SELECT COUNT(*) FROM users WHERE is_admin=? AND suspended=?", true, false).Scan(&active); err != nil || active != 1 || successes != 1 {
+		t.Fatalf("administrator race: successful requests=%d, active administrators=%d, err=%v", successes, active, err)
+	}
 }
 
 func databaseMatrixTarget(t *testing.T, engine string) (string, store.Dialect, string) {

@@ -56,6 +56,9 @@ func EnsureBootstrapAdminORM(ctx context.Context, orm *gorm.DB) (bool, error) {
 
 	promoted := false
 	err := orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := store.LockInstanceAdminLifecycle(tx); err != nil {
+			return fmt.Errorf("instance: lock administrator lifecycle: %w", err)
+		}
 		var marker metadataRow
 		err := tx.Where(clause.Eq{
 			Column: clause.Column{Name: "key"},
@@ -72,13 +75,13 @@ func EnsureBootstrapAdminORM(ctx context.Context, orm *gorm.DB) (bool, error) {
 		// provisioned by an operator before this feature shipped), then fall
 		// back to the earliest account by created_at and id.
 		var candidate userBootstrapRow
-		candidateErr := tx.Where("is_admin = ?", true).
+		candidateErr := tx.Where("is_admin = ? AND suspended = ?", true, false).
 			Order("created_at ASC").Order("id ASC").
 			Take(&candidate).Error
 		alreadyAdmin := true
 		if errors.Is(candidateErr, gorm.ErrRecordNotFound) {
 			alreadyAdmin = false
-			candidateErr = tx.Order("created_at ASC").Order("id ASC").Take(&candidate).Error
+			candidateErr = tx.Where("suspended = ?", false).Order("created_at ASC").Order("id ASC").Take(&candidate).Error
 			if errors.Is(candidateErr, gorm.ErrRecordNotFound) {
 				// Fresh install with no accounts yet: leave the marker absent
 				// so the first registration can claim it.
