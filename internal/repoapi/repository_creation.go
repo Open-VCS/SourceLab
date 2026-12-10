@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -20,6 +21,9 @@ const (
 )
 
 type repositoryCreation struct {
+	GoverningTeamID *string
+	GoverningOrgID  *string
+	NativeAttempted bool
 	fresh           bool   `gorm:"-"`
 	RepositoryID    string `gorm:"primaryKey"`
 	ProjectID       string
@@ -44,7 +48,23 @@ func retryableRepositoryState(state string) bool {
 // native name, but not a repository row. A timed lease prevents two requests
 // (or processes) from using the same workspace. Expiration lets a process
 // restart safely reuse the immutable native identity.
-func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile) (repositoryCreation, error) {
+func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope) (repositoryCreation, error) {
+	var receipt repositoryCreation
+	err := s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := teamcreation.LockOrganisation(tx, scope.OrganisationID); err != nil {
+			return err
+		}
+		if err := s.checkTeamCreation(tx, scope, repo.OwnerID, repo.Slug); err != nil {
+			return err
+		}
+		got, err := s.acquireRepositoryCreationLocked(ctx, tx, repo, legacy, initial, scope)
+		receipt = got
+		return err
+	})
+	return receipt, err
+}
+
+func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.DB, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope) (repositoryCreation, error) {
 	loreID := ""
 	if repo.LoreRepositoryID != nil && validLoreRepositoryID(*repo.LoreRepositoryID) {
 		loreID = *repo.LoreRepositoryID
@@ -62,14 +82,18 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 		StorageID: repo.StorageID, LoreID: loreID, RemoteName: repo.LoreRemoteName,
 		LeaseID: uuid.NewString(), LeaseUntil: now.Add(repositoryCreationLease).Unix(), InitialFiles: fingerprintInitialFiles(initial),
 	}
-	result := s.orm.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&receipt)
+	if scope.TeamID != "" {
+		receipt.GoverningTeamID = &scope.TeamID
+		receipt.GoverningOrgID = &scope.OrganisationID
+	}
+	result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&receipt)
 	if result.Error != nil {
 		return repositoryCreation{}, result.Error
 	}
 	// Do not trust RowsAffected on MySQL/MariaDB: clientFoundRows can count
 	// the no-op duplicate-key statement as one.
 	var stored repositoryCreation
-	err := s.orm.WithContext(ctx).Where("project_id = ? AND slug = ?", repo.ProjectID, repo.Slug).Take(&stored).Error
+	err := tx.Where("project_id = ? AND slug = ?", repo.ProjectID, repo.Slug).Take(&stored).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "another request has reserved this repository name"}
 	}
@@ -79,6 +103,9 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 	if stored.OwnerID != repo.OwnerID || stored.RemoteName != repo.LoreRemoteName || (legacy && stored.RepositoryID != repo.ID) {
 		return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "another request has reserved this repository name"}
 	}
+	if (stored.GoverningTeamID == nil) != (scope.TeamID == "") || (stored.GoverningTeamID != nil && (*stored.GoverningTeamID != scope.TeamID || stored.GoverningOrgID == nil || *stored.GoverningOrgID != scope.OrganisationID)) {
+		return repositoryCreation{}, &apiError{http.StatusConflict, "retry repository creation under its original governing scope"}
+	}
 	if !sameInitialFingerprint(stored.InitialFiles, receipt.InitialFiles) {
 		return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "retry repository creation using the original README, description, and license options"}
 	}
@@ -86,7 +113,7 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 		stored.fresh = true
 		return stored, nil
 	}
-	result = s.orm.WithContext(ctx).Model(&repositoryCreation{}).
+	result = tx.Model(&repositoryCreation{}).
 		Where("repository_id = ? AND lease_until <= ?", stored.RepositoryID, now.Unix()).
 		Updates(map[string]any{"lease_id": receipt.LeaseID, "lease_until": receipt.LeaseUntil})
 	if result.Error != nil {
@@ -114,11 +141,11 @@ func (s *Server) releaseRepositoryCreation(ctx context.Context, receipt reposito
 	}
 }
 
-func (s *Server) createRepositorySafely(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile) (*repository, error) {
+func (s *Server) createRepositorySafely(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope) (*repository, error) {
 	if !validLoreRemoteName(repo.LoreRemoteName) {
 		return nil, &apiError{status: http.StatusUnprocessableEntity, message: "invalid Lore remote name"}
 	}
-	receipt, err := s.acquireRepositoryCreation(ctx, repo, legacy, initial)
+	receipt, err := s.acquireRepositoryCreation(ctx, repo, legacy, initial, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -182,6 +209,9 @@ func (s *Server) createRepositorySafely(ctx context.Context, repo repository, le
 		} else if _, err := os.Lstat(filepath.Join(workspace, ".lore")); !errors.Is(err, os.ErrNotExist) {
 			return nil, &apiError{status: http.StatusConflict, message: "unverified Lore workspace requires recovery"}
 		}
+		if err := s.markGovernedNativeAttempt(ctx, receipt, scope); err != nil {
+			return nil, err
+		}
 		retain = true
 		if err := s.provisionRemoteRepository(ctx, &repo, bind, loreID); err != nil {
 			return nil, err
@@ -195,6 +225,9 @@ func (s *Server) createRepositorySafely(ctx context.Context, repo repository, le
 		} else {
 			if _, err := os.Lstat(filepath.Join(workspace, ".lore")); !errors.Is(err, os.ErrNotExist) {
 				return nil, &apiError{status: http.StatusConflict, message: "unverified Lore workspace requires recovery"}
+			}
+			if err := s.markGovernedNativeAttempt(ctx, receipt, scope); err != nil {
+				return nil, err
 			}
 			retain = true
 			loreID, err = s.lore.Create(ctx, workspace, repo.Slug)
@@ -219,15 +252,21 @@ func (s *Server) createRepositorySafely(ctx context.Context, repo repository, le
 	}
 	repo.LoreRepositoryID = &loreID
 	repo.ProvisioningState = "active"
-	if err := s.publishRepositoryCreation(ctx, receipt, repo, legacy); err != nil {
+	if err := s.publishRepositoryCreation(ctx, receipt, repo, legacy, scope); err != nil {
 		return nil, err
 	}
 	published = true
 	return &repo, nil
 }
 
-func (s *Server) publishRepositoryCreation(ctx context.Context, receipt repositoryCreation, repo repository, legacy bool) error {
+func (s *Server) publishRepositoryCreation(ctx context.Context, receipt repositoryCreation, repo repository, legacy bool, scope teamcreation.Scope) error {
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := teamcreation.LockOrganisation(tx, scope.OrganisationID); err != nil {
+			return err
+		}
+		if err := s.checkTeamCreation(tx, scope, repo.OwnerID, repo.Slug); err != nil {
+			return err
+		}
 		removed := tx.Where("repository_id = ? AND lease_id = ? AND lease_until > ?",
 			receipt.RepositoryID, receipt.LeaseID, time.Now().Unix()).Delete(&repositoryCreation{})
 		if removed.Error != nil {
@@ -237,7 +276,13 @@ func (s *Server) publishRepositoryCreation(ctx context.Context, receipt reposito
 			return &apiError{status: http.StatusConflict, message: "repository creation reservation expired; retry the same name"}
 		}
 		if !legacy {
-			return tx.Create(repositoryRowFor(repo)).Error
+			if err := tx.Create(repositoryRowFor(repo)).Error; err != nil {
+				return err
+			}
+			if scope.TeamID != "" {
+				return tx.Create(&teamcreation.Lineage{TeamID: scope.TeamID, OrganisationID: scope.OrganisationID, ProjectID: repo.ProjectID, RepositoryID: repo.ID}).Error
+			}
+			return nil
 		}
 		result := tx.Model(&repositoryRow{}).
 			Where("id = ? AND owner_id = ? AND project_id = ? AND storage_id = ? AND lore_remote_name = ? AND provisioning_state IN ?",

@@ -476,6 +476,7 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 			`DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repository_id = ?)`,
 			`DELETE FROM issue_board_cards WHERE repository_id = ?`,
 			`DELETE FROM organisation_team_repositories WHERE repository_id = ?`,
+			`DELETE FROM team_repository_lineage WHERE repository_id = ?`,
 			`DELETE FROM issue_boards WHERE repository_id = ?`,
 			`DELETE FROM issues WHERE repository_id = ?`,
 			`DELETE FROM pull_review_replies WHERE thread_id IN (SELECT t.id FROM pull_review_threads t JOIN pull_requests p ON p.id=t.pull_id WHERE p.repository_id = ?)`,

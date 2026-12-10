@@ -51,6 +51,9 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE organisation_teams (id TEXT PRIMARY KEY, organisation_id TEXT)`,
 		`CREATE TABLE organisation_team_members (team_id TEXT, membership_id TEXT)`,
+		`CREATE TABLE team_repository_creation_policies (project_id TEXT PRIMARY KEY, organisation_id TEXT, team_id TEXT, revision TEXT)`,
+		`CREATE TABLE team_repository_creation_members (project_id TEXT, membership_id TEXT)`,
+		`CREATE TABLE team_repository_lineage (repository_id TEXT PRIMARY KEY, team_id TEXT, project_id TEXT, organisation_id TEXT)`,
 		`CREATE TABLE organisation_team_repositories (team_id TEXT, repository_id TEXT, generation INTEGER)`,
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repositories (
@@ -69,7 +72,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE repository_creations (
 			repository_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, owner_id TEXT NOT NULL,
 			storage_id TEXT NOT NULL, lore_id TEXT NOT NULL, remote_name TEXT NOT NULL UNIQUE, lease_id TEXT NOT NULL,
-			lease_until INTEGER NOT NULL, initial_files TEXT, initial_revision TEXT, UNIQUE(project_id, slug))`,
+			lease_until INTEGER NOT NULL, initial_files TEXT, initial_revision TEXT, governing_team_id TEXT, governing_org_id TEXT, native_attempted BOOL NOT NULL DEFAULT FALSE, UNIQUE(project_id, slug))`,
 		`CREATE TABLE repository_releases (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, version TEXT NOT NULL, version_key TEXT NOT NULL,
 			title TEXT NOT NULL, notes TEXT NOT NULL, branch_id TEXT NOT NULL, branch_name TEXT NOT NULL,

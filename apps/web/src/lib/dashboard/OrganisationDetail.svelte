@@ -9,6 +9,7 @@
   import { authState } from '$lib/auth.svelte';
   import DashboardSubpage from './DashboardSubpage.svelte';
   import OrganisationTeams from './OrganisationTeams.svelte';
+  import RepositoryCreationPolicy from './RepositoryCreationPolicy.svelte';
 
   let { id, children, standalone = false, createTeam = false, onTeamRequestHandled }:
     { id: string; children: Snippet; standalone?: boolean; createTeam?: boolean; onTeamRequestHandled?: () => void } = $props();
@@ -21,7 +22,7 @@
   let teamNotice = $state('');
   let hasOwnedTeams = $state(false);
   let busy = $state(false);
-  let section = $state<'repositories' | 'members' | 'teams' | 'webhooks'>('repositories');
+  let section = $state<'repositories' | 'members' | 'teams' | 'creation' | 'webhooks'>('repositories');
   let username = $state('');
   let role = $state<EditableOrganisationRole>('guest');
   let edits = $state<Record<string, EditableOrganisationRole>>({});
@@ -215,6 +216,7 @@
       <button type="button" aria-pressed={section === 'members'} onclick={() => { section = 'members'; }}>Members</button>
       {#if canManage || hasOwnedTeams}
         <button type="button" aria-pressed={section === 'teams'} onclick={() => { section = 'teams'; }}>Teams</button>
+        <button type="button" aria-pressed={section === 'creation'} onclick={() => { section = 'creation'; }}>Repository creation</button>
       {/if}
       {#if canManage}
         <button type="button" aria-pressed={section === 'webhooks'} onclick={() => { section = 'webhooks'; }}>Webhooks</button>
@@ -224,6 +226,8 @@
       {@render children()}
     {:else if section === 'webhooks' && canManage}
       {#key id}<WebhookSettings webhookScope={{ kind: 'organisation', id }} />{/key}
+    {:else if section === 'creation' && (canManage || hasOwnedTeams)}
+      {#key id}<RepositoryCreationPolicy organisationId={id} />{/key}
     {:else if section === 'teams' && (canManage || hasOwnedTeams)}
       <OrganisationTeams {id} {members} ownedOnly={!canManage} {createTeam} onCreateRequestHandled={onTeamRequestHandled} />
     {:else}

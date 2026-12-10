@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/google/uuid"
 )
 
@@ -48,6 +48,7 @@ func validLoreRepositoryID(value string) bool {
 }
 
 type createRepositoryRequest struct {
+	GoverningTeamID  string `json:"governing_team_id"`
 	Slug             string `json:"slug"`
 	Description      string `json:"description"`
 	Visibility       string `json:"visibility"`
@@ -243,24 +244,14 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
-	role, found, err := s.membershipRole(r.Context(), orgID, callerID)
-	if err != nil {
+	if body.GoverningTeamID != "" && !isUUID(body.GoverningTeamID) {
+		fail(w, r, 422, "invalid governing team ID")
+		return
+	}
+	scope := teamcreation.Scope{OrganisationID: orgID, ProjectID: projectID, TeamID: body.GoverningTeamID}
+	if err := s.checkTeamCreation(s.orm.WithContext(r.Context()), scope, callerID, slug); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
-		return
-	}
-	if !found || !repositoryacl.MembershipAllows(role, repositoryacl.ManageProject) {
-		fail(w, r, http.StatusForbidden, "insufficient permissions to create repositories")
-		return
-	}
-
-	allowed, err := instance.CanCreate(r.Context(), s.orm, s.configuration, instanceconfig.AllowUserRepositoryCreationKey, callerID)
-	if err != nil {
-		fail(w, r, http.StatusServiceUnavailable, "instance repository creation policy unavailable")
-		return
-	}
-	if !allowed {
-		fail(w, r, http.StatusForbidden, "only instance administrators can create repositories on this instance")
 		return
 	}
 
@@ -279,6 +270,10 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	if existing != nil {
 		if !retryableRepositoryState(existing.ProvisioningState) || existing.OwnerID != callerID {
 			fail(w, r, http.StatusConflict, "repository with slug '"+slug+"' already exists in project")
+			return
+		}
+		if scope.TeamID != "" {
+			fail(w, r, 409, "a legacy repository cannot be adopted in the create workflow")
 			return
 		}
 		legacyID = existing.ID
@@ -327,7 +322,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusConflict, "initialize options cannot modify an existing repository")
 		return
 	}
-	provisioned, err := s.createRepositorySafely(ctx, repo, legacyID != "", initial)
+	provisioned, err := s.createRepositorySafely(ctx, repo, legacyID != "", initial, scope)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
@@ -643,6 +638,13 @@ type deleteRepositoryRequest struct {
 // row and its dependent metadata. The row is marked deleting first so a crash
 // after the remote call can be retried without losing the operation.
 func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repository) error {
+	var governed bool
+	if err := s.orm.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM team_repository_lineage WHERE repository_id=?)", repo.ID).Row().Scan(&governed); err != nil {
+		return err
+	}
+	if governed && s.remote != "" && repo.Archived {
+		return &apiError{status: http.StatusConflict, message: "unarchive this governed repository before deleting it in Lore"}
+	}
 	wasDeleting := repo.ProvisioningState == "deleting"
 	if !wasDeleting {
 		if err := s.setProvisioningState(ctx, repo.ID, "deleting"); err != nil {
@@ -655,7 +657,13 @@ func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repositor
 			return &apiError{status: http.StatusServiceUnavailable, message: "lore integration is not available"}
 		}
 		tolerateMissing := wasDeleting || repo.ProvisioningState != "active"
-		if err := s.deleteRemoteRepository(ctx, repo, tolerateMissing); err != nil {
+		var err error
+		if governed {
+			err = s.deleteGovernedNativeRepository(ctx, repo)
+		} else {
+			err = s.deleteRemoteRepository(ctx, repo, tolerateMissing)
+		}
+		if err != nil {
 			s.restoreProvisioningState(ctx, repo, wasDeleting)
 			return err
 		}

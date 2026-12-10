@@ -41,6 +41,9 @@ func newServer(store dataStore, userID func(*http.Request) (string, error)) *ser
 }
 
 func (s *server) register(mux *http.ServeMux) {
+	if storage, ok := s.store.(*sqlStore); ok {
+		projectTeamPolicyAPI{server: s, db: storage.orm}.register(mux)
+	}
 	mux.HandleFunc("GET /api/v1/organisations", s.listOrganisations)
 	mux.HandleFunc("POST /api/v1/organisations", s.createOrganisation)
 	mux.HandleFunc("GET /api/v1/organisations/{org_id}", s.getOrganisation)

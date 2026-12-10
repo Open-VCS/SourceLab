@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 )
 
 func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
@@ -255,9 +256,11 @@ func (s *server) userProjects(r *http.Request, callerID string) ([]project, erro
 
 type repositoryDestination struct {
 	projectResponse
-	OrganisationName string `json:"organisation_name"`
-	OrganisationSlug string `json:"organisation_slug"`
-	PersonalDefault  bool   `json:"personal_default"`
+	OrganisationName  string `json:"organisation_name"`
+	OrganisationSlug  string `json:"organisation_slug"`
+	PersonalDefault   bool   `json:"personal_default"`
+	GoverningTeamID   string `json:"governing_team_id,omitempty"`
+	GoverningTeamName string `json:"governing_team_name,omitempty"`
 }
 
 func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Request) {
@@ -274,12 +277,21 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 	out := make([]repositoryDestination, 0)
 	hasProjects := false
 	defaultOrgSlug := "default-" + simpleUUID(callerID)
-	add := func(p project, org organisation) {
-		out = append(out, repositoryDestination{p.response(), org.Name, org.Slug, org.Slug == defaultOrgSlug && p.Slug == "default"})
+	add := func(p project, org organisation, d teamcreation.Destination) {
+		out = append(out, repositoryDestination{projectResponse: p.response(), OrganisationName: org.Name, OrganisationSlug: org.Slug, PersonalDefault: org.Slug == defaultOrgSlug && p.Slug == "default",
+			GoverningTeamID: d.TeamID, GoverningTeamName: d.TeamName})
 	}
 	for _, m := range memberships {
 		canCreate := repositoryacl.MembershipAllows(string(m.Role), repositoryacl.ManageProject)
-		if hasProjects && !canCreate {
+		var scoped map[string]teamcreation.Destination
+		if sql, ok := s.store.(*sqlStore); ok {
+			scoped, err = teamcreation.Destinations(sql.orm.WithContext(ctx), m.OrganisationID, callerID)
+			if err != nil {
+				writeInternal(w, err)
+				return
+			}
+		}
+		if hasProjects && !canCreate && len(scoped) == 0 {
 			continue
 		}
 		projects, err := s.store.ListProjectsForOrganisation(ctx, m.OrganisationID)
@@ -291,16 +303,20 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 			continue
 		}
 		hasProjects = true
-		if !canCreate {
-			continue
-		}
-		org, err := s.store.GetOrganisation(ctx, m.OrganisationID)
-		if err != nil {
-			writeInternal(w, err)
-			return
-		}
+		var org *organisation
 		for _, p := range projects {
-			add(p, *org)
+			d, governed := scoped[p.ID]
+			if (governed && !d.Allowed) || (!governed && !canCreate) {
+				continue
+			}
+			if org == nil {
+				org, err = s.store.GetOrganisation(ctx, m.OrganisationID)
+				if err != nil {
+					writeInternal(w, err)
+					return
+				}
+			}
+			add(p, *org, d)
 		}
 	}
 	// Preserve the existing first-time setup when no project exists.
@@ -310,7 +326,7 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 			writeInternal(w, err)
 			return
 		}
-		add(p, org)
+		add(p, org, teamcreation.Destination{})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

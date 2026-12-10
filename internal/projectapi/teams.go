@@ -10,11 +10,13 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -35,8 +37,9 @@ type teamRepoSelection struct {
 
 type teamResponse struct {
 	store.OrganisationTeam
-	MembershipIDs []string `json:"membership_ids" gorm:"-"`
-	RepositoryIDs []string `json:"repository_ids" gorm:"-"`
+	MembershipIDs           []string `json:"membership_ids" gorm:"-"`
+	RepositoryIDs           []string `json:"repository_ids" gorm:"-"`
+	GovernedRepositoryCount *int64   `json:"governed_repository_count,omitempty" gorm:"-"`
 }
 
 type teamIndex struct {
@@ -157,6 +160,22 @@ func (a teamAPI) list(w http.ResponseWriter, r *http.Request) {
 			team := &out.Teams[i]
 			team.MembershipIDs, team.RepositoryIDs = []string{}, []string{}
 			byID[team.ID] = team
+		}
+		var counts []struct {
+			TeamID string
+			Count  int64
+		}
+		if err := tx.Model(&teamcreation.Lineage{}).Where("organisation_id=?", org).Select("team_id,COUNT(*) AS count").Group("team_id").Scan(&counts).Error; err != nil {
+			return err
+		}
+		for i := range out.Teams {
+			count := int64(0)
+			out.Teams[i].GovernedRepositoryCount = &count
+		}
+		for _, row := range counts {
+			if team := byID[row.TeamID]; team != nil {
+				*team.GovernedRepositoryCount = row.Count
+			}
 		}
 		for _, member := range members {
 			if team := byID[member.TeamID]; team != nil {
@@ -383,6 +402,14 @@ func (a teamAPI) save(w http.ResponseWriter, r *http.Request) {
 			}
 			out.RepositoryIDs = append(out.RepositoryIDs, repo.ID)
 		}
+		if err := teamcreation.PruneOnTeamChange(tx, id); err != nil {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&teamcreation.Lineage{}).Where("organisation_id=? AND team_id=?", org, id).Count(&count).Error; err != nil {
+			return err
+		}
+		out.GovernedRepositoryCount = &count
 		return nil
 	})
 	if err != nil {
@@ -470,6 +497,9 @@ func (a teamAPI) remove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.mutate(r.Context(), actor, org, func(tx *gorm.DB) error {
+		if err := teamcreation.BlockDeletion(tx, teamcreation.Scope{OrganisationID: org, TeamID: id}, time.Now()); err != nil {
+			return teamDeletionError(err)
+		}
 		result := tx.Where("id=? AND organisation_id=? AND revision=?", id, org, revision).Delete(&store.OrganisationTeam{})
 		if result.Error != nil {
 			return result.Error

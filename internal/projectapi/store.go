@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -177,6 +179,9 @@ func (s *sqlStore) UpdateOrganisation(ctx context.Context, id, slug, name string
 
 func (s *sqlStore) DeleteOrganisation(ctx context.Context, id string) error {
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := teamcreation.BlockDeletion(tx, teamcreation.Scope{OrganisationID: id}, time.Now()); err != nil {
+			return teamDeletionError(err)
+		}
 		if err := repositoryhook.DeleteOrganisation(tx, id); err != nil {
 			return err
 		}
@@ -191,6 +196,12 @@ func (s *sqlStore) DeleteOrganisation(ctx context.Context, id string) error {
 			return err
 		}
 		if err := tx.Exec("DELETE FROM organisation_team_repositories WHERE team_id IN (SELECT id FROM organisation_teams WHERE organisation_id=?)", id).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM team_repository_creation_members WHERE project_id IN (SELECT project_id FROM team_repository_creation_policies WHERE organisation_id=?)", id).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&teamcreation.Policy{}, "organisation_id=?", id).Error; err != nil {
 			return err
 		}
 		if err := tx.Exec("DELETE FROM organisation_teams WHERE organisation_id=?", id).Error; err != nil {
@@ -393,6 +404,22 @@ func (s *sqlStore) UpdateProject(ctx context.Context, id, slug, name string) (*p
 
 func (s *sqlStore) DeleteProject(ctx context.Context, id string) error {
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var project projectRow
+		if err := tx.Where("id=?", id).Take(&project).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errStoreNotFound
+			}
+			return err
+		}
+		if err := teamcreation.BlockDeletion(tx, teamcreation.Scope{OrganisationID: project.OrganisationID, ProjectID: id}, time.Now()); err != nil {
+			return teamDeletionError(err)
+		}
+		if err := tx.Delete(&teamcreation.AllowedCreator{}, "project_id=?", id).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&teamcreation.Policy{}, "project_id=?", id).Error; err != nil {
+			return err
+		}
 		res := tx.Where("id = ?", id).Delete(&projectRow{})
 		if res.Error != nil {
 			return res.Error
