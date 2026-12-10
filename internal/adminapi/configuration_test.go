@@ -267,9 +267,10 @@ func TestPublicInstanceContainsOnlyRuntimeProfile(t *testing.T) {
 	seen := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
 	configurationResponse(t, env.request(http.MethodPatch, configurationEndpoint, admin, configurationPatch(seen.Revision, map[string]any{
 		"instance.name": "Community Forge",
-		"authentication.allow_public_registration": false,
-		"authentication.require_authentication":    true,
-		"repositories.default_visibility":          "public",
+		"authentication.allow_public_registration":    false,
+		"authentication.require_authentication":       true,
+		"repositories.default_visibility":             "public",
+		instanceconfig.AllowUserRepositoryCreationKey: false,
 	})))
 
 	rec := env.request(http.MethodGet, "/api/v1/instance", testClient{}, nil)
@@ -280,7 +281,8 @@ func TestPublicInstanceContainsOnlyRuntimeProfile(t *testing.T) {
 		}
 	}
 	public := decodeJSONBody[map[string]any](t, rec)
-	if len(public) != 3 || public["name"] != "Community Forge" || public["allow_public_registration"] != false || public["default_repository_visibility"] != "public" {
+	if len(public) != 5 || public["name"] != "Community Forge" || public["allow_public_registration"] != false || public["default_repository_visibility"] != "public" ||
+		public["allow_user_repository_creation"] != false || public["allow_user_team_creation"] != true {
 		t.Fatalf("unexpected public instance profile: %+v", public)
 	}
 }

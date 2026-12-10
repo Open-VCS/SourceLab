@@ -579,14 +579,21 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		PublicURL:     cfg.publicURL,
 		LorePublicURL: cfg.lorePublicURL,
 	})
+	policyDB, err := store.OpenGORMFromDB(db)
+	if err != nil {
+		return fmt.Errorf("configure repository creation policy: %w", err)
+	}
 	authService, err := loreauth.New(loreauth.Options{
-		Issuer:          endpoints.Signing,
-		Audience:        cfg.loreAudience,
-		SigningKeyPEM:   signingKeyPEM,
-		LegacySecret:    cfg.loreJWTSecret,
-		Tokens:          credentials,
-		Users:           loreauth.SQLUserDirectory{DB: db},
-		Repositories:    loreauth.SQLRepositoryAccess{DB: db},
+		Issuer:        endpoints.Signing,
+		Audience:      cfg.loreAudience,
+		SigningKeyPEM: signingKeyPEM,
+		LegacySecret:  cfg.loreJWTSecret,
+		Tokens:        credentials,
+		Users:         loreauth.SQLUserDirectory{DB: db},
+		Repositories:  loreauth.SQLRepositoryAccess{DB: db},
+		CanCreateRepository: func(ctx context.Context, user string) (bool, error) {
+			return instance.CanCreate(ctx, policyDB, cfg.configuration, instanceconfig.AllowUserRepositoryCreationKey, user)
+		},
 		Devices:         loreauth.SQLDeviceStore{DB: db},
 		OIDCClientID:    cfg.loreOIDCClientID,
 		PublicURL:       cfg.publicURL,
@@ -983,7 +990,7 @@ func applicationWithRepoOptions(
 			}
 		},
 	})
-	projectapi.Register(mux, db, userID)
+	projectapi.Register(mux, db, userID, manager)
 	if repoRoot == "" {
 		repoRoot = defaultRepoRoot
 	}

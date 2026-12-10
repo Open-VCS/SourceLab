@@ -1152,10 +1152,12 @@ const openAPISpecJSON = `{
       },
       "InstanceProfile": {
         "type": "object",
-        "required": ["name", "allow_public_registration", "default_repository_visibility"],
+        "required": ["name", "allow_public_registration", "allow_user_repository_creation", "allow_user_team_creation", "default_repository_visibility"],
         "properties": {
           "name": { "type": "string", "description": "Public name of this SourceLab instance." },
           "allow_public_registration": { "type": "boolean" },
+          "allow_user_repository_creation": { "type": "boolean", "description": "Whether the instance permits eligible non-administrators to create repositories." },
+          "allow_user_team_creation": { "type": "boolean", "description": "Whether the instance permits eligible non-administrator organisation owners to create teams." },
           "default_repository_visibility": { "type": "string", "enum": ["public", "private"] },
           "icon_url": { "type": "string", "description": "Versioned same-origin image URL when a custom instance icon is configured." }
         }
