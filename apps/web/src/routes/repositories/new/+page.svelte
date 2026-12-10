@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
 
   import { createRepository } from '$lib/api/create-repo';
   import { fetchRepositoryDestinations, type RepositoryDestination } from '$lib/api/projects';
@@ -37,7 +38,9 @@
       const projects = await fetchRepositoryDestinations(signal);
       if (signal.aborted) return;
       destinations = projects;
-      projectId = projects.find((project) => project.personal_default)?.id ?? projects[0]?.id ?? '';
+      const requested = page.url.searchParams.get('project');
+      projectId = requested ? projects.find((project) => project.id === requested)?.id ?? '' :
+        projects.find((project) => project.personal_default)?.id ?? projects[0]?.id ?? '';
       destinationState = 'ready';
     } catch {
       if (!signal.aborted) destinationState = 'error';
@@ -102,6 +105,7 @@
               {:else if !destinations.length}
                 <option value="">No available projects</option>
               {:else}
+                <option value="" disabled>Select a project</option>
                 {#each destinations as project (project.id)}
                   <option value={project.id}>{project.personal_default ? `${project.name} (personal)` : `${project.organisation_name} (${project.organisation_slug}) / ${project.name} (${project.slug})`}</option>
                 {/each}

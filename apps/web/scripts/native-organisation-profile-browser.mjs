@@ -12,6 +12,19 @@ try {
       viewport: { width, height: 900 }, colorScheme, extraHTTPHeaders: { 'X-Fixture-Actor': 'owner' },
     });
     const publicOnly = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+    if (width === 1440) {
+      await member.goto(origin + '/empty-org');
+      await expect(member.getByText('Create a project before adding repositories to this organisation.')).toBeVisible();
+      await member.getByRole('button', { name: 'New project', exact: true }).click();
+      await member.getByLabel('Project name').fill('Profile Workspace');
+      await member.getByRole('button', { name: 'Create project', exact: true }).click();
+      const next = member.getByRole('link', { name: 'New repository', exact: true });
+      await expect(next).toBeVisible();
+      const project = new URL(await next.getAttribute('href'), origin).searchParams.get('project');
+      assert.ok(project);
+      await next.click();
+      await expect(member.getByLabel('Project *')).toHaveValue(project);
+    }
     await member.goto(origin + '/test-org');
     await expect(member.getByRole('heading', { name: 'Test Org', exact: true })).toBeVisible();
     await expect(member.getByRole('heading', { name: 'Members-only release notes' })).toBeVisible();

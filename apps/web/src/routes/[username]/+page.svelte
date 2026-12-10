@@ -4,6 +4,7 @@
   import { fetchOrganisationProfile, setOrganisationProfileVisibility, type OrganisationProfile } from '$lib/api/organisations';
   import { fetchOptionalReadme, type ReadmeResponse } from '$lib/api/lore';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
+  import { createOrganisationProject, fetchOrganisationProjects, type Project } from '$lib/api/projects';
   import { fetchWorkDirectory, type WorkDirectoryEntry } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import OrganisationPublicView from '$lib/components/OrganisationPublicView.svelte';
@@ -28,6 +29,46 @@
   let saveError = $state('');
   let saveMessage = $state('');
   let confirmPublish = $state(false);
+  let projects = $state<Project[]>([]);
+  let projectsBusy = $state(false);
+  let projectError = $state('');
+  let newProject = $state(false);
+  let projectName = $state('');
+  let projectSaving = $state(false);
+  const projectSlug = $derived(projectName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
+
+  async function loadProjects(id: string, request: number, signal?: AbortSignal) {
+    projectsBusy = true;
+    projectError = '';
+    try {
+      const entries = await fetchOrganisationProjects(id, signal);
+      if (request === epoch) projects = entries;
+    } catch {
+      if (request === epoch) projectError = 'Could not load projects.';
+    } finally {
+      if (request === epoch) projectsBusy = false;
+    }
+  }
+
+  async function saveProject(event: SubmitEvent, id: string) {
+    event.preventDefault();
+    if (!projectSlug || projectSaving) return;
+    const request = epoch;
+    projectSaving = true;
+    projectError = '';
+    try {
+      const created = await createOrganisationProject(id, projectName.trim(), projectSlug);
+      if (request !== epoch) return;
+      projects = [...projects, created];
+      projectName = '';
+      newProject = false;
+    } catch (cause) {
+      if (request === epoch) projectError = cause instanceof Error ? cause.message : 'Could not create the project.';
+    } finally {
+      projectSaving = false;
+    }
+  }
+
   let profileReadme = $state<ReadmeResponse>();
   let readmeLoading = $state(false);
   let readmeError = $state(false);
@@ -58,6 +99,11 @@
     missing = false;
     profile = undefined;
     profileReadme = undefined;
+    projects = [];
+    projectsBusy = false;
+    projectError = '';
+    newProject = false;
+    projectName = '';
     readmeError = false;
     readmeLoading = false;
     error = '';
@@ -77,6 +123,7 @@
         missing = !result;
         if (result?.readme_repository) void loadReadme(result.readme_repository.id, request, controller.signal);
         if (result?.view === 'member' && result.member_organisation_id) {
+          if (result.can_create_project) void loadProjects(result.member_organisation_id, request, controller.signal);
           untrack(() => void loadMemberRepositories(result.member_organisation_id ?? '', 0, request));
         }
       })
@@ -201,7 +248,25 @@
       <div class="columns">
         {#key id}
           <OrganisationDetail {id} standalone>
-            <h2>Repositories</h2>
+            <div class="repo-heading">
+              <h2>Repositories</h2>
+              {#if profile?.can_create_project}
+                {#if projects[0]}<a class="repo-action" href={`/repositories/new?project=${encodeURIComponent(projects[0].id)}`}>New repository</a>{/if}
+                <button type="button" aria-expanded={newProject} onclick={() => { newProject = !newProject; }}>{newProject ? 'Cancel' : 'New project'}</button>
+              {/if}
+            </div>
+            {#if newProject}
+              <form class="new-project" onsubmit={(event) => void saveProject(event, id)}>
+                <label>Project name <input bind:value={projectName} required maxlength="255" disabled={projectSaving} /></label>
+                <button type="submit" disabled={!projectSlug || projectSaving}>{projectSaving ? 'Creating…' : 'Create project'}</button>
+              </form>
+            {:else if profile?.can_create_project && !projectsBusy && !projectError && !projects.length}
+              <p>Create a project before adding repositories to this organisation.</p>
+            {/if}
+            {#if projectError}
+              <p role="alert">{projectError}</p>
+              {#if !newProject}<button type="button" onclick={() => void loadProjects(id, epoch)}>Retry loading projects</button>{/if}
+            {/if}
             {#if memberRepos.length}
               <ul>
                 {#each memberRepos as repo (repo.id)}
@@ -264,6 +329,10 @@
   li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3); overflow-wrap: anywhere; }
   li + li { border-top: 1px solid var(--color-line-1); }
   li a { font-weight: 650; }
+  .repo-heading, .new-project { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-block-end: var(--space-3); }
+  .repo-heading h2 { margin: 0 auto 0 0; }
+  .repo-action, .new-project input { padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); }
+  .new-project input { max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-1); }
   .readme { margin-block: var(--space-4); padding: var(--space-4); overflow-wrap: anywhere; min-width: 0; border-radius: var(--radius-panel); border: 1px solid var(--color-line-1); }
   .readme h2 { margin-block: 0 var(--space-3); }
   .badge { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-pill); }

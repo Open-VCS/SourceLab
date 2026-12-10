@@ -29,6 +29,7 @@ type profileResponse struct {
 	Slug             string              `json:"slug"`
 	View             string              `json:"view"`
 	MemberID         string              `json:"member_organisation_id,omitempty"`
+	CanCreateProject bool                `json:"can_create_project,omitempty"`
 	CanPublish       bool                `json:"can_publish,omitempty"`
 	Published        *bool               `json:"published,omitempty"`
 	ReadmeRepository *profileRepository  `json:"readme_repository,omitempty"`
@@ -91,6 +92,7 @@ func (p organisationProfileAPI) profile(w http.ResponseWriter, r *http.Request) 
 	if member {
 		out.MemberID = row.ID
 		out.CanPublish = role(row.MemberRole).allows(permissionManageOrganisation)
+		out.CanCreateProject = role(row.MemberRole).allows(permissionManageProject)
 		out.Published = &row.ProfilePublic
 		if view != "public" {
 			out.View = "member"
