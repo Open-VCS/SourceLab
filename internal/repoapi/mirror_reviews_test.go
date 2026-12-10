@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cgi"
@@ -174,11 +175,20 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	if !strings.Contains(dump, `"name":"empty/nested/"`) {
 		t.Fatal("publishing the Git snapshot removed a native empty directory")
 	}
-	checkScheduledGitLoreMirror(t, f, endpoint, db, seed.OutsiderID, false)
+	checkScheduledGitLoreMirror(t, f, endpoint, db, seed.OutsiderID, "")
 
 }
 
 func TestOfficialMirrorReplaysLoreCommitsToGit(t *testing.T) {
+	testOfficialMirrorCommitReplay(t, "push")
+}
+
+func TestOfficialMirrorReplaysGitCommitsToLore(t *testing.T) {
+	testOfficialMirrorCommitReplay(t, "pull")
+}
+
+func testOfficialMirrorCommitReplay(t *testing.T, direction string) {
+	t.Helper()
 	f := newNativeMergeTrial(t)
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "replay.db"))
 	if err != nil {
@@ -216,10 +226,10 @@ func TestOfficialMirrorReplaysLoreCommitsToGit(t *testing.T) {
 	mux := http.NewServeMux()
 	server := RegisterWithOptions(mux, db, testUserID, cli, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
 	local := localMirrorEndpoint{server: server, repositoryID: repoID, branch: main.ID, actor: seed.OwnerID, binary: f.bin, workspace: t.TempDir()}
-	checkScheduledGitLoreMirror(t, f, local, db, seed.OutsiderID, true)
+	checkScheduledGitLoreMirror(t, f, local, db, seed.OutsiderID, direction)
 }
 
-func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMirrorEndpoint, sqlDB *sql.DB, outsider string, replayOnly bool) {
+func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMirrorEndpoint, sqlDB *sql.DB, outsider, replayDirection string) {
 	t.Helper()
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -327,7 +337,7 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 			URL: cfg.URL, AllowedOrigin: cfg.AllowedOrigin, Branch: cfg.Branch, Username: cfg.Username, SecretFile: secretPath, CAFile: cfg.CAFile},
 		{ID: "not-yours", Label: "Other", Kind: "git", RepositoryID: otherPeer, Branch: "other"},
 	}}
-	if replayOnly {
+	if replayDirection == "push" {
 		fresh := operator.Peers[0]
 		fresh.ID, fresh.Label, fresh.Branch = "fresh-replay", "Empty Git branch", "from-lore"
 		operator.Peers = append(operator.Peers, fresh)
@@ -418,7 +428,7 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		!strings.HasPrefix(string(out), "version https://git-lfs.github.com/spec/v1\n") {
 		t.Fatalf("real SourceLab worker did not publish an LFS pointer: %s %v", out, err)
 	}
-	if replayOnly {
+	if replayDirection == "push" {
 		// Turn on Labs and the per-mapping mode through the same APIs used by
 		// instance operators and repository admins. The existing synced pair is
 		// the anchor; no rewriting of past snapshot commits.
@@ -525,6 +535,119 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 			t.Fatal("unsupported Lore merge changed the Git target")
 		}
 
+		return
+	}
+
+	if replayDirection == "pull" {
+		allowReplay("true")
+		jobPath := path + "/" + job.ID
+		req := map[string]any{"direction": "pull", "replay": true, "overwrite": false}
+		if rec := request(t, mux, http.MethodPatch, jobPath, local.actor, req); rec.Code != http.StatusOK {
+			t.Fatalf("enable reverse replay: %d %s", rec.Code, rec.Body)
+		}
+		anchor := finish("replay_baseline_saved", false)
+		runGit := func(args ...string) string {
+			t.Helper()
+			cmd := exec.CommandContext(ctx, git, args...)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("git %v: %v %s", args, err, out)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		writer := filepath.Join(root, "git-replay-writer")
+		runGit("--git-dir", bare, "worktree", "add", writer, "main")
+		commitGit := func(file, content, title string) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(writer, file), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			runGit("-C", writer, "add", "--", file)
+			runGit("-C", writer, "-c", "user.name=Git replay fixture", "-c", "user.email=replay@example.test", "commit", "-m", title)
+		}
+		commitGitLFS := func(payload, title string) {
+			t.Helper()
+			sum := sha256.Sum256([]byte(payload))
+			oid := hex.EncodeToString(sum[:])
+			objects.Store(oid, []byte(payload))
+			commitGit("reverse-lfs.txt", fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n", oid, len(payload)), title)
+		}
+		commitGitLFS("intermediate Git LFS payload", "--first Git replay")
+		commitGit("reverse.md", "ordinary Git blob", "second Git replay")
+		commitGitLFS("final Git LFS payload", "third Git replay")
+		published := run("synced")
+		if published.CommonLocalRevision == anchor.CommonLocalRevision || published.ReplayPeer == anchor.ReplayPeer || published.ReplayCandidate != "" {
+			t.Fatalf("reverse replay did not advance both anchors: %+v", published)
+		}
+		_, base, token, err := local.access(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		nativeHistory, err := local.server.runMirrorLore(ctx, base, token, false, "--remote", "history", "--revision", local.branch+"@"+published.CommonLocalRevision, "4")
+		if err != nil {
+			t.Fatal(err)
+		}
+		replayRange, err := local.replayRange(ctx, anchor.CommonLocalRevision, published.CommonLocalRevision)
+		if err != nil || len(replayRange) != 3 || replayRange[0].Message != "--first Git replay" || replayRange[1].Message != "second Git replay" || replayRange[2].Message != "third Git replay" {
+			t.Fatalf("wrong reverse replay titles/order: %+v %v (history=%+v)", replayRange, err, nativeHistory)
+		}
+		for _, check := range []struct{ pin, file, want string }{
+			{replayRange[0].ID, "reverse-lfs.txt", "intermediate Git LFS payload"},
+			{replayRange[1].ID, "reverse.md", "ordinary Git blob"},
+			{published.CommonLocalRevision, "reverse-lfs.txt", "final Git LFS payload"},
+		} {
+			snapshot, cleanup, err := local.replaySnapshot(ctx, check.pin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var data string
+			for _, file := range snapshot.Files {
+				if file.Path != check.file {
+					continue
+				}
+				reader, err := file.Open()
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, err := io.ReadAll(reader)
+				_ = reader.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				data = string(raw)
+			}
+			cleanup()
+			if data != check.want {
+				t.Fatalf("native replay content %s = %q", check.file, data)
+			}
+		}
+		if err := db.Model(&mirrorjob.Job{}).Where("id=?", job.ID).Updates(map[string]any{
+			"common_local_revision": anchor.CommonLocalRevision, "common_snapshot": anchor.CommonSnapshot, "replay_peer": anchor.ReplayPeer,
+			"replay_candidate": published.CommonLocalRevision, "replay_source": published.ReplayPeer, "replay_digest": published.CommonSnapshot,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if after := run("synced"); after.CommonLocalRevision != published.CommonLocalRevision || after.ReplayCandidate != "" {
+			t.Fatalf("reverse publication receipt was not adopted: %+v", after)
+		}
+		if after := run("synced"); after.CommonLocalRevision != published.CommonLocalRevision || after.ReplayPeer != published.ReplayPeer {
+			t.Fatalf("reverse replay duplicated native commits: %+v", after)
+		}
+		// Stock Lore allows meaningful staged changes; never collapse a
+		// Git empty commit or pretend its independently pinned title exists.
+		commitGit("reverse-stage-only.md", "must remain unpublished", "Git edit before an unsupported commit")
+		runGit("-C", writer, "-c", "user.name=Git replay fixture", "-c", "user.email=replay@example.test", "commit", "--allow-empty", "-m", "empty Git commit")
+		if after := run("replay_no_file_changes"); after.CommonLocalRevision != published.CommonLocalRevision || after.ReplayCandidate != "" ||
+			!strings.Contains(f.run(base, "--remote", "branch", "info", local.branch), `"latestRemote":"`+published.CommonLocalRevision+`"`) {
+			t.Fatalf("unsupported empty Git revision moved Lore: %+v", after)
+		}
+		concurrent := f.clone("reverse-native-writer", local.branch)
+		f.commit(concurrent, "local-only.md", "native writer advanced target")
+		advanced := f.get(concurrent, "main", false).Latest
+		if after := run("replay_target_diverged"); after.CommonLocalRevision != published.CommonLocalRevision || after.ReplayCandidate != "" ||
+			!strings.Contains(f.run(base, "--remote", "branch", "info", local.branch), `"latestRemote":"`+advanced+`"`) {
+			t.Fatalf("reverse replay altered an independently advanced Lore target: %+v", after)
+		}
 		return
 	}
 
