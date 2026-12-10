@@ -25,11 +25,18 @@ const loadPage = async () => {
   vi.doMock('$app/state', () => ({}));
   vi.doMock('$lib/api/auth', () => ({
     createLoreToken,
+    fetchAccountCredentialStatus: async () => ({
+      has_local_password: true,
+      requires_factor: false,
+    }),
     listLoreTokens,
     revokeLoreToken,
     loadTOTP: async () => ({ enabled: false, enrollment_available: false }),
   }));
   vi.doMock('$lib/auth.svelte', () => ({ authState, initialiseAuth }));
+  vi.doMock('$lib/api/notification-preferences', () => ({
+    readNotificationPreferences: async () => ({ issues: true, pull_requests: true, reviews: true }),
+  }));
 
   const { default: PreferencesPage } = await import(
     '../src/routes/@me/preferences/+page.svelte'
@@ -47,6 +54,7 @@ afterEach(() => {
   vi.doUnmock('$app/state');
   vi.doUnmock('$lib/api/auth');
   vi.doUnmock('$lib/auth.svelte');
+  vi.doUnmock('$lib/api/notification-preferences');
 });
 
 describe('preferences page', () => {
@@ -55,10 +63,16 @@ describe('preferences page', () => {
     const view = await loadPage();
 
     expect(view.getByRole('heading', { name: 'Preferences' })).toBeTruthy();
+    const issues = await view.findByRole('checkbox', { name: 'Issues' });
+    expect(issues).toHaveProperty('checked', true);
     expect(
       view.getByRole('heading', { name: 'Authentication token' }),
     ).toBeTruthy();
     expect(view.getByLabelText('Token name')).toBeTruthy();
+    expect(
+      await view.findByRole('button', { name: 'Change login email' }),
+    ).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Change password' })).toBeTruthy();
     expect(view.getByRole('button', { name: 'Regenerate token' })).toBeTruthy();
   });
 

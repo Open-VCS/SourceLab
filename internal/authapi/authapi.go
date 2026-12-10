@@ -120,6 +120,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
 	mux.HandleFunc("GET /api/v1/auth/me", s.me)
 	s.registerTOTP(mux)
+	s.registerAccountCredentials(mux)
 	s.registerOIDC(mux)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/auth/lore-tokens", s.listLoreTokens)

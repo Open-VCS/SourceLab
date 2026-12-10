@@ -11,6 +11,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // userColumns is the shared projection for administrative user reads. The
@@ -70,10 +71,18 @@ func (s *server) findUser(ctx context.Context, id string) (adminUserRow, error) 
 // adminLifecycle obtains the cross-process lock before reading either actor
 // or target. The HTTP auth gate still verifies the session and CSRF; this
 // second check prevents authority that was revoked mid-request from writing.
-func (s *server) adminLifecycle(ctx context.Context, actorID string, fn func(*gorm.DB) error) error {
-	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+func (s *server) adminLifecycle(ctx context.Context, actorID string, changesIdentifiers bool, fn func(*gorm.DB) error) error {
+	return s.orm.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {
 		if err := store.LockInstanceAdminLifecycle(tx); err != nil {
 			return err
+		}
+		if changesIdentifiers {
+			// Namespace writers serialize before the first consistent read,
+			// including the actor lookup: InnoDB must not keep a snapshot
+			// from before acquiring the second lock.
+			if err := store.LockAccountIdentifiers(tx); err != nil {
+				return err
+			}
 		}
 		var actor adminUserRow
 		err := tx.Select("id, is_admin, suspended").Where("id=?", actorID).Take(&actor).Error
@@ -95,14 +104,20 @@ func (s *server) insertUser(
 	row := adminUserRow{
 		ID:           uuid.NewString(),
 		Username:     username,
-		Email:        email,
+		Email:        strings.ToLower(strings.TrimSpace(email)),
 		PasswordHash: passwordHash,
 		IsAdmin:      isAdmin,
 		Suspended:    false,
 		CreatedAt:    formatTimestamp(s.now()),
 	}
-	if err := s.adminLifecycle(ctx, actorID, func(tx *gorm.DB) error { return tx.Create(&row).Error }); err != nil {
-		if isUniqueViolation(err) {
+	err := s.adminLifecycle(ctx, actorID, true, func(tx *gorm.DB) error {
+		if err := store.CheckAccountIdentifierWrite(tx, "", row.Email, row.Username); err != nil {
+			return err
+		}
+		return tx.Create(&row).Error
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrAccountIdentifierTaken) || isUniqueViolation(err) {
 			return adminUserRow{}, errUserExists
 		}
 		return adminUserRow{}, err
@@ -117,7 +132,7 @@ func (s *server) patchUser(
 	actorID, id string,
 	isAdmin, suspended *bool,
 ) error {
-	return s.adminLifecycle(ctx, actorID, func(tx *gorm.DB) error {
+	return s.adminLifecycle(ctx, actorID, false, func(tx *gorm.DB) error {
 		var target adminUserRow
 		err := tx.Model(&adminUserRow{}).
 			Select("id, is_admin, suspended").
@@ -189,7 +204,7 @@ func (s *server) patchUser(
 // requests authored by the user are retained as historical records; only their
 // author ID no longer resolves to an account.
 func (s *server) removeUser(ctx context.Context, actorID, id string) error {
-	return s.adminLifecycle(ctx, actorID, func(tx *gorm.DB) error {
+	return s.adminLifecycle(ctx, actorID, true, func(tx *gorm.DB) error {
 		var target adminUserRow
 		err := tx.Model(&adminUserRow{}).
 			Select("id, is_admin, suspended").

@@ -290,6 +290,10 @@ func TestDatabaseMatrix(t *testing.T) {
 	// pools and handlers (not merely an in-process mutex or SQLite test).
 	adminPath := "/api/v1/admin/users/" + ownerID
 	memberPath := "/api/v1/admin/users/" + memberID
+	request(http.MethodPost, "/api/v1/admin/users",
+		`{"username":"casefold-test","email":" MATRIX-MEMBER@EXAMPLE.TEST ","password":"disposable-matrix-password","is_admin":true}`, admin, http.StatusConflict)
+	request(http.MethodPost, "/api/v1/admin/users",
+		`{"username":"MATRIX-MEMBER@EXAMPLE.TEST","email":"other@example.test","password":"disposable-matrix-password","is_admin":true}`, admin, http.StatusConflict)
 	request(http.MethodPatch, memberPath, `{"is_admin":true}`, member, http.StatusForbidden)
 	request(http.MethodPatch, memberPath, `{"is_admin":true}`, admin, http.StatusOK)
 	secondPool, err := store.Open(ctx, dbURL)

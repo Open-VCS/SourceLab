@@ -72,6 +72,9 @@ type Options struct {
 	Tokens        TokenStore
 	Users         UserDirectory
 	Repositories  RepositoryAccess
+	// CanCreateRepository applies the instance-wide restriction to stock Lore repository creation.
+	// It cannot grant any native right that the token or resource type lacks.
+	CanCreateRepository func(context.Context, string) (bool, error)
 	// Devices persists RFC 8628 device authorizations. It is required for the
 	// device login endpoints; the gRPC and JWKS surfaces work without it.
 	Devices DeviceStore
@@ -101,17 +104,18 @@ type Options struct {
 // and OIDC discovery documents. It is an http.Handler so the daemon can mount
 // it directly on an unencrypted HTTP/2 listener.
 type Service struct {
-	signer          *Signer
-	tokens          *TokenAuthenticator
-	users           UserDirectory
-	repos           RepositoryAccess
-	devices         DeviceStore
-	oidcClientID    string
-	issuer          string
-	audience        []string
-	now             func() time.Time
-	publicURL       string
-	discoveryIssuer string
+	signer              *Signer
+	tokens              *TokenAuthenticator
+	users               UserDirectory
+	repos               RepositoryAccess
+	canCreateRepository func(context.Context, string) (bool, error)
+	devices             DeviceStore
+	oidcClientID        string
+	issuer              string
+	audience            []string
+	now                 func() time.Time
+	publicURL           string
+	discoveryIssuer     string
 }
 
 // New builds the Lore auth service.
@@ -153,17 +157,18 @@ func New(opts Options) (*Service, error) {
 		configuredRootDomains(opts),
 	)
 	return &Service{
-		signer:          signer,
-		tokens:          authenticator,
-		users:           opts.Users,
-		repos:           opts.Repositories,
-		devices:         opts.Devices,
-		oidcClientID:    strings.TrimSpace(opts.OIDCClientID),
-		issuer:          opts.Issuer,
-		audience:        append([]string(nil), opts.Audience...),
-		now:             opts.Now,
-		publicURL:       opts.PublicURL,
-		discoveryIssuer: opts.DiscoveryIssuer,
+		signer:              signer,
+		tokens:              authenticator,
+		users:               opts.Users,
+		repos:               opts.Repositories,
+		canCreateRepository: opts.CanCreateRepository,
+		devices:             opts.Devices,
+		oidcClientID:        strings.TrimSpace(opts.OIDCClientID),
+		issuer:              opts.Issuer,
+		audience:            append([]string(nil), opts.Audience...),
+		now:                 opts.Now,
+		publicURL:           opts.PublicURL,
+		discoveryIssuer:     opts.DiscoveryIssuer,
 	}, nil
 }
 

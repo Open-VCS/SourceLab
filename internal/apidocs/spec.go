@@ -1152,10 +1152,12 @@ const openAPISpecJSON = `{
       },
       "InstanceProfile": {
         "type": "object",
-        "required": ["name", "allow_public_registration", "default_repository_visibility"],
+        "required": ["name", "allow_public_registration", "allow_user_repository_creation", "allow_user_team_creation", "default_repository_visibility"],
         "properties": {
           "name": { "type": "string", "description": "Public name of this SourceLab instance." },
           "allow_public_registration": { "type": "boolean" },
+          "allow_user_repository_creation": { "type": "boolean", "description": "Whether the instance permits eligible non-administrators to create repositories." },
+          "allow_user_team_creation": { "type": "boolean", "description": "Whether the instance permits eligible non-administrator organisation owners to create teams." },
           "default_repository_visibility": { "type": "string", "enum": ["public", "private"] },
           "icon_url": { "type": "string", "description": "Versioned same-origin image URL when a custom instance icon is configured." }
         }
@@ -1814,6 +1816,40 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/repositories": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "List instance-wide repository administration metadata",
+        "operationId": "listInstanceRepositoryInventory",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 255 } },
+          { "name": "visibility", "in": "query", "schema": { "type": "string", "enum": ["public", "private"] } },
+          { "name": "state", "in": "query", "schema": { "type": "string", "enum": ["active", "archived", "unavailable"] } },
+          { "name": "after", "in": "query", "schema": { "type": "string" }, "description": "Opaque next_after from the previous page." }
+        ],
+        "responses": {
+          "200": { "description": "Administration metadata for public and private repositories. Does not grant access to repository contents." },
+          "400": { "description": "Invalid search filter or cursor." },
+          "401": { "description": "Sign-in required." },
+          "403": { "description": "Instance administrator access required." }
+        }
+      }
+    },
+    "/api/v1/admin/repositories/{repo_id}/archived": {
+      "put": {
+        "tags": ["admin"],
+        "summary": "Archive or unarchive an active instance repository",
+        "operationId": "setInstanceRepositoryArchived",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["archived"], "properties": { "archived": { "type": "boolean" } } } } } },
+        "responses": {
+          "204": { "description": "Operation complete. Archiving removes team repository grants and writes an audit event; unarchiving does not restore grants." },
+          "401": { "description": "Sign-in required." },
+          "403": { "description": "Instance administrator access required." },
+          "404": { "description": "Active repository not found." }
+        }
+      }
+    },
     "/api/v1/admin/repository-reports": {
       "get": {
         "summary": "List repository reports without exposing reporter identity.",
@@ -2178,6 +2214,7 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/auth/credentials": {"get": {"tags": ["auth"], "operationId": "getAccountCredentialStatus", "summary": "Get local sign-in settings and factor requirement for the current account", "responses": {"200": {"description": "Account credential capabilities.", "content": {"application/json": {"schema": {"type": "object", "required": ["has_local_password", "requires_factor"], "properties": {"has_local_password": {"type": "boolean"}, "requires_factor": {"type": "boolean"}}}}}}, "401": {"description": "Authentication required."}}}, "patch": {"tags": ["auth"], "operationId": "updateAccountCredentials", "summary": "Change the current account’s local email or password", "description": "Requires current local password and enrolled factor. Rotates the current browser session and revokes all other browser sessions without changing its expiry or linked-provider binding, and does not revoke independent native automation tokens.", "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["current_password"], "additionalProperties": false, "properties": {"current_password": {"type": "string", "format": "password"}, "code": {"type": "string", "description": "Current authenticator or unused recovery code, required when two-factor authentication is enabled."}, "email": {"type": "string", "format": "email", "maxLength": 254, "description": "Unverified local sign-in identifier. No email is sent."}, "new_password": {"type": "string", "format": "password", "minLength": 12, "description": "At most 1024 UTF-8 bytes."}}, "oneOf": [{"required": ["email"]}, {"required": ["new_password"]}]}}}}, "responses": {"200": {"description": "Saved; returns the current user and replacement session cookies."}, "400": {"description": "Malformed request."}, "401": {"description": "Authentication, password, or factor proof refused."}, "403": {"description": "Origin or CSRF validation failed."}, "409": {"description": "Unavailable login email or no local password."}, "422": {"description": "Invalid or unchanged input."}, "429": {"description": "Attempt budget reached."}}}},
     "/api/v1/auth/totp": {"get": {"tags": ["auth"], "operationId": "webTotpStatus", "responses": {"200": {"description": "Completed."}, "401": {"description": "Authentication or second-factor proof refused."}}}},
     "/api/v1/auth/totp/setup": {"post": {"tags": ["auth"], "operationId": "webTotpSetup", "responses": {"200": {"description": "Completed."}, "401": {"description": "Authentication or second-factor proof refused."}, "403": {"description": "Origin or CSRF validation failed."}, "409": {"description": "Setup unavailable, expired, or changed."}, "429": {"description": "Attempt budget reached."}}, "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["password"], "properties": {"password": {"type": "string", "format": "password"}, "code": {"type": "string", "maxLength": 35}}}}}}}},
     "/api/v1/auth/totp/confirm": {"post": {"tags": ["auth"], "operationId": "webTotpConfirm", "responses": {"200": {"description": "Completed."}, "401": {"description": "Authentication or second-factor proof refused."}, "403": {"description": "Origin or CSRF validation failed."}, "409": {"description": "Setup unavailable, expired, or changed."}, "429": {"description": "Attempt budget reached."}}, "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["password", "code"], "properties": {"password": {"type": "string", "format": "password"}, "code": {"type": "string", "maxLength": 35}}}}}}}},
@@ -3144,6 +3181,8 @@ const openAPISpecJSON = `{
         "responses": { "200": { "description": "The caller is not watching." }, "401": { "description": "Authentication required." }, "404": { "description": "Repository not found or private." } }
       }
     },
+    "/api/v1/user/work/notification-preferences": {"get":{"tags":["work"],"operationId":"getNotificationPreferences","summary":"Read your in-app watched-repository notification preferences","responses":{"200":{"description":"All categories are enabled by default.","content":{"application/json":{"schema":{"type":"object","required":["enabled"],"properties":{"enabled":{"type":"object","required":["issues","pull_requests","reviews"],"properties":{"issues":{"type":"boolean"},"pull_requests":{"type":"boolean"},"reviews":{"type":"boolean"}}}}}}}},"401":{"description":"Authentication required."}}}},
+    "/api/v1/user/work/notification-preferences/{category}": {"put":{"tags":["work"],"operationId":"setNotificationPreference","summary":"Save one private in-app notification preference","parameters":[{"name":"category","in":"path","required":true,"schema":{"type":"string","enum":["issues","pull_requests","reviews"]}},{"$ref":"#/components/parameters/CSRFToken"}],"requestBody":{"required":true,"description":"Enable or hide this notification category without deleting read marks.","content":{"application/json":{"schema":{"type":"object","required":["enabled"],"properties":{"enabled":{"type":"boolean"}}}}}},"responses":{"200":{"description":"The saved preference.","content":{"application/json":{"schema":{"type":"object","required":["enabled"],"properties":{"enabled":{"type":"boolean"}}}}}},"400":{"description":"Expected an enabled boolean."},"401":{"description":"Valid session and CSRF required."},"404":{"description":"Unknown category."}}}},
     "/api/v1/user/work/notifications": {
       "get": {
         "tags": ["repositories"],

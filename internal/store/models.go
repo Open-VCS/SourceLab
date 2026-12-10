@@ -404,6 +404,7 @@ func schemaModels() []any {
 		&OrganisationTeam{},
 		&OrganisationTeamMember{},
 		&OrganisationTeamRepository{},
+		&AdminTeamAudit{},
 		&OrganisationInvitation{},
 		&projectModel{},
 		&repositoryModel{},

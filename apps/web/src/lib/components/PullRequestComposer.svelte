@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { fetchRepository } from '$lib/api/repos';
@@ -157,7 +158,7 @@
         {#if next !== null}<button type="button" disabled={loading || saving} onclick={() => { void loadRepos(next ?? 0); }}>Load more repositories</button>{/if}
       </div>
       {#if !loading && !error && !repositories.length}
-        <p>You do not have any repositories to browse. <a href={resolve('/repositories/new')}>Create a repository</a>.</p>
+        <p>You do not have any repositories to browse. {#if instanceInfo.canCreateRepository}<a href={resolve('/repositories/new')}>Create a repository</a>.{/if}</p>
       {/if}
     {/if}
     {#if branchLoading}<p role="status">Loading Lore branches…</p>{/if}

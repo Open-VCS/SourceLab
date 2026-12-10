@@ -268,6 +268,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/access-tokens", server.createRepositoryToken)
 	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/access-tokens/{token_id}", server.revokeRepositoryToken)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/archive", server.archiveRepository)
+	server.registerRepositoryInventory(mux)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/unarchive", server.unarchiveRepository)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/transfer", server.transferRepository)
 	mux.HandleFunc("GET /api/v1/user/repos", server.listUserRepositories)
