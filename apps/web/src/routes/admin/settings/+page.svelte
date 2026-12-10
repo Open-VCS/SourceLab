@@ -208,6 +208,9 @@
     <p class="eyebrow">Instance administration</p>
     <h1 id="instance-title">Server settings</h1>
     <p class="intro">Manage the settings for this SourceLab instance. Saved changes go to the server’s TOML file.</p>
+    {#if authState.isAdmin}
+      <a class="plain-link" href={resolve('/admin/stats')}>Stats and usage</a>
+    {/if}
   </header>
 
   {#if authState.status === 'loading'}

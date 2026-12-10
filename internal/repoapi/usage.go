@@ -258,21 +258,38 @@ func (s *Server) getRepositoryUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	observed := time.Now()
+	usage, defaultID, err := s.measureRepositoryUsage(ctx, repo, callerID, s.runLoreLimited)
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	// A ranking observation is deliberately best effort: an unavailable stats
+	// write must not hide the already verified per-repository usage report.
+	_ = s.recordRepositoryUsage(ctx, repo, usage, defaultID, observed)
+	now := time.Now()
+	usage.MeasuredAt = observed.UTC().Format(time.RFC3339Nano)
+	measurement := s.usageMeasurements.add(repo.ID, usage, now)
+	report, _ := measurement.page(1)
+	writeJSON(w, http.StatusOK, report)
+}
+
+type repositoryUsageLore func(ctx context.Context, workspace, callerID string, offline bool, args ...string) ([]loreEvent, error)
+
+func (s *Server) measureRepositoryUsage(ctx context.Context, repo *repository, callerID string, run repositoryUsageLore) (repositoryUsageResponse, string, error) {
 	workspace, err := s.repositoryWorkspace(ctx, repo)
 	if err != nil {
-		fail(w, r, http.StatusServiceUnavailable, "Repository storage is unavailable.")
-		return
+		return repositoryUsageResponse{}, "", errors.New("Repository storage is unavailable.")
 	}
 	offline := s.remote == ""
 	prefix := []string{}
 	if !offline {
 		prefix = append(prefix, "--remote")
 	}
-	events, err := s.runLoreLimited(ctx, workspace, callerID, offline, append(prefix, "repository", "info")...)
+	events, err := run(ctx, workspace, callerID, offline, append(prefix, "repository", "info")...)
 	defaultID := readDefaultBranch(events)
 	if err != nil || defaultID == "" {
-		fail(w, r, http.StatusServiceUnavailable, "Unable to verify the Lore default branch.")
-		return
+		return repositoryUsageResponse{}, "", errors.New("Unable to verify the Lore default branch.")
 	}
 	var branch workbenchBranch
 	var found bool
@@ -288,32 +305,24 @@ func (s *Server) getRepositoryUsage(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// An exact native lookup avoids reading Lore's shared branch-list
 		// cache, which can lag a recent push during Recalculate.
-		events, err = s.runLoreLimited(ctx, workspace, callerID, false, "--remote", "branch", "info", defaultID)
+		events, err = run(ctx, workspace, callerID, false, "--remote", "branch", "info", defaultID)
 		branch, found = branchFromInfo(events, defaultID)
 	}
 	if err != nil {
-		fail(w, r, http.StatusServiceUnavailable, "Unable to read the Lore default branch.")
-		return
+		return repositoryUsageResponse{}, "", errors.New("Unable to read the Lore default branch.")
 	}
 	if !found || strings.Trim(branch.Revision, "0") == "" {
-		fail(w, r, http.StatusServiceUnavailable, "No readable default-branch revision is available yet.")
-		return
+		return repositoryUsageResponse{}, "", errors.New("No readable default-branch revision is available yet.")
 	}
 	pin := defaultID + "@" + branch.Revision
-	events, err = s.runLoreLimited(ctx, workspace, callerID, offline, append(prefix, "repository", "dump", "--revision", pin)...)
+	events, err = run(ctx, workspace, callerID, offline, append(prefix, "repository", "dump", "--revision", pin)...)
 	if err != nil {
-		fail(w, r, http.StatusServiceUnavailable, "Unable to scan the Lore tree within the time or output limit.")
-		return
+		return repositoryUsageResponse{}, "", errors.New("Unable to scan the Lore tree within the time or output limit.")
 	}
 	usage, err := parseRepositoryUsage(events, branch.Revision)
 	if err != nil {
-		fail(w, r, http.StatusServiceUnavailable, err.Error())
-		return
+		return repositoryUsageResponse{}, "", err
 	}
 	usage.Branch = branch.Name
-	now := time.Now()
-	usage.MeasuredAt = now.UTC().Format(time.RFC3339Nano)
-	measurement := s.usageMeasurements.add(repo.ID, usage, now)
-	report, _ := measurement.page(1)
-	writeJSON(w, http.StatusOK, report)
+	return usage, defaultID, nil
 }
