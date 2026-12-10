@@ -91,3 +91,49 @@ func (g *gitEndpoint) Publish(ctx context.Context, expected string, source mirro
 	}
 	return result.Revision, nil
 }
+
+// PrepareReplay stages the complete Git chain and its LFS objects without
+// advancing the destination ref. There is exactly one CAS for publication.
+func PrepareReplay(ctx context.Context, endpoint Endpoint, expected string, revisions []ReplayRevision, read ReplaySnapshot, guard func(context.Context) error) (string, string, error) {
+	g, ok := endpoint.(*gitEndpoint)
+	if !ok || len(revisions) == 0 {
+		return "", "", errors.New("Git history target unavailable")
+	}
+	parent, digest := expected, ""
+	for _, revision := range revisions {
+		if err := guard(ctx); err != nil {
+			return "", "", err
+		}
+		snapshot, cleanup, err := read(ctx, revision.ID)
+		if err != nil {
+			return "", "", err
+		}
+		if snapshot.Revision != revision.ID {
+			cleanup()
+			return "", "", errors.New("replay snapshot does not match the pinned revision")
+		}
+		result, uploads, err := mirrorbridge.GitReplayCandidate(ctx, g.workspace, parent, snapshot, revision.Message)
+		if err == nil && len(uploads) > 0 {
+			if err = guard(ctx); err == nil {
+				err = g.remote.UploadLFS(ctx, g.workspace, uploads)
+			}
+		}
+		cleanup()
+		if err != nil {
+			return "", "", err
+		}
+		if !result.Changed || result.Revision == "" {
+			return "", "", errors.New("invalid replay candidate")
+		}
+		parent, digest = result.Revision, result.Digest
+	}
+	return parent, digest, nil
+}
+
+func PublishReplay(ctx context.Context, endpoint Endpoint, expected, candidate string, count int) error {
+	g, ok := endpoint.(*gitEndpoint)
+	if !ok {
+		return errors.New("Git history target unavailable")
+	}
+	return g.remote.PublishLinearReplay(ctx, g.workspace, expected, candidate, count)
+}

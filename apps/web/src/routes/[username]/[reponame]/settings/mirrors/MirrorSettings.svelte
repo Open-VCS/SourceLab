@@ -33,6 +33,8 @@
   let unmappedBranches = $derived(branches.filter(({ id }) => !listing?.mirrors.some((entry) => entry.local_branch === id)));
   let direction = $state<MirrorDirection>('pull');
   let overwrite = $state(false);
+  let replay = $state(false);
+  const canReplay = $derived(Boolean(listing?.commit_replay_allowed && selectedPeer?.kind === "git" && direction === "push"));
   let interval = $state<number | undefined>(60);
   let enabled = $state(true);
   let scope: AbortController | undefined;
@@ -44,6 +46,13 @@
   const statuses: Record<string, string> = {
     pending: 'Waiting for first sync',
     synced: 'In sync',
+    replay_baseline_saved: 'In sync · replay starts with the next commit',
+    replay_unavailable: 'Paused: experimental replay is disabled or no longer supported for this mapping',
+    replay_baseline_required: 'Paused: Git must be empty or match the current Lore files before replay can start',
+    replay_target_diverged: 'Paused: the Git destination changed; replay will not overwrite it',
+    replay_ancestry_unavailable: 'Paused: missing linear ancestry, a Lore merge commit, or more than 64 pending commits',
+    replay_prepare_failed: 'Could not prepare the Git commit chain; no branch changes were published',
+    replay_publish_unconfirmed: 'Could not confirm the Git replay; the next run will verify it before retrying',
     reviewed: 'Reviewed · local differences kept',
     sync_failed: 'Sync failed; will retry',
     network_policy_blocked: 'Sync blocked by destination network policy',
@@ -154,6 +163,7 @@
     peerBranch = mirror?.peer_branch ?? destination?.branch ?? '';
     direction = mirror?.direction ?? 'pull';
     overwrite = mirror?.overwrite ?? false;
+    replay = mirror?.replay ?? false;
     interval = mirror?.interval_minutes ?? 60;
     enabled = mirror?.enabled ?? true;
     formOpen = true;
@@ -188,7 +198,7 @@
     event.preventDefault();
     if (!interval || !Number.isInteger(interval)) return;
     const options: MirrorOptions = {
-      direction, overwrite: direction !== 'two_way' && overwrite, interval_minutes: interval, enabled,
+      direction, overwrite: !replay && direction !== 'two_way' && overwrite, replay, interval_minutes: interval, enabled,
     };
     if (editing) {
       const id = editing;
@@ -227,7 +237,7 @@
 {/if}
 
 <SettingsSection id="repository-mirrors" title="Branch mappings">
-  <p class="section-intro">Map one remote branch to one local Lore branch per row. Reuse the same Git destination for more branches without entering the URL or credential again. Mirrors copy the selected files into a new commit, not the commit history. Pull and two-way mirrors open a SourceLab pull request when incoming changes would overwrite local work.</p>
+  <p class="section-intro">Map one remote branch to one local Lore branch per row. Reuse the same Git destination for more branches without entering the URL or credential again. By default, mirrors copy the selected files into one snapshot commit. Pull and two-way mirrors open a SourceLab pull request when incoming changes would overwrite local work.</p>
 
   {#if loading}
     <p role="status" class="section-intro">Loading mirrors…</p>
@@ -295,7 +305,7 @@
         <div class="mirror-fields">
           <div class="field">
             <label for="mirror-direction">Direction</label>
-            <select id="mirror-direction" bind:value={direction} onchange={() => { if (direction === 'two_way') overwrite = false; }} disabled={busy || reviewLocked}>
+            <select id="mirror-direction" bind:value={direction} onchange={() => { if (direction === 'two_way') overwrite = false; if (direction !== 'push') replay = false; }} disabled={busy || reviewLocked}>
               {#each Object.entries(directionLabels) as [value, label] (value)}
                 <option {value}>{label}</option>
               {/each}
@@ -308,8 +318,14 @@
         </div>
         <div class="checks">
           <label class="check"><input type="checkbox" bind:checked={enabled} disabled={busy} /> Enable scheduled sync</label>
+          {#if canReplay || replay}
+            <label class="check"><input type="checkbox" bind:checked={replay} onchange={() => { if (replay) overwrite = false; }}
+              disabled={busy || reviewLocked || (!canReplay && !replay)} /> Replay commits <span>(Experimental)</span></label>
+            <p class="help">Replays individual Lore changes and titles to Git with new commit IDs. This takes longer and uses more network, CPU and temporary disk. Up to 64 pending linear commits; no merges or destination overwrite. Start with an empty Git branch or both tips containing the same files.</p>
+            {#if replay && !listing?.commit_replay_allowed}<p class="help">Replay is paused until an administrator enables it in instance Labs.</p>{/if}
+          {/if}
           {#if direction !== 'two_way'}
-            <label class="check"><input type="checkbox" bind:checked={overwrite} disabled={busy || reviewLocked} /> Overwrite destination changes</label>
+            <label class="check"><input type="checkbox" bind:checked={overwrite} disabled={busy || reviewLocked || replay} /> Overwrite destination changes</label>
             <p class="help">Off by default. When enabled, SourceLab replaces the destination files in a new commit without rewriting history or bypassing branch protection.</p>
             {#if direction === 'pull' && !overwrite}
               <p class="help">If the local branch would be overwritten, open a pull request instead. This mirror never writes back to the remote.</p>
@@ -343,7 +359,7 @@
               </h3>
               <span class="mirror-status">{statusFor(mirror)}</span>
             </div>
-            <p class="help">{remote?.label ?? mirror.peer_ref} · {directionLabels[mirror.direction]} · Every {mirror.interval_minutes} min{mirror.overwrite ? ' · Overwrite enabled' : ''}</p>
+            <p class="help">{remote?.label ?? mirror.peer_ref} · {directionLabels[mirror.direction]} · Every {mirror.interval_minutes} min{mirror.overwrite ? ' · Overwrite enabled' : ''}{mirror.replay ? ' · Experimental replay' : ''}</p>
             <p class="help">Last run: {date(mirror.last_run)} · Next run: {mirror.enabled ? date(mirror.next_due) : '—'}</p>
             {#if mirror.review_id}
               <a class="text-link review-link" href={resolve('/dashboard/pulls/[id]', { id: mirror.review_id })}>Review sync conflict</a>

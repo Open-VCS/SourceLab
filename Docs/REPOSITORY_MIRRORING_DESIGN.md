@@ -4,6 +4,31 @@ This is an implementation design, not an operator guide. Mirroring must not
 appear in the product until its transports, scheduler, authorization, and
 review flow work end to end. Native Lore forks are separate.
 
+## Experimental commit replay (Lore → Git push)
+
+Enable **Server settings → Labs → Mirror commit replay** first (off by default,
+applies without a restart), then opt in under **Settings → Mirroring** for each
+Lore-to-Git push mapping. Snapshot sync remains the default. Replay is slower
+and may require more CPU, disk and network bandwidth for large histories and
+Git LFS objects. Git-to-Lore, two-way and overwrite mappings cannot use replay.
+
+An existing Git branch must have the same projected files as the current Lore
+revision; that pair is saved as the baseline, not used to fabricate already
+flattened history. An absent Git branch can start from the Lore root. Replay
+writes each new supported Lore revision as a distinct Git commit in its
+original order, with its message and file changes. Git commit IDs and commit
+identity/timestamps are recreated. As with snapshot sync, Git's file model,
+existing exclusions and LFS attributes apply.
+
+Replay pauses rather than guessing when exact ancestry cannot be verified, a
+Lore merge is in the pending range, there are more than 64 pending commits, or
+the Git branch moved away from the last saved pin. It never overwrites remote
+commits or falls back to a snapshot in replay mode. Git candidates and LFS
+objects are prepared before one fast-forward ref update. A durable receipt
+lets the next run confirm the update without duplicating commits if a response
+is lost. Disabling the Labs setting pauses replay mappings without changing
+their selected mode.
+
 ## First release
 
 - Support one explicitly selected source/target branch pair per mirror.

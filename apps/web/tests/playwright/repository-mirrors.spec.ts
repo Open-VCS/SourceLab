@@ -47,12 +47,14 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
 
     let destinationConfigured = false;
+    let expectReplayEdit = false;
     let mirrored: Mirror | undefined;
     await page.route(`**/api/v1/repos/${repoId}/mirrors**`, async (route) => {
       const request = route.request();
       if (request.method() === 'GET') {
         await route.fulfill({ json: {
           available: true,
+          commit_replay_allowed: true,
           peers: destinationConfigured ? [{ id: 'staging', label: 'Staging', kind: 'git', branch: 'release' }] : [],
           mirrors: mirrored ? [mirrored] : [],
         } });
@@ -64,16 +66,18 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       } else if (request.url().endsWith('/run')) {
         if (mirrored) mirrored = { ...mirrored, status: 'awaiting_resolution', review_id: reviewId };
       } else if (request.method() === 'PATCH') {
-        expect(request.postDataJSON()).toEqual({ direction: 'two_way', overwrite: false, interval_minutes: 45, enabled: true });
-        if (mirrored) mirrored = { ...mirrored, direction: 'two_way', interval_minutes: 45 };
+        const direction = expectReplayEdit ? 'push' : 'two_way';
+        const interval_minutes = expectReplayEdit ? 60 : 45;
+        expect(request.postDataJSON()).toEqual({ direction, overwrite: false, replay: expectReplayEdit, interval_minutes, enabled: true });
+        if (mirrored) mirrored = { ...mirrored, direction, replay: expectReplayEdit, interval_minutes };
       } else {
         expect(request.postDataJSON()).toEqual({
-          local_branch: localBranch, peer_ref: 'staging', direction: 'pull', overwrite: false,
+          local_branch: localBranch, peer_ref: 'staging', direction: 'pull', overwrite: false, replay: false,
           interval_minutes: 60, enabled: true,
         });
         mirrored = {
           id: 'job-1', local_branch: localBranch, peer_ref: 'staging', peer_branch: 'release',
-          direction: 'pull', overwrite: false, interval_minutes: 60, enabled: true, running: false,
+          direction: 'pull', overwrite: false, replay: false, interval_minutes: 60, enabled: true, running: false,
           status: 'pending', last_run: 0, next_due: 1796688000,
         };
       }
@@ -93,7 +97,17 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Create mapping' }).click();
     await expect(page.getByText('Waiting for first sync')).toBeVisible();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page.getByRole('checkbox', { name: 'Replay commits', exact: false })).toHaveCount(0);
+    await page.getByLabel('Direction').selectOption('push');
     await page.getByRole('checkbox', { name: 'Overwrite destination changes' }).check();
+    await page.getByRole('checkbox', { name: 'Replay commits', exact: false }).check();
+    await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).not.toBeChecked();
+    await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).toBeDisabled();
+    expectReplayEdit = true;
+    await page.getByRole('button', { name: 'Save mirror' }).click();
+    await expect(page.getByText('Experimental replay', { exact: false })).toBeVisible();
+    expectReplayEdit = false;
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Direction').selectOption('two_way');
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).toHaveCount(0);
     await page.getByLabel('Sync interval (minutes)').fill('45');
