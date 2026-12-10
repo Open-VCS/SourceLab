@@ -99,7 +99,7 @@ func (s *server) mfaTransactionWithAccountLocks(ctx context.Context, user userRe
 		if live.suspended {
 			return errAccountSuspended()
 		}
-		if live.passwordHash != user.passwordHash || live.email != user.email {
+		if live.passwordHash != user.passwordHash || live.email != user.email || live.username != user.username {
 			return errInvalidCredentials()
 		}
 		return fn(&tx)

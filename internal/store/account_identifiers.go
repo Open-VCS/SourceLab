@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -30,6 +31,16 @@ func LockAccountIdentifiers(tx *gorm.DB) error {
 // same transaction. Legacy email indexes can be case-sensitive, and a login
 // email must not collide with another account's username either.
 func CheckAccountIdentifierWrite(tx *gorm.DB, id, email, newUsername string) error {
+	aliasQuery := tx.Model(&UsernameAlias{}).Select("user_id").Where("name_key IN ?", []string{accountnamespace.AliasKey(email), accountnamespace.AliasKey(newUsername)})
+	if id != "" {
+		aliasQuery = aliasQuery.Where("user_id <> ?", id)
+	}
+	var alias UsernameAlias
+	if err := aliasQuery.Take(&alias).Error; err == nil {
+		return ErrAccountIdentifierTaken
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
 	query := tx.Table("users").Select("id")
 	if id != "" {
 		query = query.Where("id <> ?", id)

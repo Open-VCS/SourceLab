@@ -87,7 +87,7 @@ func TestAdminSecurityActionsRequireFreshFactorAndRevokeTargetSessions(t *testin
 	}
 	require(call("GET", path, nil, nil, false), 401, "")
 	require(call("GET", path, nil, member, false), 403, "")
-	require(call("GET", base+adminID+"/credentials", nil, admin, false), 409, "")
+	require(call("GET", base+adminID+"/credentials", nil, admin, false), 200, `"target_is_actor":true`)
 	require(call("GET", path, nil, admin, false), 200, `"actor_requires_factor":true`)
 	require(call("GET", path, nil, admin, false), 200, `"target_has_web_factor":true`)
 	var in = adminCredentialChange{CurrentPassword: "incorrect", Code: adminCodes[0], NewPassword: ptrTestValue(memberNewPass)}

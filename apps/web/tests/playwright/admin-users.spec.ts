@@ -56,7 +56,7 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
 
     await page.goto('/admin/users');
     await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible();
-    await expect(page.getByText('You can’t change your own account here.')).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByRole('button', { name: 'Change username', exact: true })).toBeVisible({ timeout: 25_000 });
     await expect(page.getByRole('group', { name: 'Actions for @fixture-admin' })).toHaveCount(0);
     await expect(page.getByText('Transfer or delete owned repositories', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Next' }).click();

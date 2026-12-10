@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount, type Snippet } from 'svelte';
   import { fetchRepositoryOpenCounts, type Repository, type RepositoryOpenCounts } from '$lib/api/repos';
@@ -54,6 +55,12 @@
     void workspace.repository(owner, slug).then(async (value) => {
       if (!current) return;
       repository = value;
+      if (value.owner !== owner) {
+        const url = page.url;
+        const suffix = url.pathname.split('/').slice(3).join('/');
+        const path = `/${encodeURIComponent(value.owner)}/${encodeURIComponent(value.slug)}${suffix ? `/${suffix}` : ''}`;
+        void goto(path + url.search + url.hash, { replaceState: true }).catch(() => undefined);
+      }
       if (!signedIn) return;
       const result = await workspace.permissions(value.id).catch(() => null);
       if (current) permissions = result;
