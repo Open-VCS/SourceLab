@@ -4,29 +4,35 @@ This is an implementation design, not an operator guide. Mirroring must not
 appear in the product until its transports, scheduler, authorization, and
 review flow work end to end. Native Lore forks are separate.
 
-## Experimental commit replay (Lore → Git push)
+## Experimental commit replay (one-way Git mirrors)
 
 Enable **Server settings → Labs → Mirror commit replay** first (off by default,
 applies without a restart), then opt in under **Settings → Mirroring** for each
-Lore-to-Git push mapping. Snapshot sync remains the default. Replay is slower
-and may require more CPU, disk and network bandwidth for large histories and
-Git LFS objects. Git-to-Lore, two-way and overwrite mappings cannot use replay.
+Lore-to-Git push or Git-to-Lore pull mapping. Snapshot sync remains the
+default. Replay is slower and may require more CPU, disk and network
+bandwidth for large histories and Git LFS objects. Two-way and overwrite
+mappings cannot use replay.
 
 An existing Git branch must have the same projected files as the current Lore
 revision; that pair is saved as the baseline, not used to fabricate already
-flattened history. An absent Git branch can start from the Lore root. Replay
-writes each new supported Lore revision as a distinct Git commit in its
-original order, with its message and file changes. Git commit IDs and commit
-identity/timestamps are recreated. As with snapshot sync, Git's file model,
-existing exclusions and LFS attributes apply.
+flattened history. An absent Git branch can start from the Lore root. Pull
+replay requires an initialized Lore destination. It hydrates Git LFS objects
+and pauses on commits that have no projected file changes because stock Lore
+does not create an empty revision for them. A supported source revision
+becomes one new commit in the original order with its message and file
+changes. Commit IDs, identity and timestamps are recreated; native history
+is never rewritten. Existing exclusions, Git's file model and LFS attributes
+apply.
 
 Replay pauses rather than guessing when exact ancestry cannot be verified, a
-Lore merge is in the pending range, there are more than 64 pending commits, or
-the Git branch moved away from the last saved pin. It never overwrites remote
-commits or falls back to a snapshot in replay mode. Git candidates and LFS
-objects are prepared before one fast-forward ref update. A durable receipt
-lets the next run confirm the update without duplicating commits if a response
-is lost. Disabling the Labs setting pauses replay mappings without changing
+merge is in the pending range, there are more than 64 pending commits, or
+the destination moved away from its exact last saved pin. It never
+overwrites remote commits or falls back to a snapshot in replay mode.
+Git candidates and LFS uploads, or Lore candidates in a private cached
+checkout, are prepared before one exact guarded push. Stock Lore enforces
+its native branch permissions and rejects a stale unforced push. A durable
+receipt lets the next run confirm the update without duplicating commits if
+a response is lost. Disabling the Labs setting pauses replay mappings without changing
 their selected mode.
 
 ## First release
@@ -105,7 +111,7 @@ Mirroring is opt-in. The worker does not contact a peer before a repository admi
 
 A file conflict can be resolved with stock Lore on the temporary resolution branch. Push the fix, select **Refresh resolution branch** on that same PR, then review the new pinned diff. Approvals from older revisions do not count. If both tracked snapshots already match, the worker closes the PR without writing either branch. For differing resolutions the worker verifies the merge and the reviewed peer pin. The temporary branch is retained for audit; automated cleanup does not delete native branches.
 
-Mirrors create new destination commits without transferring original history. They stream file payloads through the operator's private scratch volume, with no fixed SourceLab file, snapshot, or file-count ceiling. A job renews its lease as it runs, and a lost lease cancels transfers rather than allowing an old worker to continue. Host quotas, available storage, Git/LFS server policy, and native client/filesystem constraints still apply.
+Mirrors create new destination commits without transferring native IDs or author/timestamp metadata. They stream file payloads through the operator's private scratch volume, with no fixed SourceLab file, snapshot, or file-count ceiling. A job renews its lease as it runs, and a lost lease cancels transfers rather than allowing an old worker to continue. Host quotas, available storage, Git/LFS server policy, and native client/filesystem constraints still apply.
 
 Git LFS imports stream verified bytes for canonical pointers; missing, corrupt, or unsupported objects stop the run. On export, native Git evaluates the pinned Git attributes (including nested rules). Required LFS objects are uploaded and, if the server requests it, verified before Git receives the ref update. SourceLab rejects removal of tracking from a path still being mirrored, rather than silently publishing it as an ordinary blob. The operator, never repository-controlled files, chooses the HTTPS LFS control URL and approved transfer origins.
 

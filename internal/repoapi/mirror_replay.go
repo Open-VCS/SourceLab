@@ -26,8 +26,8 @@ func (s *Server) validateMirrorReplay(job mirrorjob.Job, peer mirrorconfig.Peer)
 	if !job.Replay {
 		return nil
 	}
-	if peer.Kind != "git" || job.Direction != mirrorpolicy.Push || job.Overwrite {
-		return errors.New("experimental commit replay only supports one-way Lore-to-Git push without overwrite")
+	if peer.Kind != "git" || job.Direction != mirrorpolicy.Push && job.Direction != mirrorpolicy.Pull || job.Overwrite {
+		return errors.New("experimental commit replay only supports one-way Git mappings without overwrite")
 	}
 	if !s.mirrorReplayAllowed() {
 		return mirrorjob.ErrReplayDisabled

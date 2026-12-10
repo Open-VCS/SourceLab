@@ -145,6 +145,8 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 	switch {
 	case errors.Is(runErr, ErrReplayDisabled):
 		state.status = "replay_unavailable"
+	case errors.Is(runErr, mirrorbridge.ErrLoreReplayEmpty):
+		state.status = "replay_no_file_changes"
 	case errors.Is(runErr, mirrorbridge.ErrPublicMirror):
 		state.status = "network_policy_blocked"
 	case errors.Is(runErr, mirrorbridge.ErrLFSOrigin):
