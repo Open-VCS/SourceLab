@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { resolve } from '$app/paths';
   import { tick } from 'svelte';
+  import { organisationHref } from '$lib/organisation-links';
   import { createOrganisation } from '$lib/api/organisations';
 
   let expanded = $state(false);
@@ -29,7 +29,7 @@
     saving = true;
     try {
       const result = await createOrganisation(name.trim(), slug);
-      await goto(`${resolve('/dashboard/directory')}?${new URLSearchParams({ view: 'organisation', id: result.id })}`);
+      await goto(organisationHref(result.slug, result.id));
       name = '';
       customSlug = '';
       slugEdited = false;

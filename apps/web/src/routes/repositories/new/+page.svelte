@@ -55,6 +55,7 @@
   const slug = $derived(
     projectName.toLowerCase().replace(/[^a-z0-9._-]/g, '-').replace(/-+/g, '-'),
   );
+  const profileVisibility = $derived(slug === '.sourcelab' ? 'public' : slug === '.sourcelab-private' ? 'private' : undefined);
   const isValid = $derived(slug.length > 0 && slug.length <= 255);
 
   const handleSubmit = async (): Promise<void> => {
@@ -62,7 +63,7 @@
     loading = true;
     error = null;
     try {
-      const created = await createRepository(projectId, slug, visibility, description, { initializeReadme, license });
+      const created = await createRepository(projectId, slug, profileVisibility ?? visibility, description, { initializeReadme, license });
       await goto(`/${created.owner}/${created.slug}`);
     } catch (reason: unknown) {
       error = reason instanceof Error ? reason.message : 'Failed to create repository';
@@ -148,9 +149,9 @@
           <label class="config-row">
             <span class="config-label">
               <strong>Choose visibility *</strong>
-              <span>Choose who can see and commit to this repository.</span>
+              <span>{profileVisibility ? `This reserved organisation README repository is always ${profileVisibility}.` : 'Choose who can see and commit to this repository.'}</span>
             </span>
-            <select value={visibility} aria-label="Repository visibility" onchange={(event) => {
+            <select value={profileVisibility ?? visibility} disabled={Boolean(profileVisibility)} aria-label="Repository visibility" onchange={(event) => {
               chosenVisibility = event.currentTarget.value === 'public' ? 'public' : 'private';
             }}>
               <option value="public">Public</option>

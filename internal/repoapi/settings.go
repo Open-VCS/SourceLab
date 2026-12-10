@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"io/fs"
 	"log"
 	"net/http"
@@ -417,6 +418,9 @@ func normalizeRepositoryName(raw string) (string, error) {
 		}
 	}
 	lowered := strings.ToLower(name)
+	if _, special := organisationprofile.RequiredVisibility(lowered); special {
+		return lowered, nil
+	}
 	var builder strings.Builder
 	lastDash := false
 	for _, char := range lowered {
