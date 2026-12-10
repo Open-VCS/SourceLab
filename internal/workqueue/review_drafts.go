@@ -55,6 +55,16 @@ func (h threadHandler) listReviewDrafts(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	pull := r.PathValue("id")
+	pinned := access.write && validReviewRevision(access.base) && validReviewRevision(access.head)
+	var discussion discussionAccess
+	if pinned {
+		var err error
+		discussion, err = discussionGrant(r.Context(), h.db, user, pull)
+		if err != nil {
+			writeDiscussionLookupError(w, err)
+			return
+		}
+	}
 	rows, err := h.db.QueryContext(r.Context(), `
 		SELECT id,version,body,base,head,file_path,side,start_line,end_line
 		FROM pull_review_drafts WHERE author_id=? AND pull_id=? ORDER BY occurred_at,id`, user, pull)
@@ -76,7 +86,10 @@ func (h threadHandler) listReviewDrafts(w http.ResponseWriter, r *http.Request) 
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": drafts, "can_save": access.write && h.verify != nil})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": drafts, "can_save": access.write && h.verify != nil,
+		"can_comment": discussion.canComment, "can_review": discussion.canReview,
+	})
 }
 
 var eligibleDraftPull = ` AND work.id=? AND r.archived=FALSE AND work.state='open'
@@ -251,13 +264,34 @@ func (h threadHandler) publishReviewDrafts(w http.ResponseWriter, r *http.Reques
 	}
 	var in struct {
 		Drafts []reviewDraftRef `json:"drafts"`
+		Review *struct {
+			Body    string `json:"body"`
+			Verdict string `json:"verdict"`
+			Base    string `json:"base_revision"`
+			Head    string `json:"head_revision"`
+		} `json:"review"`
 	}
 	if !decodeReview(w, r, &in) {
 		return
 	}
-	if len(in.Drafts) == 0 || len(in.Drafts) > maxReviewDrafts {
-		writeError(w, http.StatusUnprocessableEntity, "select between 1 and 50 pending comments")
+	if len(in.Drafts) > maxReviewDrafts || (len(in.Drafts) == 0 && in.Review == nil) {
+		writeError(w, http.StatusUnprocessableEntity, "submit up to 50 pending comments, a review, or both")
 		return
+	}
+	var submission discussionSubmission
+	if in.Review != nil {
+		if !validReviewRevision(in.Review.Base) || !validReviewRevision(in.Review.Head) {
+			writeError(w, http.StatusUnprocessableEntity, "submit both reviewed revisions")
+			return
+		}
+		kind := "review"
+		if in.Review.Verdict == "comment" {
+			kind = "comment"
+		}
+		submission = discussionSubmission{Kind: kind, Body: in.Review.Body, Verdict: in.Review.Verdict, HeadRevision: in.Review.Head}
+		if !validateDiscussionSubmission(w, &submission) {
+			return
+		}
 	}
 	seen := make(map[string]bool, len(in.Drafts))
 	for _, d := range in.Drafts {
@@ -278,6 +312,17 @@ func (h threadHandler) publishReviewDrafts(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	defer tx.Rollback()
+	// Re-read after taking the lock, not from the preflight authorization
+	// snapshot. Closure, repins and merge reservations serialize with this write.
+	access, err = threadGrant(ctx, tx, user, pull)
+	if err != nil {
+		writeDiscussionLookupError(w, err)
+		return
+	}
+	if !access.write || (in.Review != nil && (in.Review.Base != access.base || in.Review.Head != access.head)) {
+		writeError(w, http.StatusConflict, "the pull request changed; reload and review the current revisions")
+		return
+	}
 	threads := make([]reviewThread, 0, len(in.Drafts))
 	now := time.Now().UTC()
 	for i, ref := range in.Drafts {
@@ -310,9 +355,17 @@ func (h threadHandler) publishReviewDrafts(w http.ResponseWriter, r *http.Reques
 		}
 		threads = append(threads, t)
 	}
+	response := map[string]any{"items": threads}
+	if in.Review != nil {
+		event, saved := writeDiscussionEvent(w, ctx, tx, user, pull, submission, now.Add(time.Duration(len(threads))*time.Nanosecond))
+		if !saved {
+			return
+		}
+		response["review"] = event
+	}
 	if err := tx.Commit(); err != nil {
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"items": threads})
+	writeJSON(w, http.StatusCreated, response)
 }

@@ -5,7 +5,7 @@
   import { fetchReviewedFiles, setFileReviewed } from '$lib/api/reviewed-files';
   import {
     createReviewDraft, createReviewThread, discardReviewDraft, editReviewDraft, fetchReviewDrafts,
-    fetchReviewThreads, publishReviewDrafts, type ReviewAnchor, type ReviewDraft, type ReviewThread,
+    fetchReviewThreads, publishReviewDrafts, type ReviewAnchor, type ReviewDraft, type ReviewSubmission, type ReviewThread,
   } from '$lib/api/review-threads';
   import DiffView from '$lib/components/DiffView.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -14,7 +14,7 @@
   import PendingReviewComments from './PendingReviewComments.svelte';
   import PullChangedFiles from './PullChangedFiles.svelte';
 
-  let { pullId, comparison, conflicts }: { pullId: string; comparison: CompareResponse; conflicts?: PullConflictReport } = $props();
+  let { pullId, comparison, conflicts, onReviewSubmitted }: { pullId: string; comparison: CompareResponse; conflicts?: PullConflictReport; onReviewSubmitted?: () => void } = $props();
   let reviewed = $state.raw(new Set<string>());
   let pendingFiles = $state.raw(new Set<string>());
   let progressReady = $state(false);
@@ -31,6 +31,9 @@
   let canSavePending = $state(false);
   let pendingBusy = $state(false);
   let pendingError = $state('');
+  let canDiscuss = $state(false);
+  let canVerdict = $state(false);
+  let diff = $state<HTMLDivElement>();
   let next = $state<number | null>(null);
   let loading = $state(false);
   let saving = $state(false);
@@ -140,7 +143,7 @@
     }
   }
 
-  async function loadPending(id = pullId, epoch = version) {
+  async function loadPending(id = pullId, epoch = version, restoreFragment = '') {
     pendingBusy = true;
     pendingError = '';
     try {
@@ -148,10 +151,20 @@
       if (epoch !== version) return;
       pending = result.items;
       canSavePending = result.can_save;
+      canDiscuss = result.can_comment;
+      canVerdict = result.can_review;
     } catch (cause) {
       if (epoch === version) pendingError = cause instanceof Error ? cause.message : 'Could not load pending comments.';
     } finally {
       if (epoch === version) pendingBusy = false;
+      if (restoreFragment.startsWith('#review-file-')) {
+        await tick();
+        if (epoch === version && window.location.hash === restoreFragment
+          && diff && window.getComputedStyle(diff).gridArea.startsWith('auto')) {
+          try { document.getElementById(decodeURIComponent(restoreFragment.slice(1)))?.scrollIntoView({ block: 'start' }); }
+          catch { /* Invalid fragments leave the review available. */ }
+        }
+      }
     }
   }
 
@@ -187,15 +200,19 @@
     });
   }
 
-  async function publish(items: ReviewDraft[]) {
+  async function publish(items: ReviewDraft[], review?: ReviewSubmission) {
     const epoch = version;
     return updatePending(async () => {
-      const sent = await publishReviewDrafts(pullId, items);
+      const sent = await publishReviewDrafts(pullId, items, review);
       if (epoch !== version) return;
       const ids = new Set(items.map(({ id }) => id));
       pending = pending.filter((draft) => !ids.has(draft.id));
       threads = [...threads, ...sent.items.filter((item) => !threads.some(({ id }) => id === item.id))];
-      notice = sent.items.length === 1 ? 'Published 1 inline comment.' : `Published ${sent.items.length} inline comments.`;
+      const outcome = review?.verdict === 'approve' ? 'Approval submitted.' : review?.verdict === 'request_changes' ? 'Changes requested.' : 'Review submitted.';
+      const count = sent.items.length;
+      const published = count ? `Published ${count} inline ${count === 1 ? 'comment' : 'comments'}.` : '';
+      notice = review ? [outcome, published].filter(Boolean).join(' ') : published;
+      if (review) onReviewSubmitted?.();
     });
   }
 
@@ -206,6 +223,8 @@
     replyDrafts = {};
     canComment = false;
     pending = [];
+    canDiscuss = false;
+    canVerdict = false;
     canSavePending = false;
     pendingBusy = false;
     pendingError = '';
@@ -214,7 +233,8 @@
     body = '';
     untrack(() => {
       void load(id, epoch);
-      void loadPending(id, epoch);
+      void loadPending(id, epoch, window.location.hash);
+
     });
     return () => { version++; };
   });
@@ -268,6 +288,14 @@
 
   const matches = (path: string, line: PatchLine) => anchor?.path === path && line[anchor.side] === anchor.start_line;
   let selectedPreviewFile = $state<string>();
+
+  function chooseReviewLine() {
+    if (textarea) {
+      textarea.focus();
+      return;
+    }
+    diff?.querySelector<HTMLButtonElement>('button.diff-number')?.focus();
+  }
 </script>
 
 {#if comparison.files.length}
@@ -277,7 +305,7 @@
     <button type="button" aria-pressed={layout === 'split'} onclick={() => { layout = 'split'; }}>Side by side</button>
   </fieldset>
 {/if}
-{#if canComment}<p class="review-help">Select an old or new line number to start an inline thread. You can extend the selection within the same diff hunk. <button class="pending-shortcut" type="button" onclick={() => document.getElementById('pending-inline-review')?.focus()}>Pending comments</button></p>{/if}
+{#if canComment}<p class="review-help">Select an old or new line number to start an inline thread. You can extend the selection within the same diff hunk. {#if canSavePending || canDiscuss || canVerdict}<button class="pending-shortcut" type="button" onclick={() => document.getElementById('pending-inline-review')?.focus()}>Pending comments</button>{/if}</p>{/if}
 {#if notice}<p role="status">{notice}</p>{/if}
 {#if error}<p role="alert">{error}</p><button type="button" onclick={() => load(pullId, version, next ?? 0)}>Retry threads</button>{/if}
 {#if loading}<p role="status">Loading inline threads…</p>{/if}
@@ -322,7 +350,15 @@
   {/if}
 {/snippet}
 
-<div class="review-workspace" class:has-files={comparison.files.length > 0}>
+<div class="review-surface">
+<div class="review-workspace" class:has-files={comparison.files.length > 0} class:has-review={canSavePending || canDiscuss || canVerdict || pending.length > 0 || !!pendingError}>
+  {#if canSavePending || canDiscuss || canVerdict || pending.length || pendingError}
+    <aside class="review-rail" aria-label="Inline review">
+      <PendingReviewComments items={pending} base={comparison.base} head={comparison.head} canSave={canSavePending}
+        {canDiscuss} {canVerdict} canChooseLine={canSavePending && canComment && visibleKeys.size > 0} {chooseReviewLine}
+        busy={pendingBusy} issue={pendingError} reload={loadPending} edit={saveEdit} {discard} {publish} />
+    </aside>
+  {/if}
   {#if comparison.files.length}
     <div class="review-file-nav">
       {#if progressReady}
@@ -344,10 +380,11 @@
       <PullChangedFiles files={comparison.files} fileHref={reviewFileHref} reviewControl={treeMark} selectFile={(path) => { selectedPreviewFile = path; }} />
     </div>
   {/if}
-  <div class="review-diff">
+  <div class="review-diff" bind:this={diff}>
     {#snippet headerMark(path: string)}{@render reviewControl(path, false)}{/snippet}
     <DiffView autoUnreal selectedUnreal={selectedPreviewFile} conflictReport={conflicts} files={comparison.files} assetComparison={comparison} chooseLine={canComment ? choose : undefined} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
   </div>
+</div>
 </div>
 {#if detached.length}
   <section class="detached" aria-label="Threads outside the displayed diff">
@@ -361,22 +398,31 @@
 {/if}
 {#if next !== null}<button type="button" disabled={loading} onclick={() => load(pullId, version, next ?? 0)}>Load more inline threads</button>{/if}
 
-<PendingReviewComments items={pending} base={comparison.base} head={comparison.head} canSave={canSavePending}
-  busy={pendingBusy} issue={pendingError} reload={loadPending} edit={saveEdit} {discard} {publish} />
-
 <style>
   button { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
   .layout-switch { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); border: 0; margin: 0 0 var(--space-3); padding: 0; }
   .layout-switch legend { margin-bottom: var(--space-1); font-weight: 600; }
   .layout-switch button[aria-pressed='true'] { color: var(--color-signal-1); background: var(--color-surface-selected); }
-  .review-workspace { display: grid; align-items: start; gap: var(--space-4); }
-  .review-workspace.has-files { grid-template-columns: minmax(10rem, 16rem) minmax(0, 1fr); }
+  .review-surface { container-type: inline-size; min-width: 0; }
+  .review-workspace { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--space-4); }
+  .review-rail { min-width: 0; }
   .review-diff { min-width: 0; }
   .review-diff :global(.diff-files) { margin-top: 0; }
-  .review-file-nav { min-width: 0; position: sticky; top: 5rem; max-height: 65vh; overflow: auto; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
-  @media (max-width: 860px) {
-    .review-workspace.has-files { grid-template-columns: minmax(0, 1fr); }
-    .review-file-nav { position: static; max-height: 34vh; }
+  .review-file-nav { min-width: 0; max-height: 34vh; overflow: auto; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
+  @container (min-width: 48rem) {
+    .review-workspace.has-files { grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr); }
+    .review-workspace.has-review { grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem); }
+    .review-file-nav { grid-area: 1 / 1; }
+    .review-diff { grid-area: 1 / -2; }
+    .has-review .review-diff { grid-area: 1 / 1; }
+    .has-files.has-review .review-diff { grid-area: 2 / 1; }
+    .review-rail { grid-area: 1 / 2 / span 2; position: sticky; top: 5rem; max-height: calc(100dvh - 6rem); overflow-y: auto; }
+  }
+  @container (min-width: 65rem) {
+    .review-workspace.has-files.has-review { grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr) minmax(14rem, 17rem); }
+    .has-files.has-review .review-diff { grid-area: 1 / 2; }
+    .has-files .review-rail { grid-area: 1 / 3; }
+    .review-file-nav { position: sticky; top: 5rem; max-height: 65vh; }
   }
   .review-progress { display: grid; margin: 0; padding: var(--space-3); gap: var(--space-2); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   .review-progress p { margin: 0; }
