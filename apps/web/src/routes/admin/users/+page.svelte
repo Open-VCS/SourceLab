@@ -3,14 +3,15 @@
   import { tick } from 'svelte';
   import {
     type AdminAccount, type AdminAccountPage, createAdminUser, deleteAdminUser,
-    listAdminUsers, updateAdminUser,
+    listAdminUsers, setAdminUserDisplayName, updateAdminUser,
   } from '$lib/api/admin-users';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
   initialiseAuth();
 
-  type Action = 'suspend' | 'restore' | 'grant' | 'revoke' | 'delete';
+  type Action = 'display-name' | 'suspend' | 'restore' | 'grant' | 'revoke' | 'delete';
   const actions = {
+    'display-name': { label: 'Edit display name', detail: 'Changes the name shown on the profile. Username, login and repository URLs stay the same.', success: 'Display name updated.' },
     suspend: { label: 'Suspend account', detail: 'Blocks sign-in and ends existing sessions. Managed Lore tokens are revoked.', success: 'Account suspended.' },
     restore: { label: 'Restore access', detail: 'Allows sign-in again. Previously revoked tokens are not restored.', success: 'Account access restored.' },
     grant: { label: 'Grant administrator access', detail: 'Grants full instance administration, including user management and server settings.', success: 'Administrator access granted.' },
@@ -30,6 +31,7 @@
   let draft = $state<{ account: AdminAccount; action: Action } | null>(null);
   let username = $state('');
   let email = $state('');
+  let displayName = $state('');
   let password = $state('');
   let admin = $state(false);
   let confirmation = $state('');
@@ -86,6 +88,7 @@
     formError = '';
     username = '';
     email = '';
+    displayName = account?.display_name ?? '';
     password = '';
     admin = false;
     await tick();
@@ -111,7 +114,8 @@
         notice = `Created @${account.username}.`;
       } else {
         const { action, account } = choice;
-        if (action === 'delete') await deleteAdminUser(account.id);
+        if (action === 'display-name') await setAdminUserDisplayName(account.id, displayName);
+        else if (action === 'delete') await deleteAdminUser(account.id);
         else if (action === 'suspend' || action === 'restore') await updateAdminUser(account.id, { suspended: action === 'suspend' });
         else await updateAdminUser(account.id, { is_admin: action === 'grant' });
         notice = `@${account.username}: ${actions[action].success}`;
@@ -168,7 +172,8 @@
             {@const created = new Date(account.created_at)}
             <li>
               <div class="identity">
-                <strong>@{account.username}</strong>
+                <strong>{account.display_name || `@${account.username}`}</strong>
+                {#if account.display_name}<span class="muted">@{account.username}</span>{/if}
                 <span class="muted">{account.email}</span>
               </div>
               <div class="chips">
@@ -184,6 +189,7 @@
                 <span class="muted">You can’t change your own account here.</span>
               {:else}
                 <fieldset class="row-actions" aria-label={`Actions for @${account.username}`}>
+                  <button type="button" onclick={() => openDialog('display-name', account)}>Edit display name</button>
                   <button type="button" onclick={() => openDialog(account.suspended ? 'restore' : 'suspend', account)}>{account.suspended ? 'Restore' : 'Suspend'}</button>
                   {#if !account.suspended || account.is_admin}
                     <button type="button" onclick={() => openDialog(account.is_admin ? 'revoke' : 'grant', account)}>{account.is_admin ? 'Remove admin' : 'Make admin'}</button>
@@ -214,7 +220,11 @@
         {#if draft}
           <p><strong>@{draft.account.username}</strong> <span class="muted">{draft.account.email}</span></p>
           <p>{actions[draft.action].detail}</p>
-          {#if draft.action === 'delete'}
+          {#if draft.action === 'display-name'}
+            <label for="user-display-name">Display name</label>
+            <input id="user-display-name" maxlength="80" bind:value={displayName} disabled={busy} />
+            <p class="muted">Leave this blank to show the username instead.</p>
+          {:else if draft.action === 'delete'}
             <label for="user-delete-confirm">Type the username to confirm: <strong>{draft.account.username}</strong></label>
             <input id="user-delete-confirm" autocomplete="off" bind:value={confirmation} disabled={busy} required />
           {/if}
@@ -232,7 +242,7 @@
         <div class="dialog-actions">
           <button type="button" disabled={busy} onclick={() => dialog?.close()}>Cancel</button>
           <button class="primary" class:danger={draft?.action === 'delete'} type="submit" disabled={busy || (draft?.action === 'delete' && confirmation !== draft.account.username)}>
-            {busy ? 'Saving…' : draft ? actions[draft.action].label : 'Create account'}
+            {busy ? 'Saving…' : draft?.action === 'display-name' ? 'Save display name' : draft ? actions[draft.action].label : 'Create account'}
           </button>
         </div>
       </form>

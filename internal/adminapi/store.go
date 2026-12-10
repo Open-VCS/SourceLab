@@ -18,6 +18,7 @@ import (
 // scalar subquery keeps the owned-repository count available for the UI and
 // for explaining why a delete is refused without leaking repository content.
 const userColumns = "users.id, users.username, users.email, users.is_admin, users.suspended, users.created_at, " +
+	"COALESCE((SELECT personal_profiles.display_name FROM personal_profiles WHERE personal_profiles.user_id = users.id), '') AS display_name, " +
 	"(SELECT COUNT(*) FROM repositories WHERE repositories.owner_id = users.id) AS owned_repository_count"
 
 // adminUserRow mirrors the users table projection used by this package. It is
@@ -25,6 +26,7 @@ const userColumns = "users.id, users.username, users.email, users.is_admin, user
 type adminUserRow struct {
 	ID                   string `gorm:"column:id;primaryKey"`
 	Username             string `gorm:"column:username"`
+	DisplayName          string `gorm:"column:display_name;->"`
 	Email                string `gorm:"column:email"`
 	PasswordHash         string `gorm:"column:password_hash"`
 	IsAdmin              bool   `gorm:"column:is_admin"`
