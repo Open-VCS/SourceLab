@@ -10,8 +10,8 @@
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import WorkIcon from './WorkIcon.svelte';
 
-  let { pullId, pullState, headRevision, externalBusy = false }: {
-    pullId: string; pullState?: string; headRevision?: string; externalBusy?: boolean;
+  let { pullId, pullState, headRevision, externalBusy = false, refreshToken = 0 }: {
+    pullId: string; pullState?: string; headRevision?: string; externalBusy?: boolean; refreshToken?: number;
   } = $props();
 
   let events = $state<PullDiscussionEvent[]>([]);
@@ -30,7 +30,7 @@
   let generation = 0;
   let currentPull = '';
 
-  const thread = $derived({ id: pullId, state: pullState, head: headRevision });
+  const thread = $derived({ id: pullId, state: pullState, head: headRevision, refreshToken });
   const latestUnloaded = $derived(submitted.filter((event) => !events.some((item) => event.id === item.id)));
 
   function applyMetadata(page: PullDiscussionPage): void {
