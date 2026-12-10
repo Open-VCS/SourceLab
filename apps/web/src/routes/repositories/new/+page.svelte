@@ -22,6 +22,7 @@
   let error = $state<string | null>(null);
   let destinations = $state<RepositoryDestination[]>([]);
   let projectId = $state('');
+  const selectedProject = $derived(destinations.find((item) => item.id === projectId));
   let destinationState = $state<'loading' | 'ready' | 'error'>('loading');
   let retry = $state(0);
 
@@ -64,7 +65,7 @@
     loading = true;
     error = null;
     try {
-      const created = await createRepository(projectId, slug, profileVisibility ?? visibility, description, { initializeReadme, license });
+      const created = await createRepository(projectId, slug, profileVisibility ?? visibility, description, { initializeReadme, license }, selectedProject?.governing_team_id);
       await goto(`/${created.owner}/${created.slug}`);
     } catch (reason: unknown) {
       error = reason instanceof Error ? reason.message : 'Failed to create repository';
@@ -118,9 +119,13 @@
             <p class="form-error" role="alert">Could not load projects.</p>
             <button type="button" class="button button--secondary" onclick={() => { retry += 1; }}>Retry loading projects</button>
           {:else if destinationState === 'ready' && !destinations.length}
-            <p class="field-help" role="status">You need Maintainer or Owner access in an organisation with a project to create a repository there.</p>
+            <p class="field-help" role="status">You need an eligible project: organisational Maintainer or Owner access, or a named team creation grant in a governed project.</p>
           {/if}
-          <p id="project-help" class="field-help">Choose where this repository belongs. Teams grant access, but they don't own repositories.</p>
+          <p id="project-help" class="field-help">{#if selectedProject?.governing_team_id}
+            This is a repository governed by <strong>{selectedProject.governing_team_name}</strong>. You will be its repository owner. Existing team access is not changed.
+          {:else}
+            Choose where this repository belongs.
+          {/if}</p>
         </div>
         <div>
           <label class="form-field form-field--name">
