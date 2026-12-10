@@ -115,10 +115,11 @@ func (s *Server) updateMyProfile(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusBadRequest, "invalid profile")
 		return
 	}
-	in.DisplayName = strings.TrimSpace(in.DisplayName)
+	name, validName := store.NormaliseProfileDisplayName(in.DisplayName)
+	in.DisplayName = name
 	in.Bio = strings.TrimSpace(in.Bio)
-	if utf8.RuneCountInString(in.DisplayName) > 80 || utf8.RuneCountInString(in.Bio) > 320 || len(in.Readme) > 16<<10 ||
-		strings.ContainsAny(in.DisplayName, "\x00\r\n") || strings.ContainsRune(in.Bio, 0) || strings.ContainsRune(in.Readme, 0) {
+	if !validName || utf8.RuneCountInString(in.Bio) > 320 || len(in.Readme) > 16<<10 ||
+		strings.ContainsRune(in.Bio, 0) || strings.ContainsRune(in.Readme, 0) {
 		fail(w, r, http.StatusUnprocessableEntity, "profile name, bio, or README exceeds its limit or contains invalid characters")
 		return
 	}
