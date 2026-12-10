@@ -20,6 +20,7 @@ const mirrorSchema = z.object({
   peer_branch: z.string().min(1),
   direction: directionSchema,
   overwrite: z.boolean(),
+  replay: z.boolean().default(false),
   interval_minutes: z.number().int().positive(),
   enabled: z.boolean(),
   status: z.string(),
@@ -32,6 +33,7 @@ const listingSchema = z.object({
   available: z.boolean().default(true),
   can_manage_peers: z.boolean().default(false),
   can_add_lore_peer: z.boolean().default(false),
+  commit_replay_allowed: z.boolean().default(false),
   peers: z.array(peerSchema),
   mirrors: z.array(mirrorSchema),
 });
@@ -39,7 +41,7 @@ const listingSchema = z.object({
 export type Mirror = z.infer<typeof mirrorSchema>;
 export type MirrorDirection = z.infer<typeof directionSchema>;
 export type MirrorListing = z.infer<typeof listingSchema>;
-export type MirrorOptions = Pick<Mirror, 'direction' | 'overwrite' | 'interval_minutes' | 'enabled'>;
+export type MirrorOptions = Pick<Mirror, 'direction' | 'overwrite' | 'interval_minutes' | 'enabled'> & { replay?: boolean };
 type MirrorCreate = MirrorOptions & Pick<Mirror, 'local_branch' | 'peer_ref'> & { peer_branch?: string };
 
 const path = (repository: string, mirror?: string) =>

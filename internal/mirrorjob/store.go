@@ -31,6 +31,11 @@ type Job struct {
 	PeerRef                  string                 `gorm:"size:128;not null"`
 	PeerBranch               string                 `gorm:"size:255;not null"`
 	Direction                mirrorpolicy.Direction `gorm:"size:16;not null"`
+	Replay                   bool                   `gorm:"not null;default:false"`
+	ReplayPeer               string                 `gorm:"size:128;not null;default:''"`
+	ReplayCandidate          string                 `gorm:"size:128;not null;default:''"`
+	ReplaySource             string                 `gorm:"size:128;not null;default:''"`
+	ReplayDigest             string                 `gorm:"size:64;not null;default:''"`
 	Overwrite                bool                   `gorm:"not null"`
 	IntervalSeconds          int64                  `gorm:"not null"`
 	Enabled                  bool                   `gorm:"not null;index:mirror_due,priority:1"`
@@ -66,7 +71,7 @@ func Create(ctx context.Context, db *gorm.DB, job Job, now time.Time) (Job, erro
 	}
 	entry := Job{
 		ID: uuid.NewString(), RepositoryID: job.RepositoryID, LocalBranch: job.LocalBranch, Actor: job.Actor, PeerKey: job.PeerKey,
-		PeerRef: job.PeerRef, PeerBranch: job.PeerBranch, Direction: job.Direction, Overwrite: job.Overwrite,
+		PeerRef: job.PeerRef, PeerBranch: job.PeerBranch, Direction: job.Direction, Replay: job.Replay, Overwrite: job.Overwrite,
 		IntervalSeconds: job.IntervalSeconds, Enabled: job.Enabled, NextDue: now.Unix(), Status: "pending",
 	}
 	return entry, db.WithContext(ctx).Create(&entry).Error
@@ -129,6 +134,7 @@ func finish(ctx context.Context, db *gorm.DB, job Job, state checkpoint, now tim
 			"reviewed_peer_revision":      state.reviewedPeer,
 			"intent_key":                  state.intentKey, "intent_local": state.intentLocal, "intent_peer": state.intentPeer,
 			"intent_peer_snapshot": state.intentPeerSnapshot,
+			"replay_peer":          state.replayPeer, "replay_candidate": state.replayCandidate, "replay_source": state.replaySource, "replay_digest": state.replayDigest,
 		})
 	if r.Error != nil {
 		return r.Error
@@ -153,7 +159,8 @@ func ScheduleNow(ctx context.Context, db *gorm.DB, repoID, id string, now time.T
 func saveIntent(ctx context.Context, db *gorm.DB, job Job, state checkpoint, now time.Time) error {
 	res := db.WithContext(ctx).Model(&Job{}).
 		Where("id = ? AND lease_token = ? AND lease_until > ? AND intent_key = ?", job.ID, job.LeaseToken, now.Unix(), "").
-		Updates(map[string]any{"intent_key": state.intentKey, "intent_local": state.intentLocal, "intent_peer": state.intentPeer, "intent_peer_snapshot": state.intentPeerSnapshot})
+		Updates(map[string]any{"intent_key": state.intentKey, "intent_local": state.intentLocal, "intent_peer": state.intentPeer, "intent_peer_snapshot": state.intentPeerSnapshot,
+			"replay_peer": state.replayPeer, "replay_candidate": state.replayCandidate, "replay_source": state.replaySource, "replay_digest": state.replayDigest})
 	if res.Error != nil {
 		return res.Error
 	}

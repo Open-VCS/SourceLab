@@ -323,32 +323,40 @@ func (r GitHTTPSRemote) fetchPin(ctx context.Context, dir string) (string, gitEn
 	return tip, ep, nil
 }
 
-func directGitChild(ctx context.Context, dir, expected, candidate string) bool {
-	if !validRevision(candidate, 40) || expected != "" && !validRevision(expected, 40) || expected == candidate {
+const MaxLinearReplayCommits = 64
+
+func linearGitReplay(ctx context.Context, dir, expected, candidate string, count int) bool {
+	if !validRevision(candidate, 40) || expected != "" && !validRevision(expected, 40) || expected == candidate || count < 1 || count > MaxLinearReplayCommits {
 		return false
 	}
-	out, err := git(ctx, dir, "", maxMetadata, nil, "cat-file", "commit", candidate)
-	if err != nil {
-		return false
-	}
-	headers, _, found := strings.Cut(string(out), "\n\n")
-	if !found {
-		return false
-	}
-	var parents int
-	for line := range strings.SplitSeq(headers, "\n") {
-		if parent, ok := strings.CutPrefix(line, "parent "); ok {
-			parents++
-			if parent != expected {
-				return false
+	current := candidate
+	for i := 0; i < count; i++ {
+		if !validRevision(current, 40) || current == expected {
+			return false
+		}
+		out, err := git(ctx, dir, "", maxMetadata, nil, "cat-file", "commit", current)
+		if err != nil {
+			return false
+		}
+		headers, _, found := strings.Cut(string(out), "\n\n")
+		if !found {
+			return false
+		}
+		current = ""
+		for line := range strings.SplitSeq(headers, "\n") {
+			if parent, ok := strings.CutPrefix(line, "parent "); ok {
+				if current != "" || !validRevision(parent, 40) {
+					return false
+				}
+				current = parent
 			}
 		}
 	}
-	if expected == "" {
-		return parents == 0
-	}
-	if parents != 1 {
+	if current != expected {
 		return false
+	}
+	if expected == "" {
+		return true
 	}
 	typ, err := git(ctx, dir, "", 128, nil, "cat-file", "-t", expected)
 	return err == nil && strings.TrimSpace(string(typ)) == "commit"
@@ -360,6 +368,12 @@ func directGitChild(ctx context.Context, dir, expected, candidate string) bool {
 // separately refuses anything except a direct single-parent child, or a root
 // commit for a branch that is still absent.
 func (r GitHTTPSRemote) Publish(ctx context.Context, dir, expected, candidate string) error {
+	return r.PublishLinearReplay(ctx, dir, expected, candidate, 1)
+}
+
+// PublishLinearReplay verifies the entire bounded, single-parent chain
+// before the same exact guarded compare-and-swap as a snapshot push.
+func (r GitHTTPSRemote) PublishLinearReplay(ctx context.Context, dir, expected, candidate string, count int) error {
 	ep, err := r.endpoint(ctx, dir)
 	if err != nil {
 		return err
@@ -367,7 +381,7 @@ func (r GitHTTPSRemote) Publish(ctx context.Context, dir, expected, candidate st
 	if !privateGitDirectory(dir) {
 		return ErrGitRemoteConfig
 	}
-	if !directGitChild(ctx, dir, expected, candidate) {
+	if !linearGitReplay(ctx, dir, expected, candidate, count) {
 		return ErrGitRemoteConflict
 	}
 	actual, err := r.tip(ctx, dir, ep)

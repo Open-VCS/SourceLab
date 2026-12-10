@@ -26,6 +26,7 @@ type mirrorView struct {
 	PeerBranch      string                 `json:"peer_branch"`
 	Direction       mirrorpolicy.Direction `json:"direction"`
 	Overwrite       bool                   `json:"overwrite"`
+	Replay          bool                   `json:"replay"`
 	IntervalMinutes int64                  `json:"interval_minutes"`
 	Enabled         bool                   `json:"enabled"`
 	Status          string                 `json:"status"`
@@ -130,7 +131,7 @@ func (s *Server) mirrorView(ctx context.Context, job mirrorjob.Job) mirrorView {
 	if _, ok := s.mirrorJobPeer(ctx, job); !ok {
 		status = "peer_unavailable"
 	}
-	return mirrorView{job.ID, job.LocalBranch, job.PeerRef, job.PeerBranch, job.Direction, job.Overwrite,
+	return mirrorView{job.ID, job.LocalBranch, job.PeerRef, job.PeerBranch, job.Direction, job.Overwrite, job.Replay,
 		job.IntervalSeconds / 60, job.Enabled, status, job.LastRun, job.NextDue, job.ReviewID, job.LeaseUntil > time.Now().Unix()}
 }
 
@@ -172,12 +173,13 @@ func (s *Server) listMirrors(w http.ResponseWriter, r *http.Request) {
 	for _, j := range jobs {
 		views = append(views, s.mirrorView(r.Context(), j))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"available": s.hasMirrorWorker() && !repo.Archived, "can_manage_peers": !repo.Archived && s.canManageMirrorPeers(), "can_add_lore_peer": !repo.Archived && s.canManageMirrorPeers() && len(s.trustedLoreMirrorOrigins()) > 0, "peers": peers, "mirrors": views})
+	writeJSON(w, http.StatusOK, map[string]any{"available": s.hasMirrorWorker() && !repo.Archived, "can_manage_peers": !repo.Archived && s.canManageMirrorPeers(), "can_add_lore_peer": !repo.Archived && s.canManageMirrorPeers() && len(s.trustedLoreMirrorOrigins()) > 0, "peers": peers, "mirrors": views, "commit_replay_allowed": s.mirrorReplayAllowed()})
 }
 
 type mirrorChanges struct {
 	Direction       *mirrorpolicy.Direction `json:"direction"`
 	Overwrite       *bool                   `json:"overwrite"`
+	Replay          *bool                   `json:"replay"`
 	IntervalMinutes *int64                  `json:"interval_minutes"`
 	Enabled         *bool                   `json:"enabled"`
 }
@@ -185,6 +187,9 @@ type mirrorChanges struct {
 func applyMirrorChanges(job mirrorjob.Job, in mirrorChanges) (mirrorjob.Job, error) {
 	if in.Direction != nil {
 		job.Direction = *in.Direction
+	}
+	if in.Replay != nil {
+		job.Replay = *in.Replay
 	}
 	if in.Overwrite != nil {
 		job.Overwrite = *in.Overwrite
@@ -250,6 +255,10 @@ func (s *Server) createMirror(w http.ResponseWriter, r *http.Request) {
 	}, in.mirrorChanges)
 	if err != nil {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid direction, overwrite or interval")
+		return
+	}
+	if err := s.validateMirrorReplay(job, peer); err != nil {
+		fail(w, r, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 	if job.Direction == mirrorpolicy.TwoWay && !repo.PullsEnabled {
@@ -318,32 +327,47 @@ func (s *Server) updateMirror(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid direction, overwrite or interval")
 		return
 	}
+	peer, peerOK := s.mirrorJobPeer(r.Context(), next)
+	if next.Replay && (next.Enabled || !job.Replay || next.Direction != job.Direction || next.Overwrite != job.Overwrite) {
+		if err := s.validateMirrorReplay(next, peer); err != nil {
+			fail(w, r, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+	}
 	if next.Enabled {
-		if _, ok := s.mirrorJobPeer(r.Context(), next); !ok ||
+		if !peerOK ||
 			repo.Archived || next.Direction == mirrorpolicy.TwoWay && !repo.PullsEnabled {
 			fail(w, r, http.StatusConflict, "mirror repository settings or peer approval no longer allow this job")
 			return
 		}
 	}
 	now := time.Now().Unix()
+	if (job.ReplayCandidate != "" && job.Replay != next.Replay) ||
+		(job.IntentKey != "" || job.ReviewID != "") && job.Replay != next.Replay {
+		fail(w, r, http.StatusConflict, "finish verifying the last mirror operation before changing replay mode")
+		return
+	}
 	if job.LeaseUntil > now || (job.IntentKey != "" && (job.Direction != next.Direction || job.Overwrite != next.Overwrite)) {
 		fail(w, r, http.StatusConflict, "mirror job is running or awaiting review")
 		return
 	}
-	if job.Direction == next.Direction && job.Overwrite == next.Overwrite &&
+	if job.Direction == next.Direction && job.Overwrite == next.Overwrite && job.Replay == next.Replay &&
 		job.IntervalSeconds == next.IntervalSeconds && job.Enabled == next.Enabled {
 		writeJSON(w, http.StatusOK, s.mirrorView(r.Context(), job))
 		return
 	}
 	next.NextDue = now
 	changes := map[string]any{"direction": next.Direction, "overwrite": next.Overwrite, "interval_seconds": next.IntervalSeconds,
-		"enabled": next.Enabled, "next_due": next.NextDue}
+		"enabled": next.Enabled, "next_due": next.NextDue, "replay": next.Replay}
+	if job.Replay != next.Replay {
+		changes["replay_peer"] = ""
+	}
 	if job.Direction != next.Direction || job.Overwrite != next.Overwrite {
 		changes["accepted_pull_peer_snapshot"] = ""
 	}
 	result := s.orm.WithContext(r.Context()).Model(&mirrorjob.Job{}).
-		Where("id=? AND repository_id=? AND lease_until<=? AND intent_key=? AND direction=? AND overwrite=? AND interval_seconds=? AND enabled=?",
-			job.ID, repo.ID, now, job.IntentKey, job.Direction, job.Overwrite, job.IntervalSeconds, job.Enabled).
+		Where("id=? AND repository_id=? AND lease_until<=? AND intent_key=? AND direction=? AND overwrite=? AND interval_seconds=? AND enabled=? AND replay=? AND replay_candidate=?",
+			job.ID, repo.ID, now, job.IntentKey, job.Direction, job.Overwrite, job.IntervalSeconds, job.Enabled, job.Replay, job.ReplayCandidate).
 		Updates(changes)
 	if result.Error != nil {
 		fail(w, r, http.StatusInternalServerError, "could not save mirror")
@@ -434,8 +458,14 @@ func (s *Server) openMirror(ctx context.Context, job mirrorjob.Job) (mirrorjob.S
 	if !ok {
 		return mirrorjob.Session{}, nil, errors.New("mirror peer has changed or is no longer configured")
 	}
+	if err := s.validateMirrorReplay(job, peer); err != nil {
+		return mirrorjob.Session{}, nil, err
+	}
 	managed := strings.HasPrefix(peer.ID, managedPrefix)
 	check := func(ctx context.Context) error {
+		if err := s.validateMirrorReplay(job, peer); err != nil {
+			return err
+		}
 		if _, ok := s.mirrorJobPeer(ctx, job); !ok {
 			return errors.New("mirror destination approval changed")
 		}
@@ -478,10 +508,25 @@ func (s *Server) openMirror(ctx context.Context, job mirrorjob.Job) (mirrorjob.S
 		return mirrorjob.Session{}, cleanup, errors.New("could not open local mirror scratch")
 	}
 	local := localMirrorEndpoint{server: s, repositoryID: job.RepositoryID, branch: job.LocalBranch, actor: job.Actor, binary: s.mirrorBinary, workspace: workspace}
-	return mirrorjob.Session{
+	session := mirrorjob.Session{
 		Local: guardedMirrorEndpoint{local, check}, Peer: guardedMirrorEndpoint{remote, check},
 		Reviews: localMirrorReviews{local},
-	}, func() {
+	}
+	if job.Replay {
+		session.Replay = &mirrorjob.ReplayPipeline{
+			Range: local.replayRange,
+			Prepare: func(ctx context.Context, expected string, revisions []mirrorjob.ReplayRevision) (string, string, error) {
+				return mirrorjob.PrepareReplay(ctx, remote, expected, revisions, local.replaySnapshot, check)
+			},
+			Publish: func(ctx context.Context, expected, candidate string, count int) error {
+				if err := check(ctx); err != nil {
+					return err
+				}
+				return mirrorjob.PublishReplay(ctx, remote, expected, candidate, count)
+			},
+		}
+	}
+	return session, func() {
 		_ = os.RemoveAll(workspace)
 		if cleanup != nil {
 			cleanup()

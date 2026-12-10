@@ -63,6 +63,7 @@ type Conflict struct {
 type Session struct {
 	Local, Peer Endpoint
 	Reviews     Reviews
+	Replay      *ReplayPipeline
 }
 
 type Runner struct {
@@ -81,6 +82,7 @@ type checkpoint struct {
 	status, commonSnapshot, commonLocal, reviewID, reviewedPeer string
 	intentKey, intentLocal, intentPeer, intentPeerSnapshot      string
 	acceptedPullPeer                                            string
+	replayPeer, replayCandidate, replaySource, replayDigest     string
 }
 
 func (r Runner) now() time.Time {
@@ -130,6 +132,7 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 	state := checkpoint{
 		status: "sync_failed", commonSnapshot: job.CommonSnapshot, commonLocal: job.CommonLocalRevision,
 		reviewID: job.ReviewID, reviewedPeer: job.ReviewedPeerRevision,
+		replayPeer: job.ReplayPeer, replayCandidate: job.ReplayCandidate, replaySource: job.ReplaySource, replayDigest: job.ReplayDigest,
 		acceptedPullPeer: job.AcceptedPullPeerSnapshot, intentKey: job.IntentKey, intentLocal: job.IntentLocal, intentPeer: job.IntentPeer, intentPeerSnapshot: job.IntentPeerSnapshot,
 	}
 	mark := func(state checkpoint) error { return saveIntent(work, r.DB, *job, state, r.now()) }
@@ -140,6 +143,8 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		state.status = "mirror_setup_failed"
 	}
 	switch {
+	case errors.Is(runErr, ErrReplayDisabled):
+		state.status = "replay_unavailable"
 	case errors.Is(runErr, mirrorbridge.ErrPublicMirror):
 		state.status = "network_policy_blocked"
 	case errors.Is(runErr, mirrorbridge.ErrLFSOrigin):
@@ -222,6 +227,9 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 	if err != nil {
 		state.status = "remote_read_failed"
 		return state, err
+	}
+	if job.Replay || state.replayCandidate != "" {
+		return replayCommits(ctx, job, s, state, local, peer, mark)
 	}
 	// Recover an interrupted external PR creation before planning new work.
 	// An intent is saved before calling Ensure, so a crash cannot silently

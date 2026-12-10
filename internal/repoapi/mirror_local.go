@@ -99,50 +99,55 @@ func (e localMirrorEndpoint) Read(ctx context.Context) (*mirrorbridge.Snapshot, 
 }
 
 func (e localMirrorEndpoint) pinnedRead(ctx context.Context, repo *repository, pin string) (mirrorbridge.Snapshot, error) {
+	snapshot, _, err := e.pinnedReadWithCleanup(ctx, repo, pin)
+	return snapshot, err
+}
+
+func (e localMirrorEndpoint) pinnedReadWithCleanup(ctx context.Context, repo *repository, pin string) (mirrorbridge.Snapshot, func(), error) {
 	if !filepath.IsAbs(e.workspace) {
-		return mirrorbridge.Snapshot{}, errors.New("local mirror has no job-private snapshot spool")
+		return mirrorbridge.Snapshot{}, nil, errors.New("local mirror has no job-private snapshot spool")
 	}
 	cli, ok := e.server.lore.(interface {
 		MirrorReadEnvironment(string, string) []string
 	})
 	if !ok {
-		return mirrorbridge.Snapshot{}, errors.New("native mirror streaming reads unavailable")
+		return mirrorbridge.Snapshot{}, nil, errors.New("native mirror streaming reads unavailable")
 	}
 	token, err := e.server.accessToken(ctx, e.actor)
 	if err != nil {
-		return mirrorbridge.Snapshot{}, errors.New("local mirror credential unavailable")
+		return mirrorbridge.Snapshot{}, nil, errors.New("local mirror credential unavailable")
 	}
 	bare, removeBare, err := e.pinnedCloneMode(ctx, repo, token, e.branch, pin, true)
 	if err != nil {
-		return mirrorbridge.Snapshot{}, err
+		return mirrorbridge.Snapshot{}, nil, err
 	}
 	defer removeBare()
 	// Inspect the complete, exact manifest before asking Lore to materialize
 	// any repository-controlled path in a private checkout.
 	token, err = e.server.accessToken(ctx, e.actor)
 	if err != nil {
-		return mirrorbridge.Snapshot{}, errors.New("local mirror credential unavailable")
+		return mirrorbridge.Snapshot{}, nil, errors.New("local mirror credential unavailable")
 	}
 	plan, err := mirrorbridge.PlanRemoteLoreCheckout(ctx, e.binary, bare, pin, cli.MirrorReadEnvironment(filepath.Dir(bare), token))
 	if err != nil {
-		return mirrorbridge.Snapshot{}, errors.Join(mirrorjob.ErrLocalManifestFailed, err)
+		return mirrorbridge.Snapshot{}, nil, errors.Join(mirrorjob.ErrLocalManifestFailed, err)
 	}
 	token, err = e.server.accessToken(ctx, e.actor)
 	if err != nil {
-		return mirrorbridge.Snapshot{}, errors.New("local mirror credential unavailable")
+		return mirrorbridge.Snapshot{}, nil, errors.New("local mirror credential unavailable")
 	}
 	dir, cleanup, err := e.pinnedClone(ctx, repo, token, e.branch, pin)
 	if err != nil {
-		return mirrorbridge.Snapshot{}, err
+		return mirrorbridge.Snapshot{}, nil, err
 	}
 	snapshot, err := plan.Read(ctx, e.binary, dir, e.branch, cli.MirrorReadEnvironment(filepath.Dir(dir), ""))
 	if err != nil {
 		cleanup()
-		return mirrorbridge.Snapshot{}, errors.Join(mirrorjob.ErrLocalSnapshotFailed, err)
+		return mirrorbridge.Snapshot{}, nil, errors.Join(mirrorjob.ErrLocalSnapshotFailed, err)
 	}
 	// The snapshot points into this job-owned checkout. Release the checkout
 	// with the job workspace, after any digest and publication reads.
-	return snapshot, nil
+	return snapshot, cleanup, nil
 }
 
 func (e localMirrorEndpoint) Publish(ctx context.Context, expected string, source mirrorbridge.Snapshot) (string, error) {
