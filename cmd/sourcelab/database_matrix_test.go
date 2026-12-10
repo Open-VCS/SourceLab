@@ -290,10 +290,17 @@ func TestDatabaseMatrix(t *testing.T) {
 	// pools and handlers (not merely an in-process mutex or SQLite test).
 	adminPath := "/api/v1/admin/users/" + ownerID
 	memberPath := "/api/v1/admin/users/" + memberID
+	request(http.MethodGet, memberPath+"/credentials", "", admin, http.StatusOK)
+	request(http.MethodGet, adminPath+"/credentials", "", member, http.StatusForbidden)
+	request(http.MethodPatch, memberPath+"/credentials",
+		fmt.Sprintf(`{"current_password":%q,"email":" MATRIX-MEMBER-UPDATED@EXAMPLE.TEST "}`, password), admin, http.StatusNoContent)
+	request(http.MethodGet, "/api/v1/auth/me", "", member, http.StatusUnauthorized)
+	member = request(http.MethodPost, "/api/v1/auth/login",
+		fmt.Sprintf(`{"email":"matrix-member-updated@example.test","password":%q}`, password), nil, http.StatusOK).Result().Cookies()
 	request(http.MethodPost, "/api/v1/admin/users",
-		`{"username":"casefold-test","email":" MATRIX-MEMBER@EXAMPLE.TEST ","password":"disposable-matrix-password","is_admin":true}`, admin, http.StatusConflict)
+		`{"username":"casefold-test","email":" MATRIX-MEMBER-UPDATED@EXAMPLE.TEST ","password":"disposable-matrix-password","is_admin":true}`, admin, http.StatusConflict)
 	request(http.MethodPost, "/api/v1/admin/users",
-		`{"username":"MATRIX-MEMBER@EXAMPLE.TEST","email":"other@example.test","password":"disposable-matrix-password","is_admin":true}`, admin, http.StatusConflict)
+		`{"username":"MATRIX-MEMBER-UPDATED@EXAMPLE.TEST","email":"other@example.test","password":"disposable-matrix-password","is_admin":true}`, admin, http.StatusConflict)
 	request(http.MethodPatch, memberPath, `{"is_admin":true}`, member, http.StatusForbidden)
 	request(http.MethodPatch, memberPath, `{"is_admin":true}`, admin, http.StatusOK)
 	secondPool, err := store.Open(ctx, dbURL)

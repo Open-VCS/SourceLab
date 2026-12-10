@@ -4167,6 +4167,24 @@ const openAPISpecJSON = `{
         "responses": {"204": {"description": "Display name saved."}, "400": {"description": "Invalid JSON."}, "401": {"description": "Sign-in required."}, "403": {"description": "Administrator access and CSRF are required."}, "404": {"description": "Account not found."}, "422": {"description": "Invalid target or display name."}}
       }
     },
+    "/api/v1/admin/users/{user_id}/credentials": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Read available user security actions",
+        "operationId": "getAdminUserCredentialCapabilities",
+        "parameters": [{"$ref": "#/components/parameters/UserID"}],
+        "responses": {"200": {"description": "Only capability flags and authenticator presence; never credentials.", "content": {"application/json": {"schema": {"type": "object", "properties": {"actor_can_reauthenticate": {"type": "boolean"}, "actor_requires_factor": {"type": "boolean"}, "target_has_local_password": {"type": "boolean"}, "target_has_web_factor": {"type": "boolean"}, "target_linked_provider": {"type": "boolean"}}}}}}, "401": {"description": "Sign-in required."}, "403": {"description": "Administrator access required."}, "404": {"description": "Account not found."}, "409": {"description": "Use personal security settings to manage your own credentials."}}
+      },
+      "patch": {
+        "tags": ["admin"],
+        "summary": "Change one account security setting with fresh administrator proof",
+        "description": "SourceLab can replace a local password or login email, or disable its own authenticator. Each success revokes browser sessions and managed Lore tokens. Provider-managed sign-in cannot be changed here.",
+        "operationId": "updateAdminUserCredentials",
+        "parameters": [{"$ref": "#/components/parameters/UserID"}, {"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["current_password"], "additionalProperties": false, "properties": {"current_password": {"type": "string", "writeOnly": true, "format": "password"}, "code": {"type": "string", "writeOnly": true}, "email": {"type": "string", "format": "email"}, "new_password": {"type": "string", "writeOnly": true, "format": "password"}, "disable_totp": {"type": "boolean"}}}}}},
+        "responses": {"204": {"description": "Security action completed."}, "400": {"description": "Invalid JSON."}, "401": {"description": "Invalid or missing administrator proof."}, "403": {"description": "Administrator access and CSRF are required."}, "404": {"description": "Account not found."}, "409": {"description": "Conflicting or unsupported security change."}, "422": {"description": "Invalid security action or values."}, "429": {"description": "Proof attempts rate-limited."}}
+      }
+    },
     "/api/v1/admin/stats": {
       "get": {
         "tags": ["admin"],
