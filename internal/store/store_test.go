@@ -544,6 +544,10 @@ func TestLiveEngineMatrix(t *testing.T) {
 				}
 			}
 
+			if _, err := ReadRepositoryUsageRanking(ctx, db); err != nil {
+				t.Fatalf("read portable repository usage ranking: %v", err)
+			}
+
 			// The portable path must produce the final repositories shape, not
 			// only the tables: owner_id is NOT NULL in the completed schema.
 			if !columnIsNotNull(t, db, dialect, "repositories", "owner_id") {

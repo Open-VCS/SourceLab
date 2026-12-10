@@ -277,13 +277,16 @@ func TestDatabaseMatrix(t *testing.T) {
 		fmt.Sprintf(`{"email":"matrix-admin@example.test","password":%q}`, password), nil, http.StatusOK)
 	stats := request(http.MethodGet, "/api/v1/admin/stats", "", signIn.Result().Cookies(), http.StatusOK)
 	var result struct {
-		Users    int `json:"users"`
-		Database struct {
+		Users            int `json:"users"`
+		ActiveAdmins     int `json:"active_admins"`
+		Repositories     int `json:"repositories"`
+		PackageSizeBytes int `json:"package_payload_bytes"`
+		Database         struct {
 			Backend string `json:"backend"`
 		} `json:"database"`
 	}
-	if err := json.Unmarshal(stats.Body.Bytes(), &result); err != nil || result.Users != 2 || result.Database.Backend != string(dialect) {
-		t.Fatalf("post-restart stats: got %+v, want 2 users and %s backend, error = %v", result, dialect, err)
+	if err := json.Unmarshal(stats.Body.Bytes(), &result); err != nil || result.Users != 2 || result.ActiveAdmins != 1 || result.Repositories < 1 || result.PackageSizeBytes < 0 || result.Database.Backend != string(dialect) {
+		t.Fatalf("post-restart stats: got %+v, want 2 users, 1 active admin, repository counts, and %s backend, error = %v", result, dialect, err)
 	}
 
 	// The same invariant must hold across independently opened database
