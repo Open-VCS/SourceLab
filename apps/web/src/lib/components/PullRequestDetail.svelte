@@ -1,0 +1,308 @@
+<script lang="ts">
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
+  import { tick } from 'svelte';
+  import { type CompareResponse, fetchCompare } from '$lib/api/lore';
+  import { fetchWorkPull, recordWorkVisit, setPullDraft, setPullState, type WorkPullDetail } from '$lib/api/work';
+  import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import PullReviewChanges from '$lib/dashboard/PullReviewChanges.svelte';
+  import MarkdownView from '$lib/components/MarkdownView.svelte';
+  import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
+  import PullDiscussion from '$lib/dashboard/PullDiscussion.svelte';
+  import RevisionStatuses from '$lib/components/RevisionStatuses.svelte';
+  import PullConflictStatus from '$lib/dashboard/PullConflictStatus.svelte';
+  import PullMerge from '$lib/dashboard/PullMerge.svelte';
+  import PullSourceStatus from '$lib/dashboard/PullSourceStatus.svelte';
+  import PullPeople from '$lib/dashboard/PullPeople.svelte';
+  import TodoAction from '$lib/dashboard/TodoAction.svelte';
+
+  let { repositoryId, repositoryHref }: { repositoryId?: string; repositoryHref?: string } = $props();
+  const backHref = $derived(repositoryHref ? `${repositoryHref}?view=pulls` : undefined);
+
+  initialiseAuth();
+  let detail = $state<WorkPullDetail>();
+  let error = $state('');
+  let pending = $state(true);
+  let generation = 0;
+  let showChanges = $state(false);
+  let changes = $state<CompareResponse>();
+  let changesLoading = $state(false);
+  let changesError = $state('');
+  let stateError = $state('');
+  let readinessMessage = $state('');
+  let stateBusy = $state(false);
+  let mergeBusy = $state(false);
+
+  async function refreshDetail(): Promise<void> {
+    const id = detail?.id;
+    const request = generation;
+    if (!id) return;
+    const updated = await fetchWorkPull(id);
+    if (request === generation) {
+      const pinsChanged = detail?.base_revision !== updated.base_revision || detail?.head_revision !== updated.head_revision;
+      detail = updated;
+      if (pinsChanged) {
+        changes = undefined;
+        changesLoading = false;
+        changesError = '';
+        if (showChanges) void loadChanges(updated);
+      }
+    }
+  }
+
+  async function changeState(pull: WorkPullDetail) {
+    if (stateBusy || mergeBusy) return;
+    const request = generation;
+    stateError = '';
+    stateBusy = true;
+    try {
+      await setPullState(pull.id, pull.state === 'open' ? 'closed' : 'open');
+      if (request === generation) await refreshDetail();
+    } catch (cause: unknown) {
+      if (request === generation) stateError = cause instanceof Error ? cause.message : 'Unable to change pull request state.';
+    } finally {
+      if (request === generation) stateBusy = false;
+    }
+  }
+
+  async function changeReadiness(pull: WorkPullDetail) {
+    if (stateBusy || mergeBusy || !pull.can_change_draft) return;
+    const epoch = generation;
+    const draft = !pull.draft;
+    stateError = '';
+    readinessMessage = '';
+    stateBusy = true;
+    try {
+      await setPullDraft(pull.id, draft);
+      if (epoch !== generation) return;
+      await refreshDetail();
+      if (epoch === generation) readinessMessage = draft ? 'Pull request converted to draft.' : 'Pull request is ready for review.';
+    } catch (cause) {
+      if (epoch === generation) stateError = cause instanceof Error ? cause.message : 'Unable to change pull request readiness.';
+    } finally {
+      if (epoch === generation) stateBusy = false;
+    }
+  }
+
+  async function loadChanges(pull: WorkPullDetail) {
+    if (!pull.base_revision || !pull.head_revision) return;
+    changesLoading = true;
+    changesError = '';
+    const request = generation;
+    const current = () => request === generation && detail?.id === pull.id &&
+      detail.base_revision === pull.base_revision && detail.head_revision === pull.head_revision;
+    try {
+      const result = await fetchCompare(pull.repository_id, pull.base_revision, pull.head_revision, true);
+      if (current()) changes = result;
+    } catch (cause: unknown) {
+      if (current()) changesError = cause instanceof Error ? cause.message : 'Unable to load changes.';
+    } finally {
+      if (current()) changesLoading = false;
+    }
+  }
+
+  function switchView(next: boolean) {
+    showChanges = next;
+    if (next && detail && !changes && !changesLoading) void loadChanges(detail);
+  }
+
+  async function openRefreshOptions(): Promise<void> {
+    const request = generation;
+    switchView(false);
+    await tick();
+    if (request === generation) document.getElementById('pull-merge')?.focus();
+  }
+
+  async function load(id: string) {
+    const request = ++generation;
+    pending = true;
+    try {
+      const pull = await fetchWorkPull(id);
+      if (request !== generation) return;
+      if (repositoryId && pull.repository_id !== repositoryId) {
+        error = 'This pull request was not found in this repository.';
+        return;
+      }
+      detail = pull;
+      const hash = page.url.hash;
+      if (hash.startsWith('#review-file-') && pull.base_revision && pull.head_revision) {
+        showChanges = true;
+        // The fragment arrives before the asynchronous diff DOM is available.
+        void loadChanges(pull).then(async () => {
+          await tick();
+          if (request !== generation) return;
+          try {
+            document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ block: 'start' });
+          } catch {
+            // A malformed fragment is not a reason to hide the diff.
+          }
+        });
+      }
+      void recordWorkVisit('pull', pull.id).catch(() => undefined);
+    } catch (cause: unknown) {
+      if (request === generation) error = cause instanceof Error ? cause.message : 'Unable to load the pull request.';
+    } finally {
+      if (request === generation) pending = false;
+    }
+  }
+
+  $effect(() => {
+    if (authState.status === 'anonymous') void goto(resolve('/sign-in'), { replaceState: true });
+    else if (authState.isAuthenticated && page.params.id) {
+      detail = undefined;
+      showChanges = false;
+      changes = undefined;
+      changesLoading = false;
+      changesError = '';
+      stateError = '';
+      readinessMessage = '';
+      stateBusy = false;
+      mergeBusy = false;
+      error = '';
+      void load(page.params.id);
+    }
+    return () => { generation++; };
+  });
+</script>
+
+<svelte:head><title>{detail?.title ?? 'Pull request'} · SourceLab</title></svelte:head>
+
+{#snippet content()}
+  {#if pending}
+    <p role="status">Loading pull request…</p>
+  {:else if error}
+    <p role="alert">{error}</p>
+    <button type="button" onclick={() => { error = ''; if (page.params.id) void load(page.params.id); }}>Try again</button>
+  {:else if detail}
+    <div class="pull-header-meta">
+      <div class="meta">
+        <span class="state" class:draft={detail.draft && detail.state === 'open'} class:open={detail.state === 'open' && !detail.draft} class:merged={detail.state === 'merged'}>
+          {detail.draft && detail.state === 'open' ? 'Draft' : detail.state}
+        </span>
+        {#if !repositoryId}<a href={detail.repository_href}>{detail.repository}</a>{/if}
+        <span class="branches"><code>{detail.source_branch}</code> <span>into</span> <code>{detail.target_branch}</code></span>
+        <time datetime={detail.occurred_at}>{new Date(detail.occurred_at).toLocaleDateString()}</time>
+      </div>
+      {#if detail.can_change_state || detail.can_change_draft}
+        <div class="state-actions">
+          {#if detail.can_change_draft && detail.state === 'open'}
+            <button type="button" disabled={stateBusy || mergeBusy} onclick={() => { if (detail) void changeReadiness(detail); }}>
+              {detail.draft ? 'Mark ready for review' : 'Convert to draft'}
+            </button>
+          {/if}
+          {#if detail.can_change_state && (detail.state === 'open' || detail.state === 'closed')}
+            <button type="button" disabled={stateBusy || mergeBusy} onclick={() => { if (detail) void changeState(detail); }}>
+              {detail.state === 'open' ? 'Close pull request' : 'Reopen pull request'}
+            </button>
+          {/if}
+        </div>
+      {/if}
+    </div>
+    {#if detail.draft && detail.state === 'open'}<p class="draft-banner">Work in progress. Mark this pull request ready before merging.</p>{/if}
+    {#if readinessMessage}<p role="status">{readinessMessage}</p>{/if}
+    {#if stateError}<p role="alert">{stateError}</p>{/if}
+    <PullConflictStatus pull={detail} />
+    <fieldset aria-label="Pull request view" class="views">
+      <button type="button" aria-pressed={!showChanges} onclick={() => switchView(false)}>{repositoryId ? 'Overview' : 'Conversation'}</button>
+      {#if detail.base_revision && detail.head_revision}
+        <button type="button" aria-pressed={showChanges} onclick={() => switchView(true)}>Changes</button>
+      {/if}
+    </fieldset>
+    {#key detail.id}
+      <PullSourceStatus pull={detail} showRefreshOptions={openRefreshOptions} />
+    {/key}
+    {#if detail.head_revision}
+      <RevisionStatuses repoId={detail.repository_id} revision={detail.head_revision} title="Source revision statuses" />
+    {/if}
+    {#if showChanges}
+      <div class="changes">
+        <p>Comparing the revisions currently pinned by this pull request.</p>
+        {#if changesLoading}<p role="status">Loading Lore changes…</p>
+        {:else if changesError}
+          <p role="alert">{changesError}</p>
+          <button type="button" onclick={() => { if (detail) void loadChanges(detail); }}>Try again</button>
+        {:else if changes}
+          <PullReviewChanges pullId={detail.id} comparison={changes} />
+        {:else}<p>No file changes between these revisions.</p>
+        {/if}
+      </div>
+    {/if}
+    <div hidden={showChanges} class="overview">
+      <div class="conversation">
+        <section class="description" aria-labelledby="pull-description">
+          <h2 id="pull-description">Description</h2>
+          {#if detail.description}<MarkdownView source={detail.description} />{:else}<p>No description provided.</p>{/if}
+        </section>
+        {#key detail.id}
+          <PullMerge pull={detail} refresh={refreshDetail} busyChanged={(busy) => mergeBusy = busy} externalBusy={stateBusy} />
+          <PullDiscussion pullId={detail.id} pullState={detail.state} headRevision={detail.head_revision} externalBusy={mergeBusy} />
+        {/key}
+      </div>
+      <aside class="people" aria-label="Pull request participants">
+        {#key detail.id}
+          <PullPeople pull={detail} changed={refreshDetail} />
+          <TodoAction kind="pull" id={detail.id} />
+        {/key}
+      </aside>
+    </div>
+  {/if}
+{/snippet}
+
+{#if repositoryId}
+  <div class="repository-detail">
+    <header>
+      {#if backHref}<a class="back" href={backHref}>← Pull requests</a>{/if}
+      <h1>{detail?.title ?? 'Pull request'}</h1>
+    </header>
+    {@render content()}
+  </div>
+{:else}
+  <DashboardSubpage title={detail?.title ?? 'Pull request'}>
+    {@render content()}
+  </DashboardSubpage>
+{/if}
+
+<style>
+  .repository-detail { container-type: inline-size; min-width: 0; padding: var(--space-4) clamp(var(--space-2), 2vw, var(--space-8)); }
+  .repository-detail header { display: grid; gap: var(--space-2); margin-block: 0 var(--space-3); }
+  .back { justify-self: start; color: var(--color-signal-1); font: 600 var(--type-meta) var(--font-ui); }
+  .repository-detail h1 { margin: 0; font: 700 var(--type-title) var(--font-ui); letter-spacing: -.025em; overflow-wrap: anywhere; }
+  .pull-header-meta, .meta, .state-actions { display: flex; align-items: center; flex-wrap: wrap; }
+  .pull-header-meta { justify-content: space-between; gap: var(--space-3); }
+  .meta { gap: var(--space-2) var(--space-3); min-width: 0; }
+  .state-actions { gap: var(--space-2); }
+  .meta a { color: var(--color-signal-1); overflow-wrap: anywhere; }
+  .state { border: 1px solid var(--color-line-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); text-transform: capitalize; font: 650 var(--type-caption) var(--font-ui); }
+  .state.open, .state.merged { color: var(--color-signal-1); background: var(--color-surface-selected); }
+  time { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  .state.draft, .draft-banner { background: var(--color-surface-2); }
+  .draft-banner { padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); }
+  .branches { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1); min-width: 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
+  .branches code { padding: 2px var(--space-1); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); overflow-wrap: anywhere; }
+  .description, .changes { margin-block: var(--space-3); min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .description { background: var(--color-surface-1); }
+  .description h2 { margin: 0; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-line-1); border-radius: var(--radius-panel) var(--radius-panel) 0 0; background: var(--color-surface-2); font: 650 var(--type-meta) var(--font-ui); }
+  .changes, .description > p { padding: var(--space-4); }
+  .description > p { margin: 0; color: var(--color-ink-2); }
+  .description :global(.markdown-body) { padding: var(--space-4); }
+  .views { min-width: 0; margin: var(--space-4) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-3); border: 0; border-bottom: 1px solid var(--color-line-1); }
+  button { min-height: 36px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; font: 600 var(--type-meta) var(--font-ui); }
+  button:not(:disabled):hover { background: var(--color-surface-3); }
+  button:disabled { opacity: .65; cursor: not-allowed; }
+  .views button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--color-ink-2); }
+  .views button[aria-pressed='true'] { color: var(--color-signal-1); border-bottom-color: var(--color-signal-1); }
+  .conversation, .people { min-width: 0; }
+  .people { overflow-wrap: anywhere; }
+  .people :global(section[aria-labelledby="pull-people"]) { margin-block-start: var(--space-3); background: var(--color-surface-1); }
+  .people :global(#pull-person-search) { flex: 1 1 130px; min-width: 0; }
+  .people :global(label:has(select)) { max-width: 100%; }
+  .people :global(select) { min-width: 0; }
+  @container (min-width: 730px) {
+    .repository-detail .overview:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 28%); gap: var(--space-5); }
+  }
+  @container (max-width: 600px) {
+    .repository-detail h1 { font: 700 var(--type-heading) var(--font-ui); }
+    .repository-detail button { min-height: 44px; }
+  }
+</style>
