@@ -37,6 +37,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/backup"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/instanceusage"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
 )
@@ -56,6 +57,7 @@ type Options struct {
 	Configuration        *instanceconfig.Manager
 	Version              string
 	LoreStatus           func(context.Context) LoreStatus
+	ResourceUsage        func() instanceusage.Snapshot
 	BackupStatus         func(context.Context) (backup.ScheduleStatus, error)
 	DatabaseBackupStatus func(context.Context) (backup.ScheduleStatus, error)
 }
@@ -503,72 +505,6 @@ func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *server) getStats(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
-		return
-	}
-
-	counts := make(map[string]int64)
-	queries := []struct {
-		name  string
-		where string
-		args  []any
-	}{
-		{name: "users"},
-		{name: "admins", where: "is_admin = ?", args: []any{true}},
-		{name: "suspended_users", where: "suspended = ?", args: []any{true}},
-		{name: "repositories"},
-		{name: "issues"},
-		{name: "pull_requests"},
-	}
-	for _, query := range queries {
-		var n int64
-		q := s.orm.WithContext(r.Context()).Table(tableForCount(query.name))
-		if query.where != "" {
-			q = q.Where(query.where, query.args...)
-		}
-		if err := q.Count(&n).Error; err != nil {
-			writeInternal(w, err)
-			return
-		}
-		counts[query.name] = n
-	}
-
-	backend := "unknown"
-	if s.dialect != "" {
-		backend = s.dialect.String()
-	}
-	lore := LoreStatus{Status: "not_configured", Message: "Lore integration is not configured"}
-	if s.opts.LoreStatus != nil {
-		lore = s.opts.LoreStatus(r.Context())
-	}
-
-	writeJSON(w, http.StatusOK, statsResponse{
-		Version:        s.opts.Version,
-		Users:          counts["users"],
-		Admins:         counts["admins"],
-		SuspendedUsers: counts["suspended_users"],
-		Repositories:   counts["repositories"],
-		Issues:         counts["issues"],
-		PullRequests:   counts["pull_requests"],
-		Database:       databaseStats{Backend: backend},
-		Lore:           lore,
-	})
-}
-
-// tableForCount maps a statistics bucket to its physical table. The values are
-// fixed strings, never user input.
-func tableForCount(name string) string {
-	switch name {
-	case "users", "admins", "suspended_users":
-		return "users"
-	case "pull_requests":
-		return "pull_requests"
-	default:
-		return name
-	}
-}
-
 func positiveInt(value string, fallback int) int {
 	parsed, err := strconv.Atoi(value)
 	if err != nil || parsed < 1 {
@@ -600,22 +536,6 @@ func isUUID(value string) bool {
 		}
 	}
 	return true
-}
-
-type databaseStats struct {
-	Backend string `json:"backend"`
-}
-
-type statsResponse struct {
-	Version        string        `json:"version"`
-	Users          int64         `json:"users"`
-	Admins         int64         `json:"admins"`
-	SuspendedUsers int64         `json:"suspended_users"`
-	Repositories   int64         `json:"repositories"`
-	Issues         int64         `json:"issues"`
-	PullRequests   int64         `json:"pull_requests"`
-	Database       databaseStats `json:"database"`
-	Lore           LoreStatus    `json:"lore"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
