@@ -240,3 +240,25 @@ export const revokeLoreToken = async (id: string): Promise<void> => {
     headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
   });
 };
+
+const credentialStatusSchema = z.object({ has_local_password: z.boolean(), requires_factor: z.boolean() });
+export type AccountCredentialStatus = z.infer<typeof credentialStatusSchema>;
+export type AccountCredentialChange = { current_password: string; code?: string } &
+  ({ email: string; new_password?: never } | { email?: never; new_password: string });
+
+export async function fetchAccountCredentialStatus(): Promise<AccountCredentialStatus> {
+  const payload = await readWithDeadline(
+    (signal) => requestJson('/api/v1/auth/credentials', { signal }),
+    'SourceLab did not respond to the account security check.',
+  );
+  return credentialStatusSchema.parse(payload);
+}
+
+export async function updateAccountCredentials(input: AccountCredentialChange): Promise<UserProfile> {
+  const csrf = readCsrfToken();
+  return parseAuthResponse(await requestJson('/api/v1/auth/credentials', {
+    method: 'PATCH',
+    headers: csrf ? { 'X-CSRF-Token': csrf } : {},
+    body: JSON.stringify(input),
+  })).user;
+}
