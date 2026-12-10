@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/websession"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -58,7 +59,7 @@ func (s *server) createUser(ctx context.Context, username, email, passwordHash s
 	record := userRecord{
 		id:           uuid.NewString(),
 		username:     username,
-		email:        email,
+		email:        normalizedIdentity(email),
 		passwordHash: passwordHash,
 		createdAt:    time.Now().UTC(),
 	}
@@ -69,8 +70,17 @@ func (s *server) createUser(ctx context.Context, username, email, passwordHash s
 		PasswordHash: record.passwordHash,
 		CreatedAt:    formatDBTime(record.createdAt),
 	}
-	if err := s.orm.WithContext(ctx).Create(&row).Error; err != nil {
-		if isUniqueViolation(err) {
+	err := s.sessionStore(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := store.LockAccountIdentifiers(tx); err != nil {
+			return err
+		}
+		if err := store.CheckAccountIdentifierWrite(tx, "", row.Email, row.Username); err != nil {
+			return err
+		}
+		return tx.Create(&row).Error
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrAccountIdentifierTaken) || isUniqueViolation(err) {
 			return userRecord{}, errUserAlreadyExists()
 		}
 		return userRecord{}, errInternal(err)

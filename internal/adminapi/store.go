@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 )
 
 // userColumns is the shared projection for administrative user reads. The
@@ -75,14 +76,23 @@ func (s *server) insertUser(
 	row := adminUserRow{
 		ID:           uuid.NewString(),
 		Username:     username,
-		Email:        email,
+		Email:        strings.ToLower(strings.TrimSpace(email)),
 		PasswordHash: passwordHash,
 		IsAdmin:      isAdmin,
 		Suspended:    false,
 		CreatedAt:    formatTimestamp(s.now()),
 	}
-	if err := s.orm.WithContext(ctx).Create(&row).Error; err != nil {
-		if isUniqueViolation(err) {
+	err := s.orm.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {
+		if err := store.LockAccountIdentifiers(tx); err != nil {
+			return err
+		}
+		if err := store.CheckAccountIdentifierWrite(tx, "", row.Email, row.Username); err != nil {
+			return err
+		}
+		return tx.Create(&row).Error
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrAccountIdentifierTaken) || isUniqueViolation(err) {
 			return adminUserRow{}, errUserExists
 		}
 		return adminUserRow{}, err
