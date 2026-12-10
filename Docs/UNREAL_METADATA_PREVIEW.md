@@ -145,3 +145,16 @@ revision view, not a hierarchy diff. The first tested panel fixture is the
 MIT Concordia `TackPlayer_HUD` UE 5.0.3 Widget Blueprint, with a Canvas Panel,
 a nested Horizontal Box and 12 ordered child widgets. The plugin ID `unreal`,
 configuration key, environment variable and existing enablement are unchanged.
+
+### Blueprint graph conflicts in pull requests
+
+When Lore reports a merge conflict for an Unreal file modified at the same
+path on both branches, SourceLab uses Lore’s reported common ancestor to
+compare the exact ancestor, target and source versions. The side-by-side
+Blueprint graph highlights differently changed decoded fields of the same
+stored node or pin. Select a conflict to see all three recorded values.
+Identical edits and changes to different fields aren’t marked as node
+conflicts. Unreadable fields, unknown identities, moves and unsupported graph
+formats are not guessed. A native file conflict remains a conflict even when
+SourceLab can’t verify an overlapping graph edit. This is review evidence,
+not an in-browser Unreal asset merge. The Unreal Asset Inspector must be enabled.
