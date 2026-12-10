@@ -113,6 +113,7 @@ func TestOfficialOrganisationProfileViewsAndReadmes(t *testing.T) {
 		t.Fatal("profile repository collided across organisations")
 	}
 
+	check(http.MethodPost, "/api/v1/organisations", seed.OwnerID, map[string]string{"name": "Empty Org", "slug": "empty-org"}, 201)
 	if script, root := os.Getenv("SOURCELAB_TEST_ORG_PROFILE_BROWSER"), os.Getenv("SOURCELAB_TEST_ORG_PROFILE_WEB_ROOT"); script != "" && root != "" {
 		mux.Handle("GET /_app/", http.FileServer(http.Dir(root)))
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {

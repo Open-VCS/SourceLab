@@ -102,6 +102,7 @@ const organisationProfile = z.object({
   view: z.enum(['member', 'public']),
   member_organisation_id: z.uuid().optional(),
   can_publish: z.boolean().optional(),
+  can_create_project: z.boolean().optional(),
   published: z.boolean().optional(),
   repositories: z.array(profileRepository),
   readme_repository: profileRepository.optional(),
