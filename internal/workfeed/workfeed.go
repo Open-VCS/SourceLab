@@ -51,6 +51,7 @@ type activityRow struct {
 // decided inside the query before event selection and paging.
 func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (string, error), readers ...RemoteHeadReader) {
 	registerNotifications(mux, db, userID)
+	registerContributions(mux, db, userID)
 	observer := nativeObserver{active: make(chan struct{}, 1)}
 	if len(readers) != 0 {
 		observer.reader = readers[0]

@@ -4,6 +4,7 @@
   import { fetchPersonalProfile, savePersonalProfile, type PersonalProfile, type ProfileContent } from '$lib/api/personal-profile';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
+  import ProfileContributions from '$lib/components/ProfileContributions.svelte';
   import RepositoryAvatar from '$lib/components/RepositoryAvatar.svelte';
 
   let { username }: { username?: string } = $props();
@@ -142,7 +143,7 @@
             <label>Bio <textarea rows="3" maxlength="320" bind:value={edit.bio}></textarea></label>
             <label>Profile README (Markdown) <textarea rows="8" maxlength="16384" bind:value={edit.readme}></textarea></label>
             <label class="visibility"><input type="checkbox" bind:checked={edit.published} /> Make this profile public</label>
-            <p class="muted">A public profile shows your username, display name, bio, README and public repositories to people who can browse this instance. Your email and private repositories stay hidden.</p>
+            <p class="muted">A public profile shows your username, display name, bio, README and public repositories to people who can browse this instance. Recorded contributions from public repositories are also visible. Your email and private repositories stay hidden.</p>
             {#if saveError}<p role="alert">{saveError}</p>{/if}
             <div class="form-actions">
               <button class="button" type="button" disabled={saving} onclick={closeEditor}>Cancel</button>
@@ -183,6 +184,7 @@
             <p class="notice">{username ? 'No public repositories to display.' : 'You don’t own any personal repositories yet.'}</p>
           {/if}
         </section>
+        <ProfileContributions username={profile.username} owner={!username} />
       </div>
     </div>
   {/if}
