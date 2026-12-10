@@ -105,6 +105,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/users", s.listUsers)
 	mux.HandleFunc("POST /api/v1/admin/users", s.createUser)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}", s.updateUser)
+	mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/display-name", s.updateUserDisplayName)
 	mux.HandleFunc("DELETE /api/v1/admin/users/{user_id}", s.deleteUser)
 	mux.HandleFunc("GET /api/v1/admin/stats", s.getStats)
 	mux.HandleFunc("GET /api/v1/admin/repository-reports", s.listRepositoryReports)
@@ -258,6 +259,7 @@ func (s *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 type adminUserResponse struct {
 	ID                   string `json:"id"`
 	Username             string `json:"username"`
+	DisplayName          string `json:"display_name"`
 	Email                string `json:"email"`
 	IsAdmin              bool   `json:"is_admin"`
 	Suspended            bool   `json:"suspended"`
@@ -269,6 +271,7 @@ func (u adminUserRow) response() adminUserResponse {
 	return adminUserResponse{
 		ID:                   u.ID,
 		Username:             u.Username,
+		DisplayName:          u.DisplayName,
 		Email:                u.Email,
 		IsAdmin:              u.IsAdmin,
 		Suspended:            u.Suspended,
@@ -297,6 +300,7 @@ type updateUserRequest struct {
 }
 
 func (s *server) listUsers(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
@@ -356,6 +360,7 @@ func (s *server) listUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	actorID, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
@@ -404,6 +409,7 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	actorID, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
@@ -441,6 +447,7 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	actorID, ok := s.requireAdmin(w, r)
 	if !ok {
 		return

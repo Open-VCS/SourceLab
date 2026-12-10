@@ -7,6 +7,7 @@ const endpoint = '/api/v1/admin/users';
 const accountSchema = z.object({
   id: z.uuid(),
   username: z.string(),
+  display_name: z.string().default(''),
   email: z.string(),
   is_admin: z.boolean(),
   suspended: z.boolean(),
@@ -46,5 +47,11 @@ export async function updateAdminUser(id: string, changes: { suspended: boolean 
 export async function deleteAdminUser(id: string): Promise<void> {
   await requestJson(`${endpoint}/${encodeURIComponent(id)}`, {
     method: 'DELETE', headers: mutationHeaders(), errorLabel: 'Users API',
+  });
+}
+
+export async function setAdminUserDisplayName(id: string, display_name: string): Promise<void> {
+  await requestJson(`${endpoint}/${encodeURIComponent(id)}/display-name`, {
+    method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify({ display_name }), errorLabel: 'Users API',
   });
 }
