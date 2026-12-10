@@ -548,7 +548,12 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		anchor := finish("replay_baseline_saved", false)
 		runGit := func(args ...string) string {
 			t.Helper()
-			cmd := exec.CommandContext(ctx, git, args...)
+			// This local fixture writes raw Git LFS pointers and seeds the test
+			// HTTPS LFS server below. Never let runner-installed Git LFS rewrite
+			// the fixture or try to download objects during worktree checkout.
+			opts := []string{"-c", "filter.lfs.process=", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.clean=", "-c", "filter.lfs.required=false"}
+			cmd := exec.CommandContext(ctx, git, append(opts, args...)...)
+			cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
 			out, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("git %v: %v %s", args, err, out)
