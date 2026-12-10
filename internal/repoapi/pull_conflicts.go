@@ -17,12 +17,14 @@ var conflictCheckSlots = make(chan struct{}, 2)
 const maxConflictPaths = 30
 
 type pullConflictResult struct {
-	State        string   `json:"state"`
-	BaseRevision string   `json:"base_revision"`
-	HeadRevision string   `json:"head_revision"`
-	Count        int      `json:"count"`
-	Paths        []string `json:"paths"`
-	Detail       string   `json:"detail"`
+	State            string   `json:"state"`
+	BaseRevision     string   `json:"base_revision"`
+	HeadRevision     string   `json:"head_revision"`
+	Count            int      `json:"count"`
+	Paths            []string `json:"paths"`
+	Detail           string   `json:"detail"`
+	AncestorRevision string   `json:"ancestor_revision,omitempty"`
+	GraphPaths       []string `json:"graph_paths,omitempty"`
 }
 
 func (s *Server) pullConflictStatus(w http.ResponseWriter, r *http.Request) {
@@ -148,12 +150,14 @@ func (s *Server) checkPullConflicts(parent context.Context, user string, repo *r
 	if runErr != nil {
 		return result
 	}
-	count, paths, verified := nativeConflictEvidence(parseLoreEvents(raw), pull)
+	events := parseLoreEvents(raw)
+	count, paths, verified := nativeConflictEvidence(events, pull)
 	if !verified {
 		return result
 	}
 	result.Count, result.Paths = count, paths
 	if count > 0 {
+		result.AncestorRevision, result.GraphPaths = nativeConflictGraphEvidence(events, paths)
 		result.State, result.Detail = "conflicting", "Lore found conflicts when combining the reviewed source and target. Resolve them in Lore, then update the pull request."
 	} else {
 		result.State, result.Detail = "clean", "No unresolved file conflicts found between the reviewed revisions. Approval and other merge requirements still apply."
@@ -226,4 +230,45 @@ func nativeConflictEvidence(events []loreEvent, pull mergePullRecord) (int, []st
 		return 0, nil, false
 	}
 	return count, paths, true
+}
+
+// Only advertise an ancestor for unrenamed Unreal files modified on both sides.
+// Callers must first verify the complete native event stream and exact pins.
+func nativeConflictGraphEvidence(events []loreEvent, paths []string) (string, []string) {
+	var ancestor string
+	var graphPaths []string
+	seen := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		seen[path] = true
+	}
+	for _, event := range events {
+		switch event.TagName {
+		case "branchDiffBegin":
+			var data struct{ BaseRevision string }
+			if json.Unmarshal(event.Data, &data) != nil || !fullMergeHash(data.BaseRevision, 64) {
+				return "", nil
+			}
+			ancestor = data.BaseRevision
+		case "branchDiffConflict":
+			var data struct {
+				SourceChange, TargetChange struct{ Action, Path, FromPath string }
+			}
+			if json.Unmarshal(event.Data, &data) != nil {
+				continue
+			}
+			source, target := data.SourceChange, data.TargetChange
+			lower := strings.ToLower(source.Path)
+			if !seen[source.Path] || !(strings.HasSuffix(lower, ".uasset") || strings.HasSuffix(lower, ".umap")) ||
+				source.Path != target.Path || source.Action != "keep" || target.Action != "keep" ||
+				source.FromPath != "" || target.FromPath != "" {
+				continue
+			}
+			delete(seen, source.Path)
+			graphPaths = append(graphPaths, source.Path)
+		}
+	}
+	if len(graphPaths) == 0 {
+		return "", nil
+	}
+	return ancestor, graphPaths
 }

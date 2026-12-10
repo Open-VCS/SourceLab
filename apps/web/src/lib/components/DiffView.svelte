@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, type Snippet } from 'svelte';
+  import type { PullConflictReport } from '$lib/api/pull-conflicts';
   import type { CompareFile, CompareResponse } from '$lib/api/lore';
   import { previewPlugins } from '$lib/preview-plugins.svelte';
   import { glbSides, mediaSides, rasterSides, unrealSides } from '$lib/repositories/asset-comparison';
@@ -23,9 +24,12 @@
     fileAction?: Snippet<[string]>;
     autoUnreal?: boolean;
     selectedUnreal?: string;
+    conflictReport?: PullConflictReport;
   };
-  let { files, assetComparison, chooseLine, afterLine, layout = 'unified', fileId, fileAction, autoUnreal = false, selectedUnreal }: Props = $props();
+  let { files, assetComparison, chooseLine, afterLine, layout = 'unified', fileId, fileAction, autoUnreal = false, selectedUnreal, conflictReport }: Props = $props();
 
+  const verifiedConflicts = $derived(conflictReport?.state === 'conflicting' &&
+    conflictReport.base_revision === assetComparison?.base && conflictReport.head_revision === assetComparison.head ? conflictReport : undefined);
   const patches = $derived(files.map((file) => file.binary ? { lines: [], total: 0 } : reviewPatchLines(file)));
   let highlighted = $state.raw<DiffSyntax>();
   $effect(() => {
@@ -147,9 +151,12 @@
       {@const media = previewPlugins.visible('media') ? mediaSides(file, assetComparison) : undefined}
       {@const geometry = previewPlugins.visible('glb') ? glbSides(file, assetComparison) : undefined}
       {@const unreal = previewPlugins.visible('unreal') ? unrealSides(file, assetComparison) : undefined}
+      {@const conflicted = verifiedConflicts?.paths.includes(file.path) ?? false}
+      {@const ancestorRevision = verifiedConflicts?.graph_paths?.includes(file.path) ? verifiedConflicts.ancestor_revision : undefined}
       <section class="diff-file" aria-label={file.path} id={fileId?.(file.path)} tabindex="-1" use:observeUnreal={autoUnreal && unreal ? file.path : undefined}>
         <header class="diff-file-header">
           <span class="diff-path">{file.path}</span>
+          {#if conflicted}<span class="conflict-tag">Merge conflict</span>{/if}
           <span class="diff-action diff-action--{file.action}">{file.action}</span>
           <span class="diff-counts">
             {#if !file.binary}
@@ -179,12 +186,14 @@
         {/if}
         {#if unreal}
           {#key JSON.stringify(unreal)}
-            <UnrealAssetCompare sides={unreal} automatic={autoUnreal} expanded={(autoUnreal ? visibleUnreal : activeUnreal) === file.path}
+            <UnrealAssetCompare sides={unreal} conflictFile={conflicted} {ancestorRevision} automatic={autoUnreal} expanded={(autoUnreal ? visibleUnreal : activeUnreal) === file.path}
               onToggle={() => { activeUnreal = activeUnreal === file.path ? undefined : file.path; }} />
           {/key}
         {/if}
         {#if file.binary && !images && !media && !geometry && !unreal}
-          <p class="diff-binary">Binary file changed; no textual diff.</p>
+          <p class="diff-binary">{conflicted && /\.(uasset|umap)$/i.test(file.path)
+            ? 'Lore reports an asset conflict. Node comparison needs the Unreal Engine Asset Inspector enabled.'
+            : 'Binary file changed; no textual diff.'}</p>
         {:else if !file.binary}
           {@const patch = patches[fileIndex] ?? { lines: [], total: 0 }}
           <div class="diff-body syntax-code" class:diff-body--split={layout === 'split'}>
@@ -230,6 +239,7 @@
   .diff-files { display: grid; gap: var(--space-5); margin-top: var(--space-5); }
   .diff-file:target { border-color: var(--color-signal-1); }
   .diff-file { min-width: 0; scroll-margin-top: var(--space-4); overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .conflict-tag { color: var(--color-status-error); font-weight: 650; }
   .diff-file-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); background: var(--color-surface-1); }
   .diff-path { min-width: 0; overflow-wrap: anywhere; color: var(--color-ink-1); font: var(--type-code) var(--font-mono); }
   .diff-action { border-radius: 999px; padding: 0 var(--space-2); color: var(--color-ink-2); background: var(--color-surface-3); font: var(--type-caption) var(--font-ui); text-transform: uppercase; letter-spacing: 0.04em; }
