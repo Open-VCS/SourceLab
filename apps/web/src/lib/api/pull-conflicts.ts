@@ -8,6 +8,8 @@ const result = z.object({
   count: z.number().int().nonnegative(),
   paths: z.array(z.string()).max(30),
   detail: z.string(),
+  ancestor_revision: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
+  graph_paths: z.array(z.string()).max(30).optional(),
 });
 export type PullConflictReport = z.infer<typeof result>;
 

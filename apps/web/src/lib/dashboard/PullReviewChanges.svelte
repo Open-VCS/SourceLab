@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import type { PullConflictReport } from '$lib/api/pull-conflicts';
   import type { CompareResponse } from '$lib/api/lore';
   import { fetchReviewedFiles, setFileReviewed } from '$lib/api/reviewed-files';
   import {
@@ -13,7 +14,7 @@
   import PendingReviewComments from './PendingReviewComments.svelte';
   import PullChangedFiles from './PullChangedFiles.svelte';
 
-  let { pullId, comparison, onReviewSubmitted }: { pullId: string; comparison: CompareResponse; onReviewSubmitted?: () => void } = $props();
+  let { pullId, comparison, conflicts, onReviewSubmitted }: { pullId: string; comparison: CompareResponse; conflicts?: PullConflictReport; onReviewSubmitted?: () => void } = $props();
   let reviewed = $state.raw(new Set<string>());
   let pendingFiles = $state.raw(new Set<string>());
   let progressReady = $state(false);
@@ -381,7 +382,7 @@
   {/if}
   <div class="review-diff" bind:this={diff}>
     {#snippet headerMark(path: string)}{@render reviewControl(path, false)}{/snippet}
-    <DiffView autoUnreal selectedUnreal={selectedPreviewFile} files={comparison.files} assetComparison={comparison} chooseLine={canComment ? choose : undefined} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
+    <DiffView autoUnreal selectedUnreal={selectedPreviewFile} conflictReport={conflicts} files={comparison.files} assetComparison={comparison} chooseLine={canComment ? choose : undefined} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
   </div>
 </div>
 </div>
