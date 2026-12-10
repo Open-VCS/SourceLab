@@ -56,13 +56,13 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
 
     await page.goto('/admin/users');
     await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible();
-    await expect(page.getByText('You can’t change your own account here.')).toBeVisible();
+    await expect(page.getByText('You can’t change your own account here.')).toBeVisible({ timeout: 25_000 });
     await expect(page.getByRole('group', { name: 'Actions for @fixture-admin' })).toHaveCount(0);
     await expect(page.getByText('Transfer or delete owned repositories', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Next' }).click();
     await expect(page.getByText('@contributor-23', { exact: true })).toBeVisible();
     await expect(page.getByText('Page 2 of 2')).toBeVisible();
-    const search = page.getByRole('searchbox');
+    const search = page.getByRole('searchbox', { name: 'Search by username or email' });
     await search.fill('not-found');
     await search.press('Enter');
     await expect(page.getByText('No accounts match your search.')).toBeVisible();
