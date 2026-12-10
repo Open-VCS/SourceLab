@@ -31,6 +31,8 @@ const repositoryDestinationSchema = projectResponseSchema.extend({
   organisation_name: z.string().min(1),
   organisation_slug: z.string().min(1),
   personal_default: z.boolean(),
+  governing_team_id: z.uuid().optional(),
+  governing_team_name: z.string().optional(),
 });
 
 export type RepositoryDestination = z.infer<typeof repositoryDestinationSchema>;
