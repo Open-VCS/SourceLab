@@ -4143,8 +4143,16 @@ const openAPISpecJSON = `{
         "tags": ["admin"],
         "summary": "Delete a user account",
         "operationId": "deleteAdminUser",
-        "description": "Deletes sessions, managed Lore tokens, memberships, and collaborator rows. Accounts that own repositories are refused with 409 until those repositories are transferred or deleted. Authored issues, comments, and pull requests are retained as historical records.",
+        "description": "Requires the current administrator password, enrolled authenticator or recovery code, and the exact target username. Self-deletion is refused. Deletes sessions, managed Lore tokens, memberships, and collaborator rows. Accounts that own repositories are refused with 409 until those repositories are transferred or deleted. Authored issues, comments, and pull requests are retained as historical records.",
         "parameters": [ { "$ref": "#/components/parameters/UserID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["confirmation", "current_password"], "properties": {
+            "confirmation": { "type": "string", "minLength": 1, "description": "Exact current username of the target account." },
+            "current_password": { "type": "string", "format": "password", "writeOnly": true },
+            "code": { "type": "string", "writeOnly": true, "description": "Current authenticator or recovery code when the acting administrator has MFA enabled." }
+          } } } }
+        },
         "responses": {
           "204": { "description": "Account deleted." },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },

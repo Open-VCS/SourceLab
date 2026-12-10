@@ -24,6 +24,9 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
     await page.route('**/api/v1/admin/users**', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
+      if (request.method() === 'GET' && url.pathname.endsWith('/credentials')) {
+        return route.fulfill({ json: { actor_can_reauthenticate: true, actor_requires_factor: true, target_has_local_password: true, target_has_web_factor: false, target_linked_provider: false } });
+      }
       if (request.method() === 'GET') {
         const filter = url.searchParams.get('query')?.toLowerCase() ?? '';
         const number = Number(url.searchParams.get('page'));
@@ -50,6 +53,9 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
       if (target.username === 'owner') {
         return route.fulfill({ status: 409, json: { error: 'User owns repositories' } });
       }
+      expect(request.postDataJSON()).toEqual({
+        confirmation: 'new-user', current_password: 'fixture-admin-delete-password', code: '123456',
+      });
       members.splice(members.indexOf(target), 1);
       return route.fulfill({ status: 204 });
     });
@@ -96,6 +102,9 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
     await actions.getByRole('button', { name: 'Delete' }).click();
     await expect(dialog.getByRole('button', { name: 'Delete account' })).toBeDisabled();
     await dialog.getByLabel('Type the username', { exact: false }).fill('new-user');
+    await expect(dialog.getByRole('button', { name: 'Delete account' })).toBeDisabled();
+    await dialog.getByLabel('Your administrator password').fill('fixture-admin-delete-password');
+    await dialog.getByLabel('Your authenticator or recovery code').fill('123456');
     await dialog.getByRole('button', { name: 'Delete account' }).click();
     await expect(page.getByText('No accounts match your search.')).toBeVisible();
     expect(mutations).toBe(6);
