@@ -362,9 +362,6 @@ func (s *Service) handleGetUserId(ctx context.Context, r *http.Request, message 
 	if s.users == nil || name == "" {
 		return nil, nil
 	}
-	if identity.ResourceID != "" && name != s.displayName(ctx, resourceID, identity.UserID) {
-		return nil, nil
-	}
 	info, found, err := s.users.UserIDByDisplayName(ctx, resourceID, name)
 	if err != nil {
 		return nil, rpcErrorf(grpcInternal, "user lookup failed")

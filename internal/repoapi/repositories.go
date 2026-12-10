@@ -729,14 +729,6 @@ func (s *Server) getRepositoryByPath(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusNotFound, "repository not found")
 		return
 	}
-	if _, special := organisationprofile.RequiredVisibility(slug); !special {
-		if _, err := s.userIDByUsername(r.Context(), owner); err != nil {
-			api := normalizeError(err)
-			fail(w, r, api.status, api.message)
-			return
-		}
-	}
-
 	candidates, err := s.candidatesForOwnerSlug(r.Context(), owner, slug)
 	if err != nil {
 		api := normalizeError(err)
@@ -757,7 +749,13 @@ func (s *Server) getRepositoryByPath(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if readable {
-			writeJSON(w, http.StatusOK, s.repositoryResponseFor(candidate, owner))
+			resolved, err := s.repositoryRouteNamespace(r.Context(), candidate)
+			if err != nil {
+				api := normalizeError(err)
+				fail(w, r, api.status, api.message)
+				return
+			}
+			writeJSON(w, http.StatusOK, s.repositoryResponseFor(candidate, resolved))
 			return
 		}
 	}
