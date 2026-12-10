@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { resolve } from '$app/paths';
+  import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
   import { tick } from 'svelte';
   import {
     type AdminAccount, type AdminAccountPage, createAdminUser, deleteAdminUser,
@@ -131,7 +131,7 @@
 <section class="users" aria-labelledby="users-title">
   <header class="heading">
     <div>
-      <a href={resolve('/admin/settings')}>Server settings</a>
+
       <h1 id="users-title">Users</h1>
       <p>Manage accounts, sign-in access and instance administrator roles.</p>
     </div>
@@ -144,6 +144,7 @@
   {:else if !authState.isAdmin}
     <p class="alert" role="alert">Only instance administrators can manage users.</p>
   {:else}
+    <InstanceAdminNav />
     <form class="search" onsubmit={applySearch} aria-label="Find users">
       <label for="users-search">Search by username or email</label>
       <div class="search-controls">
@@ -249,7 +250,6 @@
   p { margin: 0; }
   .heading p, .summary, .muted { color: var(--sl-muted, #64748b); }
   .summary { margin: .95rem 0 .55rem; }
-  a { color: var(--sl-primary, #3b82f6); }
   .search { display: grid; gap: .4rem; }
   input:not([type='checkbox']), button { min-height: 2.35rem; border: 1px solid var(--sl-border, #64748b); border-radius: .55rem; padding: .4rem .65rem; font: inherit; color: inherit; background: var(--sl-surface-2, transparent); }
   input:not([type='checkbox']) { min-width: 0; width: 100%; }
@@ -258,7 +258,7 @@
   button:disabled { cursor: not-allowed; opacity: .6; }
   .primary { background: var(--sl-primary-strong, #2356af); color: white; border-color: transparent; font-weight: 650; }
   button:not(:disabled):hover { filter: brightness(.93); }
-  :where(button,input,a):focus-visible { outline: 2px solid var(--sl-primary, #3b82f6); outline-offset: 2px; }
+  :where(button,input):focus-visible { outline: 2px solid var(--sl-primary, #3b82f6); outline-offset: 2px; }
   .accounts { display: grid; padding: 0; list-style: none; margin: 0; gap: .55rem; }
   li { display: grid; grid-template-columns: minmax(11rem, 1.2fr) minmax(9rem, .8fr) minmax(10rem, 1fr) minmax(13rem, 1.3fr); gap: .65rem 1rem; padding: .9rem; align-items: start; border: 1px solid var(--sl-border, #64748b); border-radius: .75rem; background: var(--sl-panel, var(--sl-surface-2)); }
   li > *, dialog p { min-width: 0; overflow-wrap: anywhere; }

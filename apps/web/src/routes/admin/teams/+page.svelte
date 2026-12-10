@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { resolve } from '$app/paths';
+  import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
   import { onDestroy } from 'svelte';
   import { type AdminTeam, listAdminTeams, type TeamOwnerOption, teamOwnerOptions, updateAdminTeam } from '$lib/api/admin-teams';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
@@ -120,7 +120,7 @@
 
 <section class="directory" aria-labelledby="teams-title">
   <header>
-    <a href={resolve('/admin/settings')}>Server settings</a>
+
     <h1 id="teams-title">Teams</h1>
     <p>Find teams across this instance. Rename a team or repair its ownership without changing membership or repository grants.</p>
   </header>
@@ -129,6 +129,7 @@
   {:else if !authState.isAdmin}
     <p role="alert">Only instance administrators can manage this directory.</p>
   {:else}
+    <InstanceAdminNav />
     <form class="search" onsubmit={submitSearch}>
       <label>Search teams, organisations, or owners<input type="search" bind:value={input} maxlength="128" /></label>
       <button type="submit">Search</button>

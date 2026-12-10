@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
   import BackupStatusPanel from './BackupStatusPanel.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -216,10 +217,7 @@
     <p class="status-message" role="alert">Only an instance administrator can manage server settings.</p>
     <a class="plain-link" href={resolve('/dashboard')}>Back to dashboard</a>
   {:else if authState.isAdmin}
-    <nav aria-label="Instance management" class="management-links">
-      <a class="plain-link" href={resolve('/admin/repositories')}>Manage repositories</a>
-      <a class="plain-link" href={resolve('/admin/runners')}>Manage instance runners</a>
-    </nav>
+    <InstanceAdminNav />
     {#if configuration}
       <div aria-live="polite">
         {#if pendingCount > 0}
@@ -407,7 +405,6 @@
 </section>
 
 <style>
-  .management-links { display: flex; flex-wrap: wrap; gap: var(--space-3); }
   .icon-setting { display: flex; align-items: center; gap: var(--space-2); color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   .icon-setting img { width: 40px; height: 40px; object-fit: contain; }
 
