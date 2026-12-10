@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NotificationPreferences from '$lib/components/NotificationPreferences.svelte';
   import AuthenticatorSettings from './AuthenticatorSettings.svelte';
   import ExternalIdentitySettings from './ExternalIdentitySettings.svelte';
   import { goto } from '$app/navigation';
@@ -236,6 +237,7 @@ let loaded = $state(false);
         {/if}
       </div>
     </section>
+    <NotificationPreferences />
   </main>
 {/if}
 
