@@ -2,9 +2,10 @@
   import { fetchPullConflictReport, type PullConflictReport } from '$lib/api/pull-conflicts';
   import type { WorkPullDetail } from '$lib/api/work';
 
-  let { pull }: { pull: Pick<WorkPullDetail, 'id' | 'repository_id' | 'state' | 'base_revision' | 'head_revision'> } = $props();
-
-  let result = $state<PullConflictReport>();
+  let { pull, result = $bindable() }: {
+    pull: Pick<WorkPullDetail, 'id' | 'repository_id' | 'state' | 'base_revision' | 'head_revision'>;
+    result?: PullConflictReport;
+  } = $props();
   let checking = $state(false);
   let failed = $state(false);
   let attempt = $state(0);
@@ -30,7 +31,7 @@
       if (controller.signal.aborted) return;
       if ((report.state === 'clean' || report.state === 'conflicting') &&
         (report.base_revision !== expectation.base || report.head_revision !== expectation.head)) {
-        result = { ...report, state: 'stale', count: 0, paths: [], detail: 'Refresh the reviewed revisions before checking conflicts again.' };
+        result = { ...report, state: 'stale', count: 0, paths: [], ancestor_revision: undefined, graph_paths: undefined, detail: 'Refresh the reviewed revisions before checking conflicts again.' };
       } else result = report;
     }).catch(() => {
       if (!controller.signal.aborted) failed = true;

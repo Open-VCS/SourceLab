@@ -18,11 +18,11 @@
     const route = page.route.id;
     if (route) {
       return route === '/[username]/[reponame]' || route === '/[username]/[reponame]/compare' ||
-        route === '/dashboard/pulls/[id]';
+        route === '/dashboard/pulls/[id]' || route === '/[username]/[reponame]/pulls/[id]';
     }
     const path = window.location.pathname;
     return /^\/dashboard\/pulls\/(?!new(?:\/|$))[^/]+\/?$/.test(path) ||
-      /^\/(?!(?:admin|dashboard|repositories|@me)(?:\/|$))[^/]+\/[^/]+(?:\/compare)?\/?$/.test(path);
+      /^\/(?!(?:admin|dashboard|repositories|@me)(?:\/|$))[^/]+\/[^/]+(?:\/compare|\/pulls\/(?!new(?:\/|$))[^/]+)?\/?$/.test(path);
   }
 
   function refreshViewerRoute(force = false) {
