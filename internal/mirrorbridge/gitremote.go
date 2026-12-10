@@ -297,6 +297,10 @@ func (r GitHTTPSRemote) UploadLFS(ctx context.Context, dir string, uploads []LFS
 }
 
 func (r GitHTTPSRemote) fetchPin(ctx context.Context, dir string) (string, gitEndpoint, error) {
+	return r.fetchPinDepth(ctx, dir, 1)
+}
+
+func (r GitHTTPSRemote) fetchPinDepth(ctx context.Context, dir string, depth int) (string, gitEndpoint, error) {
 	ep, err := r.endpoint(ctx, dir)
 	if err != nil {
 		return "", ep, err
@@ -309,7 +313,7 @@ func (r GitHTTPSRemote) fetchPin(ctx context.Context, dir string) (string, gitEn
 		return "", ep, ErrGitBranchMissing
 	}
 	const localRef = "refs/sourcelab/mirror-read"
-	_, err = r.run(ctx, dir, ep, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance", "--", ep.url, "+"+ep.ref+":"+localRef)
+	_, err = r.run(ctx, dir, ep, "fetch", "--quiet", "--depth="+strconv.Itoa(depth), "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance", "--", ep.url, "+"+ep.ref+":"+localRef)
 	if err != nil {
 		return "", ep, err
 	}

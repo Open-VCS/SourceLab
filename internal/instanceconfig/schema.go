@@ -95,7 +95,7 @@ var Schema = append(append(append(append(append([]Setting{
 	{Key: SnapshotTimeoutKey, Label: "ZIP snapshot preparation timeout", Description: "Time budget to read, verify, and stage a pinned branch or release ZIP before sending it. Configure the reverse proxy to allow this preparation time.", Constraints: "30–3600 seconds.", Default: DefaultSnapshotTimeout, Env: []string{"SOURCELAB_SNAPSHOT_TIMEOUT_SECONDS"}, Editable: true, Validate: integerRange(30, 3600)},
 
 	{Key: MirrorCommitReplayKey, Label: "Mirror commit replay",
-		Description: "Experimental. Allow repository admins to replay individual commits on one-way Lore-to-Git push mappings. Replay is slower and uses more network, CPU and temporary disk than snapshot sync. Requires linear Lore history and a matching or empty Git destination; up to 64 commits per run.",
+		Description: "Experimental. Allow repository admins to replay up to 64 pending linear commits on one-way Git mappings. Replay is slower and uses more network, CPU and temporary disk than snapshot sync. Start with matching files in Git and Lore; Lore-to-Git can also start from an empty Git branch.",
 		Default:     false, Editable: true, Env: []string{"SOURCELAB_LABS_MIRROR_COMMIT_REPLAY"}},
 
 	{Key: "mirroring.peer_manifest", Label: "Repository mirror peer manifest",

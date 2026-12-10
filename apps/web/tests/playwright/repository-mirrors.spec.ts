@@ -47,7 +47,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
 
     let destinationConfigured = false;
-    let expectReplayEdit = false;
+    let replayDirection: 'push' | 'pull' | null = null;
     let mirrored: Mirror | undefined;
     await page.route(`**/api/v1/repos/${repoId}/mirrors**`, async (route) => {
       const request = route.request();
@@ -66,10 +66,10 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       } else if (request.url().endsWith('/run')) {
         if (mirrored) mirrored = { ...mirrored, status: 'awaiting_resolution', review_id: reviewId };
       } else if (request.method() === 'PATCH') {
-        const direction = expectReplayEdit ? 'push' : 'two_way';
-        const interval_minutes = expectReplayEdit ? 60 : 45;
-        expect(request.postDataJSON()).toEqual({ direction, overwrite: false, replay: expectReplayEdit, interval_minutes, enabled: true });
-        if (mirrored) mirrored = { ...mirrored, direction, replay: expectReplayEdit, interval_minutes };
+        const direction = replayDirection ?? 'two_way';
+        const interval_minutes = replayDirection ? 60 : 45;
+        expect(request.postDataJSON()).toEqual({ direction, overwrite: false, replay: Boolean(replayDirection), interval_minutes, enabled: true });
+        if (mirrored) mirrored = { ...mirrored, direction, replay: Boolean(replayDirection), interval_minutes };
       } else {
         expect(request.postDataJSON()).toEqual({
           local_branch: localBranch, peer_ref: 'staging', direction: 'pull', overwrite: false, replay: false,
@@ -97,18 +97,27 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Create mapping' }).click();
     await expect(page.getByText('Waiting for first sync')).toBeVisible();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
-    await expect(page.getByRole('checkbox', { name: 'Replay commits', exact: false })).toHaveCount(0);
+    await expect(page.getByRole('checkbox', { name: 'Replay commits', exact: false })).not.toBeChecked();
     await page.getByLabel('Direction').selectOption('push');
     await page.getByRole('checkbox', { name: 'Overwrite destination changes' }).check();
     await page.getByRole('checkbox', { name: 'Replay commits', exact: false }).check();
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).not.toBeChecked();
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).toBeDisabled();
-    expectReplayEdit = true;
+    replayDirection = 'push';
     await page.getByRole('button', { name: 'Save mirror' }).click();
     await expect(page.getByText('Experimental replay', { exact: false })).toBeVisible();
-    expectReplayEdit = false;
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByLabel('Direction').selectOption('pull');
+    await expect(page.getByRole('checkbox', { name: 'Replay commits', exact: false })).not.toBeChecked();
+    await page.getByRole('checkbox', { name: 'Replay commits', exact: false }).check();
+    await expect(page.getByText('Git changes and titles to Lore', { exact: false })).toBeVisible();
+    replayDirection = 'pull';
+    await page.getByRole('button', { name: 'Save mirror' }).click();
+    await expect(page.getByText('Experimental replay', { exact: false })).toBeVisible();
+    replayDirection = null;
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Direction').selectOption('two_way');
+    await expect(page.getByRole('checkbox', { name: 'Replay commits', exact: false })).toHaveCount(0);
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).toHaveCount(0);
     await page.getByLabel('Sync interval (minutes)').fill('45');
     await page.getByRole('button', { name: 'Save mirror' }).click();
