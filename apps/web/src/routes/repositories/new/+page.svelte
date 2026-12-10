@@ -47,7 +47,7 @@
 
   $effect(() => {
     void retry;
-    if (!authState.isAuthenticated) return;
+    if (!authState.isAuthenticated || !instanceInfo.canCreateRepository) return;
     const controller = new AbortController();
     void loadDestinations(data?.project, controller.signal);
     return () => controller.abort();
@@ -60,7 +60,7 @@
   const isValid = $derived(slug.length > 0 && slug.length <= 255);
 
   const handleSubmit = async (): Promise<void> => {
-    if (loading || destinationState !== 'ready' || !projectId || !isValid) return;
+    if (!instanceInfo.canCreateRepository || loading || destinationState !== 'ready' || !projectId || !isValid) return;
     loading = true;
     error = null;
     try {
@@ -89,6 +89,10 @@
       </p>
     </header>
 
+    {#if !instanceInfo.canCreateRepository}
+      <p role="status">Only instance administrators can create repositories on this instance.</p>
+      <a class="button button--secondary" href="/dashboard">Back to Your work</a>
+    {:else}
     <form class="create-form" onsubmit={(event) => { event.preventDefault(); void handleSubmit(); }}>
       <section class="form-section" aria-labelledby="general-heading">
         <h2 id="general-heading">General</h2>
@@ -198,6 +202,7 @@
         </button>
       </div>
     </form>
+    {/if}
   </main>
 {/if}
 

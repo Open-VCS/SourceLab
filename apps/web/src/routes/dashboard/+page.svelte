@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { getContext } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -333,7 +334,7 @@
   {:else}
     <div class="destination">
       <h1>{views[view]}</h1>
-      {#if view === 'repositories'}<a href="/repositories/new"><Icon name="plus" />New repository</a>
+      {#if view === 'repositories' && instanceInfo.canCreateRepository}<a href="/repositories/new"><Icon name="plus" />New repository</a>
       {:else if view === 'pulls'}<a href="/dashboard/pulls/new"><Icon name="plus" />New pull request</a>{/if}
     </div>
     <div class="single" class:full-timeline={view === 'activity'}>

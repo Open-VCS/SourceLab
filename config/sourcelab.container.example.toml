@@ -306,6 +306,11 @@ web_oidc_client_secret_file = ''
 # Environment: SOURCELAB_LORE_REPO_ROOT, SOURCELAB_REPOSITORY_ROOT.
 root = '/data/repos'
 
+# Allow eligible users to create repositories through SourceLab and native Lore. When disabled, only instance administrators can create them; existing access and project permissions still apply. Existing repositories are unaffected.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_USER_REPOSITORY_CREATION.
+allow_user_creation = true
+
 # Initial visibility for newly created repositories; existing repositories are unchanged.
 # Default: 'private'. Restart required: no (live).
 # Supported: public or private.
@@ -329,6 +334,12 @@ snapshot_max_paths = 32768
 # Supported: 30–3600 seconds.
 # Environment: SOURCELAB_SNAPSHOT_TIMEOUT_SECONDS.
 snapshot_timeout_seconds = 600
+
+[organisations]
+# Allow eligible organisation owners to create teams. When disabled, only instance administrators who also own the organisation can create teams. Existing teams and their management are unaffected.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_USER_TEAM_CREATION.
+allow_user_team_creation = true
 
 [labs]
 # Experimental. Allow repository admins to replay up to 64 pending linear commits on one-way Git mappings. Replay is slower and uses more network, CPU and temporary disk than snapshot sync. Start with matching files in Git and Lore; Lore-to-Git can also start from an empty Git branch.

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/instance"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/google/uuid"
@@ -235,10 +236,6 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "unsupported repository license")
 		return
 	}
-	if s.lore == nil {
-		fail(w, r, http.StatusServiceUnavailable, "lore adapter is not configured")
-		return
-	}
 
 	orgID, err := s.projectOrg(r.Context(), projectID)
 	if err != nil {
@@ -254,6 +251,21 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	}
 	if !found || !repositoryacl.MembershipAllows(role, repositoryacl.ManageProject) {
 		fail(w, r, http.StatusForbidden, "insufficient permissions to create repositories")
+		return
+	}
+
+	allowed, err := instance.CanCreate(r.Context(), s.orm, s.configuration, instanceconfig.AllowUserRepositoryCreationKey, callerID)
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "instance repository creation policy unavailable")
+		return
+	}
+	if !allowed {
+		fail(w, r, http.StatusForbidden, "only instance administrators can create repositories on this instance")
+		return
+	}
+
+	if s.lore == nil {
+		fail(w, r, http.StatusServiceUnavailable, "lore adapter is not configured")
 		return
 	}
 
