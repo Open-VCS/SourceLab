@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"strconv"
@@ -52,6 +53,7 @@ type LoreStatus struct {
 // Options configures the admin surface. LoreStatus is optional; when nil the
 // stats endpoint reports Lore as not configured.
 type Options struct {
+	ReauthenticateAdmin  authapi.AdminDestructiveProof
 	Configuration        *instanceconfig.Manager
 	Version              string
 	LoreStatus           func(context.Context) LoreStatus
@@ -459,8 +461,43 @@ func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid user ID")
 		return
 	}
-	if err := s.removeUser(r.Context(), actorID, targetID); err != nil {
-		s.writeUserError(w, err)
+	if targetID == actorID {
+		writeError(w, http.StatusConflict, "you cannot delete your own account")
+		return
+	}
+	var proof struct {
+		Username string `json:"confirmation"`
+		Password string `json:"current_password"`
+		Code     string `json:"code"`
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&proof); err != nil || !errors.Is(d.Decode(new(any)), io.EOF) {
+		writeError(w, http.StatusBadRequest, "expected account deletion confirmation and administrator credentials")
+		return
+	}
+	if proof.Username == "" || proof.Password == "" {
+		writeError(w, http.StatusUnprocessableEntity, "type the username and enter your administrator password")
+		return
+	}
+	if s.opts.ReauthenticateAdmin == nil {
+		writeError(w, http.StatusServiceUnavailable, "administrator reauthentication is unavailable")
+		return
+	}
+	var operationErr error
+	ok, err := s.opts.ReauthenticateAdmin(w, r, actorID, proof.Password, proof.Code, func(tx *gorm.DB) error {
+		operationErr = s.removeUserLocked(tx, targetID, proof.Username)
+		return operationErr
+	})
+	proof.Password, proof.Code = "", ""
+	switch {
+	case operationErr != nil:
+		s.writeUserError(w, operationErr)
+		return
+	case err != nil:
+		authapi.WriteAdminProofError(w, err)
+		return
+	case !ok:
 		return
 	}
 
