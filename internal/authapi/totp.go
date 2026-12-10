@@ -58,7 +58,16 @@ func (s *server) state(ctx context.Context, id string) (*store.WebTOTP, error) {
 // InnoDB lock the user row. Verification of the expensive password hash
 // happens outside this transaction; recheck its exact value inside.
 func (s *server) mfaTransaction(ctx context.Context, user userRecord, fn func(*server) error) error {
+	return s.mfaTransactionWithLoginNamespace(ctx, user, false, fn)
+}
+
+func (s *server) mfaTransactionWithLoginNamespace(ctx context.Context, user userRecord, lockIdentifiers bool, fn func(*server) error) error {
 	return s.orm.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(db *gorm.DB) error {
+		if lockIdentifiers {
+			if err := store.LockAccountIdentifiers(db); err != nil {
+				return err
+			}
+		}
 		if e := db.Exec("UPDATE users SET id = id WHERE id = ?", user.id).Error; e != nil {
 			return e
 		}
@@ -71,7 +80,7 @@ func (s *server) mfaTransaction(ctx context.Context, user userRecord, fn func(*s
 		if live.suspended {
 			return errAccountSuspended()
 		}
-		if live.passwordHash != user.passwordHash {
+		if live.passwordHash != user.passwordHash || live.email != user.email {
 			return errInvalidCredentials()
 		}
 		return fn(&tx)
