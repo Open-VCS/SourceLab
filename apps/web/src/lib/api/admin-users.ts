@@ -44,9 +44,9 @@ export async function updateAdminUser(id: string, changes: { suspended: boolean 
   });
 }
 
-export async function deleteAdminUser(id: string): Promise<void> {
+export async function deleteAdminUser(id: string, confirmation: string, password: string, code: string): Promise<void> {
   await requestJson(`${endpoint}/${encodeURIComponent(id)}`, {
-    method: 'DELETE', headers: mutationHeaders(), errorLabel: 'Users API',
+    method: 'DELETE', headers: mutationHeaders(), body: JSON.stringify({ confirmation, current_password: password, code }), errorLabel: 'Users API',
   });
 }
 
