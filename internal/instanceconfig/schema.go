@@ -28,6 +28,11 @@ const (
 
 const MirrorCommitReplayKey = "labs.mirror_commit_replay"
 
+const (
+	AllowUserRepositoryCreationKey = "repositories.allow_user_creation"
+	AllowUserTeamCreationKey       = "organisations.allow_user_team_creation"
+)
+
 var repositoryVisibilityChoices = []string{"private", "public"}
 var operationalLogFormats = []string{"text", "json"}
 
@@ -88,6 +93,8 @@ var Schema = append(append(append(append(append([]Setting{
 	{Key: "authentication.lore_audience", Label: "Lore token audiences", Description: "JWT audiences minted and accepted for native Lore authentication.", Constraints: "Non-empty array of non-empty strings.", Default: []string{"lore"}, Env: []string{"SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"}, Restart: true, DeploymentReason: "The audience must agree between SourceLab’s issued credentials and Lore’s verifier. A mismatch can make credentials unusable.", Validate: validateAudiences},
 
 	{Key: "repositories.root", Label: "Workspace repository directory", Description: "Persistent root for SourceLab-managed repository content. Pointing it elsewhere does not move existing repositories.", Default: DefaultRepositoryRoot, ContainerDefault: "/data/repos", Env: []string{"SOURCELAB_LORE_REPO_ROOT", "SOURCELAB_REPOSITORY_ROOT"}, NativeEnv: []string{"SOURCELAB_LORE_DATA_ROOT"}, Restart: true, DeploymentReason: "This locates the managed workspaces. Changing it does not move them, and a wrong path can make repository content unavailable.", Validate: validateNotEmpty},
+	{Key: AllowUserTeamCreationKey, Label: "Allow users to create teams", Description: "Allow eligible organisation owners to create teams. When disabled, only instance administrators who also own the organisation can create teams. Existing teams and their management are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_TEAM_CREATION"}},
+	{Key: AllowUserRepositoryCreationKey, Label: "Allow users to create repositories", Description: "Allow eligible users to create repositories through SourceLab and native Lore. When disabled, only instance administrators can create them; existing access and project permissions still apply. Existing repositories are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_REPOSITORY_CREATION"}},
 	{Key: "repositories.default_visibility", Label: "Default repository visibility", Description: "Initial visibility for newly created repositories; existing repositories are unchanged.", Constraints: "public or private.", Default: "private", Env: []string{"SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY"}, Editable: true, Choices: repositoryVisibilityChoices, Validate: oneOf(repositoryVisibilityChoices...)},
 
 	{Key: SnapshotMaxBytesKey, Label: "ZIP snapshot tracked bytes", Description: "Maximum tracked file bytes in a pinned branch or release ZIP. Raising this does not change repository storage or native downloads.", Constraints: "1–68719476736 bytes (64 GiB).", Default: DefaultSnapshotMaxBytes, Env: []string{"SOURCELAB_SNAPSHOT_MAX_BYTES"}, Editable: true, Validate: integerRange(1, 64<<30)},

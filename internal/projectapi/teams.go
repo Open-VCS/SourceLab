@@ -12,6 +12,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Open-VCS/SourceLab/internal/instance"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -51,8 +53,9 @@ type teamInput struct {
 }
 
 type teamAPI struct {
-	server *server
-	db     *gorm.DB
+	server        *server
+	db            *gorm.DB
+	configuration *instanceconfig.Manager
 }
 
 func (a teamAPI) register(mux *http.ServeMux) {
@@ -260,6 +263,13 @@ func (a teamAPI) save(w http.ResponseWriter, r *http.Request) {
 	err := a.mutate(r.Context(), actor, org, func(tx *gorm.DB) error {
 		var current store.OrganisationTeam
 		if create {
+			allowed, err := instance.CanCreate(r.Context(), tx, a.configuration, instanceconfig.AllowUserTeamCreationKey, actor)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return errPermissionDenied("only instance administrators can create teams on this instance")
+			}
 			if input.OwnerMembershipID != nil {
 				return errInvalidOperation("the creating member becomes the team owner")
 			}

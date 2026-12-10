@@ -11,17 +11,22 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"gorm.io/gorm"
 )
 
 // Register mounts the organisation, membership, project, and user-project
 // routes on mux. userID authenticates a request; a returned error produces a
 // 401 response and no handler work is performed.
-func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error)) {
+func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), managers ...*instanceconfig.Manager) {
+	var manager *instanceconfig.Manager
+	if len(managers) != 0 {
+		manager = managers[0]
+	}
 	store := newSQLStore(db)
 	s := newServer(store, userID)
 	s.register(mux)
-	teamAPI{server: s, db: store.orm}.register(mux)
+	teamAPI{server: s, db: store.orm, configuration: manager}.register(mux)
 	invitationAPI{server: s, store: store}.register(mux)
 	organisationProfileAPI{server: s, db: store.orm}.register(mux)
 }

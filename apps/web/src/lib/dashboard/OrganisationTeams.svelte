@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import SharedRunnerRegistry from '$lib/ci/SharedRunnerRegistry.svelte';
   import {
@@ -77,6 +78,7 @@
   });
 
   function openCreate() {
+    if (ownedOnly || !instanceInfo.canCreateTeam) return;
     selectedId = '';
     creating = true;
     name = '';
@@ -111,7 +113,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (busy || ((creating || section === 'Settings') && (!name || invalidName))) return;
+    if ((creating && !instanceInfo.canCreateTeam) || busy || ((creating || section === 'Settings') && (!name || invalidName))) return;
     const team = selected;
     const view = section;
     if (!team && !creating) return;
@@ -228,12 +230,16 @@
           ? ownedOnly ? 'Rename your team. Organisation owners manage access, ownership and CI runners.' : 'Manage team access and CI runners.'
           : 'Use teams to give organisation members write access to selected repositories.'}</p>
     </div>
-    {#if loaded && !creating && !selected && !ownedOnly}
+    {#if loaded && !creating && !selected && !ownedOnly && instanceInfo.canCreateTeam}
       <button class="control primary" type="button" onclick={openCreate} disabled={busy}>
         <Icon name="plus" /> New team
       </button>
     {/if}
   </header>
+
+  {#if !ownedOnly && !selected && !instanceInfo.canCreateTeam}
+    <p role="status">Only instance administrators can create teams on this instance. You can still manage your existing teams.</p>
+  {/if}
 
   {#if loading}
     <p role="status">Loading teams…</p>
@@ -254,7 +260,7 @@
       <fieldset disabled={busy}>
         {@render teamName()}
         <div class="actions">
-          <button class="control primary" type="submit" disabled={!name || invalidName}>Create team</button>
+          <button class="control primary" type="submit" disabled={!name || invalidName || !instanceInfo.canCreateTeam}>Create team</button>
           <button class="control" type="button" onclick={showList}>Cancel</button>
         </div>
       </fieldset>

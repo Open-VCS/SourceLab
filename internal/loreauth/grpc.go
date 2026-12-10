@@ -151,6 +151,15 @@ func (s *Service) handleRebac(ctx context.Context, r *http.Request, method strin
 		if identity.ResourceID != "" || identity.Scopes != ScopeReadWrite {
 			return nil, rpcErrorf(grpcPermissionDenied, "repository mutation requires lore:write")
 		}
+		if method == "CreateResource" && s.canCreateRepository != nil {
+			allowed, err := s.canCreateRepository(ctx, identity.UserID)
+			if err != nil {
+				return nil, rpcErrorf(grpcInternal, "repository creation policy unavailable")
+			}
+			if !allowed {
+				return nil, rpcErrorf(grpcPermissionDenied, "only instance administrators can create repositories on this instance")
+			}
+		}
 		return nil, nil
 	default:
 		return nil, rpcErrorf(grpcUnimplemented, "unknown RebacApi method %q", method)
