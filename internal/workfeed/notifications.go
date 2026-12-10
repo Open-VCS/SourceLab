@@ -46,6 +46,7 @@ func registerNotifications(mux *http.ServeMux, db *gorm.DB, userID func(*http.Re
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return ""
 	}
+	registerNotificationPreferences(mux, db, signedIn)
 	mux.HandleFunc("GET /api/v1/user/work/notifications", func(w http.ResponseWriter, r *http.Request) {
 		caller := signedIn(w, r)
 		if caller == "" {
@@ -141,7 +142,8 @@ func loadNotifications(ctx context.Context, db *gorm.DB, caller string, offset i
 	args := append([]any{caller}, grantArgs...)
 	numSources := 0
 	for _, source := range notificationSources {
-		if kind != "" && source.kind != kind {
+		category := notificationCategory(source)
+		if category == "" || (kind != "" && source.kind != kind) {
 			continue
 		}
 		if numSources > 0 {
@@ -156,6 +158,8 @@ func loadNotifications(ctx context.Context, db *gorm.DB, caller string, offset i
 			source.kind, source.eventID, source.title, source.occurredAt, source.actorID, source.subjectID,
 			sortTime, source.table, source.join, source.repositoryID, source.actorID, source.actorID, sortTime, sortTimestamp("e.started_at"))
 		args = append(args, caller)
+		q.WriteString(` AND NOT EXISTS (SELECT 1 FROM repository_notification_preferences np WHERE np.user_id = ? AND np.category = ?)`)
+		args = append(args, caller, category)
 		if source.kind == openedIssues.kind || source.kind == issueComments.kind {
 			q.WriteString(" AND e.issues_enabled = TRUE")
 		}
