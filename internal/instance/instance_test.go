@@ -318,3 +318,26 @@ func TestTimestampsAreUTC(t *testing.T) {
 		t.Fatalf("formatTime = %q", got)
 	}
 }
+
+func TestBootstrapWaitsForAnEligibleAccount(t *testing.T) {
+	db := openTestDB(t)
+	const suspendedAdmin = "11111111-1111-1111-1111-111111111111"
+	const eligible = "22222222-2222-2222-2222-222222222222"
+	insertUser(t, db, suspendedAdmin, "suspended-operator", "2026-01-01T00:00:00Z", true)
+	if _, err := db.Exec("UPDATE users SET suspended=? WHERE id=?", true, suspendedAdmin); err != nil {
+		t.Fatal(err)
+	}
+	if promoted, err := EnsureBootstrapAdmin(t.Context(), db); err != nil || promoted {
+		t.Fatalf("bootstrap with no active account: promoted=%v err=%v", promoted, err)
+	}
+	if marker, ok := bootstrapMarker(t, db); ok {
+		t.Fatalf("bootstrap picked a suspended administrator: %s", marker)
+	}
+	insertUser(t, db, eligible, "eligible", "2026-01-02T00:00:00Z", false)
+	if promoted, err := EnsureBootstrapAdmin(t.Context(), db); err != nil || !promoted {
+		t.Fatalf("bootstrap with eligible account: promoted=%v err=%v", promoted, err)
+	}
+	if marker, _ := bootstrapMarker(t, db); marker != eligible {
+		t.Fatalf("bootstrap marker=%q, want eligible account", marker)
+	}
+}

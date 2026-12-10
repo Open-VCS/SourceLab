@@ -11,7 +11,6 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // userColumns is the shared projection for administrative user reads. The
@@ -36,9 +35,10 @@ type adminUserRow struct {
 func (adminUserRow) TableName() string { return "users" }
 
 var (
-	errUserExists      = errors.New("user already exists")
-	errUserNotFound    = errors.New("user not found")
-	errLastActiveAdmin = errors.New("cannot remove the last active administrator")
+	errUserExists         = errors.New("user already exists")
+	errUserNotFound       = errors.New("user not found")
+	errActorNoLongerAdmin = errors.New("administrator access required")
+	errLastActiveAdmin    = errors.New("cannot remove the last active administrator")
 )
 
 // ownedRepositoriesError reports that deletion would orphan repositories. The
@@ -67,9 +67,29 @@ func (s *server) findUser(ctx context.Context, id string) (adminUserRow, error) 
 	return row, nil
 }
 
+// adminLifecycle obtains the cross-process lock before reading either actor
+// or target. The HTTP auth gate still verifies the session and CSRF; this
+// second check prevents authority that was revoked mid-request from writing.
+func (s *server) adminLifecycle(ctx context.Context, actorID string, fn func(*gorm.DB) error) error {
+	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := store.LockInstanceAdminLifecycle(tx); err != nil {
+			return err
+		}
+		var actor adminUserRow
+		err := tx.Select("id, is_admin, suspended").Where("id=?", actorID).Take(&actor).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && (!actor.IsAdmin || actor.Suspended) {
+			return errActorNoLongerAdmin
+		}
+		if err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
 func (s *server) insertUser(
 	ctx context.Context,
-	username, email, passwordHash string,
+	actorID, username, email, passwordHash string,
 	isAdmin bool,
 ) (adminUserRow, error) {
 	row := adminUserRow{
@@ -81,7 +101,7 @@ func (s *server) insertUser(
 		Suspended:    false,
 		CreatedAt:    formatTimestamp(s.now()),
 	}
-	if err := s.orm.WithContext(ctx).Create(&row).Error; err != nil {
+	if err := s.adminLifecycle(ctx, actorID, func(tx *gorm.DB) error { return tx.Create(&row).Error }); err != nil {
 		if isUniqueViolation(err) {
 			return adminUserRow{}, errUserExists
 		}
@@ -91,14 +111,13 @@ func (s *server) insertUser(
 }
 
 // patchUser applies administrator changes in one transaction. Removing active
-// administrator authority (demote, suspend, or delete) locks the active-admin
-// set first so concurrent requests cannot leave the instance without one.
+// administrator authority cannot race a change to the active-admin set.
 func (s *server) patchUser(
 	ctx context.Context,
-	id string,
+	actorID, id string,
 	isAdmin, suspended *bool,
 ) error {
-	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return s.adminLifecycle(ctx, actorID, func(tx *gorm.DB) error {
 		var target adminUserRow
 		err := tx.Model(&adminUserRow{}).
 			Select("id, is_admin, suspended").
@@ -121,11 +140,11 @@ func (s *server) patchUser(
 		}
 		removingActiveAdmin := target.IsAdmin && !target.Suspended && (!newIsAdmin || newSuspended)
 		if removingActiveAdmin {
-			admins, err := s.lockActiveAdmins(tx)
+			remaining, err := countActiveAdmins(tx)
 			if err != nil {
 				return err
 			}
-			if int64(len(admins)) <= 1 {
+			if remaining <= 1 {
 				return errLastActiveAdmin
 			}
 		}
@@ -169,8 +188,8 @@ func (s *server) patchUser(
 // transferred or deleted deliberately first. Issues, comments, and pull
 // requests authored by the user are retained as historical records; only their
 // author ID no longer resolves to an account.
-func (s *server) removeUser(ctx context.Context, id string) error {
-	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+func (s *server) removeUser(ctx context.Context, actorID, id string) error {
+	return s.adminLifecycle(ctx, actorID, func(tx *gorm.DB) error {
 		var target adminUserRow
 		err := tx.Model(&adminUserRow{}).
 			Select("id, is_admin, suspended").
@@ -184,11 +203,11 @@ func (s *server) removeUser(ctx context.Context, id string) error {
 		}
 
 		if target.IsAdmin && !target.Suspended {
-			admins, err := s.lockActiveAdmins(tx)
+			remaining, err := countActiveAdmins(tx)
 			if err != nil {
 				return err
 			}
-			if int64(len(admins)) <= 1 {
+			if remaining <= 1 {
 				return errLastActiveAdmin
 			}
 		}
@@ -229,29 +248,19 @@ func (s *server) removeUser(ctx context.Context, id string) error {
 	})
 }
 
-// lockActiveAdmins loads the active administrator set for the current
-// transaction. PostgreSQL and MySQL/MariaDB take row locks so a concurrent
-// demotion/suspension/delete serializes and re-reads the committed set. SQLite
-// is single-writer in SourceLab's configuration (one pooled connection), so no
-// row-lock clause is emitted there.
-func (s *server) lockActiveAdmins(tx *gorm.DB) ([]adminUserRow, error) {
-	query := tx.Model(&adminUserRow{}).
-		Select("id").
-		Where("is_admin = ? AND suspended = ?", true, false).
-		Order("id ASC")
-	if s.dialect == store.DialectPostgres || s.dialect == store.DialectMySQL {
-		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
-	}
-	var rows []adminUserRow
-	if err := query.Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	return rows, nil
+// countActiveAdmins must run only under the lifecycle lock. All admin changes
+// are serialized before any database snapshot sees these rows.
+func countActiveAdmins(tx *gorm.DB) (int64, error) {
+	var count int64
+	err := tx.Model(&adminUserRow{}).Where("is_admin = ? AND suspended = ?", true, false).Count(&count).Error
+	return count, err
 }
 
 func (s *server) writeUserError(w http.ResponseWriter, err error) {
 	var owned *ownedRepositoriesError
 	switch {
+	case errors.Is(err, errActorNoLongerAdmin):
+		writeError(w, http.StatusForbidden, errActorNoLongerAdmin.Error())
 	case errors.Is(err, errUserNotFound):
 		writeError(w, http.StatusNotFound, "user not found")
 	case errors.Is(err, errLastActiveAdmin):
