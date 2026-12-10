@@ -184,42 +184,40 @@ func (h handler) discussionSummary(ctx context.Context, pullID string) (reviewSu
 	return result, err
 }
 
-func (h handler) addDiscussionEvent(w http.ResponseWriter, r *http.Request) {
-	userID := h.signedIn(w, r)
-	if userID == "" {
-		return
+const maxDiscussionBodyBytes = 16 * 1024
+
+type discussionSubmission struct {
+	Kind         string `json:"kind"`
+	Body         string `json:"body"`
+	Verdict      string `json:"verdict"`
+	HeadRevision string `json:"head_revision"`
+}
+
+func validReviewRevision(revision string) bool {
+	if len(revision) != 64 {
+		return false
 	}
-	const maxBodyBytes = 16 * 1024
-	var submission struct {
-		Kind         string `json:"kind"`
-		Body         string `json:"body"`
-		Verdict      string `json:"verdict"`
-		HeadRevision string `json:"head_revision"`
-	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 6*maxBodyBytes+256))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&submission); err != nil || !errors.Is(dec.Decode(new(any)), io.EOF) {
-		writeError(w, http.StatusBadRequest, "invalid discussion event")
-		return
-	}
-	if submission.HeadRevision != "" {
-		if _, err := hex.DecodeString(submission.HeadRevision); err != nil || len(submission.HeadRevision) != 64 {
-			writeError(w, http.StatusUnprocessableEntity, "invalid review revision")
-			return
-		}
+	_, err := hex.DecodeString(revision)
+	return err == nil
+}
+
+func validateDiscussionSubmission(w http.ResponseWriter, submission *discussionSubmission) bool {
+	if submission.HeadRevision != "" && !validReviewRevision(submission.HeadRevision) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid review revision")
+		return false
 	}
 
 	submission.Body = strings.TrimSpace(submission.Body)
 	isReview := submission.Kind == "review"
-	if (submission.Kind != "comment" && !isReview) || len(submission.Body) > maxBodyBytes || strings.ContainsRune(submission.Body, '\x00') {
+	if (submission.Kind != "comment" && !isReview) || len(submission.Body) > maxDiscussionBodyBytes || strings.ContainsRune(submission.Body, '\x00') {
 		writeError(w, http.StatusUnprocessableEntity, "invalid discussion kind or body")
-		return
+		return false
 	}
 	switch submission.Verdict {
 	case "comment":
 		if submission.Body == "" {
 			writeError(w, http.StatusUnprocessableEntity, "discussion comment must not be empty")
-			return
+			return false
 		}
 	case "approve", "request_changes":
 		if isReview {
@@ -228,35 +226,34 @@ func (h handler) addDiscussionEvent(w http.ResponseWriter, r *http.Request) {
 		fallthrough
 	default:
 		writeError(w, http.StatusUnprocessableEntity, "invalid discussion verdict")
-		return
+		return false
 	}
 
-	ctx := r.Context()
-	tx, err := h.db.BeginTx(ctx, nil)
-	if err != nil {
-		internalError(w, err)
-		return
-	}
-	defer tx.Rollback()
-	pullID := r.PathValue("id")
+	return true
+}
+
+// writeDiscussionEvent writes through the caller’s transaction. In a submitted
+// review, the caller also holds the pull row lock and verifies both diff pins.
+func writeDiscussionEvent(w http.ResponseWriter, ctx context.Context, tx *sql.Tx, userID, pullID string, submission discussionSubmission, now time.Time) (discussionEvent, bool) {
+	isReview := submission.Kind == "review"
 	access, err := discussionGrant(ctx, tx, userID, pullID)
 	if err != nil {
 		writeDiscussionLookupError(w, err)
-		return
+		return discussionEvent{}, false
 	}
 	if (isReview && !access.canReview) || (!isReview && !access.canComment) {
 		writeError(w, http.StatusForbidden, "you cannot submit this discussion event")
-		return
+		return discussionEvent{}, false
 	}
 
 	eventID, err := uuid.NewRandom()
 	if err != nil {
 		internalError(w, err)
-		return
+		return discussionEvent{}, false
 	}
 	event := discussionEvent{ID: eventID.String(), AuthorID: userID, Author: access.username,
 		Body: submission.Body, Kind: submission.Kind, Verdict: submission.Verdict,
-		OccurredAt: time.Now().UTC().Format(workTimestampFormat),
+		OccurredAt: now.UTC().Format(workTimestampFormat),
 	}
 	// Decisive reviews for refreshed ordinary PRs and any mirror resolution
 	// must identify the exact observed pin. Older ordinary, pre-refresh
@@ -274,14 +271,44 @@ func (h handler) addDiscussionEvent(w http.ResponseWriter, r *http.Request) {
 		count, countErr := result.RowsAffected()
 		if countErr == nil && count == 0 {
 			writeError(w, http.StatusConflict, "the pull request changed; reload and review the current revision")
-			return
+			return discussionEvent{}, false
 		}
 		err = countErr
 	}
-	if err == nil {
-		err = tx.Commit()
-	}
 	if err != nil {
+		internalError(w, err)
+		return discussionEvent{}, false
+	}
+	return event, true
+}
+
+func (h handler) addDiscussionEvent(w http.ResponseWriter, r *http.Request) {
+	userID := h.signedIn(w, r)
+	if userID == "" {
+		return
+	}
+	var submission discussionSubmission
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 6*maxDiscussionBodyBytes+256))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&submission); err != nil || !errors.Is(dec.Decode(new(any)), io.EOF) {
+		writeError(w, http.StatusBadRequest, "invalid discussion event")
+		return
+	}
+	if !validateDiscussionSubmission(w, &submission) {
+		return
+	}
+	ctx := r.Context()
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	defer tx.Rollback()
+	event, ok := writeDiscussionEvent(w, ctx, tx, userID, r.PathValue("id"), submission, time.Now())
+	if !ok {
+		return
+	}
+	if err := tx.Commit(); err != nil {
 		internalError(w, err)
 		return
 	}

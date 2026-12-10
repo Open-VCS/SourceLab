@@ -34,8 +34,13 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       href: `/dashboard/pulls/${pull}`, occurred_at: occurredAt, source_branch: 'fix-renderer', target_branch: 'main',
       can_manage_people: false, assignees: [], reviewers: [], base_revision: base, head_revision: head,
     } }));
+    const verdict = width === 1440 ? 'approve' : 'request_changes';
+    const summary = 'Tested renderer changes.';
+    let publishedReview = false;
     await page.route(`${path}/discussion?*`, (route) => route.fulfill({ json: {
-      can_comment: true, can_review: false, items: [], next_offset: null, summary: { approved: 0, changes_requested: 0 },
+      can_comment: true, can_review: true, next_offset: null,
+      items: publishedReview ? [{ ...description, id: 'review-event', kind: 'review', verdict, body: summary }] : [],
+      summary: { approved: publishedReview && verdict === 'approve' ? 1 : 0, changes_requested: publishedReview && verdict === 'request_changes' ? 1 : 0 },
     } }));
     let comparisons = 0;
     await page.route(`**/api/v1/repos/${repo}/compare?*`, (route) => {
@@ -74,11 +79,12 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       anchor: original.anchor, base_revision: base, head_revision: oldHead }];
     const published: ReviewThread[] = [];
     let saved = 0;
+    let submissions = 0;
     await page.route(`${path}/review-drafts**`, (route) => {
       const request = route.request();
       const method = request.method();
       const url = new URL(request.url());
-      if (method === 'GET') return route.fulfill({ json: { items: drafts, can_save: true } });
+      if (method === 'GET') return route.fulfill({ json: { items: drafts, can_save: true, can_comment: true, can_review: true } });
       expect(request.headers()['x-csrf-token']).toBe('fixture-csrf');
       if (method === 'DELETE') {
         expect(url.pathname).toMatch(/\/review-drafts\/stale$/);
@@ -96,13 +102,16 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       }
       if (url.pathname.endsWith('/publish')) {
         expect(method).toBe('POST');
-        expect(request.postDataJSON()).toEqual({ drafts: [
-          { id: 'pending-1', version: 'edited' }, { id: 'pending-2', version: 'v-new' },
-        ] });
+        expect(request.postDataJSON()).toEqual({
+          drafts: [{ id: 'pending-1', version: 'edited' }, { id: 'pending-2', version: 'v-new' }],
+          review: { body: summary, verdict, base_revision: base, head_revision: head },
+        });
+        if (++submissions === 1) return route.fulfill({ status: 409, json: { error: 'The pending review changed' } });
         for (const draft of drafts) {
           published.push({ ...description, ...draft, id: `published-${draft.id}`, resolved_at: null, resolved_by: null, can_resolve: true });
         }
         drafts = [];
+        publishedReview = true;
         return route.fulfill({ status: 201, json: { items: published } });
       }
       expect(method).toBe('POST');
@@ -242,9 +251,23 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(page.getByText('Your review: 1 of 2 files reviewed')).toBeVisible();
     const pending = page.getByRole('region', { name: /Pending inline comments/ });
     await expect(pending.getByText('Older revision', { exact: true })).toBeVisible();
-    await expect(pending.getByRole('button', { name: /Publish/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Pending comments', exact: true }).click();
+    await expect(pending).toBeFocused();
+    const railBounds = await pending.boundingBox();
+    const diffBounds = await page.getByRole('region', { name: 'src/game.cpp', exact: true }).boundingBox();
+    if (!railBounds || !diffBounds) throw Error('The review rail and diff must be laid out');
+    if (width === 1440) expect(railBounds.x).toBeGreaterThanOrEqual(diffBounds.x + diffBounds.width);
+    else expect(railBounds.y + railBounds.height).toBeLessThan(diffBounds.y);
+    await expect(pending.getByRole('button', { name: 'Submit review' })).toHaveCount(0);
     await pending.getByRole('button', { name: 'Discard pending comment' }).click();
     await expect(pending.getByText(/No pending comments/)).toBeVisible();
+    await pending.getByRole('button', { name: 'Start review' }).click();
+    await expect(pending.getByRole('heading', { name: 'Submit your review' })).toBeFocused();
+    await expect(pending.getByRole('radio', { name: 'Comment', exact: true })).toBeChecked();
+    await expect(pending.getByRole('button', { name: 'Submit review' })).toBeDisabled();
+    await pending.getByRole('button', { name: 'Continue review' }).click();
+    await expect(pending.getByRole('status')).toContainText('Choose a diff line');
+    await expect(page.getByRole('button', { name: /^Comment on src\/game.cpp/ }).first()).toBeFocused();
     await page.getByRole('button', { name: 'Comment on src/game.cpp, old line 6' }).click();
     await page.getByLabel('Inline comment', { exact: true }).fill('Private old line note');
     await page.getByRole('button', { name: 'Save pending comment' }).click();
@@ -262,11 +285,24 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     expect(comparisons).toBe(alreadyCompared);
     await page.reload();
     await expect(pending.getByText('Private range note', { exact: true })).toBeVisible();
-    await pending.getByRole('button', { name: 'Publish 2 pending comments' }).click();
-    await expect(pending.getByText(/No pending comments/)).toBeVisible();
-    await expect(page.getByText('Published 2 inline comments.', { exact: true })).toBeVisible();
+    await pending.getByRole('button', { name: 'Finish review' }).click();
+    await pending.getByRole('radio', { name: width === 1440 ? 'Approve' : 'Request changes', exact: true }).check();
+    const reviewSummary = pending.getByRole('textbox', { name: 'Summary (optional)' });
+    await reviewSummary.fill(summary);
+    const submit = pending.getByRole('button', { name: 'Submit review' });
+    await submit.click();
+    await expect(pending.getByRole('alert')).toHaveText('The pending review changed');
+    await expect(reviewSummary).toHaveValue(summary);
+    await expect(pending.getByText('Private range note', { exact: true })).toBeVisible();
+    await expect(page.getByRole('article').getByText('Private range note')).toHaveCount(0);
+    await submit.click();
+    await expect(pending.getByText('No pending comments.')).toBeVisible();
+    await expect(page.getByText(width === 1440 ? 'Approval submitted. Published 2 inline comments.' : 'Changes requested. Published 2 inline comments.', { exact: true })).toBeVisible();
+    expect(submissions).toBe(2);
     await expect(page.getByRole('article').getByText('Edited private line note')).toBeVisible();
     await expect(page.getByRole('article').getByText('Private range note')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.getByRole('button', { name: 'Conversation', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Discussion' }).getByText(summary, { exact: true })).toBeVisible();
   });
 }

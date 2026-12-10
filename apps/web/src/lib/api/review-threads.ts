@@ -52,9 +52,18 @@ const draft = z.object({
   id: z.string(), version: z.string(), body: z.string(),
   anchor: reviewAnchorSchema, base_revision: z.string(), head_revision: z.string(),
 });
-const draftPage = z.object({ items: z.array(draft), can_save: z.boolean() });
+const draftPage = z.object({
+  items: z.array(draft), can_save: z.boolean(),
+  can_comment: z.boolean(), can_review: z.boolean(),
+});
 const publishedDrafts = z.object({ items: z.array(thread) });
 export type ReviewDraft = z.infer<typeof draft>;
+export type ReviewSubmission = {
+  verdict: 'comment' | 'approve' | 'request_changes';
+  body: string;
+  base_revision: string;
+  head_revision: string;
+};
 const draftsPath = (pull: string) => `/api/v1/user/work/pulls/${encodeURIComponent(pull)}/review-drafts`;
 
 export async function fetchReviewDrafts(pull: string) {
@@ -73,8 +82,9 @@ export async function discardReviewDraft(pull: string, id: string) {
   await requestJson(`${draftsPath(pull)}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: mutationHeaders() });
 }
 
-export async function publishReviewDrafts(pull: string, items: ReviewDraft[]) {
+export async function publishReviewDrafts(pull: string, items: ReviewDraft[], review?: ReviewSubmission) {
   return publishedDrafts.parse(await requestJson(`${draftsPath(pull)}/publish`, write('POST', {
     drafts: items.map(({ id, version }) => ({ id, version })),
+    ...(review ? { review } : {}),
   })));
 }

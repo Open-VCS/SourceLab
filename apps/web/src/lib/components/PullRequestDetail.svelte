@@ -33,6 +33,7 @@
   let readinessMessage = $state('');
   let stateBusy = $state(false);
   let mergeBusy = $state(false);
+  let reviewRefresh = $state(0);
 
   async function refreshDetail(): Promise<void> {
     const id = detail?.id;
@@ -223,7 +224,7 @@
           <p role="alert">{changesError}</p>
           <button type="button" onclick={() => { if (detail) void loadChanges(detail); }}>Try again</button>
         {:else if changes}
-          <PullReviewChanges pullId={detail.id} comparison={changes} />
+          <PullReviewChanges pullId={detail.id} comparison={changes} onReviewSubmitted={() => { reviewRefresh++; }} />
         {:else}<p>No file changes between these revisions.</p>
         {/if}
       </div>
@@ -236,7 +237,7 @@
         </section>
         {#key detail.id}
           <PullMerge pull={detail} refresh={refreshDetail} busyChanged={(busy) => mergeBusy = busy} externalBusy={stateBusy} />
-          <PullDiscussion pullId={detail.id} pullState={detail.state} headRevision={detail.head_revision} externalBusy={mergeBusy} />
+          <PullDiscussion pullId={detail.id} refreshToken={reviewRefresh} pullState={detail.state} headRevision={detail.head_revision} externalBusy={mergeBusy} />
         {/key}
       </div>
       <aside class="people" aria-label="Pull request participants">
