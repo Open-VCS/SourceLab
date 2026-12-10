@@ -4155,6 +4155,18 @@ const openAPISpecJSON = `{
         }
       }
     },
+
+    "/api/v1/admin/users/{user_id}/display-name": {
+      "patch": {
+        "tags": ["admin"],
+        "summary": "Edit a user's display-only profile name",
+        "operationId": "updateAdminUserDisplayName",
+        "description": "Changes only the display name, preserving the username, login, existing profile content and publication state.",
+        "parameters": [{"$ref": "#/components/parameters/UserID"}, {"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["display_name"], "additionalProperties": false, "properties": {"display_name": {"type": "string", "maxLength": 80}}}}}},
+        "responses": {"204": {"description": "Display name saved."}, "400": {"description": "Invalid JSON."}, "401": {"description": "Sign-in required."}, "403": {"description": "Administrator access and CSRF are required."}, "404": {"description": "Account not found."}, "422": {"description": "Invalid target or display name."}}
+      }
+    },
     "/api/v1/admin/stats": {
       "get": {
         "tags": ["admin"],

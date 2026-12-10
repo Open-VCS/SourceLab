@@ -3,7 +3,7 @@ import type { AdminAccount } from '../../src/lib/api/admin-users';
 
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
 const account = (n: number, name: string, admin = false): AdminAccount => ({
-  id: id(n), username: name, email: `${name}@example.test`, is_admin: admin,
+  id: id(n), username: name, display_name: '', email: `${name}@example.test`, is_admin: admin,
   suspended: false, owned_repository_count: 0, created_at: '2026-12-10T00:00:00Z',
 });
 
@@ -41,7 +41,7 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
         members.push(created);
         return route.fulfill({ status: 201, json: created });
       }
-      const target = members.find((row) => url.pathname.endsWith(row.id));
+      const target = members.find((row) => url.pathname.includes(row.id));
       if (!target) return route.fulfill({ status: 404, json: { error: 'User not found' } });
       if (request.method() === 'PATCH') {
         Object.assign(target, request.postDataJSON());
@@ -76,10 +76,14 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
     await search.fill('NEW-USER@EXAMPLE.TEST');
     await search.press('Enter');
     const actions = page.getByRole('group', { name: 'Actions for @new-user' });
+    await actions.getByRole('button', { name: 'Edit display name' }).click();
+    await dialog.getByLabel('Display name', { exact: true }).fill('New Contributor');
+    await dialog.getByRole('button', { name: 'Save display name' }).click();
+    await expect(page.getByText('New Contributor', { exact: true })).toBeVisible();
     await actions.getByRole('button', { name: 'Make admin' }).click();
     await expect(dialog.getByText('Grants full instance administration', { exact: false })).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    expect(mutations).toBe(1);
+    expect(mutations).toBe(2);
     await actions.getByRole('button', { name: 'Make admin' }).click();
     await dialog.getByRole('button', { name: 'Grant administrator access' }).click();
     await expect(actions.getByRole('button', { name: 'Remove admin' })).toBeVisible();
@@ -94,7 +98,7 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
     await dialog.getByLabel('Type the username', { exact: false }).fill('new-user');
     await dialog.getByRole('button', { name: 'Delete account' }).click();
     await expect(page.getByText('No accounts match your search.')).toBeVisible();
-    expect(mutations).toBe(5);
+    expect(mutations).toBe(6);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
