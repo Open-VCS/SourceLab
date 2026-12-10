@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { onDestroy, tick } from 'svelte';
@@ -100,7 +101,7 @@
 <svelte:head><title>Repository administration · SourceLab</title></svelte:head>
 
 <section class="inventory" aria-labelledby="inventory-title">
-  <a class="back" href={resolve('/admin/settings')}>← Server settings</a>
+
   <header>
     <p class="eyebrow">Instance administration</p>
     <h1 id="inventory-title">Repositories</h1>
@@ -111,6 +112,7 @@
   {:else if !authState.isAdmin}
     <p role="alert">Only an instance administrator can manage this inventory.</p>
   {:else}
+    <InstanceAdminNav />
     <form class="filters" onsubmit={search}>
       <label class="search">Find a repository
         <input type="search" bind:value={q} maxlength="255" placeholder="Repository, owner, project or organisation" />
@@ -176,7 +178,6 @@
 
 <style>
   .inventory { max-width: 82rem; margin-inline: auto; padding: clamp(1rem, 4vw, 2.5rem); display: grid; gap: var(--space-4); min-width: 0; }
-  .back { color: var(--color-signal-1); justify-self: start; }
   h1, h2, p { margin: 0; overflow-wrap: anywhere; }
   h1 { font: 650 var(--type-title) var(--font-ui); }
   h2 { font: 650 var(--type-body) var(--font-ui); }
