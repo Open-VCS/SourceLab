@@ -380,13 +380,13 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, err)
 		return
 	}
-	user, err := s.insertUser(r.Context(), body.Username, body.Email, hash, body.IsAdmin)
+	user, err := s.insertUser(r.Context(), actorID, body.Username, body.Email, hash, body.IsAdmin)
 	if err != nil {
 		if errors.Is(err, errUserExists) {
 			writeError(w, http.StatusConflict, "user already exists")
 			return
 		}
-		writeInternal(w, err)
+		s.writeUserError(w, err)
 		return
 	}
 
@@ -422,7 +422,7 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.patchUser(r.Context(), targetID, body.IsAdmin, body.Suspended); err != nil {
+	if err := s.patchUser(r.Context(), actorID, targetID, body.IsAdmin, body.Suspended); err != nil {
 		s.writeUserError(w, err)
 		return
 	}
@@ -449,7 +449,7 @@ func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid user ID")
 		return
 	}
-	if err := s.removeUser(r.Context(), targetID); err != nil {
+	if err := s.removeUser(r.Context(), actorID, targetID); err != nil {
 		s.writeUserError(w, err)
 		return
 	}
