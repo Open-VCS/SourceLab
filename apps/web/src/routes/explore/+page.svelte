@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { fetchUserRepos, type Repository } from '$lib/api/repos';
@@ -80,7 +81,7 @@
         Every repository you can reach from this SourceLab workspace. Use the filter to narrow the list.
       </p>
       <div class="explore-actions">
-        <a class="button" href="/repositories/new"><Icon name="plus" /> New repository</a>
+        {#if instanceInfo.canCreateRepository}<a class="button" href="/repositories/new"><Icon name="plus" /> New repository</a>{/if}
         <a class="button button--quiet" href="/dashboard">Back to dashboard</a>
       </div>
     </header>
@@ -113,7 +114,7 @@
       {:else if repositories.length === 0}
         <div class="state-message">
           <p>You do not have any repositories yet.</p>
-          <a class="text-link" href="/repositories/new">Create your first repository <Icon name="arrow-right" /></a>
+          {#if instanceInfo.canCreateRepository}<a class="text-link" href="/repositories/new">Create your first repository <Icon name="arrow-right" /></a>{/if}
         </div>
       {:else if filteredRepositories.length === 0}
         <p class="state-message" role="status">No repositories match “{query}”.</p>

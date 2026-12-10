@@ -126,3 +126,8 @@ export const signOut = async (): Promise<void> => {
     _sessionCheckTimedOut = false;
   }
 };
+
+/** Apply the own-account response after the server rotates the web session. */
+export const updateSignedInUser = (user: UserProfile): void => {
+  if (_status === 'authenticated' && _user?.id === user.id) _user = user;
+};

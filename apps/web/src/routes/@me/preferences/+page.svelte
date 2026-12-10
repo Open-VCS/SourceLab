@@ -1,5 +1,7 @@
 <script lang="ts">
+  import NotificationPreferences from '$lib/components/NotificationPreferences.svelte';
   import AuthenticatorSettings from './AuthenticatorSettings.svelte';
+  import AccountCredentialsSettings from './AccountCredentialsSettings.svelte';
   import ExternalIdentitySettings from './ExternalIdentitySettings.svelte';
   import { goto } from '$app/navigation';
   import {
@@ -151,6 +153,7 @@ let loaded = $state(false);
       <p class="intro">Manage the credentials and settings that help your source work stay connected.</p>
     </div>
 
+    <AccountCredentialsSettings />
     <AuthenticatorSettings />
     <ExternalIdentitySettings />
 
@@ -236,6 +239,7 @@ let loaded = $state(false);
         {/if}
       </div>
     </section>
+    <NotificationPreferences />
   </main>
 {/if}
 

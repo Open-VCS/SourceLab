@@ -196,19 +196,19 @@
           </button>
           {#if showCreateMenu}
             <div class="create-menu overlay-glass" role="menu" aria-label="Create">
-              <button
+              {#if instanceInfo.canCreateRepository}<button
                 type="button"
                 role="menuitem"
                 onclick={() => {
                   showCreateMenu = false;
                   goto('/repositories/new');
                 }}
-              ><Icon name="folder" /> New repository</button>
+              ><Icon name="folder" /> New repository</button>{/if}
               <button type="button" role="menuitem" onclick={() => {
                 showCreateMenu = false;
                 void goto(resolve('/dashboard/pulls/new'));
               }}><WorkIcon kind="pull" /> New pull request</button>
-              {#if ownedOrganisations.length}
+              {#if ownedOrganisations.length && instanceInfo.canCreateTeam}
                 <button type="button" role="menuitem" onclick={createTeam}><WorkIcon kind="organisations" /> New team</button>
               {/if}
             </div>

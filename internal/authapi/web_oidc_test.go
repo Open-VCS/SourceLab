@@ -328,7 +328,37 @@ func TestExternalWebOIDCLinkSignInLocalMFAAndUnlink(t *testing.T) {
 	if err := db.QueryRow("SELECT external_identity_id FROM sessions WHERE external_identity_id <> ''").Scan(&externalID); err != nil || externalID == "" {
 		t.Fatalf("external session was not bound to the linked identity: %v", err)
 	}
-	expect(hit("POST", webOIDCUnlinkPath, oidcRequest{Password: oidcLocalPassword, Factor: codes[1]}, signedIn...), 204)
+	changedEmail := "new-local-identifier@example.test"
+	rotated := hit("PATCH", "/api/v1/auth/credentials", accountCredentialChange{
+		CurrentPassword: oidcLocalPassword, Factor: codes[1], Email: &changedEmail,
+	}, ssoSession...)
+	expect(rotated, 200)
+	oldSSOSession := ssoSession
+	ssoSession = localSession(rotated)
+	expect(hit("GET", "/api/v1/auth/me", nil, oldSSOSession...), http.StatusUnauthorized)
+	expect(hit("GET", "/api/v1/auth/me", nil, signedIn...), http.StatusUnauthorized)
+	expect(hit("GET", "/api/v1/auth/me", nil, ssoSession...), 200)
+	var rotatedExternalID string
+	if err := db.QueryRow("SELECT external_identity_id FROM sessions").Scan(&rotatedExternalID); err != nil || rotatedExternalID != externalID {
+		t.Fatalf("credential change lost its linked-provider revocation binding: %v", err)
+	}
+
+	// The provider still advertises the original email. Its linked subject
+	// signs in as the same account without transferring the mailbox claim.
+	providerSignIn, binder := tryStart(oidcSignIn)
+	pendingProvider := cookie(callback(providerSignIn, binder, "/sign-in?oidc=continue"), oidcPendingCookie)
+	providerSuccess := hit("POST", WebOIDCCompletePath, oidcRequest{Action: oidcSignIn, Factor: codes[2]}, pendingProvider)
+	expect(providerSuccess, 204)
+	providerMe := hit("GET", "/api/v1/auth/me", nil, localSession(providerSuccess)...)
+	expect(providerMe, 200)
+	if user := decodeAuthUser(t, providerMe).User; user.ID != account || user.Email != changedEmail {
+		t.Fatal("linked sign-in changed account ownership or restored the provider email")
+	}
+
+	newLocalSession := hit("POST", "/api/v1/auth/login", map[string]string{"email": changedEmail, "password": oidcLocalPassword, "mfa_code": codes[3]})
+	expect(newLocalSession, 200)
+	signedIn = localSession(newLocalSession)
+	expect(hit("POST", webOIDCUnlinkPath, oidcRequest{Password: oidcLocalPassword, Factor: codes[4]}, signedIn...), 204)
 	expect(hit("GET", "/api/v1/auth/me", nil, ssoSession...), http.StatusUnauthorized)
 	expect(hit("GET", "/api/v1/auth/me", nil, signedIn...), 200)
 
@@ -336,5 +366,5 @@ func TestExternalWebOIDCLinkSignInLocalMFAAndUnlink(t *testing.T) {
 	if err := db.QueryRow("SELECT COUNT(*) FROM web_oidc_identities").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("identity was not deleted: %d %v", count, err)
 	}
-	expect(hit("POST", "/api/v1/auth/login", map[string]string{"email": "same@example.test", "password": oidcLocalPassword, "mfa_code": codes[2]}), 200)
+	expect(hit("POST", "/api/v1/auth/login", map[string]string{"email": changedEmail, "password": oidcLocalPassword, "mfa_code": codes[5]}), 200)
 }
