@@ -137,3 +137,42 @@ func PublishReplay(ctx context.Context, endpoint Endpoint, expected, candidate s
 	}
 	return g.remote.PublishLinearReplay(ctx, g.workspace, expected, candidate, count)
 }
+
+// ReadGitReplayRange pins the Git source and deepens only to the accepted
+// batch bound; the Git workspace stays private for the lifetime of the job.
+func ReadGitReplayRange(ctx context.Context, endpoint Endpoint, base, tip string) ([]ReplayRevision, error) {
+	g, ok := endpoint.(*gitEndpoint)
+	if !ok {
+		return nil, ErrReplayAncestry
+	}
+	got, err := g.remote.ReplayRange(ctx, g.workspace, base, tip)
+	if errors.Is(err, mirrorbridge.ErrGitReplayRange) {
+		return nil, ErrReplayAncestry
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ReplayRevision, 0, len(got))
+	for _, revision := range got {
+		out = append(out, ReplayRevision{ID: revision.ID, Message: revision.Message})
+	}
+	return out, nil
+}
+
+func ReadGitReplaySnapshot(ctx context.Context, endpoint Endpoint, revision string) (mirrorbridge.Snapshot, func(), error) {
+	g, ok := endpoint.(*gitEndpoint)
+	if !ok {
+		return mirrorbridge.Snapshot{}, nil, ErrReplayAncestry
+	}
+	scratch, err := os.MkdirTemp(g.workspace, "replay-lfs-")
+	if err != nil {
+		return mirrorbridge.Snapshot{}, nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(scratch) }
+	snapshot, err := g.remote.ReplaySnapshot(ctx, g.workspace, scratch, revision)
+	if err != nil {
+		cleanup()
+		return mirrorbridge.Snapshot{}, nil, err
+	}
+	return snapshot, cleanup, nil
+}

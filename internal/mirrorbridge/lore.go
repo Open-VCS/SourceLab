@@ -397,7 +397,7 @@ func loreStatus(ctx context.Context, binary, dir string, env []string) (status, 
 // caller must discard that checkout if it fails and must never reuse a live
 // repository workspace. This function does not publish the candidate.
 func LoreCandidate(ctx context.Context, binary, dir, parent string, source Snapshot) (Result, error) {
-	return loreCandidate(ctx, binary, dir, parent, source, nil, nil)
+	return loreCandidate(ctx, binary, dir, parent, source, nil, nil, nil)
 }
 
 // LoreCandidateFromSnapshot uses an independently verified canonical snapshot
@@ -411,10 +411,33 @@ func LoreCandidateFromSnapshot(ctx context.Context, binary, dir, parent string, 
 	if _, err := base.DigestContext(ctx); err != nil {
 		return Result{}, err
 	}
-	return loreCandidate(ctx, binary, dir, parent, source, &base, env)
+	return loreCandidate(ctx, binary, dir, parent, source, &base, env, nil)
 }
 
-func loreCandidate(ctx context.Context, binary, dir, parent string, source Snapshot, preflight *Snapshot, env []string) (Result, error) {
+var ErrLoreReplayEmpty = errors.New("Lore cannot replay a Git commit with no projected file changes")
+
+type loreReplayOptions struct {
+	message, scratch string
+	next             *Snapshot
+}
+
+// LoreReplayCandidate prepares one independently verified commit in the same
+// private checkout. Its target snapshot may reuse verified parent blobs, so
+// the caller retains the verification scratch until publication is complete.
+func LoreReplayCandidate(ctx context.Context, binary, dir, parent string, source, base Snapshot, message, scratch string) (Result, Snapshot, error) {
+	current := Snapshot{}
+	if base.VCS != "lore" || base.Revision != parent || source.VCS != "git" ||
+		!filepath.IsAbs(scratch) || !validRevision(parent, 64) || len(message) > 64<<10 || strings.ContainsRune(message, 0) || strings.TrimSpace(message) == "" {
+		return Result{}, current, errors.New("invalid Lore replay pin or message")
+	}
+	result, err := loreCandidate(ctx, binary, dir, parent, source, &base, nil, &loreReplayOptions{message, scratch, &current})
+	if err == nil && !result.Changed {
+		return Result{}, Snapshot{}, ErrLoreReplayEmpty
+	}
+	return result, current, err
+}
+
+func loreCandidate(ctx context.Context, binary, dir, parent string, source Snapshot, preflight *Snapshot, env []string, replay *loreReplayOptions) (Result, error) {
 	var result Result
 	files, err := source.validated()
 	if err != nil {
@@ -428,11 +451,17 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	if err != nil {
 		return result, err
 	}
-	verification, err := os.MkdirTemp(filepath.Dir(dir), "lore-verify-")
+	verificationRoot := filepath.Dir(dir)
+	if replay != nil {
+		message, verificationRoot = replay.message, replay.scratch
+	}
+	verification, err := os.MkdirTemp(verificationRoot, "lore-verify-")
 	if err != nil {
 		return result, err
 	}
-	defer os.RemoveAll(verification)
+	if replay == nil {
+		defer os.RemoveAll(verification)
+	}
 	if parent != "" && !validRevision(parent, 64) {
 		return result, errors.New("Lore destination requires a full expected parent")
 	}
@@ -529,7 +558,7 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	if !confirmed(events) {
 		return result, errors.New("Lore stage did not complete")
 	}
-	events, err = loreCLI(ctx, binary, dir, env, true, "commit", message)
+	events, err = loreCLI(ctx, binary, dir, env, true, "commit", "--", message)
 	if err != nil {
 		return result, err
 	}
@@ -564,6 +593,9 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 		if !publishedDirs[dir] {
 			return result, errors.New("Lore candidate did not preserve a destination directory")
 		}
+	}
+	if replay != nil {
+		*replay.next = candidate
 	}
 	return Result{revision, digest, true}, nil
 }

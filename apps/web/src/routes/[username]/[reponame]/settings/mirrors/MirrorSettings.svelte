@@ -34,7 +34,7 @@
   let direction = $state<MirrorDirection>('pull');
   let overwrite = $state(false);
   let replay = $state(false);
-  const canReplay = $derived(Boolean(listing?.commit_replay_allowed && selectedPeer?.kind === "git" && direction === "push"));
+  const canReplay = $derived(Boolean(listing?.commit_replay_allowed && selectedPeer?.kind === "git" && direction !== "two_way"));
   let interval = $state<number | undefined>(60);
   let enabled = $state(true);
   let scope: AbortController | undefined;
@@ -48,11 +48,12 @@
     synced: 'In sync',
     replay_baseline_saved: 'In sync · replay starts with the next commit',
     replay_unavailable: 'Paused: experimental replay is disabled or no longer supported for this mapping',
-    replay_baseline_required: 'Paused: Git must be empty or match the current Lore files before replay can start',
-    replay_target_diverged: 'Paused: the Git destination changed; replay will not overwrite it',
-    replay_ancestry_unavailable: 'Paused: missing linear ancestry, a Lore merge commit, or more than 64 pending commits',
-    replay_prepare_failed: 'Could not prepare the Git commit chain; no branch changes were published',
-    replay_publish_unconfirmed: 'Could not confirm the Git replay; the next run will verify it before retrying',
+    replay_baseline_required: 'Paused: align the Git and Lore files before replay can start',
+    replay_target_diverged: 'Paused: the destination changed; replay will not overwrite it',
+    replay_ancestry_unavailable: 'Paused: missing linear ancestry, a merge commit, or more than 64 pending commits',
+    replay_no_file_changes: 'Paused: Lore cannot represent a Git commit with no file changes',
+    replay_prepare_failed: 'Could not prepare the commit chain; no branch changes were published',
+    replay_publish_unconfirmed: 'Could not confirm replay; the next run will verify it before retrying',
     reviewed: 'Reviewed · local differences kept',
     sync_failed: 'Sync failed; will retry',
     network_policy_blocked: 'Sync blocked by destination network policy',
@@ -305,7 +306,7 @@
         <div class="mirror-fields">
           <div class="field">
             <label for="mirror-direction">Direction</label>
-            <select id="mirror-direction" bind:value={direction} onchange={() => { if (direction === 'two_way') overwrite = false; if (direction !== 'push') replay = false; }} disabled={busy || reviewLocked}>
+            <select id="mirror-direction" bind:value={direction} onchange={() => { if (direction === 'two_way') overwrite = false; replay = false; }} disabled={busy || reviewLocked}>
               {#each Object.entries(directionLabels) as [value, label] (value)}
                 <option {value}>{label}</option>
               {/each}
@@ -321,7 +322,7 @@
           {#if canReplay || replay}
             <label class="check"><input type="checkbox" bind:checked={replay} onchange={() => { if (replay) overwrite = false; }}
               disabled={busy || reviewLocked || (!canReplay && !replay)} /> Replay commits <span>(Experimental)</span></label>
-            <p class="help">Replays individual Lore changes and titles to Git with new commit IDs. This takes longer and uses more network, CPU and temporary disk. Up to 64 pending linear commits; no merges or destination overwrite. Start with an empty Git branch or both tips containing the same files.</p>
+            <p class="help">Replays individual {direction === "pull" ? "Git changes and titles to Lore" : "Lore changes and titles to Git"} with new commit IDs. This takes longer and uses more network, CPU and temporary disk. Up to 64 pending linear commits; no merges or destination overwrite. {direction === "pull" ? "Start with matching files in Git and Lore. Empty Git commits or changes that cannot be represented in Lore pause replay." : "Start with an empty Git branch or both tips containing the same files."}</p>
             {#if replay && !listing?.commit_replay_allowed}<p class="help">Replay is paused until an administrator enables it in instance Labs.</p>{/if}
           {/if}
           {#if direction !== 'two_way'}

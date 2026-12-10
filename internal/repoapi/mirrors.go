@@ -342,8 +342,8 @@ func (s *Server) updateMirror(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	now := time.Now().Unix()
-	if (job.ReplayCandidate != "" && job.Replay != next.Replay) ||
-		(job.IntentKey != "" || job.ReviewID != "") && job.Replay != next.Replay {
+	replayChanged := job.Replay != next.Replay || job.Replay && job.Direction != next.Direction
+	if replayChanged && (job.ReplayCandidate != "" || job.IntentKey != "" || job.ReviewID != "") {
 		fail(w, r, http.StatusConflict, "finish verifying the last mirror operation before changing replay mode")
 		return
 	}
@@ -359,7 +359,7 @@ func (s *Server) updateMirror(w http.ResponseWriter, r *http.Request) {
 	next.NextDue = now
 	changes := map[string]any{"direction": next.Direction, "overwrite": next.Overwrite, "interval_seconds": next.IntervalSeconds,
 		"enabled": next.Enabled, "next_due": next.NextDue, "replay": next.Replay}
-	if job.Replay != next.Replay {
+	if replayChanged {
 		changes["replay_peer"] = ""
 	}
 	if job.Direction != next.Direction || job.Overwrite != next.Overwrite {
@@ -512,7 +512,9 @@ func (s *Server) openMirror(ctx context.Context, job mirrorjob.Job) (mirrorjob.S
 		Local: guardedMirrorEndpoint{local, check}, Peer: guardedMirrorEndpoint{remote, check},
 		Reviews: localMirrorReviews{local},
 	}
-	if job.Replay {
+	if job.Replay && job.Direction == mirrorpolicy.Pull {
+		session.Replay = local.replayPullPipeline(remote, check)
+	} else if job.Replay {
 		session.Replay = &mirrorjob.ReplayPipeline{
 			Range: local.replayRange,
 			Prepare: func(ctx context.Context, expected string, revisions []mirrorjob.ReplayRevision) (string, string, error) {
