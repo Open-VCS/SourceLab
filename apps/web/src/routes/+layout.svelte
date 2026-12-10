@@ -59,13 +59,19 @@
 </script>
 
 <a class="skip-link" href="#main-content">Skip to main content</a>
-<AppHeader />
-<main id="main-content">
-  {@render children()}
-</main>
-<AppFooter />
+<div class="app-shell" class:error-shell={page.error !== null}>
+  <AppHeader />
+  <main id="main-content">
+    {@render children()}
+  </main>
+  <AppFooter />
+</div>
 
 <style>
+  .app-shell { display: contents; }
+  .app-shell.error-shell { display: flex; flex-direction: column; min-height: 100dvh; }
+  .error-shell > main { flex: 1; display: grid; place-items: center; min-width: 0; padding: var(--space-5); }
+
   .skip-link {
     position: absolute;
     top: var(--space-2);
