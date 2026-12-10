@@ -117,6 +117,14 @@ type repositoryModel struct {
 	IconVersion       string  `gorm:"column:icon_version;type:varchar(64);not null;default:''"`
 	CreatedAt         string  `gorm:"column:created_at;type:varchar(64);not null"`
 
+	// Logical tracked bytes of one exactly pinned native default-branch revision.
+	// Null means no verified, complete scan; zero is a measured empty tree.
+	UsageLogicalBytes *int64 `gorm:"column:usage_logical_bytes;index:idx_repository_usage_rank,sort:desc"`
+	UsageBranchID     string `gorm:"column:usage_branch_id;type:varchar(64);not null;default:''"`
+	UsageRevision     string `gorm:"column:usage_revision;type:varchar(128);not null;default:''"`
+	UsageObservedAt   int64  `gorm:"column:usage_observed_at;not null;default:0"`
+	UsageAttemptedAt  int64  `gorm:"column:usage_attempted_at;not null;default:0;index"`
+
 	// Bumped by repository archival and ownership transfer.
 	TeamGrantGeneration int64 `gorm:"column:team_grant_generation;not null;default:0"`
 

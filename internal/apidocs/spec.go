@@ -1291,9 +1291,70 @@ const openAPISpecJSON = `{
       },
       "AdminStats": {
         "type": "object",
-        "required": ["version", "users", "admins", "suspended_users", "repositories", "issues", "pull_requests", "database", "lore"],
+        "required": ["version", "sampled_at", "users", "admins", "active_admins", "suspended_users", "organisations", "teams", "repositories", "public_repositories", "private_repositories", "archived_repositories", "issues", "open_issues", "pull_requests", "open_pull_requests", "active_package_versions", "package_payload_bytes", "database", "lore", "resource_usage", "repository_usage"],
         "properties": {
           "version": { "type": "string" },
+          "sampled_at": { "type": "string", "format": "date-time" },
+          "active_admins": { "type": "integer", "minimum": 0, "description": "Instance administrators who are not suspended." },
+          "organisations": { "type": "integer", "minimum": 0, "description": "Organisation records, including personal namespaces." },
+          "teams": { "type": "integer", "minimum": 0 },
+          "public_repositories": { "type": "integer", "minimum": 0 },
+          "private_repositories": { "type": "integer", "minimum": 0 },
+          "archived_repositories": { "type": "integer", "minimum": 0, "description": "Archived repositories are also counted under their visibility." },
+          "open_issues": { "type": "integer", "minimum": 0 },
+          "open_pull_requests": { "type": "integer", "minimum": 0 },
+          "active_package_versions": { "type": "integer", "minimum": 0 },
+          "package_payload_bytes": { "type": "integer", "format": "int64", "minimum": 0, "description": "Logical uploaded size of active package versions, not storage used on disk." },
+          "resource_usage": {
+            "type": "object",
+            "nullable": true,
+            "required": ["sampled_at", "scope", "cpu_percent", "memory_bytes", "memory_limit_bytes", "http_response_bytes_per_second", "storage"],
+            "properties": {
+              "sampled_at": { "type": "string", "format": "date-time" },
+              "scope": { "type": "string", "enum": ["linux_cgroup_v2", "sourcelab_process", "unavailable"] },
+              "cpu_percent": { "type": "number", "minimum": 0, "nullable": true, "description": "100 represents one fully used logical CPU. Null before two comparable samples or if unavailable." },
+              "http_response_bytes_per_second": { "type": "number", "minimum": 0, "nullable": true, "description": "Completed SourceLab HTTP response body bytes per second; excludes native Lore and network overhead." },
+              "memory_bytes": { "type": "integer", "format": "int64", "minimum": 0, "nullable": true },
+              "memory_limit_bytes": { "type": "integer", "format": "int64", "minimum": 0, "nullable": true },
+              "storage": {
+                "type": "object",
+                "nullable": true,
+                "description": "Filesystem that backs the configured Lore data path. Includes unrelated data on that filesystem, and does not attribute physical storage to individual repositories.",
+                "required": ["capacity_bytes", "used_bytes", "available_bytes"],
+                "properties": {
+                  "capacity_bytes": { "type": "integer", "format": "int64", "minimum": 0 },
+                  "used_bytes": { "type": "integer", "format": "int64", "minimum": 0 },
+                  "available_bytes": { "type": "integer", "format": "int64", "minimum": 0 }
+                }
+              }
+            }
+          },
+          "repository_usage": {
+            "type": "object",
+            "description": "Measured current default-branch tracked bytes, not physical usage. Excludes scans older than 24 hours; includes private repositories.",
+            "required": ["eligible_count", "measured_count", "stale_count", "top_repositories"],
+            "properties": {
+              "eligible_count": { "type": "integer", "minimum": 0 },
+              "measured_count": { "type": "integer", "minimum": 0 },
+              "stale_count": { "type": "integer", "minimum": 0 },
+              "top_repositories": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "required": ["id", "slug", "logical_bytes", "measured_at", "archived"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "slug": { "type": "string" },
+                    "namespace": { "type": "string" },
+                    "logical_bytes": { "type": "integer", "format": "int64", "minimum": 0 },
+                    "measured_at": { "type": "string", "format": "date-time" },
+                    "archived": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          },
           "users": { "type": "integer" },
           "admins": { "type": "integer" },
           "suspended_users": { "type": "integer" },
@@ -4191,7 +4252,7 @@ const openAPISpecJSON = `{
         "summary": "Instance statistics",
         "operationId": "getAdminStats",
         "responses": {
-          "200": { "description": "User, content, database, and Lore statistics.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminStats" } } } },
+          "200": { "description": "Instance account, content, package storage, system, and resource statistics. Administrator-only; responses are not cached.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminStats" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
