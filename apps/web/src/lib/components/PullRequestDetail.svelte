@@ -3,6 +3,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { tick } from 'svelte';
+  import type { PullConflictReport } from '$lib/api/pull-conflicts';
   import { type CompareResponse, fetchCompare } from '$lib/api/lore';
   import { fetchWorkPull, recordWorkVisit, setPullDraft, setPullState, type WorkPullDetail } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
@@ -27,6 +28,7 @@
   let generation = 0;
   let showChanges = $state(false);
   let changes = $state<CompareResponse>();
+  let conflicts = $state<PullConflictReport>();
   let changesLoading = $state(false);
   let changesError = $state('');
   let stateError = $state('');
@@ -202,7 +204,7 @@
     {#if detail.draft && detail.state === 'open'}<p class="draft-banner">Work in progress. Mark this pull request ready before merging.</p>{/if}
     {#if readinessMessage}<p role="status">{readinessMessage}</p>{/if}
     {#if stateError}<p role="alert">{stateError}</p>{/if}
-    <PullConflictStatus pull={detail} />
+    <PullConflictStatus pull={detail} bind:result={conflicts} />
     <fieldset aria-label="Pull request view" class="views">
       <button type="button" aria-pressed={!showChanges} onclick={() => switchView(false)}>{repositoryId ? 'Overview' : 'Conversation'}</button>
       {#if detail.base_revision && detail.head_revision}
@@ -223,7 +225,7 @@
           <p role="alert">{changesError}</p>
           <button type="button" onclick={() => { if (detail) void loadChanges(detail); }}>Try again</button>
         {:else if changes}
-          <PullReviewChanges pullId={detail.id} comparison={changes} />
+          <PullReviewChanges pullId={detail.id} comparison={changes} {conflicts} />
         {:else}<p>No file changes between these revisions.</p>
         {/if}
       </div>
