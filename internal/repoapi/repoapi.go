@@ -69,6 +69,7 @@ type Options struct {
 	SetWebhookWorker         func(*repositoryhook.Service)
 	SetMergeWorker           func(func(context.Context, func()))
 	SetCIWorker              func(func(context.Context))
+	SetRepositoryUsageWorker func(func(context.Context))
 	SetRunnerCheckoutLookup  func(loreauth.RunnerCheckoutLookup)
 	IssueRunnerCheckoutToken func(context.Context, string) (string, error)
 	Configuration            *instanceconfig.Manager
@@ -207,6 +208,10 @@ func RegisterWithOptions(
 			panic(fmt.Errorf("repoapi: initialize gorm store: %w", err))
 		}
 		server.orm = orm
+	}
+
+	if opts.SetRepositoryUsageWorker != nil && server.canRunRepositoryUsageWorker() {
+		opts.SetRepositoryUsageWorker(server.runRepositoryUsageWorker)
 	}
 
 	if server.packageBlobs != nil && opts.SetPackageCleanup != nil {

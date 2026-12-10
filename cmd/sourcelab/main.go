@@ -42,6 +42,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/deviceapi"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/instanceusage"
 	"github.com/Open-VCS/SourceLab/internal/issueapi"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
@@ -124,6 +125,7 @@ type processReadiness interface {
 type serviceState struct {
 	process      processReadiness
 	metrics      *metrics.Metrics
+	usage        *instanceusage.Sampler
 	shuttingDown atomic.Bool
 }
 
@@ -644,7 +646,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return fmt.Errorf("start Prometheus metrics: %w", err)
 	}
 	defer stopMetrics()
-	state := &serviceState{process: supervisor, metrics: scrapeMetrics}
+	usageCtx, stopUsage := context.WithCancel(ctx)
+	defer stopUsage()
+	state := &serviceState{process: supervisor, metrics: scrapeMetrics, usage: instanceusage.Start(usageCtx, cfg.loreDataRoot)}
 	remoteScheme := "lore"
 	if supervisor.TLSConfigured() {
 		remoteScheme = "lores"
@@ -652,6 +656,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	var hookWorker *repositoryhook.Service
 	var runMerges func(context.Context, func())
 	var runCI func(context.Context)
+	var runRepositoryUsage func(context.Context)
 	searchContext, stopSearch := context.WithCancel(ctx)
 	defer stopSearch()
 	searchWorker, searchErr := codesearch.New(searchContext)
@@ -674,6 +679,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		SetWebhookWorker:         func(w *repositoryhook.Service) { hookWorker = w },
 		SetMergeWorker:           func(run func(context.Context, func())) { runMerges = run },
 		SetCIWorker:              func(run func(context.Context)) { runCI = run },
+		SetRepositoryUsageWorker: func(run func(context.Context)) { runRepositoryUsage = run },
 		SetMirrorRunner:          func(r mirrorjob.Runner) { mirrorRunner = r },
 		RemoteBaseURL:            remoteScheme + "://" + supervisor.GRPCAddress(),
 		PublicRemoteBaseURL:      cfg.lorePublicURL,
@@ -690,7 +696,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 
 	// The auth listener must be live before the child starts: lore fetches the
 	// JWKS and calls UrcAuthApi during startup.
-	var mainHandler http.Handler = mux
+	var mainHandler http.Handler = state.usage.WrapHTTP(mux)
 	if scrapeMetrics != nil {
 		mainHandler = scrapeMetrics.WrapHTTP(mainHandler)
 	}
@@ -764,6 +770,11 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		ciDone := make(chan struct{})
 		go func() { defer close(ciDone); runCI(webhookCtx) }()
 		defer func() { cancelWebhook(); <-ciDone }()
+	}
+	if runRepositoryUsage != nil {
+		usageDone := make(chan struct{})
+		go func() { defer close(usageDone); runRepositoryUsage(webhookCtx) }()
+		defer func() { cancelWebhook(); <-usageDone }()
 	}
 	if runMerges != nil {
 		mergeDone := make(chan struct{})
@@ -970,7 +981,12 @@ func applicationWithRepoOptions(
 	userID := func(r *http.Request) (string, error) { return authapi.UserID(r, db, manager) }
 	mux.HandleFunc("GET /api/v1/diagnostics", diagnostics(db, cli))
 	authapi.Register(mux, db, manager)
+	var sampleUsage func() instanceusage.Snapshot
+	if state != nil && state.usage != nil {
+		sampleUsage = state.usage.Snapshot
+	}
 	adminapi.Register(mux, db, userID, adminapi.Options{
+		ResourceUsage:        sampleUsage,
 		Version:              version,
 		Configuration:        manager,
 		BackupStatus:         backupStatus(manager),

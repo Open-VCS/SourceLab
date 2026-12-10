@@ -102,7 +102,13 @@ func (c CLI) RunLimited(ctx context.Context, dir string, offline bool, limit int
 // RunWithAccessToken supplies a native credential via the child environment,
 // never via argv. Clear other inherited credentials for this explicit call.
 func (c CLI) RunWithAccessToken(ctx context.Context, dir, token string, args ...string) (string, error) {
-	return c.runLimited(ctx, dir, false, defaultOutputLimit, &token, false, args...)
+	return c.RunLimitedWithAccessToken(ctx, dir, token, defaultOutputLimit, args...)
+}
+
+// RunLimitedWithAccessToken is the capped variant for repository metadata
+// reads that need a larger, explicitly bounded output budget.
+func (c CLI) RunLimitedWithAccessToken(ctx context.Context, dir, token string, limit int, args ...string) (string, error) {
+	return c.runLimited(ctx, dir, false, limit, &token, false, args...)
 }
 
 // RunMirrorTransfer runs a native clone/push under the cancellable job

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -564,9 +565,37 @@ func TestDeleteUserProtectsTeamOwnerAndLastLegacyMember(t *testing.T) {
 func TestAdminStats(t *testing.T) {
 	env := newTestEnv(t)
 	alice := env.register("alice", "alice@example.com", "password-alice")
-	env.register("bob", "bob@example.com", "password-bob")
+	bob := env.register("bob", "bob@example.com", "password-bob")
+	for _, client := range []struct {
+		user testClient
+		want int
+	}{
+		{testClient{}, http.StatusUnauthorized}, {bob, http.StatusForbidden},
+	} {
+		rec := env.request(http.MethodGet, "/api/v1/admin/stats", client.user, nil)
+		if rec.Code != client.want || rec.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("access = %d, cache = %q, body = %s", rec.Code, rec.Header().Get("Cache-Control"), rec.Body.String())
+		}
+	}
 
 	insertRepository(t, env.db, alice.UserID, "stats-repo")
+	repoID := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	if _, err := env.db.Exec("UPDATE repositories SET archived=?, visibility=? WHERE id=?", true, "private", repoID); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for i, pkg := range []struct {
+		bytes   int
+		removed *string
+	}{{1024, nil}, {2048, nil}, {4096, &now}} {
+		key := strconv.Itoa(i)
+		if _, err := env.db.Exec(`INSERT INTO repository_packages
+			(id, repository_id, name, version, version_key, filename, sha256, size_bytes, storage_backend, created_at, removed_at)
+			VALUES (?, ?, 'secret-package', ?, ?, 'private.zip', ?, ?, 'database', ?, ?)`,
+			key, repoID, key, key, strings.Repeat("a", 64), pkg.bytes, now, pkg.removed); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := env.db.Exec(
 		`INSERT INTO issues (id, repository_id, author_id, title, body, state, created_at, closed_at)
 		 VALUES (?, ?, ?, 'issue', 'body', 'open', ?, NULL)`,
@@ -585,15 +614,24 @@ func TestAdminStats(t *testing.T) {
 	}
 
 	rec := env.request(http.MethodGet, "/api/v1/admin/stats", alice, nil)
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("stats = %d: %s", rec.Code, rec.Body.String())
 	}
+	for _, private := range []string{"stats-repo", "private.zip", "secret-package", bob.Email, repoID} {
+		if strings.Contains(rec.Body.String(), private) {
+			t.Fatalf("stats exposed %s", private)
+		}
+	}
 	stats := decodeJSONBody[statsResponse](t, rec)
-	if stats.Users != 2 || stats.Admins != 1 || stats.SuspendedUsers != 0 {
+	if stats.Users != 2 || stats.Admins != 1 || stats.ActiveAdmins != 1 || stats.SuspendedUsers != 0 {
 		t.Fatalf("user stats = %+v", stats)
 	}
-	if stats.Repositories != 1 || stats.Issues != 1 || stats.PullRequests != 1 {
+	if stats.Repositories != 1 || stats.Issues != 1 || stats.PullRequests != 1 || stats.OpenIssues != 1 || stats.OpenPullRequests != 1 {
 		t.Fatalf("content stats = %+v", stats)
+	}
+	if stats.PublicRepositories != 0 || stats.PrivateRepositories != 1 || stats.ArchivedRepositories != 1 ||
+		stats.ActivePackageVersions != 2 || stats.PackagePayloadBytes != 3072 || stats.SampledAt.IsZero() {
+		t.Fatalf("usage stats = %+v", stats)
 	}
 	if stats.Database.Backend != "sqlite" {
 		t.Fatalf("database backend = %q, want sqlite", stats.Database.Backend)
