@@ -30,6 +30,9 @@ const loadPage = async () => {
     loadTOTP: async () => ({ enabled: false, enrollment_available: false }),
   }));
   vi.doMock('$lib/auth.svelte', () => ({ authState, initialiseAuth }));
+  vi.doMock('$lib/api/notification-preferences', () => ({
+    readNotificationPreferences: async () => ({ issues: true, pull_requests: true, reviews: true }),
+  }));
 
   const { default: PreferencesPage } = await import(
     '../src/routes/@me/preferences/+page.svelte'
@@ -47,6 +50,7 @@ afterEach(() => {
   vi.doUnmock('$app/state');
   vi.doUnmock('$lib/api/auth');
   vi.doUnmock('$lib/auth.svelte');
+  vi.doUnmock('$lib/api/notification-preferences');
 });
 
 describe('preferences page', () => {
@@ -55,6 +59,8 @@ describe('preferences page', () => {
     const view = await loadPage();
 
     expect(view.getByRole('heading', { name: 'Preferences' })).toBeTruthy();
+    const issues = await view.findByRole('checkbox', { name: 'Issues' });
+    expect(issues).toHaveProperty('checked', true);
     expect(
       view.getByRole('heading', { name: 'Authentication token' }),
     ).toBeTruthy();
