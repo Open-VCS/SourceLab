@@ -1,4 +1,5 @@
 <script lang="ts">
+import { resolve } from '$app/paths';
 import { readRepositoryNotifications, markRepositoryNotificationRead, type RepositoryNotification } from '$lib/api/repository-watch';
 import WorkIcon from '$lib/dashboard/WorkIcon.svelte';
 
@@ -65,7 +66,7 @@ async function mark(item: RepositoryNotification): Promise<void> {
 <header>
   <div>
     <h1>Notifications</h1>
-    <p>New issues, pull requests, comments and reviews from repositories you watch on SourceLab.</p>
+    <p>New activity from repositories you watch, filtered by your <a href={`${resolve('/@me/preferences')}#notification-preferences`}>notification preferences</a>.</p>
   </div>
   <button type="button" onclick={() => reload += 1} disabled={loading}>Refresh</button>
 </header>
@@ -95,7 +96,7 @@ async function mark(item: RepositoryNotification): Promise<void> {
 {#if loading}
   <p class="status" role="status">Loading notifications…</p>
 {:else if !error && rows.length === 0}
-  <p class="status" role="status">No notifications yet. Choose Watch on a repository to follow new work.</p>
+  <p class="status" role="status">No matching notifications. Follow a repository with Watch or change which activity you want to see.</p>
 {/if}
 {#if !loading && next !== null}
   <button type="button" onclick={() => { if (next !== null && controller) void load(next, controller.signal); }}>Load older notifications</button>

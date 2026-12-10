@@ -26,7 +26,7 @@ type LoreRevision struct {
 func (LoreRevision) TableName() string { return "work_lore_revisions" }
 
 func SchemaModels() []any {
-	return []any{&LoreRevision{}, &nativeCursor{}, &RepositoryWatch{}, &notificationRead{}}
+	return []any{&LoreRevision{}, &nativeCursor{}, &RepositoryWatch{}, &notificationRead{}, &notificationPreference{}}
 }
 
 // RecordRevision is idempotent per repository and actual Lore revision.
