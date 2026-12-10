@@ -196,7 +196,13 @@ func TestOfficialOrganisationTeamStockLoreAndLifecycle(t *testing.T) {
 			t.Fatalf("stale team state %q=%d: %v", query, count, err)
 		}
 	}
-	req(d.owner, http.MethodDelete, "/api/v1/admin/users/"+memberID, nil, 204)
+	// This authenticated team lifecycle test goes through the same protected
+	// account removal contract as the Users page.
+	deleteUserPath := "/api/v1/admin/users/" + memberID
+	req(d.owner, http.MethodDelete, deleteUserPath, nil, 400)
+	req(d.owner, http.MethodDelete, deleteUserPath, map[string]string{
+		"confirmation": "teams-member", "current_password": "disposable-strong-password",
+	}, 204)
 	empty("SELECT COUNT(*) FROM organisation_team_members WHERE membership_id=?", replacement)
 	req(d.owner, http.MethodDelete, "/api/v1/organisations/"+mirrorOrgID, nil, 204)
 	empty("SELECT COUNT(*) FROM organisation_team_repositories WHERE team_id=?", team.ID)
