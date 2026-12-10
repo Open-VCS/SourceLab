@@ -25,6 +25,10 @@ const loadPage = async () => {
   vi.doMock('$app/state', () => ({}));
   vi.doMock('$lib/api/auth', () => ({
     createLoreToken,
+    fetchAccountCredentialStatus: async () => ({
+      has_local_password: true,
+      requires_factor: false,
+    }),
     listLoreTokens,
     revokeLoreToken,
     loadTOTP: async () => ({ enabled: false, enrollment_available: false }),
@@ -65,6 +69,10 @@ describe('preferences page', () => {
       view.getByRole('heading', { name: 'Authentication token' }),
     ).toBeTruthy();
     expect(view.getByLabelText('Token name')).toBeTruthy();
+    expect(
+      await view.findByRole('button', { name: 'Change login email' }),
+    ).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Change password' })).toBeTruthy();
     expect(view.getByRole('button', { name: 'Regenerate token' })).toBeTruthy();
   });
 
