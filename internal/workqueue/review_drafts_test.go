@@ -133,3 +133,91 @@ func TestPendingInlineReviewOwnershipAtomicPublishAndStalePins(t *testing.T) {
 	call("DELETE", "owner", path+"/"+stale.ID, nil, 204)
 	list("owner", path, 0)
 }
+
+func TestSubmitPinnedReviewAtomically(t *testing.T) {
+	db, mux := newFixture(t)
+	repository(t, db, "repo", "project", "owner", "private", "active", true, true)
+	pull(t, db, "pr", "repo", "open", "viewer")
+	execute(t, db, "INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES ('collab','repo','viewer','write',?)", createdAt)
+	base, head, stale := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	execute(t, db, "UPDATE pull_requests SET base_revision=?,head_revision=? WHERE id='pr'", base, head)
+	workqueue.RegisterReviewThreads(mux, db, func(r *http.Request) (string, error) { return r.Header.Get("X-Test-User"), nil },
+		func(context.Context, string, string, string, string, workqueue.ReviewAnchor) (bool, error) {
+			return true, nil
+		}, nil)
+	call := func(method, user, suffix string, in any, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, err := json.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(method, "/api/v1/user/work/pulls/pr/"+suffix, strings.NewReader(string(raw)))
+		r.Header.Set("X-Test-User", user)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s as %s: got %d, want %d: %s", method, suffix, user, w.Code, want, w.Body)
+		}
+		return w
+	}
+	const drafts = "review-drafts"
+	const publish = drafts + "/publish"
+	ref := func(actor string) map[string]string {
+		t.Helper()
+		w := call("POST", actor, drafts, map[string]any{"body": "Inline **Markdown**", "base_revision": base,
+			"head_revision": head, "anchor": workqueue.ReviewAnchor{Path: "src/game.cpp", Side: "head", Start: 7, End: 7}}, 201)
+		var d struct{ ID, Version string }
+		if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil || d.ID == "" || d.Version == "" {
+			t.Fatalf("missing draft ref: %s (%v)", w.Body, err)
+		}
+		return map[string]string{"id": d.ID, "version": d.Version}
+	}
+	count := func(actor, endpoint string, n int) {
+		t.Helper()
+		w := call("GET", actor, endpoint, nil, 200)
+		var found struct{ Items []json.RawMessage }
+		if err := json.Unmarshal(w.Body.Bytes(), &found); err != nil || len(found.Items) != n {
+			t.Fatalf("%s on %s had %d, want %d: %s (%v)", actor, endpoint, len(found.Items), n, w.Body, err)
+		}
+	}
+	submit := func(refs []map[string]string, body, verdict, from, to string) map[string]any {
+		return map[string]any{"drafts": refs, "review": map[string]string{"body": body, "verdict": verdict, "base_revision": from, "head_revision": to}}
+	}
+	owner, author := ref("owner"), ref("viewer")
+	ownerReview := submit([]map[string]string{owner}, "Review **summary**", "approve", base, head)
+	call("POST", "viewer", publish, submit([]map[string]string{author}, "", "approve", base, head), 403)
+	count("viewer", drafts, 1)
+	call("POST", "owner", publish, submit([]map[string]string{owner}, "", "approve", stale, head), 409)
+	call("POST", "owner", publish, submit([]map[string]string{owner}, "", "approve", base, stale), 409)
+	call("POST", "owner", publish, submit(nil, "   ", "comment", base, head), 422)
+	call("POST", "owner", publish, submit(nil, "", "approve", "", head), 422)
+
+	execute(t, db, `CREATE TRIGGER reject_submitted_summary BEFORE INSERT ON pull_request_discussion
+		WHEN NEW.body='Review **summary**' BEGIN SELECT RAISE(ABORT,'test summary failure'); END`)
+	call("POST", "owner", publish, ownerReview, 500)
+	count("owner", drafts, 1)
+	count("viewer", "review-threads", 0)
+	if got := readDiscussion(t, mux, "viewer", "pr", ""); len(got.Items) != 0 || got.Summary.Approved != 0 {
+		t.Fatalf("failed batch left a visible review: %+v", got)
+	}
+	execute(t, db, "DROP TRIGGER reject_submitted_summary")
+	call("POST", "owner", publish, ownerReview, 201)
+	count("owner", drafts, 0)
+	count("viewer", "review-threads", 1)
+	call("POST", "owner", publish, ownerReview, 409)
+	got := readDiscussion(t, mux, "viewer", "pr", "")
+	if len(got.Items) != 1 || got.Summary.Approved != 1 || got.Items[0].Body != "Review **summary**" || got.Items[0].AuthorID != "owner" {
+		t.Fatalf("expected exactly the actor's Markdown approval: %+v", got)
+	}
+
+	call("POST", "viewer", publish, submit(nil, "General **comment**", "comment", base, head), 201)
+	call("POST", "owner", publish, submit(nil, "", "request_changes", base, head), 201)
+	got = readDiscussion(t, mux, "viewer", "pr", "")
+	if len(got.Items) != 3 || got.Items[1].Kind != "comment" || got.Items[1].Body != "General **comment**" ||
+		got.Summary.Approved != 0 || got.Summary.ChangesRequested != 1 {
+		t.Fatalf("expected comment and superseding verdict without draft refs: %+v", got)
+	}
+	execute(t, db, "UPDATE pull_requests SET state='closed' WHERE id='pr'")
+	call("POST", "owner", publish, submit(nil, "", "approve", base, head), 403)
+	count("viewer", drafts, 1)
+}
