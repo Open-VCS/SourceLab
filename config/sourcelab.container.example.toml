@@ -333,6 +333,24 @@ web_oidc_client_secret = ''
 # Environment: SOURCELAB_WEB_OIDC_CLIENT_SECRET_FILE.
 web_oidc_client_secret_file = ''
 
+# Allow public and invitation registrations only from these exact email domains. Empty allows every domain not otherwise blocked. Existing accounts and administrator-created accounts are unaffected.
+# Default: []. Restart required: no (live).
+# Supported: Up to 128 complete domains such as example.com. Case-insensitive; no wildcards, addresses or URLs. Subdomains must be listed separately.
+# Environment: SOURCELAB_REGISTRATION_EMAIL_ALLOW_DOMAINS.
+registration_email_allow_domains = []
+
+# Reject public and invitation registrations from these exact email domains, even if a domain also appears on the allow list. Empty blocks no domains.
+# Default: []. Restart required: no (live).
+# Supported: Up to 128 complete domains such as example.com. Case-insensitive; no wildcards, addresses or URLs. Subdomains must be listed separately.
+# Environment: SOURCELAB_REGISTRATION_EMAIL_BLOCK_DOMAINS.
+registration_email_block_domains = []
+
+# Require the entire normalized email address to match this pattern on public and invitation registration. The domain rules still apply. Empty disables pattern matching.
+# Default: ''. Restart required: no (live).
+# Supported: Go regular expression (RE2), at most 512 UTF-8 bytes. Matching uses the full lowercase address. Backreferences and lookaround are not supported.
+# Environment: SOURCELAB_REGISTRATION_EMAIL_PATTERN.
+registration_email_pattern = ''
+
 [repositories]
 # Persistent root for SourceLab-managed repository content. Pointing it elsewhere does not move existing repositories.
 # Default: '/data/repos'. Restart required: yes.
