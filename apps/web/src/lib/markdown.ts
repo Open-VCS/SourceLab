@@ -101,11 +101,13 @@ function markdownTree(source: string, scope: string, repository?: RepositoryMark
   return tree;
 }
 
-export function repositoryMarkdownNodes(source: string, scope: string, repository: RepositoryMarkdownContext, highlightFence?: HighlightFence): ElementContent[] {
+export function markdownNodes(source: string, scope: string, repository?: RepositoryMarkdownContext, highlightFence?: HighlightFence): ElementContent[] {
   return markdownTree(source, scope, repository, highlightFence).children.filter(
     (node): node is ElementContent => node.type === 'element' || node.type === 'text',
   );
 }
+
+export { markdownNodes as repositoryMarkdownNodes };
 
 export function renderMarkdown(source: string, scope: string, repository?: RepositoryMarkdownContext, highlightFence?: HighlightFence): string {
   return toHtml(markdownTree(source, scope, repository, highlightFence), { allowDangerousHtml: false });

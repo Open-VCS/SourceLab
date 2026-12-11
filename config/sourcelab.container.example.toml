@@ -414,6 +414,22 @@ allow_user_access_group_creation = true
 # Environment: SOURCELAB_ALLOW_USER_TOP_LEVEL_TEAM_CREATION.
 allow_user_team_creation = true
 
+[markdown_embeds]
+# Allow users to embed content from selected providers in Markdown. Each viewer must choose to load it. Third-party providers may run scripts in isolated frames and collect visitor data.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_MARKDOWN_EMBEDS_ENABLED.
+enabled = false
+
+# Allow embedded videos from YouTube’s privacy-enhanced player. YouTube receives the visitor’s IP address and the instance origin when a viewer chooses to load a video.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_MARKDOWN_YOUTUBE_ENABLED.
+youtube_enabled = false
+
+# Allow sandboxed Figma designs, boards and prototypes. Figma receives the visitor’s IP address when a viewer chooses to load a file. Existing Figma sharing permissions still apply.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_MARKDOWN_FIGMA_ENABLED.
+figma_enabled = false
+
 [labs]
 # Experimental. Allow repository admins to replay up to 64 pending linear commits on one-way Git mappings. Replay is slower and uses more network, CPU and temporary disk than snapshot sync. Start with matching files in Git and Lore; Lore-to-Git can also start from an empty Git branch.
 # Default: false. Restart required: no (live).

@@ -1,7 +1,7 @@
 // Presentation only: the server schema remains the source of truth for settings.
 // New sections are still accessible in General until explicitly categorised here.
 export const instanceSettingGroups = [
-  { id: 'general', label: 'Server settings', sections: ['instance', 'teams', 'features'] },
+  { id: 'general', label: 'Server settings', sections: ['instance', 'teams', 'features', 'markdown_embeds'] },
   { id: 'access', label: 'Account and access', sections: ['authentication', 'security'] },
   { id: 'repositories', label: 'Repository policies', sections: ['repositories', 'mirroring'] },
   { id: 'storage', label: 'Backups and recovery', sections: ['backups', 'database_backups', 'database', 'packages'] },
@@ -20,6 +20,7 @@ const descriptions: Readonly<Record<string, string>> = {
   instance: 'Configure the instance name, branding, and operating mode.',
   teams: 'Manage who can create Teams and repository access groups.',
   features: 'Choose which optional features are available.',
+  markdown_embeds: 'Choose which external content providers viewers can opt to load.',
   authentication: 'Control registration and sign-in.',
   security: 'Configure session, certificate, and request security.',
   repositories: 'Set repository creation, visibility, and access policies.',
