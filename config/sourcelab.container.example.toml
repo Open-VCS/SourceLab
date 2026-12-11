@@ -361,6 +361,24 @@ user_owned_limit = 0
 # Environment: SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS.
 minimum_web_merge_approvals = 0
 
+# Omit the text patch when a file exceeds this UTF-8 byte limit; its name and change counts remain visible. Applies to comparisons, pull request Changes and commit diffs, not native Lore operations.
+# Default: 0. Restart required: no (live).
+# Supported: 0–16777216 bytes; 0 adds no display limit.
+# Environment: SOURCELAB_DIFF_MAX_PATCH_BYTES.
+diff_max_patch_bytes = 0
+
+# Limit files shown in comparisons, pull request Changes and commit diffs. Overall counts still cover the entire comparison. Does not limit what a branch or merge can change.
+# Default: 0. Restart required: no (live).
+# Supported: 0–16777216 files; 0 adds no display limit.
+# Environment: SOURCELAB_DIFF_MAX_FILES.
+diff_max_files = 0
+
+# Budget for text patch lines across files shown in comparisons, pull request Changes and commit diffs, including patch headers and context. Omit complete text patches that do not fit the remaining budget.
+# Default: 0. Restart required: no (live).
+# Supported: 0–16777216 lines; 0 adds no display limit.
+# Environment: SOURCELAB_DIFF_MAX_LINES.
+diff_max_lines = 0
+
 # Maximum tracked file bytes in a pinned branch or release ZIP. Raising this does not change repository storage or native downloads.
 # Default: 4294967296. Restart required: no (live).
 # Supported: 1–68719476736 bytes (64 GiB).

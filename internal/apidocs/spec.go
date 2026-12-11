@@ -809,7 +809,8 @@ const openAPISpecJSON = `{
         "properties": {
           "path": { "type": "string" },
           "action": { "type": "string", "enum": ["add", "delete", "keep", "move"] },
-          "patch": { "type": "string", "description": "Unified two-way patch for the file." },
+          "patch": { "type": "string", "description": "Unified two-way patch, empty when a display limit omits it." },
+          "patch_omitted": { "type": "string", "enum": ["file_bytes", "diff_lines"], "description": "Instance display limit that omitted the entire patch." },
           "binary": { "type": "boolean" },
           "additions": { "type": "integer" },
           "deletions": { "type": "integer" }
@@ -822,7 +823,8 @@ const openAPISpecJSON = `{
           "base": { "type": "string" },
           "head": { "type": "string" },
           "files": { "type": "array", "items": { "$ref": "#/components/schemas/CompareFile" } },
-          "files_changed": { "type": "integer" },
+          "files_changed": { "type": "integer", "description": "Total changed files before instance display limits." },
+          "files_omitted": { "type": "integer", "description": "Changed files that could not be shown because of the instance web diff file limit." },
           "additions": { "type": "integer" },
           "deletions": { "type": "integer" }
         }
