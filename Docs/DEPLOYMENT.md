@@ -159,52 +159,54 @@ secrets world-readable.
   Compose binds this existing host directory directly; it does not use a
   Docker-managed volume. Mount the same directory at `/data` when using
   `docker run`. Data in an unmounted container does not survive replacement.
-- **Existing data from the old root image:** stop SourceLab and take a backup
-  of its existing bind-mounted data directory. Run the one-time helper on that
-  same directory, then start the unchanged SourceLab container:
+#### Migrate an existing bind mount once
 
-  ```sh
+Previous images could create files owned by root or another UID, including
+`/data/sourcelab.toml` with mode `0600`. A new image cannot change or bypass
+the permissions of a mounted host directory. If the existing directory is
+already accessible to the configured runtime UID, no migration is needed.
+Otherwise, an administrator must grant access once. A permission error is not
+a request to initialise new data.
+
+Stop all SourceLab processes using the data directory and take a backup.
+Set `DATA` to the **actual absolute host path** already bound to `/data`.
+Run the read-only preflight and the grant on that path, then start the
+original service. Do not change its bind mount or add the helper to startup.
+
+```sh
+DATA=/absolute/path/to/existing/data
+TARGET_UID=10001
+migrate_sourcelab_data() {
   docker run --rm --network none --read-only --cap-drop ALL \
     --cap-add DAC_OVERRIDE --cap-add FOWNER --security-opt no-new-privileges \
-    --mount 'type=bind,src=/absolute/path/to/existing/data,dst=/data,bind-recursive=disabled' \
-    ghcr.io/open-vcs/sourcelab:data-access
-  ```
+    --mount "type=bind,src=$DATA,dst=/data,bind-recursive=disabled${2:-}" \
+    ghcr.io/open-vcs/sourcelab:data-access "$1" --uid "$TARGET_UID"
+}
+migrate_sourcelab_data --check ,readonly
+migrate_sourcelab_data --apply
+```
 
-  Use the actual host path in the existing container's `/data` mount. The
-  helper is a separate, short-lived administrative container. It sets a
-  filesystem ACL for UID 10001 without changing ownership, exposing ports,
-  touching other mounts, or starting SourceLab as root. It refuses missing
-  instance configs, nested mounts and unrelated custom access ACLs instead
-  of guessing at the administrator's access policy. Keep the original
-  `./data:/data` mapping and don't add the helper to normal startup.
+`--check` scans without changing files; `--apply` also confirms the storage
+supports POSIX ACLs before touching existing data. It grants only the target
+UID and preserves file contents, ownership, and existing identities. It does
+not enable privileged mode, run the application, copy data, grant public
+access, or require a repeat on normal startup. Repeating the same grant is
+safe after an interrupted run. Keep SourceLab stopped if either command fails.
 
-  In Portainer, the equivalent is a temporary stack (separate from the server
-  stack). Stop SourceLab and back up its data first. Substitute the exact host
-  path from the existing container's mount details:
+The helper refuses unrelated access ACLs, hard-linked regular files, nested
+mounts, or missing physical instance configuration. It does not follow
+symlinks or touch files outside this mount. Config, backup locations, TLS
+files and secret files that are mounted separately must be assessed
+separately; do not point the helper at a parent directory or unrelated
+storage. External SQL database state is not modified by the helper.
 
-  ```yaml
-  services:
-    data-access:
-      image: ghcr.io/open-vcs/sourcelab:data-access
-      restart: "no"
-      network_mode: none
-      read_only: true
-      cap_drop: [ALL]
-      cap_add: [DAC_OVERRIDE, FOWNER]
-      security_opt: [no-new-privileges:true]
-      volumes:
-        - /absolute/path/to/existing/data:/data
-  ```
-
-  Wait for exit code 0, then remove the temporary stack and start the original
-  SourceLab stack on the updated image. No change to the original stack's
-  configuration is needed. SourceLab can re-secure an inherited generated
-  TLS key in place without changing its bytes or rotating the trusted CA.
-
-  This is for a standard Linux Docker host with POSIX ACL support. For
-  rootless Docker, UID remapping or storage with a different ACL model,
-  have the storage administrator grant the mapped identity access. A
-  permission-denied error must not be treated as a fresh installation.
+Use a non-root container UID for `TARGET_UID`. For a rootless engine the helper
+must see the same UID mapping as the service, and its namespace must already
+have authority to manage the files. Rootless Docker can migrate files it
+created under its own namespace UID 0; it cannot migrate files that belong
+to host root or to another namespace without an administrator's grant.
+On filesystems without POSIX ACL support, ask the storage administrator to
+grant access to the actual mapped identity using native permission controls.
 
 #### Rootless engines and pre-existing access
 
