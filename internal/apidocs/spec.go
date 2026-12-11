@@ -1342,6 +1342,19 @@ const openAPISpecJSON = `{
           }
         }
       },
+      "CIVariable": {
+        "type": "object",
+        "required": ["key", "kind", "visibility", "protected", "expand"],
+        "properties": {
+          "key": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]{0,127}$" },
+          "kind": { "type": "string", "enum": ["variable", "file"] },
+          "visibility": { "type": "string", "enum": ["visible", "masked", "masked_and_hidden"] },
+          "protected": { "type": "boolean" },
+          "expand": { "type": "boolean" },
+          "description": { "type": "string", "maxLength": 512 },
+          "value": { "type": "string", "description": "Never returned for a masked and hidden variable." }
+        }
+      },
       "AdminStats": {
         "type": "object",
         "required": ["version", "sampled_at", "users", "admins", "active_admins", "suspended_users", "teams", "access_groups", "repositories", "public_repositories", "private_repositories", "archived_repositories", "issues", "open_issues", "pull_requests", "open_pull_requests", "active_package_versions", "package_payload_bytes", "database", "lore", "resource_usage", "repository_usage"],
@@ -4618,6 +4631,50 @@ const openAPISpecJSON = `{
           "403": { "description": "Repository administration permission required." },
           "404": { "description": "Repository not found." },
           "422": { "description": "Invalid repository ID, minimum approval count, or message template." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/ci-variables": {
+      "parameters": [{"name": "repo_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+      "get": {
+        "tags": ["repositories"],
+        "summary": "List repository CI/CD variables",
+        "operationId": "listCIVariables",
+        "description": "Repository administrators only. Hidden values are omitted. Results are not cacheable.",
+        "responses": {
+          "200": { "description": "Repository CI/CD variables.", "content": {"application/json":{"schema":{"type":"object","required":["items"],"properties":{"items":{"type":"array","maxItems":64,"items":{"$ref":"#/components/schemas/CIVariable"}}}}}} },
+          "401": {"description":"Authentication required."},
+          "403": {"description":"Repository administration permission required."},
+          "404": {"description":"Repository unavailable."}
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/ci-variables/{key}": {
+      "parameters": [{"name": "repo_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "key", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"}}],
+      "put": {
+        "tags": ["repositories"],
+        "summary": "Create or update a repository CI/CD variable",
+        "operationId": "putCIVariable",
+        "description": "Requires repository administration and CSRF proof. The value may be left out of an update to preserve it. Hidden cannot be changed back to visible or masked.",
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["kind","visibility","protected","expand"],"properties":{"kind":{"type":"string","enum":["variable","file"]},"visibility":{"type":"string","enum":["visible","masked","masked_and_hidden"]},"protected":{"type":"boolean"},"expand":{"type":"boolean"},"description":{"type":"string","maxLength":512},"value":{"type":"string","description":"At most 8 KiB UTF-8; required when creating a variable."}}}}}},
+        "responses": {
+          "200": { "description": "Saved variable (hidden values are omitted).", "content": {"application/json":{"schema":{"$ref":"#/components/schemas/CIVariable"}}} },
+          "401": {"description":"Authentication required."},
+          "403": {"description":"Repository administration permission and CSRF proof required."},
+          "409": {"description":"Repository, runner or hidden-variable policy does not allow this update."},
+          "422": {"description":"Invalid key, value or expansion policy."}
+        }
+      },
+      "delete": {
+        "tags": ["repositories"],
+        "summary": "Delete a repository CI/CD variable",
+        "operationId": "deleteCIVariable",
+        "responses": {
+          "204": {"description":"Variable deleted."},
+          "401": {"description":"Authentication required."},
+          "403": {"description":"Repository administration permission and CSRF proof required."},
+          "404": {"description":"Variable unavailable."},
+          "422": {"description":"A variable expansion still references this variable."}
         }
       }
     },
