@@ -150,18 +150,24 @@ func startPackageCleanup(ctx context.Context, clean func(context.Context) error,
 	if clean == nil {
 		return func() {}
 	}
+	return startPeriodicMaintenance(ctx, 10*time.Minute, 20*time.Second, clean, func() {
+		fmt.Fprintln(status, "sourcelab: package storage cleanup did not complete; it will retry")
+	})
+}
+
+func startPeriodicMaintenance(ctx context.Context, interval, timeout time.Duration, run func(context.Context) error, failed func()) func() {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		ticker := time.NewTicker(10 * time.Minute)
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for ctx.Err() == nil {
-			bounded, release := context.WithTimeout(ctx, 20*time.Second)
-			err := clean(bounded)
+			bounded, release := context.WithTimeout(ctx, timeout)
+			err := run(bounded)
 			release()
 			if err != nil && ctx.Err() == nil {
-				fmt.Fprintln(status, "sourcelab: package storage cleanup did not complete; it will retry")
+				failed()
 			}
 			select {
 			case <-ctx.Done():

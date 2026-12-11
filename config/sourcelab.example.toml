@@ -409,6 +409,12 @@ lore_otlp_endpoint = ''
 # Environment: SOURCELAB_LOG_FORMAT.
 format = 'text'
 
+# Permanently deletes confirmed configuration history entries older than this many days. Zero keeps all entries. Pending and unconfirmed writes and all other logs are untouched.
+# Default: 0. Restart required: no (live).
+# Supported: 0–3650 days; 0 retains history indefinitely.
+# Environment: SOURCELAB_CONFIGURATION_AUDIT_RETENTION_DAYS.
+configuration_audit_retention_days = 0
+
 # Number of records allowed in the Lore telemetry export queue.
 # Default: 2048. Restart required: yes.
 # Supported: 1–2147483647 records.

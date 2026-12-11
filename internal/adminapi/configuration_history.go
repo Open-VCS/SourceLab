@@ -82,6 +82,38 @@ func (s *server) getConfigurationHistory(w http.ResponseWriter, r *http.Request)
 		}
 		q = q.Where("admin_configuration_audit.id < ?", id)
 	}
+	query := r.URL.Query()
+	outcome := query.Get("outcome")
+	switch outcome {
+	case "":
+	case "saved", "pending", "unconfirmed":
+		q = q.Where("admin_configuration_audit.outcome = ?", outcome)
+	default:
+		writeError(w, http.StatusBadRequest, "invalid configuration history outcome")
+		return
+	}
+	from, through := query.Get("from"), query.Get("through")
+	for _, day := range []string{from, through} {
+		if day == "" {
+			continue
+		}
+		parsed, err := time.Parse(time.DateOnly, day)
+		if err != nil || parsed.Year() < 1 || parsed.Year() > 9998 || parsed.Format(time.DateOnly) != day {
+			writeError(w, http.StatusBadRequest, "history dates must be valid YYYY-MM-DD dates")
+			return
+		}
+	}
+	if from != "" && through != "" && from > through {
+		writeError(w, http.StatusBadRequest, "history start date must not follow the end date")
+		return
+	}
+	if from != "" {
+		q = q.Where("admin_configuration_audit.occurred_at >= ?", from)
+	}
+	if through != "" {
+		day, _ := time.Parse(time.DateOnly, through)
+		q = q.Where("admin_configuration_audit.occurred_at < ?", day.AddDate(0, 0, 1).Format(time.DateOnly))
+	}
 	var rows []struct {
 		store.AdminConfigurationAudit
 		ActorUsername string
