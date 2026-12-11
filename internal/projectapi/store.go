@@ -20,14 +20,14 @@ var errStoreNotFound = errors.New("projectapi: not found")
 // dataStore is the persistence seam used by the HTTP handlers. Register wires a
 // GORM-backed implementation; focused tests inject an in-memory fake.
 type dataStore interface {
-	OrganisationTransaction(ctx context.Context, orgID string, run func(dataStore) error) error
-	ListOrganisationsForUser(ctx context.Context, userID string, ownerOnly bool) ([]organisation, error)
-	GetOrganisation(ctx context.Context, id string) (*organisation, error)
-	CreateOrganisation(ctx context.Context, org organisation, ownerID string) error
-	UpdateOrganisation(ctx context.Context, id, slug, name string) (*organisation, error)
-	DeleteOrganisation(ctx context.Context, id string) error
+	TeamNamespaceTransaction(ctx context.Context, orgID string, run func(dataStore) error) error
+	ListTeamNamespacesForUser(ctx context.Context, userID string, ownerOnly bool) ([]teamNamespace, error)
+	GetTeamNamespace(ctx context.Context, id string) (*teamNamespace, error)
+	CreateTeamNamespace(ctx context.Context, org teamNamespace, ownerID string) error
+	UpdateTeamNamespace(ctx context.Context, id, slug, name string) (*teamNamespace, error)
+	DeleteTeamNamespace(ctx context.Context, id string) error
 
-	ListMembershipsForOrganisation(ctx context.Context, orgID string) ([]membership, error)
+	ListMembershipsForTeamNamespace(ctx context.Context, orgID string) ([]membership, error)
 	ListMembershipsForUser(ctx context.Context, userID string) ([]membership, error)
 	FindMembershipByOrgAndUser(ctx context.Context, orgID, userID string) (*membership, error)
 	FindMembershipByID(ctx context.Context, id string) (*membership, error)
@@ -37,7 +37,7 @@ type dataStore interface {
 	DeleteMembership(ctx context.Context, id string) error
 
 	GetProject(ctx context.Context, id string) (*project, error)
-	ListProjectsForOrganisation(ctx context.Context, orgID string) ([]project, error)
+	ListProjectsForTeamNamespace(ctx context.Context, orgID string) ([]project, error)
 	CreateProject(ctx context.Context, p project) error
 	UpdateProject(ctx context.Context, id, slug, name string) (*project, error)
 	DeleteProject(ctx context.Context, id string) error
@@ -48,33 +48,33 @@ type dataStore interface {
 // representation across SQLite, PostgreSQL, MySQL, and MariaDB. The
 // surrounding record types still expose time.Time to the rest of the package.
 
-type organisationRow struct {
+type teamNamespaceRow struct {
 	ID        string `gorm:"column:id;primaryKey"`
 	Slug      string `gorm:"column:slug"`
 	Name      string `gorm:"column:name"`
 	CreatedAt string `gorm:"column:created_at"`
 }
 
-func (organisationRow) TableName() string { return "organisations" }
+func (teamNamespaceRow) TableName() string { return "teams" }
 
 type membershipRow struct {
-	ID             string `gorm:"column:id;primaryKey"`
-	OrganisationID string `gorm:"column:organisation_id"`
-	UserID         string `gorm:"column:user_id"`
-	Username       string `gorm:"column:username;->"`
-	Active         *bool  `gorm:"column:active;->"`
-	Role           string `gorm:"column:role"`
-	CreatedAt      string `gorm:"column:created_at"`
+	ID        string `gorm:"column:id;primaryKey"`
+	TeamID    string `gorm:"column:team_id"`
+	UserID    string `gorm:"column:user_id"`
+	Username  string `gorm:"column:username;->"`
+	Active    *bool  `gorm:"column:active;->"`
+	Role      string `gorm:"column:role"`
+	CreatedAt string `gorm:"column:created_at"`
 }
 
 func (membershipRow) TableName() string { return "memberships" }
 
 type projectRow struct {
-	ID             string `gorm:"column:id;primaryKey"`
-	OrganisationID string `gorm:"column:organisation_id"`
-	Slug           string `gorm:"column:slug"`
-	Name           string `gorm:"column:name"`
-	CreatedAt      string `gorm:"column:created_at"`
+	ID        string `gorm:"column:id;primaryKey"`
+	TeamID    string `gorm:"column:team_id"`
+	Slug      string `gorm:"column:slug"`
+	Name      string `gorm:"column:name"`
+	CreatedAt string `gorm:"column:created_at"`
 }
 
 func (projectRow) TableName() string { return "projects" }
@@ -97,41 +97,41 @@ func newSQLStore(db *sql.DB) *sqlStore {
 	return &sqlStore{db: db, orm: orm}
 }
 
-// OrganisationTransaction serializes membership and organisation writes with team
+// TeamNamespaceTransaction serializes membership and teamNamespace writes with team
 // mutations. Start with a write on every engine: SQLite has no SELECT FOR UPDATE.
-func (s *sqlStore) OrganisationTransaction(ctx context.Context, orgID string, run func(dataStore) error) error {
+func (s *sqlStore) TeamNamespaceTransaction(ctx context.Context, orgID string, run func(dataStore) error) error {
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("UPDATE organisations SET id=id WHERE id=?", orgID).Error; err != nil {
+		if err := tx.Exec("UPDATE teams SET id=id WHERE id=?", orgID).Error; err != nil {
 			return err
 		}
 		return run(&sqlStore{db: s.db, orm: tx})
 	})
 }
 
-func (s *sqlStore) ListOrganisationsForUser(ctx context.Context, userID string, ownerOnly bool) ([]organisation, error) {
-	var rows []organisationRow
+func (s *sqlStore) ListTeamNamespacesForUser(ctx context.Context, userID string, ownerOnly bool) ([]teamNamespace, error) {
+	var rows []teamNamespaceRow
 	query := s.orm.WithContext(ctx).
-		Model(&organisationRow{}).
-		Select("organisations.id, organisations.slug, organisations.name, organisations.created_at").
-		Joins("INNER JOIN memberships ON memberships.organisation_id = organisations.id").
+		Model(&teamNamespaceRow{}).
+		Select("teams.id, teams.slug, teams.name, teams.created_at").
+		Joins("INNER JOIN memberships ON memberships.team_id = teams.id").
 		Where("memberships.user_id = ?", userID)
 	if ownerOnly {
 		query = query.Where("memberships.role = ?", roleOwner)
 	}
-	err := query.Order("organisations.slug ASC").Find(&rows).Error
+	err := query.Order("teams.slug ASC").Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
 
-	out := make([]organisation, 0, len(rows))
+	out := make([]teamNamespace, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, organisationFromRow(row))
+		out = append(out, teamNamespaceFromRow(row))
 	}
 	return out, nil
 }
 
-func (s *sqlStore) GetOrganisation(ctx context.Context, id string) (*organisation, error) {
-	var row organisationRow
+func (s *sqlStore) GetTeamNamespace(ctx context.Context, id string) (*teamNamespace, error) {
+	var row teamNamespaceRow
 	err := s.orm.WithContext(ctx).Where("id = ?", id).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errStoreNotFound
@@ -139,13 +139,13 @@ func (s *sqlStore) GetOrganisation(ctx context.Context, id string) (*organisatio
 	if err != nil {
 		return nil, err
 	}
-	org := organisationFromRow(row)
+	org := teamNamespaceFromRow(row)
 	return &org, nil
 }
 
-func (s *sqlStore) CreateOrganisation(ctx context.Context, org organisation, ownerID string) error {
+func (s *sqlStore) CreateTeamNamespace(ctx context.Context, org teamNamespace, ownerID string) error {
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&organisationRow{
+		if err := tx.Create(&teamNamespaceRow{
 			ID:        org.ID,
 			Slug:      org.Slug,
 			Name:      org.Name,
@@ -154,18 +154,18 @@ func (s *sqlStore) CreateOrganisation(ctx context.Context, org organisation, own
 			return err
 		}
 		return tx.Create(&membershipRow{
-			ID:             newUUID(),
-			OrganisationID: org.ID,
-			UserID:         ownerID,
-			Role:           string(roleOwner),
-			CreatedAt:      formatTime(nowUTC()),
+			ID:        newUUID(),
+			TeamID:    org.ID,
+			UserID:    ownerID,
+			Role:      string(roleOwner),
+			CreatedAt: formatTime(nowUTC()),
 		}).Error
 	})
 }
 
-func (s *sqlStore) UpdateOrganisation(ctx context.Context, id, slug, name string) (*organisation, error) {
+func (s *sqlStore) UpdateTeamNamespace(ctx context.Context, id, slug, name string) (*teamNamespace, error) {
 	res := s.orm.WithContext(ctx).
-		Model(&organisationRow{}).
+		Model(&teamNamespaceRow{}).
 		Where("id = ?", id).
 		Updates(map[string]any{"slug": slug, "name": name})
 	if res.Error != nil {
@@ -174,53 +174,53 @@ func (s *sqlStore) UpdateOrganisation(ctx context.Context, id, slug, name string
 	if res.RowsAffected == 0 {
 		return nil, errStoreNotFound
 	}
-	return s.GetOrganisation(ctx, id)
+	return s.GetTeamNamespace(ctx, id)
 }
 
-func (s *sqlStore) DeleteOrganisation(ctx context.Context, id string) error {
+func (s *sqlStore) DeleteTeamNamespace(ctx context.Context, id string) error {
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := teamcreation.BlockDeletion(tx, teamcreation.Scope{OrganisationID: id}, time.Now()); err != nil {
+		if err := teamcreation.BlockDeletion(tx, teamcreation.Scope{TeamID: id}, time.Now()); err != nil {
 			return teamDeletionError(err)
 		}
-		if err := repositoryhook.DeleteOrganisation(tx, id); err != nil {
+		if err := repositoryhook.DeleteTeamNamespace(tx, id); err != nil {
 			return err
 		}
-		res := tx.Where("id = ?", id).Delete(&organisationRow{})
+		res := tx.Where("id = ?", id).Delete(&teamNamespaceRow{})
 		if res.Error != nil {
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
 			return errStoreNotFound
 		}
-		if err := tx.Exec("DELETE FROM organisation_team_members WHERE team_id IN (SELECT id FROM organisation_teams WHERE organisation_id=?)", id).Error; err != nil {
+		if err := tx.Exec("DELETE FROM access_group_members WHERE access_group_id IN (SELECT id FROM access_groups WHERE team_id=?)", id).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec("DELETE FROM organisation_team_repositories WHERE team_id IN (SELECT id FROM organisation_teams WHERE organisation_id=?)", id).Error; err != nil {
+		if err := tx.Exec("DELETE FROM access_group_repositories WHERE access_group_id IN (SELECT id FROM access_groups WHERE team_id=?)", id).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec("DELETE FROM team_repository_creation_members WHERE project_id IN (SELECT project_id FROM team_repository_creation_policies WHERE organisation_id=?)", id).Error; err != nil {
+		if err := tx.Exec("DELETE FROM access_group_repository_creation_members WHERE project_id IN (SELECT project_id FROM access_group_repository_creation_policies WHERE team_id=?)", id).Error; err != nil {
 			return err
 		}
-		if err := tx.Delete(&teamcreation.Policy{}, "organisation_id=?", id).Error; err != nil {
+		if err := tx.Delete(&teamcreation.Policy{}, "team_id=?", id).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec("DELETE FROM organisation_teams WHERE organisation_id=?", id).Error; err != nil {
+		if err := tx.Exec("DELETE FROM access_groups WHERE team_id=?", id).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("organisation_id=?", id).Delete(&store.OrganisationInvitation{}).Error; err != nil {
+		if err := tx.Where("team_id=?", id).Delete(&store.TeamInvitation{}).Error; err != nil {
 			return err
 		}
 		return nil
 	})
 }
 
-func (s *sqlStore) ListMembershipsForOrganisation(ctx context.Context, orgID string) ([]membership, error) {
+func (s *sqlStore) ListMembershipsForTeamNamespace(ctx context.Context, orgID string) ([]membership, error) {
 	var rows []membershipRow
 	if err := s.orm.WithContext(ctx).
 		Model(&membershipRow{}).
 		Select("memberships.*, COALESCE(users.username, '') AS username, CASE WHEN users.id IS NOT NULL AND users.suspended=FALSE THEN TRUE ELSE FALSE END AS active").
 		Joins("LEFT JOIN users ON users.id = memberships.user_id").
-		Where("memberships.organisation_id = ?", orgID).
+		Where("memberships.team_id = ?", orgID).
 		Order("memberships.role ASC, users.username ASC, memberships.id ASC").
 		Find(&rows).Error; err != nil {
 		return nil, err
@@ -242,7 +242,7 @@ func (s *sqlStore) ListMembershipsForUser(ctx context.Context, userID string) ([
 func (s *sqlStore) FindMembershipByOrgAndUser(ctx context.Context, orgID, userID string) (*membership, error) {
 	var row membershipRow
 	err := s.orm.WithContext(ctx).
-		Where("organisation_id = ? AND user_id = ?", orgID, userID).
+		Where("team_id = ? AND user_id = ?", orgID, userID).
 		Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errStoreNotFound
@@ -291,11 +291,11 @@ func (s *sqlStore) FindActiveAccount(ctx context.Context, id, username string) (
 
 func (s *sqlStore) CreateMembership(ctx context.Context, m membership) error {
 	return s.orm.WithContext(ctx).Create(&membershipRow{
-		ID:             m.ID,
-		OrganisationID: m.OrganisationID,
-		UserID:         m.UserID,
-		Role:           string(m.Role),
-		CreatedAt:      formatTime(m.CreatedAt),
+		ID:        m.ID,
+		TeamID:    m.TeamID,
+		UserID:    m.UserID,
+		Role:      string(m.Role),
+		CreatedAt: formatTime(m.CreatedAt),
 	}).Error
 }
 
@@ -316,7 +316,7 @@ func (s *sqlStore) UpdateMembershipRole(ctx context.Context, id string, r role) 
 				return errStoreNotFound
 			}
 			if member.Role == roleOwner {
-				if err := tx.Where("inviter_membership_id=?", id).Delete(&store.OrganisationInvitation{}).Error; err != nil {
+				if err := tx.Where("inviter_membership_id=?", id).Delete(&store.TeamInvitation{}).Error; err != nil {
 					return err
 				}
 			}
@@ -343,10 +343,10 @@ func (s *sqlStore) DeleteMembership(ctx context.Context, id string) error {
 		if res.RowsAffected == 0 {
 			return errStoreNotFound
 		}
-		if err := tx.Exec("DELETE FROM organisation_team_members WHERE membership_id=?", id).Error; err != nil {
+		if err := tx.Exec("DELETE FROM access_group_members WHERE membership_id=?", id).Error; err != nil {
 			return err
 		}
-		return tx.Where("inviter_membership_id=? OR existing_membership_id=?", id, id).Delete(&store.OrganisationInvitation{}).Error
+		return tx.Where("inviter_membership_id=? OR existing_membership_id=?", id, id).Delete(&store.TeamInvitation{}).Error
 	})
 }
 
@@ -363,10 +363,10 @@ func (s *sqlStore) GetProject(ctx context.Context, id string) (*project, error) 
 	return &p, nil
 }
 
-func (s *sqlStore) ListProjectsForOrganisation(ctx context.Context, orgID string) ([]project, error) {
+func (s *sqlStore) ListProjectsForTeamNamespace(ctx context.Context, orgID string) ([]project, error) {
 	var rows []projectRow
 	if err := s.orm.WithContext(ctx).
-		Where("organisation_id = ?", orgID).
+		Where("team_id = ?", orgID).
 		Order("slug ASC").
 		Find(&rows).Error; err != nil {
 		return nil, err
@@ -380,11 +380,11 @@ func (s *sqlStore) ListProjectsForOrganisation(ctx context.Context, orgID string
 
 func (s *sqlStore) CreateProject(ctx context.Context, p project) error {
 	return s.orm.WithContext(ctx).Create(&projectRow{
-		ID:             p.ID,
-		OrganisationID: p.OrganisationID,
-		Slug:           p.Slug,
-		Name:           p.Name,
-		CreatedAt:      formatTime(p.CreatedAt),
+		ID:        p.ID,
+		TeamID:    p.TeamID,
+		Slug:      p.Slug,
+		Name:      p.Name,
+		CreatedAt: formatTime(p.CreatedAt),
 	}).Error
 }
 
@@ -411,7 +411,7 @@ func (s *sqlStore) DeleteProject(ctx context.Context, id string) error {
 			}
 			return err
 		}
-		if err := teamcreation.BlockDeletion(tx, teamcreation.Scope{OrganisationID: project.OrganisationID, ProjectID: id}, time.Now()); err != nil {
+		if err := teamcreation.BlockDeletion(tx, teamcreation.Scope{TeamID: project.TeamID, ProjectID: id}, time.Now()); err != nil {
 			return teamDeletionError(err)
 		}
 		if err := tx.Delete(&teamcreation.AllowedCreator{}, "project_id=?", id).Error; err != nil {
@@ -427,15 +427,15 @@ func (s *sqlStore) DeleteProject(ctx context.Context, id string) error {
 		if res.RowsAffected == 0 {
 			return errStoreNotFound
 		}
-		if err := tx.Exec("DELETE FROM organisation_team_repositories WHERE repository_id IN (SELECT id FROM repositories WHERE project_id=?)", id).Error; err != nil {
+		if err := tx.Exec("DELETE FROM access_group_repositories WHERE repository_id IN (SELECT id FROM repositories WHERE project_id=?)", id).Error; err != nil {
 			return err
 		}
 		return nil
 	})
 }
 
-func organisationFromRow(row organisationRow) organisation {
-	return organisation{
+func teamNamespaceFromRow(row teamNamespaceRow) teamNamespace {
+	return teamNamespace{
 		ID:        row.ID,
 		Slug:      row.Slug,
 		Name:      row.Name,
@@ -449,13 +449,13 @@ func membershipFromRow(row membershipRow) (membership, error) {
 		return membership{}, fmt.Errorf("unknown membership role %q", row.Role)
 	}
 	return membership{
-		ID:             row.ID,
-		OrganisationID: row.OrganisationID,
-		UserID:         row.UserID,
-		Username:       row.Username,
-		Active:         row.Active,
-		Role:           r,
-		CreatedAt:      parseTimeValue(row.CreatedAt),
+		ID:        row.ID,
+		TeamID:    row.TeamID,
+		UserID:    row.UserID,
+		Username:  row.Username,
+		Active:    row.Active,
+		Role:      r,
+		CreatedAt: parseTimeValue(row.CreatedAt),
 	}, nil
 }
 
@@ -473,10 +473,10 @@ func membershipsFromRows(rows []membershipRow) ([]membership, error) {
 
 func projectFromRow(row projectRow) project {
 	return project{
-		ID:             row.ID,
-		OrganisationID: row.OrganisationID,
-		Slug:           row.Slug,
-		Name:           row.Name,
-		CreatedAt:      parseTimeValue(row.CreatedAt),
+		ID:        row.ID,
+		TeamID:    row.TeamID,
+		Slug:      row.Slug,
+		Name:      row.Name,
+		CreatedAt: parseTimeValue(row.CreatedAt),
 	}
 }

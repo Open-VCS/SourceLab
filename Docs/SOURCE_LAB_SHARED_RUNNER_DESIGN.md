@@ -7,7 +7,7 @@ repository read credential and cannot select a checkout URL.
 | Scope | Who registers | What may be assigned |
 | --- | --- | --- |
 | Repository | Active repository administrator | The one native repository identity on the registration |
-| Team | Current, unsuspended organisation owner | Same-organisation repositories with a live team assignment and an explicit opt-in to that team |
+| Team | Current, unsuspended Team owner | Same-Team repositories with a live team assignment and an explicit opt-in to that team |
 | Instance | Current, unsuspended instance administrator | Repositories whose administrators explicitly enabled instance runners |
 
 A team registration remembers the issuing membership ID. Team assignment

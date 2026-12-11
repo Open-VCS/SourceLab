@@ -36,6 +36,7 @@ type document struct {
 	locations      map[string]location
 	sections       map[string]any
 	tableEnd       map[string]int
+	headers        map[string]location
 	rootDottedEnd  map[string]int
 	inlineSections map[string]*inlineTable
 	roots          map[string]location
@@ -63,7 +64,7 @@ func pathKey(parts []string) string {
 func parseDocument(data []byte) (document, error) {
 	d := document{
 		values: map[string]any{}, locations: map[string]location{}, sections: map[string]any{},
-		tableEnd: map[string]int{}, rootDottedEnd: map[string]int{}, inlineSections: map[string]*inlineTable{},
+		tableEnd: map[string]int{}, headers: map[string]location{}, rootDottedEnd: map[string]int{}, inlineSections: map[string]*inlineTable{},
 		roots: map[string]location{}, newline: "\n",
 	}
 	if i := bytes.IndexByte(data, '\n'); i > 0 && data[i-1] == '\r' {
@@ -87,10 +88,13 @@ func parseDocument(data []byte) (document, error) {
 		node := parser.Expression()
 		switch node.Kind {
 		case unstable.Table, unstable.ArrayTable:
-			parts, first, _ := nodeKeys(node)
+			parts, first, end := nodeKeys(node)
 			base = parts
 			if node.Kind == unstable.Table && len(base) == 1 {
-				d.tableEnd[pathKey(base)] = lineEnd(data, first)
+				section := pathKey(base)
+				line := span{lineStart(data, first), lineEnd(data, end)}
+				d.tableEnd[section] = line.to
+				d.headers[section] = location{line: line, value: span{first, end}}
 			}
 		case unstable.KeyValue:
 			keys, first, keyEnd := nodeKeys(node)
@@ -476,6 +480,7 @@ func (m *Manager) migrate(data []byte, d document, oldVersion int64) ([]byte, do
 	sort.SliceStable(steps, func(i, j int) bool { return steps[i].Version < steps[j].Version })
 	staged := map[string]any{}
 	removed := map[string]bool{}
+	retiredSections := map[string]bool{}
 	notes := []string{}
 	lookup := func(key string) (any, bool) {
 		if removed[key] {
@@ -489,6 +494,16 @@ func (m *Manager) migrate(data []byte, d document, oldVersion int64) ([]byte, do
 	}
 	drop := func(key string) { delete(staged, key); removed[key] = true }
 	for _, step := range steps {
+		if oldVersion < step.Version {
+			for _, section := range step.RetiredSections {
+				if value, ok := d.sections[section]; ok {
+					if _, isTable := value.(map[string]any); !isTable {
+						return nil, document{}, nil, nil, false, invalid("section %s must be a TOML table", section)
+					}
+					retiredSections[section] = true
+				}
+			}
+		}
 		for _, old := range sortedKeys(step.Renames) {
 			newKey := step.Renames[old]
 			if v, ok := lookup(old); ok {
@@ -526,12 +541,7 @@ func (m *Manager) migrate(data []byte, d document, oldVersion int64) ([]byte, do
 			continue
 		}
 		if where.inline == nil {
-			// Keep inline administrator comments when deleting a deprecated row.
-			comment := ""
-			if idx := bytes.IndexByte(data[where.value.to:where.line.to], '#'); idx >= 0 {
-				comment = string(data[where.value.to+idx : where.line.to])
-			}
-			edits = append(edits, edit{where.line.from, where.line.to, comment})
+			edits = append(edits, removeLineKeepingComment(data, where))
 		} else {
 			if inline[where.inline] == nil {
 				inline[where.inline] = map[string]bool{}
@@ -565,7 +575,39 @@ func (m *Manager) migrate(data []byte, d document, oldVersion int64) ([]byte, do
 		return nil, document{}, nil, nil, false, err
 	}
 	d, err = parseDocument(edited)
-	return edited, d, staged, notes, len(edits) > 0, err
+	if err != nil {
+		return nil, document{}, nil, nil, false, err
+	}
+	prune := []edit{}
+	for _, section := range sortedKeys(retiredSections) {
+		if members, ok := d.sections[section].(map[string]any); !ok || len(members) != 0 {
+			continue
+		}
+		where, located := d.headers[section]
+		if !located {
+			where, located = d.roots[section]
+		}
+		if located {
+			prune = append(prune, removeLineKeepingComment(edited, where))
+		}
+	}
+	if len(prune) > 0 {
+		edited, err = applyEdits(edited, prune)
+		if err != nil {
+			return nil, document{}, nil, nil, false, err
+		}
+		d, err = parseDocument(edited)
+	}
+	return edited, d, staged, notes, len(edits)+len(prune) > 0, err
+}
+
+// Keep a trailing administrator comment when removing a retired TOML statement.
+func removeLineKeepingComment(data []byte, where location) edit {
+	comment := ""
+	if idx := bytes.IndexByte(data[where.value.to:where.line.to], '#'); idx >= 0 {
+		comment = string(data[where.value.to+idx : where.line.to])
+	}
+	return edit{where.line.from, where.line.to, comment}
 }
 
 func (m *Manager) insertMissing(data []byte, d document, moved map[string]any, oldVersion, version int64) ([]byte, error) {

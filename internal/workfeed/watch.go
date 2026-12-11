@@ -46,7 +46,7 @@ func ReadWatchStatus(ctx context.Context, db *gorm.DB, repositoryID, caller stri
  WHERE w.repository_id = ? AND (r.visibility = 'public' OR r.owner_id = w.user_id
   OR EXISTS (SELECT 1 FROM repository_collaborators c WHERE c.repository_id = r.id
     AND c.user_id = w.user_id AND c.role IN ('read','write','admin'))
-  OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.organisation_id = p.organisation_id
+  OR EXISTS (SELECT 1 FROM projects p JOIN memberships m ON m.team_id = p.team_id
     WHERE p.id = r.project_id AND m.user_id = w.user_id
     AND m.role IN ('guest','reporter','developer','maintainer','owner')))`, caller, repositoryID).Scan(&row).Error
 	return WatchStatus{Watching: row.Personal == 1, Count: row.Count}, err

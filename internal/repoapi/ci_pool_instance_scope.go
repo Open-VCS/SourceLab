@@ -10,7 +10,7 @@ import (
 
 const (
 	ciSharedInstance = "instance"
-	ciSharedTeam     = "team"
+	ciSharedTeam     = "access_group"
 )
 
 // requireCIInstanceRunnerIssuer checks the authority to operate an instance
@@ -42,7 +42,7 @@ func lookupCIPoolShareGrant(ctx context.Context, tx *gorm.DB, repoID, nativeID, 
 		Select("grant_row.*").
 		Joins("JOIN repositories AS repo_row ON repo_row.id=grant_row.repository_id").
 		Where("grant_row.repository_id=? AND grant_row.scope=? AND grant_row.scope_id=? AND grant_row.native_id=?", repoID, scope, scopeID, nativeID).
-		Where("repo_row.lore_repository_id=grant_row.native_id AND repo_row.team_grant_generation=grant_row.generation").
+		Where("repo_row.lore_repository_id=grant_row.native_id AND repo_row.access_group_grant_generation=grant_row.generation").
 		Where("repo_row.archived=FALSE AND repo_row.provisioning_state='active'")
 	if leaseGrantID != "" {
 		q = q.Where("grant_row.id=?", leaseGrantID)

@@ -32,10 +32,11 @@ const AllowInvitationRegistrationKey = "authentication.allow_invitation_registra
 const MirrorCommitReplayKey = "labs.mirror_commit_replay"
 
 const (
-	AllowLoreDeviceApprovalKey     = "authentication.allow_lore_device_approval"
-	AllowUserPublicVisibilityKey   = "repositories.allow_user_public_visibility"
-	AllowUserRepositoryCreationKey = "repositories.allow_user_creation"
-	AllowUserTeamCreationKey       = "organisations.allow_user_team_creation"
+	AllowLoreDeviceApprovalKey      = "authentication.allow_lore_device_approval"
+	AllowUserPublicVisibilityKey    = "repositories.allow_user_public_visibility"
+	AllowUserRepositoryCreationKey  = "repositories.allow_user_creation"
+	AllowUserAccessGroupCreationKey = "teams.allow_user_access_group_creation"
+	AllowUserTeamCreationKey        = "teams.allow_user_team_creation"
 )
 
 const ConfigurationAuditRetentionDaysKey = "logging.configuration_audit_retention_days"
@@ -90,7 +91,7 @@ var Schema = append(append(append(append(append(append([]Setting{
 	{Key: "security.system_ca_file", Label: "System CA bundle", Description: "System trust bundle combined with the internal TLS trust anchor for the supervised Lore process.", Default: "/etc/ssl/certs/ca-certificates.crt", Env: []string{"SSL_CERT_FILE"}, Restart: true, DeploymentReason: "This file supplies the supervised Lore process’s system trust roots. Manage it alongside the host or container’s certificates.", Validate: validateNotEmpty},
 
 	{Key: "authentication.allow_public_registration", Label: "Public registration", Description: "Allow self-service accounts to register. Keep enabled until the first administrator account is created.", Default: true, Env: []string{"SOURCELAB_ALLOW_PUBLIC_REGISTRATION"}, Editable: true},
-	{Key: AllowInvitationRegistrationKey, Label: "Registration invitations", Description: "Allow administrators to issue single-use account invitations. Disable Public registration to require an invitation for every new self-service account. Existing accounts, external sign-in, and organisation invitations are unaffected.", Default: false, Env: []string{"SOURCELAB_ALLOW_INVITATION_REGISTRATION"}, Editable: true},
+	{Key: AllowInvitationRegistrationKey, Label: "Registration invitations", Description: "Allow administrators to issue single-use account invitations. Disable Public registration to require an invitation for every new self-service account. Existing accounts, external sign-in, and Team invitations are unaffected.", Default: false, Env: []string{"SOURCELAB_ALLOW_INVITATION_REGISTRATION"}, Editable: true},
 	{Key: "authentication.require_authentication", Label: "Require authentication", Description: "Require a session to browse the instance. Sign-in, registration, health and native Lore authentication endpoints stay reachable.", Default: false, Env: []string{"SOURCELAB_REQUIRE_AUTHENTICATION"}, Editable: true},
 	webSessionLifetimeSetting(),
 	{Key: "authentication.login_trusted_proxies", Label: "Trusted login proxies", Description: "Use forwarded client addresses for login throttling only when the direct connection comes from one of these trusted reverse proxies. Empty trusts only the connection address.", Constraints: "Up to 16 literal proxy IP addresses; no hostnames, ports, or CIDR ranges.", Default: []string{}, Env: []string{"SOURCELAB_LOGIN_TRUSTED_PROXIES"}, Restart: true, DeploymentReason: "A trusted proxy can set the client address used for login rate limiting. Only configure proxies you control that replace or safely append the forwarding header.", Validate: func(v any) error { _, err := clientip.TrustedProxies(v.([]string)); return err }},
@@ -104,14 +105,15 @@ var Schema = append(append(append(append(append(append([]Setting{
 	{Key: "authentication.lore_audience", Label: "Lore token audiences", Description: "JWT audiences minted and accepted for native Lore authentication.", Constraints: "Non-empty array of non-empty strings.", Default: []string{"lore"}, Env: []string{"SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"}, Restart: true, DeploymentReason: "The audience must agree between SourceLab’s issued credentials and Lore’s verifier. A mismatch can make credentials unusable.", Validate: validateAudiences},
 
 	{Key: "repositories.root", Label: "Workspace repository directory", Description: "Persistent root for SourceLab-managed repository content. Pointing it elsewhere does not move existing repositories.", Default: DefaultRepositoryRoot, ContainerDefault: "/data/repos", Env: []string{"SOURCELAB_LORE_REPO_ROOT", "SOURCELAB_REPOSITORY_ROOT"}, NativeEnv: []string{"SOURCELAB_LORE_DATA_ROOT"}, Restart: true, DeploymentReason: "This locates the managed workspaces. Changing it does not move them, and a wrong path can make repository content unavailable.", Validate: validateNotEmpty},
-	{Key: AllowUserTeamCreationKey, Label: "Allow users to create teams", Description: "Allow eligible organisation owners to create teams. When disabled, only instance administrators who also own the organisation can create teams. Existing teams and their management are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_TEAM_CREATION"}},
+	{Key: AllowUserAccessGroupCreationKey, Label: "Allow users to create access groups", Description: "Allow eligible team owners to create access groups inside their teams. When disabled, only instance administrators who also own the team can create access groups. Existing access groups and their management are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_ACCESS_GROUP_CREATION", "SOURCELAB_ALLOW_USER_TEAM_CREATION"}},
+	{Key: AllowUserTeamCreationKey, Label: "Allow users to create teams", Description: "Allow users to create top-level teams. When disabled, only instance administrators can create teams. Existing teams, personal workspaces and creation of access groups inside teams are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_TOP_LEVEL_TEAM_CREATION"}},
 	{Key: AllowUserRepositoryCreationKey, Label: "Allow users to create repositories", Description: "Allow eligible users to create repositories through SourceLab and native Lore. When disabled, only instance administrators can create them; existing access and project permissions still apply. Existing repositories are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_REPOSITORY_CREATION"}},
 	{Key: AllowUserPublicVisibilityKey, Label: "Allow users to make repositories public", Description: "When disabled, only instance administrators can create a public repository or change a private repository to public. Existing public repositories are unchanged.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_PUBLIC_VISIBILITY"}},
 	{Key: "repositories.default_visibility", Label: "Default repository visibility", Description: "Initial visibility for newly created repositories; existing repositories are unchanged.", Constraints: "public or private.", Default: "private", Env: []string{"SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY"}, Editable: true, Choices: repositoryVisibilityChoices, Validate: oneOf(repositoryVisibilityChoices...)},
 
-	{Key: UserOwnedRepositoryLimitKey, Label: "User-owned managed repository limit", Description: "Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary organisation projects count; team-governed repositories and reserved organisation profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.", Default: int64(0), Constraints: "0–100000 repositories per user; 0 is unlimited.", Env: []string{"SOURCELAB_USER_OWNED_REPOSITORY_LIMIT"}, Editable: true, Validate: integerRange(0, MaxUserOwnedRepositoryLimit)},
+	{Key: UserOwnedRepositoryLimitKey, Label: "User-owned managed repository limit", Description: "Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary Team projects count; team-governed repositories and reserved Team profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.", Default: int64(0), Constraints: "0–100000 repositories per user; 0 is unlimited.", Env: []string{"SOURCELAB_USER_OWNED_REPOSITORY_LIMIT"}, Editable: true, Validate: integerRange(0, MaxUserOwnedRepositoryLimit)},
 
-	{Key: MinimumWebMergeApprovalsKey, Label: "Minimum approvals for SourceLab merges", Description: "Instance-wide floor for independent approvals on web and queued pull request merges. Organisations and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.", Constraints: "0–20 approvals; 0 sets no instance-wide floor.", Default: int64(0), Env: []string{"SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS"}, Editable: true, Validate: integerRange(0, MaxWebMergeApprovals)},
+	{Key: MinimumWebMergeApprovalsKey, Label: "Minimum approvals for SourceLab merges", Description: "Instance-wide floor for independent approvals on web and queued pull request merges. Teams and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.", Constraints: "0–20 approvals; 0 sets no instance-wide floor.", Default: int64(0), Env: []string{"SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS"}, Editable: true, Validate: integerRange(0, MaxWebMergeApprovals)},
 
 	{Key: SnapshotMaxBytesKey, Label: "ZIP snapshot tracked bytes", Description: "Maximum tracked file bytes in a pinned branch or release ZIP. Raising this does not change repository storage or native downloads.", Constraints: "1–68719476736 bytes (64 GiB).", Default: DefaultSnapshotMaxBytes, Env: []string{"SOURCELAB_SNAPSHOT_MAX_BYTES"}, Editable: true, Validate: integerRange(1, 64<<30)},
 	{Key: SnapshotMaxPathsKey, Label: "ZIP snapshot paths", Description: "Maximum file and directory paths in a pinned branch or release ZIP, including implicit directories.", Constraints: "1–262144 paths.", Default: DefaultSnapshotMaxPaths, Env: []string{"SOURCELAB_SNAPSHOT_MAX_PATHS"}, Editable: true, Validate: integerRange(1, 256<<10)},
@@ -163,7 +165,13 @@ var dnsHost = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 // schemaMigrations is the production registry of versioned file changes.
 // Version 1 imports legacy database policy separately at server startup; no
 // prior TOML version shipped. Add subsequent rename/removal steps here.
-var schemaMigrations = []Migration{}
+var schemaMigrations = []Migration{{
+	Version: 2,
+	Renames: map[string]string{
+		"organisations.allow_user_team_creation": AllowUserAccessGroupCreationKey,
+	},
+	RetiredSections: []string{"organisations"},
+}}
 
 // DefaultValue returns one native schema default for legacy embedded adapters.
 func DefaultValue(key string) any {

@@ -123,7 +123,7 @@
       </thead>
       <tbody>
         {#if settings.collaborators.length === 0}
-          <tr><td colspan="3" class="empty">No collaborators yet. The repository owner and organisation members keep their existing access.</td></tr>
+          <tr><td colspan="3" class="empty">No collaborators yet. The repository owner and team members keep their existing access.</td></tr>
         {:else}
           {#each settings.collaborators as collaborator (collaborator.id)}
             <tr>

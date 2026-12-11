@@ -28,8 +28,8 @@ test('real app: instance default labels seed only future repositories', async ({
       expect(res.status(), `${path}: ${await res.text()}`).toBe(201);
       return await res.json() as { id: string };
     };
-    const org = await create('/api/v1/organisations', { name: 'Label lab', slug: `lab-${suffix}` });
-    const project = await create(`/api/v1/organisations/${org.id}/projects`, { name: 'Tools', slug: 'tools' });
+    const org = await create('/api/v1/teams', { name: 'Label lab', slug: `lab-${suffix}` });
+    const project = await create(`/api/v1/teams/${org.id}/projects`, { name: 'Tools', slug: 'tools' });
     const createRepo = (slug: string) => create(`/api/v1/projects/${project.id}/repos`, { slug, visibility: 'private' });
     const readLabels = async (id: string) => {
       const response = await owner.request.get(`/api/v1/repos/${id}/labels`);

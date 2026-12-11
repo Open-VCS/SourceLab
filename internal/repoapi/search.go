@@ -18,7 +18,7 @@ const (
 // against repository slugs, descriptions, and owner usernames, then applies
 // the same visibility rules as the repository listing endpoints: anonymous and
 // unauthorised callers only see public, active repositories, while owners,
-// collaborators, and organisation members may also see private repositories.
+// collaborators, and teamNamespace members may also see private repositories.
 //
 // Results use the repository DTO, so storage identifiers and workspace paths
 // never reach clients.

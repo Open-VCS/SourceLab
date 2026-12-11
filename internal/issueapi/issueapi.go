@@ -4,7 +4,7 @@
 // The HTTP contract mirrors the existing SvelteKit API clients: repository
 // issue and comment listings are paginated, while the per-user issue and pull
 // request listings return plain arrays. Reads resolve owner, collaborator, and
-// organisation grants (in that order); public repositories may be read
+// teamNamespace grants (in that order); public repositories may be read
 // anonymously, while writes always require an authenticated caller with a
 // suitable grant.
 package issueapi

@@ -3,29 +3,30 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { fetchWorkDirectory, type WorkDirectory, type WorkDirectoryEntry } from '$lib/api/work';
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
   import MilestoneDirectory from '$lib/dashboard/MilestoneDirectory.svelte';
-  import { organisationHref } from '$lib/organisation-links';
-  import OrganisationCreate from '$lib/dashboard/OrganisationCreate.svelte';
-  import OrganisationDetail from '$lib/dashboard/OrganisationDetail.svelte';
+  import { teamHref } from '$lib/team-links';
+  import TeamCreate from '$lib/dashboard/TeamCreate.svelte';
+  import TeamDetail from '$lib/dashboard/TeamDetail.svelte';
 
   initialiseAuth();
   const view = $derived.by((): WorkDirectory => {
     const selected = page.url.searchParams.get('view');
-    if (selected === 'organisation' || selected === 'milestones') return selected;
-    return 'organisations';
+    if (selected === 'team' || selected === 'milestones') return selected;
+    return 'teams';
   });
-  const orgID = $derived(page.url.searchParams.get('id') ?? '');
-  const requestTeam = $derived(view === 'organisation' && page.url.searchParams.get('team') === 'new');
-  function finishTeamRequest() {
-    if (!requestTeam) return;
+  const teamId = $derived(page.url.searchParams.get('id') ?? '');
+  const requestAccessGroup = $derived(view === 'team' && page.url.searchParams.get('access-group') === 'new');
+  function finishAccessGroupRequest() {
+    if (!requestAccessGroup) return;
     const target = new URL(page.url);
-    target.searchParams.delete('team');
+    target.searchParams.delete('access-group');
     void goto(target, { replaceState: true, keepFocus: true, noScroll: true });
   }
-  const title = $derived(view === 'milestones' ? 'Milestones' : view === 'organisation' ? 'Organisation repositories' : 'Organisations');
-  const intro = 'Find organisations you belong to, browse their repositories and manage membership.';
+  const title = $derived(view === 'milestones' ? 'Milestones' : view === 'team' ? 'Team repositories' : 'Teams');
+  const intro = 'Find teams you belong to, browse their repositories and manage membership.';
   let items = $state<WorkDirectoryEntry[]>([]);
   let next = $state<number | null>(null);
   let pending = $state(true);
@@ -54,7 +55,7 @@
 
   $effect(() => {
     if (authState.status === 'anonymous') void goto(resolve('/sign-in'), { replaceState: true });
-    else if (authState.isAuthenticated && view !== 'milestones') void load(view, orgID);
+    else if (authState.isAuthenticated && view !== 'milestones') void load(view, teamId);
     return () => { generation++; };
   });
 </script>
@@ -65,14 +66,14 @@
     {#if pending && items.length === 0}
       <p role="status">Loading {title.toLowerCase()}…</p>
     {:else if !pending && items.length === 0 && !error}
-      <p>{view === 'organisation' ? 'No repositories to show in this organisation.' : 'You are not a member of any organisations yet.'}</p>
+      <p>{view === 'team' ? 'No repositories to show in this team.' : 'You are not a member of any teams yet.'}</p>
     {/if}
     {#if items.length}
       <ul class="entries">
         {#each items as item (item.id)}
           <li>
             <div>
-              <a href={view === 'organisations' ? organisationHref(item.context, item.id) : item.href}>{item.title}</a>
+              <a href={view === 'teams' ? teamHref(item.context, item.id) : item.href}>{item.title}</a>
               <span>{item.context}{item.description ? ` · ${item.description}` : ''}</span>
             </div>
             <span class="state">{item.state}</span>
@@ -82,29 +83,29 @@
     {/if}
     {#if error}
       <p role="alert">{error}</p>
-      <button type="button" onclick={() => { void load(view, orgID, next ?? 0); }}>Try again</button>
+      <button type="button" onclick={() => { void load(view, teamId, next ?? 0); }}>Try again</button>
     {:else if next !== null}
-      <button type="button" disabled={pending} onclick={() => { void load(view, orgID, next ?? 0); }}>{pending ? 'Loading…' : 'Load more'}</button>
+      <button type="button" disabled={pending} onclick={() => { void load(view, teamId, next ?? 0); }}>{pending ? 'Loading…' : 'Load more'}</button>
     {/if}
 {/snippet}
 
 {#if view === 'milestones'}
   <MilestoneDirectory />
-{:else if view === 'organisation'}
+{:else if view === 'team'}
   {#if authState.isAuthenticated}
-    {#key orgID}
-      <OrganisationDetail id={orgID} createTeam={requestTeam} onTeamRequestHandled={finishTeamRequest}>
-        <p>Browse this organisation’s repositories by project.</p>
-        <p><a class="invitations" href={`${resolve('/dashboard/invitations')}?organisation=${encodeURIComponent(orgID)}`}>Organisation invitations</a></p>
+    {#key teamId}
+      <TeamDetail id={teamId} createAccessGroup={requestAccessGroup} onAccessGroupRequestHandled={finishAccessGroupRequest}>
+        <p>Browse this team’s repositories by project.</p>
+        <p><a class="invitations" href={`${resolve('/dashboard/invitations')}?team=${encodeURIComponent(teamId)}`}>Team invitations</a></p>
         {@render entries()}
-      </OrganisationDetail>
+      </TeamDetail>
     {/key}
   {/if}
 {:else}
   <DashboardSubpage {title} {intro}>
     {#if authState.isAuthenticated}
-      <OrganisationCreate />
-      <p><a class="invitations" href={resolve('/dashboard/invitations')}>Organisation invitations</a></p>
+      {#if instanceInfo.canCreateTeam}<TeamCreate />{/if}
+      <p><a class="invitations" href={resolve('/dashboard/invitations')}>Team invitations</a></p>
     {/if}
     {@render entries()}
   </DashboardSubpage>

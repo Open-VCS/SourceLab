@@ -534,11 +534,11 @@ func TestDeleteUserProtectsTeamOwnerAndLastLegacyMember(t *testing.T) {
 	}
 	org, aliceMember, bobMember := "org", "alice-member", "bob-member"
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
-	exec("INSERT INTO organisations(id,slug,name,created_at) VALUES(?,'test','Test',?)", org, stamp)
-	exec("INSERT INTO memberships(id,organisation_id,user_id,role,created_at) VALUES(?,?,?,'owner',?),(?,?,?,'guest',?)",
+	exec("INSERT INTO teams(id,slug,name,created_at) VALUES(?,'test','Test',?)", org, stamp)
+	exec("INSERT INTO memberships(id,team_id,user_id,role,created_at) VALUES(?,?,?,'owner',?),(?,?,?,'guest',?)",
 		aliceMember, org, alice.UserID, stamp, bobMember, org, bob.UserID, stamp)
-	exec("INSERT INTO organisation_teams(id,organisation_id,name,name_key,revision,owner_membership_id) VALUES('team',?,'Team','team','v1',?)", org, bobMember)
-	exec("INSERT INTO organisation_team_members(team_id,membership_id) VALUES('team',?),('team',?)", aliceMember, bobMember)
+	exec("INSERT INTO access_groups(id,team_id,name,name_key,revision,owner_membership_id) VALUES('team',?,'Team','team','v1',?)", org, bobMember)
+	exec("INSERT INTO access_group_members(access_group_id,membership_id) VALUES('team',?),('team',?)", aliceMember, bobMember)
 	assertProtected := func() {
 		t.Helper()
 		rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, map[string]string{"confirmation": bob.Username, "current_password": "password-alice"})
@@ -550,15 +550,15 @@ func TestDeleteUserProtectsTeamOwnerAndLastLegacyMember(t *testing.T) {
 		}
 	}
 	assertProtected()
-	exec("UPDATE organisation_teams SET owner_membership_id=? WHERE id='team'", aliceMember)
-	exec("INSERT INTO organisation_teams(id,organisation_id,name,name_key,revision) VALUES('legacy',?,'Legacy','legacy','v1')", org)
-	exec("INSERT INTO organisation_team_members(team_id,membership_id) VALUES('legacy',?)", bobMember)
+	exec("UPDATE access_groups SET owner_membership_id=? WHERE id='team'", aliceMember)
+	exec("INSERT INTO access_groups(id,team_id,name,name_key,revision) VALUES('legacy',?,'Legacy','legacy','v1')", org)
+	exec("INSERT INTO access_group_members(access_group_id,membership_id) VALUES('legacy',?)", bobMember)
 	assertProtected()
-	exec("INSERT INTO organisation_team_members(team_id,membership_id) VALUES('legacy',?)", aliceMember)
+	exec("INSERT INTO access_group_members(access_group_id,membership_id) VALUES('legacy',?)", aliceMember)
 	if rec := env.request(http.MethodDelete, "/api/v1/admin/users/"+bob.UserID, alice, map[string]string{"confirmation": bob.Username, "current_password": "password-alice"}); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete user after transferring ownership and repairing legacy team: %d %s", rec.Code, rec.Body)
 	}
-	if got := env.count("SELECT COUNT(*) FROM organisation_team_members WHERE membership_id=?", aliceMember); got != 2 {
+	if got := env.count("SELECT COUNT(*) FROM access_group_members WHERE membership_id=?", aliceMember); got != 2 {
 		t.Fatalf("wrong number of retained team memberships: %d", got)
 	}
 }

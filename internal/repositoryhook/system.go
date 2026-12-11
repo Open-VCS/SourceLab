@@ -10,14 +10,14 @@ import (
 
 var ErrSystemOwner = errors.New("system hook paused because its creator is no longer an active instance administrator")
 
-// System hooks have no repository or organisation scope and always have a
-// creator. Existing repository and organisation rows retain their old shape.
+// System hooks have no repository or teamNamespace scope and always have a
+// creator. Existing repository and teamNamespace rows retain their old shape.
 func (e Endpoint) isSystem() bool {
-	return e.RepositoryID == "" && e.OrganisationID == "" && e.OwnerID != ""
+	return e.RepositoryID == "" && e.TeamID == "" && e.OwnerID != ""
 }
 
 func SystemEndpointScope(db *gorm.DB) *gorm.DB {
-	return db.Where("repository_id='' AND organisation_id='' AND owner_id<>''")
+	return db.Where("repository_id='' AND team_id='' AND owner_id<>''")
 }
 
 func ActiveSystemHookOwner(db *gorm.DB, e Endpoint) (bool, error) {

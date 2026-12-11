@@ -23,10 +23,10 @@ import (
 )
 
 type testSeed struct {
-	OwnerID    string
-	OutsiderID string
-	OrgID      string
-	ProjectID  string
+	OwnerID         string
+	OutsiderID      string
+	TeamNamespaceID string
+	ProjectID       string
 }
 
 func testUserID(r *http.Request) (string, error) {
@@ -48,19 +48,19 @@ func newTestDB(t *testing.T) *sql.DB {
 	for _, statement := range []string{
 		`CREATE TABLE username_aliases (name_key TEXT PRIMARY KEY, user_id TEXT NOT NULL)`,
 		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
-		`CREATE TABLE organisations (id TEXT PRIMARY KEY, minimum_web_merge_approvals INTEGER NOT NULL DEFAULT 0, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
-		`CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
-		`CREATE TABLE organisation_teams (id TEXT PRIMARY KEY, organisation_id TEXT)`,
-		`CREATE TABLE organisation_team_members (team_id TEXT, membership_id TEXT)`,
-		`CREATE TABLE team_repository_creation_policies (project_id TEXT PRIMARY KEY, organisation_id TEXT, team_id TEXT, revision TEXT)`,
-		`CREATE TABLE team_repository_creation_members (project_id TEXT, membership_id TEXT)`,
-		`CREATE TABLE team_repository_lineage (repository_id TEXT PRIMARY KEY, team_id TEXT, project_id TEXT, organisation_id TEXT)`,
-		`CREATE TABLE organisation_team_repositories (team_id TEXT, repository_id TEXT, generation INTEGER)`,
-		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE teams (id TEXT PRIMARY KEY, minimum_web_merge_approvals INTEGER NOT NULL DEFAULT 0, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE memberships (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE access_groups (id TEXT PRIMARY KEY, team_id TEXT)`,
+		`CREATE TABLE access_group_members (access_group_id TEXT, membership_id TEXT)`,
+		`CREATE TABLE access_group_repository_creation_policies (project_id TEXT PRIMARY KEY, team_id TEXT, access_group_id TEXT, revision TEXT)`,
+		`CREATE TABLE access_group_repository_creation_members (project_id TEXT, membership_id TEXT)`,
+		`CREATE TABLE access_group_repository_lineage (repository_id TEXT PRIMARY KEY, access_group_id TEXT, project_id TEXT, team_id TEXT)`,
+		`CREATE TABLE access_group_repositories (access_group_id TEXT, repository_id TEXT, generation INTEGER)`,
+		`CREATE TABLE projects (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repositories (
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, storage_id TEXT NOT NULL UNIQUE,
 			owner_id TEXT NOT NULL, slug TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', website TEXT NOT NULL DEFAULT '', topics_data TEXT NOT NULL DEFAULT '',
-			visibility TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, team_grant_generation INTEGER NOT NULL DEFAULT 0,
+			visibility TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, access_group_grant_generation INTEGER NOT NULL DEFAULT 0,
 			issues_enabled INTEGER NOT NULL DEFAULT 1, pulls_enabled INTEGER NOT NULL DEFAULT 1,
 			lore_repository_id TEXT NULL, lore_remote_name TEXT NOT NULL UNIQUE,
 			provisioning_state TEXT NOT NULL, icon_version TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
@@ -73,7 +73,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE repository_creations (
 			repository_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, owner_id TEXT NOT NULL,
 			storage_id TEXT NOT NULL, lore_id TEXT NOT NULL, remote_name TEXT NOT NULL UNIQUE, lease_id TEXT NOT NULL,
-			lease_until INTEGER NOT NULL, initial_files TEXT, initial_revision TEXT, governing_team_id TEXT, governing_org_id TEXT, native_attempted BOOL NOT NULL DEFAULT FALSE, UNIQUE(project_id, slug))`,
+			lease_until INTEGER NOT NULL, initial_files TEXT, initial_revision TEXT, governing_access_group_id TEXT, governing_team_id TEXT, native_attempted BOOL NOT NULL DEFAULT FALSE, UNIQUE(project_id, slug))`,
 		`CREATE TABLE repository_releases (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, version TEXT NOT NULL, version_key TEXT NOT NULL,
 			title TEXT NOT NULL, notes TEXT NOT NULL, branch_id TEXT NOT NULL, branch_name TEXT NOT NULL,
@@ -81,7 +81,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			UNIQUE(repository_id, version_key))`,
 		`CREATE TABLE web_merge_jobs (pull_id TEXT PRIMARY KEY,repository_id TEXT NOT NULL)`,
 		`CREATE TABLE repository_webhooks (
-			organisation_id TEXT NOT NULL DEFAULT '', owner_id TEXT NOT NULL DEFAULT '',
+			team_id TEXT NOT NULL DEFAULT '', owner_id TEXT NOT NULL DEFAULT '',
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL, dropped INTEGER NOT NULL, subscriptions TEXT NOT NULL DEFAULT 'release.published')`,
 		`CREATE TABLE repository_webhook_branch_subscriptions (endpoint_id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, native_id TEXT NOT NULL, actor_id TEXT NOT NULL, epoch TEXT NOT NULL, lease TEXT NOT NULL, next_scan INTEGER NOT NULL, baseline TEXT NOT NULL)`,
 		`CREATE TABLE repository_webhook_deliveries (
@@ -154,10 +154,10 @@ func seedBase(t *testing.T, db *sql.DB) testSeed {
 	t.Helper()
 	now := nowTimestamp()
 	seed := testSeed{
-		OwnerID:    uuid.NewString(),
-		OutsiderID: uuid.NewString(),
-		OrgID:      uuid.NewString(),
-		ProjectID:  uuid.NewString(),
+		OwnerID:         uuid.NewString(),
+		OutsiderID:      uuid.NewString(),
+		TeamNamespaceID: uuid.NewString(),
+		ProjectID:       uuid.NewString(),
 	}
 	insert := func(query string, args ...any) {
 		t.Helper()
@@ -169,12 +169,12 @@ func seedBase(t *testing.T, db *sql.DB) testSeed {
 		seed.OwnerID, "owner", "owner@example.com", "hash", now)
 	insert(`INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)`,
 		seed.OutsiderID, "outsider", "outsider@example.com", "hash", now)
-	insert(`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, ?, ?, ?)`,
-		seed.OrgID, "test-org", "Test Org", now)
-	insert(`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
-		uuid.NewString(), seed.OrgID, seed.OwnerID, "owner", now)
-	insert(`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`,
-		seed.ProjectID, seed.OrgID, "test-project", "Test Project", now)
+	insert(`INSERT INTO teams (id, slug, name, created_at) VALUES (?, ?, ?, ?)`,
+		seed.TeamNamespaceID, "test-org", "Test Org", now)
+	insert(`INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+		uuid.NewString(), seed.TeamNamespaceID, seed.OwnerID, "owner", now)
+	insert(`INSERT INTO projects (id, team_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`,
+		seed.ProjectID, seed.TeamNamespaceID, "test-project", "Test Project", now)
 	return seed
 }
 
@@ -483,8 +483,8 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 	}
 
 	// A guest has view access but not push access.
-	if _, err := db.Exec(`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, 'guest', ?)`,
-		uuid.NewString(), seed.OrgID, seed.OutsiderID, nowTimestamp()); err != nil {
+	if _, err := db.Exec(`INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?, ?, ?, 'guest', ?)`,
+		uuid.NewString(), seed.TeamNamespaceID, seed.OutsiderID, nowTimestamp()); err != nil {
 		t.Fatal(err)
 	}
 	if rec := request(t, mux, http.MethodPost, "/api/v1/repos/"+repoID+"/commit", seed.OutsiderID,

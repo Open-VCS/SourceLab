@@ -11,7 +11,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
-func TestOrganisationInvitationLifecycle(t *testing.T) {
+func TestTeamInvitationLifecycle(t *testing.T) {
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "invitations.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -29,10 +29,10 @@ func TestOrganisationInvitationLifecycle(t *testing.T) {
 	mux := http.NewServeMux()
 	Register(mux, db, func(r *http.Request) (string, error) { return r.Header.Get("X-Test-User"), nil })
 	org := createOrg(t, mux, userA, "invite-fixture")["id"].(string)
-	orgPath := "/api/v1/organisations/" + org
+	orgPath := "/api/v1/teams/" + org
 	invites := orgPath + "/invitations"
-	teams := orgPath + "/teams"
-	inbox := "/api/v1/user/organisation-invitations"
+	teams := orgPath + "/access-groups"
+	inbox := "/api/v1/user/team-invitations"
 	check := func(method, path, actor, payload string, want int) string {
 		t.Helper()
 		r := do(t, mux, method, path, actor, payload)
@@ -53,13 +53,13 @@ func TestOrganisationInvitationLifecycle(t *testing.T) {
 	countMemberships := func(user string, want int, target string) {
 		t.Helper()
 		var n int
-		err := db.QueryRow("SELECT COUNT(*) FROM memberships WHERE organisation_id=? AND user_id=?", target, user).Scan(&n)
+		err := db.QueryRow("SELECT COUNT(*) FROM memberships WHERE team_id=? AND user_id=?", target, user).Scan(&n)
 		if err != nil || n != want {
 			t.Fatalf("membership count for %s=%d, want %d (%v)", user, n, want, err)
 		}
 	}
 	send := func(account, proposed, team, revision string) string {
-		raw, _ := json.Marshal(invitationInput{Username: account, Role: role(proposed), TeamID: team, TeamRevision: revision})
+		raw, _ := json.Marshal(invitationInput{Username: account, Role: role(proposed), AccessGroupID: team, AccessGroupRevision: revision})
 		return string(raw)
 	}
 	const charlie = `{"username":"charlie","role":"developer"}`
@@ -68,7 +68,7 @@ func TestOrganisationInvitationLifecycle(t *testing.T) {
 	check(http.MethodGet, invites, userB, "", 403)
 	check(http.MethodPost, invites, userA, `{"username":"bob","role":"owner"}`, 422)
 
-	var team store.OrganisationTeam
+	var team store.AccessGroup
 	if err := json.Unmarshal([]byte(check(http.MethodPost, teams, userA, `{"name":"Art"}`, 201)), &team); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestOrganisationInvitationLifecycle(t *testing.T) {
 	check(http.MethodPost, invites, userA, send("charlie", "guest", team.ID, team.Revision), 204)
 	check(http.MethodPost, invites, userA, send("bob", "developer", team.ID, team.Revision), 409)
 	bobPending, charliePending := receive(userB), receive(userC)
-	if bobPending.Recipient != "bob" || bobPending.Inviter != "alice" || bobPending.TeamName != "Art" || bobPending.Role != "reporter" {
+	if bobPending.Recipient != "bob" || bobPending.Inviter != "alice" || bobPending.AccessGroupName != "Art" || bobPending.Role != "reporter" {
 		t.Fatalf("incorrect pending scope: %+v", bobPending)
 	}
 	outgoing := check(http.MethodGet, invites, userA, "", 200)
@@ -94,7 +94,7 @@ func TestOrganisationInvitationLifecycle(t *testing.T) {
 	check(http.MethodPost, inbox+"/"+charliePending.ID+"/accept", userC, "", 204)
 	for id, role := range map[string]string{userB: "reporter", userC: "guest"} {
 		var got string
-		err := db.QueryRow("SELECT m.role FROM memberships m JOIN organisation_team_members t ON t.membership_id=m.id WHERE m.user_id=? AND t.team_id=?", id, team.ID).Scan(&got)
+		err := db.QueryRow("SELECT m.role FROM memberships m JOIN access_group_members t ON t.membership_id=m.id WHERE m.user_id=? AND t.access_group_id=?", id, team.ID).Scan(&got)
 		if err != nil || got != role {
 			t.Fatalf("accepted team membership=%q want %q: %v", got, role, err)
 		}
@@ -110,12 +110,12 @@ func TestOrganisationInvitationLifecycle(t *testing.T) {
 	}
 	check(http.MethodPost, inbox+"/"+existing.ID+"/accept", userB, "", 204)
 	var role string
-	if err := db.QueryRow("SELECT role FROM memberships WHERE organisation_id=? AND user_id=?", org, userB).Scan(&role); err != nil || role != "reporter" {
+	if err := db.QueryRow("SELECT role FROM memberships WHERE team_id=? AND user_id=?", org, userB).Scan(&role); err != nil || role != "reporter" {
 		t.Fatalf("team invitation changed existing role to %s (%v)", role, err)
 	}
 
 	other := createOrg(t, mux, userA, "other-invites")["id"].(string)
-	otherPath := "/api/v1/organisations/" + other
+	otherPath := "/api/v1/teams/" + other
 	otherInvites := otherPath + "/invitations"
 	check(http.MethodPost, otherInvites, userA, charlie, 204)
 	declined := receive(userC)
@@ -124,7 +124,7 @@ func TestOrganisationInvitationLifecycle(t *testing.T) {
 
 	check(http.MethodPost, otherInvites, userA, charlie, 204)
 	expired := receive(userC)
-	if _, err := db.Exec("UPDATE organisation_invitations SET expires_at=? WHERE id=?", nowUTC().Unix(), expired.ID); err != nil {
+	if _, err := db.Exec("UPDATE team_invitations SET expires_at=? WHERE id=?", nowUTC().Unix(), expired.ID); err != nil {
 		t.Fatal(err)
 	}
 	check(http.MethodPost, inbox+"/"+expired.ID+"/accept", userC, "", 409)
@@ -135,8 +135,8 @@ func TestOrganisationInvitationLifecycle(t *testing.T) {
 	check(http.MethodPost, inbox+"/"+revoked.ID+"/accept", userC, "", 404)
 	countMemberships(userC, 0, other)
 
-	var otherTeam store.OrganisationTeam
-	if err := json.Unmarshal([]byte(check(http.MethodPost, otherPath+"/teams", userA, `{"name":"QA"}`, 201)), &otherTeam); err != nil {
+	var otherTeam store.AccessGroup
+	if err := json.Unmarshal([]byte(check(http.MethodPost, otherPath+"/access-groups", userA, `{"name":"QA"}`, 201)), &otherTeam); err != nil {
 		t.Fatal(err)
 	}
 	check(http.MethodPost, otherInvites, userA, send("charlie", "guest", otherTeam.ID, otherTeam.Revision), 204)
@@ -150,9 +150,9 @@ func TestOrganisationInvitationLifecycle(t *testing.T) {
 		query string
 		args  []any
 	}{
-		{"INSERT INTO projects(id,organisation_id,slug,name,created_at) VALUES (?,?,'p','P',?)", []any{project, other, stamp}},
+		{"INSERT INTO projects(id,team_id,slug,name,created_at) VALUES (?,?,'p','P',?)", []any{project, other, stamp}},
 		{"INSERT INTO repositories(id,project_id,storage_id,owner_id,slug,visibility,lore_remote_name,provisioning_state,created_at) VALUES (?,?,?,?,'qa','private','alice/qa','active',?)", []any{repo, project, newUUID(), userA, stamp}},
-		{"INSERT INTO organisation_team_repositories(team_id,repository_id,generation) VALUES (?,?,0)", []any{otherTeam.ID, repo}},
+		{"INSERT INTO access_group_repositories(access_group_id,repository_id,generation) VALUES (?,?,0)", []any{otherTeam.ID, repo}},
 	} {
 		if _, err := db.Exec(stmt.query, stmt.args...); err != nil {
 			t.Fatal(err)

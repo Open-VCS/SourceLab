@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
+	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"github.com/google/uuid"
 )
 
@@ -48,12 +48,12 @@ func validLoreRepositoryID(value string) bool {
 }
 
 type createRepositoryRequest struct {
-	GoverningTeamID  string `json:"governing_team_id"`
-	Slug             string `json:"slug"`
-	Description      string `json:"description"`
-	Visibility       string `json:"visibility"`
-	InitializeReadme bool   `json:"initialize_readme"`
-	License          string `json:"license"`
+	GoverningAccessGroupID string `json:"governing_access_group_id"`
+	Slug                   string `json:"slug"`
+	Description            string `json:"description"`
+	Visibility             string `json:"visibility"`
+	InitializeReadme       bool   `json:"initialize_readme"`
+	License                string `json:"license"`
 }
 
 type updateRepositoryRequest struct {
@@ -203,12 +203,12 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	requiredVisibility, special := organisationprofile.RequiredVisibility(slug)
+	requiredVisibility, special := teamprofile.RequiredVisibility(slug)
 	if special && body.Visibility == "" {
 		body.Visibility = requiredVisibility
 	}
 	if special && body.Visibility != requiredVisibility {
-		fail(w, r, http.StatusUnprocessableEntity, "organisation profile repositories require "+requiredVisibility+" visibility")
+		fail(w, r, http.StatusUnprocessableEntity, "team profile repositories require "+requiredVisibility+" visibility")
 		return
 	}
 	if body.Visibility == "" {
@@ -244,11 +244,11 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
-	if body.GoverningTeamID != "" && !isUUID(body.GoverningTeamID) {
+	if body.GoverningAccessGroupID != "" && !isUUID(body.GoverningAccessGroupID) {
 		fail(w, r, 422, "invalid governing team ID")
 		return
 	}
-	scope := teamcreation.Scope{OrganisationID: orgID, ProjectID: projectID, TeamID: body.GoverningTeamID}
+	scope := teamcreation.Scope{TeamID: orgID, ProjectID: projectID, AccessGroupID: body.GoverningAccessGroupID}
 	if err := s.checkTeamCreation(s.orm.WithContext(r.Context()), scope, callerID, slug); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
@@ -272,7 +272,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 			fail(w, r, http.StatusConflict, "repository with slug '"+slug+"' already exists in project")
 			return
 		}
-		if scope.TeamID != "" {
+		if scope.AccessGroupID != "" {
 			fail(w, r, 409, "a legacy repository cannot be adopted in the create workflow")
 			return
 		}
@@ -290,7 +290,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	}
 	owner, err := s.usernameByID(r.Context(), callerID)
 	if special {
-		owner, err = s.organisationSlugByID(r.Context(), orgID)
+		owner, err = s.teamNamespaceSlugByID(r.Context(), orgID)
 	}
 	if err != nil {
 		api := normalizeError(err)
@@ -304,7 +304,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		IssuesEnabled: true, PullsEnabled: true, LoreRemoteName: owner + "/" + slug, CreatedAt: nowTimestamp(),
 	}
 	if special {
-		repo.LoreRemoteName = organisationprofile.RemoteName(orgID, slug)
+		repo.LoreRemoteName = teamprofile.RemoteName(orgID, slug)
 	}
 	if existing != nil {
 		// Keep history and the original workspace for an interrupted legacy
@@ -523,8 +523,8 @@ func (s *Server) repositoryUpdates(
 			return nil, &apiError{status: http.StatusUnprocessableEntity, message: err.Error()}
 		}
 		if slug != repo.Slug {
-			_, fromSpecial := organisationprofile.RequiredVisibility(repo.Slug)
-			_, toSpecial := organisationprofile.RequiredVisibility(slug)
+			_, fromSpecial := teamprofile.RequiredVisibility(repo.Slug)
+			_, toSpecial := teamprofile.RequiredVisibility(slug)
 			if fromSpecial || toSpecial {
 				return nil, &apiError{status: http.StatusUnprocessableEntity, message: "profile repository names are reserved and cannot be renamed"}
 			}
@@ -573,8 +573,8 @@ func (s *Server) repositoryUpdates(
 		updates["topics_data"] = topics
 	}
 	if body.Visibility != nil {
-		if required, special := organisationprofile.RequiredVisibility(repo.Slug); special && required != *body.Visibility {
-			return nil, &apiError{status: http.StatusUnprocessableEntity, message: "organisation profile repositories require " + required + " visibility"}
+		if required, special := teamprofile.RequiredVisibility(repo.Slug); special && required != *body.Visibility {
+			return nil, &apiError{status: http.StatusUnprocessableEntity, message: "team profile repositories require " + required + " visibility"}
 		}
 		if !validVisibility(*body.Visibility) {
 			return nil, &apiError{status: http.StatusUnprocessableEntity, message: "invalid visibility"}
@@ -657,7 +657,7 @@ type deleteRepositoryRequest struct {
 // after the remote call can be retried without losing the operation.
 func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repository) error {
 	var governed bool
-	if err := s.orm.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM team_repository_lineage WHERE repository_id=?)", repo.ID).Row().Scan(&governed); err != nil {
+	if err := s.orm.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM access_group_repository_lineage WHERE repository_id=?)", repo.ID).Row().Scan(&governed); err != nil {
 		return err
 	}
 	if governed && s.remote != "" && repo.Archived {
@@ -785,7 +785,7 @@ func (s *Server) listUserRepositories(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orgIDs, err := s.membershipOrgIDs(r.Context(), callerID)
+	orgIDs, err := s.membershipTeamNamespaceIDs(r.Context(), callerID)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)

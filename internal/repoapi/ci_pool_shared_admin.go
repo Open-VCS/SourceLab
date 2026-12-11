@@ -20,7 +20,7 @@ const ciSharedMaxGrants = 128
 func (s *Server) registerCISharedAdministration(mux *http.ServeMux) {
 	for scope, route := range map[string]string{
 		ciSharedInstance:   "/api/v1/admin/ci-shared-runners",
-		ciSharedTeam:       "/api/v1/organisations/{org_id}/teams/{team_id}/ci-shared-runners",
+		ciSharedTeam:       "/api/v1/teams/{team_id}/access-groups/{access_group_id}/ci-shared-runners",
 		ciSharedRepository: "/api/v1/repos/{repo_id}/ci-shared-runners",
 	} {
 		mux.HandleFunc("GET "+route, s.handleCISharedRunners(scope))
@@ -52,7 +52,7 @@ func (s *Server) ciSharedAdminRequest(w http.ResponseWriter, r *http.Request, sc
 	}
 	target := ciSharedAdminScope{scope: scope, actor: actor}
 	if scope == ciSharedTeam {
-		target.org, target.id = r.PathValue("org_id"), r.PathValue("team_id")
+		target.org, target.id = r.PathValue("team_id"), r.PathValue("access_group_id")
 		if !isUUID(target.org) || !isUUID(target.id) {
 			fail(w, r, http.StatusNotFound, "team not found")
 			return ciSharedAdminScope{}, false
@@ -86,12 +86,12 @@ func (s *Server) ciSharedAdminAuthority(ctx context.Context, tx *gorm.DB, target
 		err = requireCIInstanceRunnerIssuer(ctx, tx, target.actor)
 	case ciSharedTeam:
 		if mutate {
-			if err := tx.Exec("UPDATE organisations SET id=id WHERE id=?", target.org).Error; err != nil {
+			if err := tx.Exec("UPDATE teams SET id=id WHERE id=?", target.org).Error; err != nil {
 				return "", "", err
 			}
 		}
 		var membership struct{ ID string }
-		err = ciTeamRunnerOwnerQuery(ctx, tx, ciTeamRunnerAuthority{ActorID: target.actor, OrganisationID: target.org, TeamID: target.id}).
+		err = ciTeamRunnerOwnerQuery(ctx, tx, ciTeamRunnerAuthority{ActorID: target.actor, TeamID: target.org, AccessGroupID: target.id}).
 			Select("m.id").Take(&membership).Error
 		membershipID = membership.ID
 	case ciSharedRepository:
@@ -165,7 +165,7 @@ func ciSharedAdminError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func ciSharedWorkerRows(tx *gorm.DB, target ciSharedAdminScope) *gorm.DB {
-	return tx.Model(&cijob.SharedPoolRunner{}).Where("scope=? AND scope_id=? AND organisation_id=? AND revoked_at=0", target.scope, target.id, target.org)
+	return tx.Model(&cijob.SharedPoolRunner{}).Where("scope=? AND scope_id=? AND team_id=? AND revoked_at=0", target.scope, target.id, target.org)
 }
 
 // ciReleaseSharedRuns invalidates only current, unfinished attempts. Prior
@@ -212,7 +212,7 @@ func (s *Server) handleCISharedRunners(scope string) http.HandlerFunc {
 			if !decodeStatusRequest(w, r, &in) {
 				return
 			}
-			worker := cijob.SharedPoolRunner{Scope: scope, ScopeID: target.id, OrganisationID: target.org, ActorID: target.actor}
+			worker := cijob.SharedPoolRunner{Scope: scope, ScopeID: target.id, TeamID: target.org, ActorID: target.actor}
 			if err := applySharedRunnerInput(in, &worker); err != nil {
 				ciSharedAdminError(w, r, err)
 				return
@@ -298,19 +298,19 @@ type ciSharedGrantView struct {
 }
 
 type ciSharedAvailableTeam struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	OrganisationID string `json:"organisation_id"`
-	Generation     int64  `json:"-"`
-	Epoch          string `json:"-"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	TeamID     string `json:"team_id"`
+	Generation int64  `json:"-"`
+	Epoch      string `json:"-"`
 }
 
 func ciSharedTeamLinks(tx *gorm.DB, repoID string) *gorm.DB {
-	return tx.Table("organisation_team_repositories tr").
-		Joins("JOIN repositories r ON r.id=tr.repository_id AND r.team_grant_generation=tr.generation").
+	return tx.Table("access_group_repositories tr").
+		Joins("JOIN repositories r ON r.id=tr.repository_id AND r.access_group_grant_generation=tr.generation").
 		Joins("JOIN projects p ON p.id=r.project_id").
-		Joins("JOIN organisations o ON o.id=p.organisation_id").
-		Joins("JOIN organisation_teams t ON t.id=tr.team_id AND t.organisation_id=o.id").
+		Joins("JOIN teams o ON o.id=p.team_id").
+		Joins("JOIN access_groups t ON t.id=tr.access_group_id AND t.team_id=o.id").
 		Where("r.id=? AND r.archived=FALSE AND r.provisioning_state='active'", repoID)
 }
 
@@ -342,7 +342,7 @@ func (s *Server) handleCISharedGrants(w http.ResponseWriter, r *http.Request) {
 	}
 	out := struct {
 		Grants         []ciSharedGrantView     `json:"grants"`
-		AvailableTeams []ciSharedAvailableTeam `json:"available_teams"`
+		AvailableTeams []ciSharedAvailableTeam `json:"available_access_groups"`
 	}{Grants: []ciSharedGrantView{}, AvailableTeams: []ciSharedAvailableTeam{}}
 	var result ciSharedGrantView
 	status := http.StatusOK
@@ -363,7 +363,7 @@ func (s *Server) handleCISharedGrants(w http.ResponseWriter, r *http.Request) {
 		}
 		switch r.Method {
 		case http.MethodGet:
-			if err := ciSharedTeamLinks(tx, target.id).Select("t.id,t.name,t.organisation_id,tr.generation,tr.assignment_epoch AS epoch").
+			if err := ciSharedTeamLinks(tx, target.id).Select("t.id,t.name,t.team_id,tr.generation,tr.assignment_epoch AS epoch").
 				Order("t.name_key,t.id").Find(&out.AvailableTeams).Error; err != nil {
 				return err
 			}
@@ -373,8 +373,8 @@ func (s *Server) handleCISharedGrants(w http.ResponseWriter, r *http.Request) {
 			if err := tx.Where("repository_id=?", target.id).Order("scope,scope_id").Find(&grants).Error; err != nil {
 				return err
 			}
-			var repo struct{ TeamGrantGeneration int64 }
-			if err := tx.Table("repositories").Where("id=?", target.id).Select("team_grant_generation").Take(&repo).Error; err != nil {
+			var repo struct{ AccessGroupGrantGeneration int64 }
+			if err := tx.Table("repositories").Where("id=?", target.id).Select("access_group_grant_generation").Take(&repo).Error; err != nil {
 				return err
 			}
 			teams := make(map[string]ciSharedAvailableTeam, len(out.AvailableTeams))
@@ -382,10 +382,10 @@ func (s *Server) handleCISharedGrants(w http.ResponseWriter, r *http.Request) {
 				teams[team.ID] = team
 			}
 			for _, g := range grants {
-				active := g.NativeID == native && g.Generation == repo.TeamGrantGeneration
+				active := g.NativeID == native && g.Generation == repo.AccessGroupGrantGeneration
 				if g.Scope == ciSharedTeam {
 					team, linked := teams[g.ScopeID]
-					active = active && linked && team.Generation == g.Generation && team.Epoch == g.TeamEpoch
+					active = active && linked && team.Generation == g.Generation && team.Epoch == g.AccessGroupEpoch
 				} else {
 					active = active && g.Scope == ciSharedInstance && g.ScopeID == ""
 				}
@@ -411,13 +411,13 @@ func (s *Server) handleCISharedGrants(w http.ResponseWriter, r *http.Request) {
 				if err != nil {
 					return err
 				}
-			} else if err := tx.Table("repositories").Where("id=?", target.id).Select("team_grant_generation AS generation").Take(&scopeRow).Error; err != nil {
+			} else if err := tx.Table("repositories").Where("id=?", target.id).Select("access_group_grant_generation AS generation").Take(&scopeRow).Error; err != nil {
 				return err
 			}
 			var previous cijob.PoolShareGrant
 			err := tx.Where("repository_id=? AND scope=? AND scope_id=?", target.id, in.Scope, in.ScopeID).Take(&previous).Error
 			if err == nil {
-				if previous.NativeID == native && previous.Generation == scopeRow.Generation && previous.TeamEpoch == scopeRow.AssignmentEpoch {
+				if previous.NativeID == native && previous.Generation == scopeRow.Generation && previous.AccessGroupEpoch == scopeRow.AssignmentEpoch {
 					result = ciSharedGrantView{previous.ID, in, true}
 					return nil
 				}
@@ -436,7 +436,7 @@ func (s *Server) handleCISharedGrants(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			grant := cijob.PoolShareGrant{ID: uuid.NewString(), RepositoryID: target.id, Scope: in.Scope, ScopeID: in.ScopeID,
-				NativeID: native, Generation: scopeRow.Generation, TeamEpoch: scopeRow.AssignmentEpoch}
+				NativeID: native, Generation: scopeRow.Generation, AccessGroupEpoch: scopeRow.AssignmentEpoch}
 			if err := tx.Create(&grant).Error; err != nil {
 				return err
 			}

@@ -31,7 +31,7 @@ fixture repository, and temporary SQLite files, native stores and credentials.
 It accepts no live database URL, instance URL, backup path or credential.
 Go may need to download build dependencies on the first run. In order it:
 
-1. Starts the old binary and creates a user, organisation, project and private
+1. Starts the old binary and creates a user, Team, project and private
    repository through SourceLab. Records two real native Lore revisions,
    legacy web session credentials and a native credential.
 2. Gracefully stops SourceLab and its supervised native server, then backs up
@@ -41,7 +41,7 @@ Go may need to download build dependencies on the first run. In order it:
    key separately; full archives do not carry it.
 4. Migrates and starts the recovered instance. Checks that the earlier browser
    cookie still identifies the same account with hashed credentials at rest,
-   that a fresh password sign-in succeeds, and that the restored organisation,
+   that a fresh password sign-in succeeds, and that the restored Team,
    project and private repository metadata and web access checks work.
 5. Uses the existing native credential and stock Lore against the recovered
    server. Checks actual bytes and the immutable revision of a historical

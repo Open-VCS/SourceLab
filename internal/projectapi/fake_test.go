@@ -6,34 +6,34 @@ import (
 )
 
 type fakeStore struct {
-	orgs        map[string]*organisation
+	orgs        map[string]*teamNamespace
 	memberships map[string]*membership
 	projects    map[string]*project
 }
 
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		orgs:        map[string]*organisation{},
+		orgs:        map[string]*teamNamespace{},
 		memberships: map[string]*membership{},
 		projects:    map[string]*project{},
 	}
 }
 
-func copyOrganisation(o organisation) *organisation { return &o }
-func copyMembership(m membership) *membership       { return &m }
-func copyProject(p project) *project                { return &p }
+func copyTeamNamespace(o teamNamespace) *teamNamespace { return &o }
+func copyMembership(m membership) *membership          { return &m }
+func copyProject(p project) *project                   { return &p }
 
-func (f *fakeStore) OrganisationTransaction(_ context.Context, _ string, run func(dataStore) error) error {
+func (f *fakeStore) TeamNamespaceTransaction(_ context.Context, _ string, run func(dataStore) error) error {
 	return run(f)
 }
 
-func (f *fakeStore) ListOrganisationsForUser(_ context.Context, userID string, ownerOnly bool) ([]organisation, error) {
-	var out []organisation
+func (f *fakeStore) ListTeamNamespacesForUser(_ context.Context, userID string, ownerOnly bool) ([]teamNamespace, error) {
+	var out []teamNamespace
 	for _, m := range f.memberships {
 		if m.UserID != userID || ownerOnly && m.Role != roleOwner {
 			continue
 		}
-		if org, ok := f.orgs[m.OrganisationID]; ok {
+		if org, ok := f.orgs[m.TeamID]; ok {
 			out = append(out, *org)
 		}
 	}
@@ -41,37 +41,37 @@ func (f *fakeStore) ListOrganisationsForUser(_ context.Context, userID string, o
 	return out, nil
 }
 
-func (f *fakeStore) GetOrganisation(_ context.Context, id string) (*organisation, error) {
+func (f *fakeStore) GetTeamNamespace(_ context.Context, id string) (*teamNamespace, error) {
 	org, ok := f.orgs[id]
 	if !ok {
 		return nil, errStoreNotFound
 	}
-	return copyOrganisation(*org), nil
+	return copyTeamNamespace(*org), nil
 }
 
-func (f *fakeStore) CreateOrganisation(_ context.Context, org organisation, ownerID string) error {
-	f.orgs[org.ID] = copyOrganisation(org)
+func (f *fakeStore) CreateTeamNamespace(_ context.Context, org teamNamespace, ownerID string) error {
+	f.orgs[org.ID] = copyTeamNamespace(org)
 	m := membership{
-		ID:             newUUID(),
-		OrganisationID: org.ID,
-		UserID:         ownerID,
-		Role:           roleOwner,
-		CreatedAt:      nowUTC(),
+		ID:        newUUID(),
+		TeamID:    org.ID,
+		UserID:    ownerID,
+		Role:      roleOwner,
+		CreatedAt: nowUTC(),
 	}
 	f.memberships[m.ID] = copyMembership(m)
 	return nil
 }
 
-func (f *fakeStore) UpdateOrganisation(_ context.Context, id, slug, name string) (*organisation, error) {
+func (f *fakeStore) UpdateTeamNamespace(_ context.Context, id, slug, name string) (*teamNamespace, error) {
 	org, ok := f.orgs[id]
 	if !ok {
 		return nil, errStoreNotFound
 	}
 	org.Slug, org.Name = slug, name
-	return copyOrganisation(*org), nil
+	return copyTeamNamespace(*org), nil
 }
 
-func (f *fakeStore) DeleteOrganisation(_ context.Context, id string) error {
+func (f *fakeStore) DeleteTeamNamespace(_ context.Context, id string) error {
 	if _, ok := f.orgs[id]; !ok {
 		return errStoreNotFound
 	}
@@ -79,10 +79,10 @@ func (f *fakeStore) DeleteOrganisation(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeStore) ListMembershipsForOrganisation(_ context.Context, orgID string) ([]membership, error) {
+func (f *fakeStore) ListMembershipsForTeamNamespace(_ context.Context, orgID string) ([]membership, error) {
 	var out []membership
 	for _, m := range f.memberships {
-		if m.OrganisationID == orgID {
+		if m.TeamID == orgID {
 			out = append(out, *m)
 		}
 	}
@@ -108,7 +108,7 @@ func (f *fakeStore) ListMembershipsForUser(_ context.Context, userID string) ([]
 
 func (f *fakeStore) FindMembershipByOrgAndUser(_ context.Context, orgID, userID string) (*membership, error) {
 	for _, m := range f.memberships {
-		if m.OrganisationID == orgID && m.UserID == userID {
+		if m.TeamID == orgID && m.UserID == userID {
 			return copyMembership(*m), nil
 		}
 	}
@@ -162,10 +162,10 @@ func (f *fakeStore) GetProject(_ context.Context, id string) (*project, error) {
 	return copyProject(*p), nil
 }
 
-func (f *fakeStore) ListProjectsForOrganisation(_ context.Context, orgID string) ([]project, error) {
+func (f *fakeStore) ListProjectsForTeamNamespace(_ context.Context, orgID string) ([]project, error) {
 	var out []project
 	for _, p := range f.projects {
-		if p.OrganisationID == orgID {
+		if p.TeamID == orgID {
 			out = append(out, *p)
 		}
 	}

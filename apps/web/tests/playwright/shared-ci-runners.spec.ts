@@ -11,7 +11,7 @@ const repo = {
 };
 const team = { id: uuid('95'), name: 'Build engineers', revision: uuid('96'), membership_ids: [], repository_ids: [repo.id] };
 const api = `**/api/v1/repos/${repo.id}`;
-const organisationAPI = `**/api/v1/organisations/${org.id}`;
+const teamAPI = `**/api/v1/teams/${org.id}`;
 const origin = '/river/renderer';
 const csrf = 'shared-runner-browser-fixture';
 const token = 'sl_shared_runner_browser-fixture';
@@ -33,16 +33,16 @@ async function routeCommon(page: Page, admin = true) {
   } }));
   await page.route(`${api}/open-counts`, (route) => route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
   await page.route(`${api}/ci-pool-runners`, (route) => route.fulfill({ json: [] }));
-  await page.route(organisationAPI, (route) => route.fulfill({ json: org }));
-  await page.route(`${organisationAPI}/members`, (route) => route.fulfill({ json: [{
-    id: uuid('97'), organisation_id: org.id, user_id: user.id, role: admin ? 'owner' : 'guest', created_at: org.created_at,
+  await page.route(teamAPI, (route) => route.fulfill({ json: org }));
+  await page.route(`${teamAPI}/members`, (route) => route.fulfill({ json: [{
+    id: uuid('97'), team_id: org.id, user_id: user.id, role: admin ? 'owner' : 'guest', created_at: org.created_at,
   }] }));
-  await page.route(`${organisationAPI}/teams`, (route) => route.fulfill({ json: { teams: [team], repositories: [] } }));
+  await page.route(`${teamAPI}/access-groups`, (route) => route.fulfill({ json: { access_groups: [team], repositories: [] } }));
 }
 
 const scopes = [
   { scope: 'instance', scopeId: '', path: '**/api/v1/admin/ci-shared-runners', url: '/admin/runners' },
-  { scope: 'team', scopeId: team.id, path: `${organisationAPI}/teams/${team.id}/ci-shared-runners`, url: `/dashboard/directory?view=organisation&id=${org.id}` },
+  { scope: 'access_group', scopeId: team.id, path: `${teamAPI}/access-groups/${team.id}/ci-shared-runners`, url: `/dashboard/directory?view=team&id=${org.id}` },
   { scope: 'repository', scopeId: repo.id, path: `${api}/ci-shared-runners`, url: `${origin}/settings/runners` },
 ] as const;
 
@@ -54,7 +54,7 @@ for (const [width, theme, executor] of [[1280, 'light', 'docker'], [390, 'dark',
     await page.emulateMedia({ colorScheme: theme });
     await context.addCookies([{ name: 'sourcelab_csrf', value: csrf, url: baseURL }]);
     await routeCommon(page);
-    await page.route(`${api}/ci-shared-runner-grants`, (route) => route.fulfill({ json: { grants: [], available_teams: [] } }));
+    await page.route(`${api}/ci-shared-runner-grants`, (route) => route.fulfill({ json: { grants: [], available_access_groups: [] } }));
 
     for (const { scope, scopeId, path, url } of scopes) {
       const runner = {
@@ -79,8 +79,8 @@ for (const [width, theme, executor] of [[1280, 'light', 'docker'], [390, 'dark',
         return route.fulfill({ status: 201, json: { ...runner, token } });
       });
       await page.goto(url);
-      if (scope === 'team') {
-        await page.getByRole('button', { name: 'Teams', exact: true }).click();
+      if (scope === 'access_group') {
+        await page.getByRole('button', { name: 'Access groups', exact: true }).click();
         await page.getByRole('button', { name: `Runners for ${team.name}` }).click();
       }
       const panel = scope === 'repository' ? page.getByRole('region', { name: 'Repository runners' }) : page;
@@ -132,12 +132,12 @@ test('repository administrator opts in and out, then submits a manual pipeline w
   await routeCommon(page);
   await page.route(`${api}/ci-shared-runners`, (route) => route.fulfill({ json: [] }));
   const instance = { id: uuid('98'), scope: 'instance', scope_id: '', active: false };
-  const group = { id: uuid('99'), scope: 'team', scope_id: team.id, active: true };
+  const group = { id: uuid('99'), scope: 'access_group', scope_id: team.id, active: true };
   let grants: (typeof instance)[] = [instance];
   await page.route(`${api}/ci-shared-runner-grants**`, (route) => {
     const request = route.request();
     if (request.method() === 'GET') return route.fulfill({ json: {
-      grants, available_teams: [{ id: team.id, name: team.name, organisation_id: org.id }],
+      grants, available_access_groups: [{ id: team.id, name: team.name, team_id: org.id }],
     } });
     expect(request.headers()['x-csrf-token']).toBe(csrf);
     if (request.method() === 'DELETE') {
@@ -145,7 +145,7 @@ test('repository administrator opts in and out, then submits a manual pipeline w
       grants = grants.filter((item) => item.id !== group.id);
       return route.fulfill({ status: 204 });
     }
-    expect(request.postDataJSON()).toEqual({ scope: 'team', scope_id: team.id });
+    expect(request.postDataJSON()).toEqual({ scope: 'access_group', scope_id: team.id });
     grants = [...grants, group];
     return route.fulfill({ status: 201, json: group });
   });
@@ -169,10 +169,10 @@ test('repository administrator opts in and out, then submits a manual pipeline w
   const panel = page.getByRole('region', { name: 'Shared runner access' });
   await panel.getByLabel('Runner scope').selectOption(team.id);
   await panel.getByRole('button', { name: 'Authorise runners' }).click();
-  await expect(panel.getByRole('status')).toHaveText(`Team: ${team.name} authorised.`);
-  await panel.getByRole('button', { name: `Remove access for Team: ${team.name}` }).click();
+  await expect(panel.getByRole('status')).toHaveText(`Access group: ${team.name} authorised.`);
+  await panel.getByRole('button', { name: `Remove access for Access group: ${team.name}` }).click();
   await panel.getByRole('button', { name: 'Confirm removal' }).click();
-  await expect(panel.getByRole('status')).toHaveText(`Access for Team: ${team.name} removed.`);
+  await expect(panel.getByRole('status')).toHaveText(`Access for Access group: ${team.name} removed.`);
   await page.goto(`${origin}/pipelines`);
   await expect(page.getByText(branch.revision, { exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Executor', exact: true }).selectOption('kubernetes');
@@ -191,8 +191,8 @@ test('non-admin browsing cannot load registry APIs', async ({ page }, info) => {
   await expect(page.getByRole('alert')).toHaveText('Only an instance administrator can manage instance runners.');
   await page.goto(`${origin}/settings/runners`);
   await expect(page.getByText('Repository administrator required', { exact: true })).toBeVisible();
-  await page.goto(`/dashboard/directory?view=organisation&id=${org.id}`);
+  await page.goto(`/dashboard/directory?view=team&id=${org.id}`);
   await expect(page.getByRole('heading', { name: org.name })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Teams', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Access groups', exact: true })).toHaveCount(0);
   expect(calls).toBe(0);
 });

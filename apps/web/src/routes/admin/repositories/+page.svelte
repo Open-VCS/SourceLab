@@ -114,7 +114,7 @@
   {:else}
     <form class="filters" onsubmit={search}>
       <label class="search">Find a repository
-        <input type="search" bind:value={q} maxlength="255" placeholder="Repository, owner, project or organisation" />
+        <input type="search" bind:value={q} maxlength="255" placeholder="Repository, owner, project or team" />
       </label>
       <label>Visibility
         <select bind:value={visibility}>
@@ -140,7 +140,7 @@
           <li>
             <div class="repository">
               <h2>{repo.slug}</h2>
-              <p>{repo.owner || 'Unknown owner'}{repo.organisation ? ` · ${repo.organisation}` : ''}{repo.project ? ` / ${repo.project}` : ''}</p>
+              <p>{repo.owner || 'Unknown owner'}{repo.team ? ` · ${repo.team}` : ''}{repo.project ? ` / ${repo.project}` : ''}</p>
             </div>
             <div class="tags">
               <span>{repo.visibility === 'private' ? 'Private' : repo.visibility === 'public' ? 'Public' : repo.visibility}</span>

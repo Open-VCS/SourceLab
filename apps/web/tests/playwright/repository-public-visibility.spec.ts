@@ -15,8 +15,8 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
       } }));
       await page.route('**/api/v1/user/repository-destinations', (route) => route.fulfill({ json: [{
         id: '00000000-0000-4000-8000-000000000002',
-        organisation_id: '00000000-0000-4000-8000-000000000003',
-        name: 'Default Project', organisation_name: 'Ordinary', organisation_slug: 'ordinary',
+        team_id: '00000000-0000-4000-8000-000000000003',
+        name: 'Default Project', team_name: 'Ordinary', team_slug: 'ordinary',
         personal_default: true, slug: 'default', created_at: '2026-01-01T00:00:00Z',
       }] }));
       await page.goto('/repositories/new');

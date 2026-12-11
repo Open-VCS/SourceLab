@@ -4,7 +4,7 @@
 
 SourceLab is the web hosting and collaboration platform for Lore repositories.
 
-It provides user accounts, organisations, projects, repository browsing, permissions, issues, comments, administration, and operational tooling around Lore.
+It provides user accounts, teams, projects, repository browsing, permissions, issues, comments, administration, and operational tooling around Lore.
 
 ## Technology stack
 
@@ -44,7 +44,7 @@ SourceLab process
 ├── HTTP server and static asset server
 ├── REST API (/api/v1)
 ├── authentication, sessions, tokens, and permissions
-├── organisations, projects, and repositories
+├── teams, projects, and repositories
 ├── issues and comments
 ├── Lore authorization endpoints (JWKS and grants)
 ├── GORM persistence layer
@@ -127,7 +127,7 @@ PostgreSQL is the recommended default for:
 
 ### MySQL and MariaDB
 
-MySQL is supported for organisations that already operate the MySQL ecosystem.
+MySQL is supported for teams that already operate the MySQL ecosystem.
 
 MariaDB is supported through the same MySQL driver family, but a SourceLab release must not claim a specific MariaDB version unless its migration and integration suites pass against that version.
 
@@ -195,7 +195,7 @@ Repository creation is recorded only after native provisioning succeeds, so a fa
 ```text
 cmd/sourcelab          Process lifecycle, operator commands, HTTP wiring
 internal/authapi       Registration, sessions, login, Lore token management
-internal/projectapi    Organisations, memberships, projects, roles
+internal/projectapi    Teams, memberships, projects, roles
 internal/repoapi       Repository metadata, browsing, collaborators, commits
 internal/issueapi      Issues and comments
 internal/loreauth      Key issuance, JWKS, grant and token exchange
@@ -214,7 +214,7 @@ Routes are versioned under `/api/v1`:
 ```text
 /api/v1/auth
 /api/v1/user
-/api/v1/organisations
+/api/v1/teams
 /api/v1/repos
 /api/v1/issues
 /api/v1/comments

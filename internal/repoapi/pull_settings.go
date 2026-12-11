@@ -28,24 +28,24 @@ type pullSettings struct {
 }
 
 type approvalPolicy struct {
-	Instance     int `json:"instance"`
-	Organisation int `json:"organisation"`
-	Effective    int `json:"effective"`
+	Instance      int `json:"instance"`
+	TeamNamespace int `json:"team"`
+	Effective     int `json:"effective"`
 }
 
 func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSettings, error) {
 	var row struct {
-		Settings     pullSettings `gorm:"embedded"`
-		Organisation int
+		Settings      pullSettings `gorm:"embedded"`
+		TeamNamespace int
 	}
 	res := s.orm.WithContext(ctx).Raw(`SELECT r.pulls_enabled, r.invalidate_approvals_on_source_refresh, r.minimum_pull_approvals,
-		COALESCE(r.merge_message_template, '') AS merge_message_template, COALESCE(o.minimum_web_merge_approvals, 0) AS organisation
+		COALESCE(r.merge_message_template, '') AS merge_message_template, COALESCE(o.minimum_web_merge_approvals, 0) AS team_namespace
 		FROM repositories r LEFT JOIN projects p ON p.id=r.project_id
-		LEFT JOIN organisations o ON o.id=p.organisation_id WHERE r.id = ?`, repoID).Scan(&row)
+		LEFT JOIN teams o ON o.id=p.team_id WHERE r.id = ?`, repoID).Scan(&row)
 	settings := row.Settings
 	instance := s.instanceApprovalFloor()
-	settings.ApprovalPolicy = &approvalPolicy{Instance: instance, Organisation: row.Organisation,
-		Effective: max(instance, row.Organisation, settings.MinimumApprovals)}
+	settings.ApprovalPolicy = &approvalPolicy{Instance: instance, TeamNamespace: row.TeamNamespace,
+		Effective: max(instance, row.TeamNamespace, settings.MinimumApprovals)}
 	if res.Error != nil {
 		return settings, res.Error
 	}

@@ -17,7 +17,7 @@ export type RunnerExecutor = z.infer<typeof runnerExecutor>;
 export const executorLabels = { docker: 'Docker', kubernetes: 'Kubernetes' } satisfies Record<RunnerExecutor, string>;
 
 const runner = z.object({
-  id: z.uuid(), scope: z.enum(['instance', 'team', 'repository']), scope_id: z.union([z.literal(''), z.uuid()]),
+  id: z.uuid(), scope: z.enum(['instance', 'access_group', 'repository']), scope_id: z.union([z.literal(''), z.uuid()]),
   name: z.string().min(1).max(80), executor: runnerExecutor, os: z.literal('linux'),
   arch: z.enum(['amd64', 'arm64']), tags: runnerTagsSchema, run_untagged: z.boolean(),
   expires_at: z.number().int().min(0).max(253402300799),
@@ -26,7 +26,7 @@ const registration = runner.safeExtend({ token: z.string().startsWith('sl_shared
 export type SharedRunner = z.infer<typeof runner>;
 export type RegisteredSharedRunner = z.infer<typeof registration>;
 export type RunnerScope = { kind: 'instance' }
-  | { kind: 'team'; organisationId: string; teamId: string }
+  | { kind: 'access_group'; teamId: string; accessGroupId: string }
   | { kind: 'repository'; repositoryId: string };
 type RunnerRequest = {
   name: string; expires_in_days: number; executor: RunnerExecutor; os: 'linux';
@@ -37,13 +37,13 @@ const repo = (id: string) => `/api/v1/repos/${encodeURIComponent(id)}`;
 function runnerPath(scope: RunnerScope) {
   switch (scope.kind) {
     case 'instance': return '/api/v1/admin/ci-shared-runners';
-    case 'team': return `/api/v1/organisations/${encodeURIComponent(scope.organisationId)}/teams/${encodeURIComponent(scope.teamId)}/ci-shared-runners`;
+    case 'access_group': return `/api/v1/teams/${encodeURIComponent(scope.teamId)}/access-groups/${encodeURIComponent(scope.accessGroupId)}/ci-shared-runners`;
     case 'repository': return `${repo(scope.repositoryId)}/ci-shared-runners`;
   }
 }
 
 function scoped<T extends SharedRunner>(scope: RunnerScope, row: T): T {
-  const id = scope.kind === 'instance' ? '' : scope.kind === 'team' ? scope.teamId : scope.repositoryId;
+  const id = scope.kind === 'instance' ? '' : scope.kind === 'access_group' ? scope.accessGroupId : scope.repositoryId;
   if (scope.kind !== row.scope || id !== row.scope_id) throw new Error('The response did not match this runner scope.');
   return row;
 }
@@ -64,10 +64,10 @@ export async function revokeSharedRunner(scope: RunnerScope, id: string, signal?
 }
 const grantScope = z.discriminatedUnion('scope', [
   z.object({ scope: z.literal('instance'), scope_id: z.literal(''), id: z.uuid(), active: z.boolean() }),
-  z.object({ scope: z.literal('team'), scope_id: z.uuid(), id: z.uuid(), active: z.boolean() }),
+  z.object({ scope: z.literal('access_group'), scope_id: z.uuid(), id: z.uuid(), active: z.boolean() }),
 ]);
 const grants = z.object({
-  grants: z.array(grantScope), available_teams: z.array(z.object({ id: z.uuid(), name: z.string(), organisation_id: z.uuid() })),
+  grants: z.array(grantScope), available_access_groups: z.array(z.object({ id: z.uuid(), name: z.string(), team_id: z.uuid() })),
 });
 export type RunnerGrants = z.infer<typeof grants>;
 export type RunnerGrant = z.infer<typeof grantScope>;

@@ -52,9 +52,9 @@ func TestGovernedCreateAndTeamDeletionFences(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("INSERT INTO memberships(id,organisation_id,user_id,role,created_at) VALUES (?,?,?,'developer',?)", member, seed.OrgID, seed.OutsiderID, nowTimestamp())
-	exec("INSERT INTO organisation_teams(id,organisation_id,name,name_key,revision,owner_membership_id) VALUES (?,?,'Tools','tools',?,?)", team, seed.OrgID, rev, member)
-	exec("INSERT INTO organisation_team_members(team_id,membership_id) VALUES (?,?)", team, member)
+	exec("INSERT INTO memberships(id,team_id,user_id,role,created_at) VALUES (?,?,?,'developer',?)", member, seed.TeamNamespaceID, seed.OutsiderID, nowTimestamp())
+	exec("INSERT INTO access_groups(id,team_id,name,name_key,revision,owner_membership_id) VALUES (?,?,'Tools','tools',?,?)", team, seed.TeamNamespaceID, rev, member)
+	exec("INSERT INTO access_group_members(access_group_id,membership_id) VALUES (?,?)", team, member)
 	cli := &heldCreateLore{entered: make(chan struct{}), release: make(chan struct{}, 1)}
 	defer func() {
 		select {
@@ -69,8 +69,8 @@ func TestGovernedCreateAndTeamDeletionFences(t *testing.T) {
 		t.Fatal(err)
 	}
 	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: t.TempDir(), Configuration: cfg})
-	projectPath := "/api/v1/organisations/" + seed.OrgID + "/projects/" + seed.ProjectID
-	teamsPath := "/api/v1/organisations/" + seed.OrgID + "/teams/" + team + "?revision=" + rev
+	projectPath := "/api/v1/teams/" + seed.TeamNamespaceID + "/projects/" + seed.ProjectID
+	teamsPath := "/api/v1/teams/" + seed.TeamNamespaceID + "/access-groups/" + team + "?revision=" + rev
 	policyPath := projectPath + "/repository-creation-policy"
 	createPath := "/api/v1/projects/" + seed.ProjectID + "/repos"
 	expect := func(method, path, actor string, body any, want int) *httptest.ResponseRecorder {
@@ -81,17 +81,17 @@ func TestGovernedCreateAndTeamDeletionFences(t *testing.T) {
 		}
 		return rec
 	}
-	resp := expect("GET", policyPath+"?team_id="+team, seed.OwnerID, nil, 200)
-	if !strings.Contains(resp.Body.String(), member) || !strings.Contains(resp.Body.String(), `"can_choose_team":true`) {
+	resp := expect("GET", policyPath+"?access_group_id="+team, seed.OwnerID, nil, 200)
+	if !strings.Contains(resp.Body.String(), member) || !strings.Contains(resp.Body.String(), `"can_choose_access_group":true`) {
 		t.Fatalf("owner policy view missing exact active selection: %s", resp.Body)
 	}
 	expect("GET", policyPath, seed.OutsiderID, nil, 403)
-	expect("PUT", policyPath, seed.OutsiderID, map[string]any{"team_id": team, "revision": "", "allowed_membership_ids": []string{member}}, 403)
-	expect("PUT", policyPath, seed.OwnerID, map[string]any{"team_id": team, "revision": "", "allowed_membership_ids": []string{member}}, 204)
+	expect("PUT", policyPath, seed.OutsiderID, map[string]any{"access_group_id": team, "revision": "", "allowed_membership_ids": []string{member}}, 403)
+	expect("PUT", policyPath, seed.OwnerID, map[string]any{"access_group_id": team, "revision": "", "allowed_membership_ids": []string{member}}, 204)
 	if _, err = cfg.Update(cfg.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.AllowUserRepositoryCreationKey: json.RawMessage("false")}); err != nil {
 		t.Fatal(err)
 	}
-	denied := expect("POST", createPath, seed.OutsiderID, map[string]string{"slug": "instance-denied", "governing_team_id": team}, 403)
+	denied := expect("POST", createPath, seed.OutsiderID, map[string]string{"slug": "instance-denied", "governing_access_group_id": team}, 403)
 	if !strings.Contains(denied.Body.String(), "only instance administrators") {
 		t.Fatal("scope did not preserve higher instance gate")
 	}
@@ -105,14 +105,14 @@ func TestGovernedCreateAndTeamDeletionFences(t *testing.T) {
 		}
 	}
 	var policyRevision string
-	if err := db.QueryRow("SELECT revision FROM team_repository_creation_policies WHERE project_id=?", seed.ProjectID).Scan(&policyRevision); err != nil {
+	if err := db.QueryRow("SELECT revision FROM access_group_repository_creation_policies WHERE project_id=?", seed.ProjectID).Scan(&policyRevision); err != nil {
 		t.Fatal(err)
 	}
-	expect("POST", createPath, seed.OwnerID, map[string]string{"slug": "unlisted", "governing_team_id": team}, 403)
+	expect("POST", createPath, seed.OwnerID, map[string]string{"slug": "unlisted", "governing_access_group_id": team}, 403)
 	expect("POST", createPath, seed.OutsiderID, map[string]string{"slug": "unconfirmed"}, 409)
-	expect("POST", createPath, seed.OutsiderID, map[string]string{"slug": "foreign-scope", "governing_team_id": uuid.NewString()}, 409)
+	expect("POST", createPath, seed.OutsiderID, map[string]string{"slug": "foreign-scope", "governing_access_group_id": uuid.NewString()}, 409)
 	done := make(chan *httptest.ResponseRecorder, 1)
-	payload, _ := json.Marshal(map[string]string{"slug": "created-by-team", "governing_team_id": team})
+	payload, _ := json.Marshal(map[string]string{"slug": "created-by-team", "governing_access_group_id": team})
 	go func() {
 		r := httptest.NewRequest("POST", createPath, bytes.NewReader(payload))
 		r.Header.Set("X-Test-User", seed.OutsiderID)
@@ -132,7 +132,7 @@ func TestGovernedCreateAndTeamDeletionFences(t *testing.T) {
 		t.Fatalf("ambiguous error: %s", blocked.Body)
 	}
 	expect("DELETE", projectPath, seed.OwnerID, nil, 409)
-	expect("DELETE", "/api/v1/organisations/"+seed.OrgID, seed.OwnerID, nil, 409)
+	expect("DELETE", "/api/v1/teams/"+seed.TeamNamespaceID, seed.OwnerID, nil, 409)
 	cli.release <- struct{}{}
 	var repo repositoryResponse
 	select {
@@ -144,17 +144,17 @@ func TestGovernedCreateAndTeamDeletionFences(t *testing.T) {
 		t.Fatal("durable creation did not finish")
 	}
 	var actualTeam string
-	if err := db.QueryRow("SELECT team_id FROM team_repository_lineage WHERE repository_id=?", repo.ID).Scan(&actualTeam); err != nil || actualTeam != team {
+	if err := db.QueryRow("SELECT access_group_id FROM access_group_repository_lineage WHERE repository_id=?", repo.ID).Scan(&actualTeam); err != nil || actualTeam != team {
 		t.Fatal("not durably owned by governing team")
 	}
 	var teamGrants int
-	if err := db.QueryRow("SELECT COUNT(*) FROM organisation_team_repositories WHERE repository_id=?", repo.ID).Scan(&teamGrants); err != nil || teamGrants != 0 {
+	if err := db.QueryRow("SELECT COUNT(*) FROM access_group_repositories WHERE repository_id=?", repo.ID).Scan(&teamGrants); err != nil || teamGrants != 0 {
 		t.Fatalf("creation silently added grants: %d %v", teamGrants, err)
 	}
 	repoPath := "/api/v1/repos/" + repo.ID
 	expect("PATCH", repoPath, seed.OutsiderID, map[string]bool{"archived": true}, 200)
 	expect("DELETE", teamsPath, seed.OwnerID, nil, 409)
-	expect("PUT", policyPath, seed.OwnerID, map[string]any{"team_id": "", "revision": policyRevision, "allowed_membership_ids": []string{}}, 204)
+	expect("PUT", policyPath, seed.OwnerID, map[string]any{"access_group_id": "", "revision": policyRevision, "allowed_membership_ids": []string{}}, 204)
 	expect("DELETE", teamsPath, seed.OwnerID, nil, 409)
 	expect("DELETE", repoPath, seed.OutsiderID, map[string]string{"confirm": repo.Slug}, 204)
 	expect("DELETE", teamsPath, seed.OwnerID, nil, 204)
@@ -172,10 +172,10 @@ func TestOrdinaryTeamGrantIsNotGovernedOwnership(t *testing.T) {
 	seed := seedBase(t, db)
 	repo, _ := insertActiveRepository(t, db, seed, "private")
 	team, rev := uuid.NewString(), uuid.NewString()
-	if _, err = db.Exec("INSERT INTO organisation_teams(id,organisation_id,name,name_key,revision) VALUES (?,?,'Access','access',?)", team, seed.OrgID, rev); err != nil {
+	if _, err = db.Exec("INSERT INTO access_groups(id,team_id,name,name_key,revision) VALUES (?,?,'Access','access',?)", team, seed.TeamNamespaceID, rev); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("INSERT INTO organisation_team_repositories(team_id,repository_id,generation) VALUES (?,?,0)", team, repo); err != nil {
+	if _, err = db.Exec("INSERT INTO access_group_repositories(access_group_id,repository_id,generation) VALUES (?,?,0)", team, repo); err != nil {
 		t.Fatal(err)
 	}
 	// A startup upgrade must not infer ownership from existing grants.
@@ -184,7 +184,7 @@ func TestOrdinaryTeamGrantIsNotGovernedOwnership(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	projectapi.Register(mux, db, testUserID)
-	r := request(t, mux, "DELETE", "/api/v1/organisations/"+seed.OrgID+"/teams/"+team+"?revision="+rev, seed.OwnerID, nil)
+	r := request(t, mux, "DELETE", "/api/v1/teams/"+seed.TeamNamespaceID+"/access-groups/"+team+"?revision="+rev, seed.OwnerID, nil)
 	if r.Code != 204 {
 		t.Fatalf("ordinary grant blocked unrelated deletion: %d %s", r.Code, r.Body)
 	}
@@ -219,7 +219,7 @@ func TestGovernedRepositoryRetainsLineageOnUncertainNativeRetry(t *testing.T) {
 	if _, err = db.Exec("UPDATE repositories SET lore_repository_id=?,provisioning_state='deleting' WHERE id=?", native, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("INSERT INTO team_repository_lineage(repository_id,team_id,organisation_id,project_id) VALUES (?,?,?,?)", id, uuid.NewString(), seed.OrgID, seed.ProjectID); err != nil {
+	if _, err = db.Exec("INSERT INTO access_group_repository_lineage(repository_id,access_group_id,team_id,project_id) VALUES (?,?,?,?)", id, uuid.NewString(), seed.TeamNamespaceID, seed.ProjectID); err != nil {
 		t.Fatal(err)
 	}
 	var storage, slug string
@@ -241,7 +241,7 @@ func TestGovernedRepositoryRetainsLineageOnUncertainNativeRetry(t *testing.T) {
 	if r.Code != 502 || strings.Join(cli.last, " ") != "--json repository delete "+native {
 		t.Fatalf("did not require exact native proof: %d %s args=%v", r.Code, r.Body, cli.last)
 	}
-	for _, table := range []string{"repositories WHERE id=?", "team_repository_lineage WHERE repository_id=?"} {
+	for _, table := range []string{"repositories WHERE id=?", "access_group_repository_lineage WHERE repository_id=?"} {
 		var n int
 		if err = db.QueryRow("SELECT COUNT(*) FROM "+table, id).Scan(&n); err != nil || n != 1 {
 			t.Fatalf("ambiguous retry released %s: %d %v", table, n, err)

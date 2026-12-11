@@ -42,11 +42,11 @@ for (const { width, colorScheme } of devices) {
       return await result.json() as { id: string };
     };
 
-    const org = await create('/api/v1/organisations', {
+    const org = await create('/api/v1/teams', {
       name: 'Release Engineering',
       slug: `release-${unique}`,
     });
-    const project = await create(`/api/v1/organisations/${org.id}/projects`, {
+    const project = await create(`/api/v1/teams/${org.id}/projects`, {
       name: 'Production Toolkit',
       slug: 'production-toolkit',
     });

@@ -31,9 +31,9 @@ func TestOfficialLiveCreationPolicies(t *testing.T) {
 	member := newSessionClient(t, site.webURL)
 	member.register(t, "creation-member", "creation-member@example.test", password)
 	var org, project struct{ ID string }
-	drillJSON(t, member, "POST", "/api/v1/organisations", map[string]string{"name": "Creation Lab", "slug": "creation-lab"}, &org, 201)
-	teamPath := "/api/v1/organisations/" + org.ID + "/teams"
-	drillJSON(t, member, "POST", "/api/v1/organisations/"+org.ID+"/projects", map[string]string{"name": "Project", "slug": "project"}, &project, 201)
+	drillJSON(t, member, "POST", "/api/v1/teams", map[string]string{"name": "Creation Lab", "slug": "creation-lab"}, &org, 201)
+	teamPath := "/api/v1/teams/" + org.ID + "/access-groups"
+	drillJSON(t, member, "POST", "/api/v1/teams/"+org.ID+"/projects", map[string]string{"name": "Project", "slug": "project"}, &project, 201)
 	repoPath := "/api/v1/projects/" + project.ID + "/repos"
 	var existing struct {
 		ID     string
@@ -48,17 +48,17 @@ func TestOfficialLiveCreationPolicies(t *testing.T) {
 		var before, after instanceconfig.Snapshot
 		drillJSON(t, admin, "GET", endpoint, nil, &before, 200)
 		drillJSON(t, admin, "PATCH", endpoint, map[string]any{"revision": before.Revision, "changes": map[string]bool{
-			instanceconfig.AllowUserRepositoryCreationKey: repos, instanceconfig.AllowUserTeamCreationKey: teams,
+			instanceconfig.AllowUserRepositoryCreationKey: repos, instanceconfig.AllowUserAccessGroupCreationKey: teams,
 		}}, &after, 200)
 		for _, setting := range after.Settings {
-			if (setting.Key == instanceconfig.AllowUserRepositoryCreationKey || setting.Key == instanceconfig.AllowUserTeamCreationKey) &&
+			if (setting.Key == instanceconfig.AllowUserRepositoryCreationKey || setting.Key == instanceconfig.AllowUserAccessGroupCreationKey) &&
 				(setting.RestartPending || setting.RestartRequired) {
 				t.Fatalf("setting %s not live", setting.Key)
 			}
 		}
 		var visible struct {
 			Repos bool `json:"allow_user_repository_creation"`
-			Teams bool `json:"allow_user_team_creation"`
+			Teams bool `json:"allow_user_access_group_creation"`
 		}
 		drillJSON(t, admin, "GET", "/api/v1/instance", nil, &visible, 200)
 		if visible.Repos != repos || visible.Teams != teams {

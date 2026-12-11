@@ -21,7 +21,7 @@ import (
 
 const (
 	DefaultConfigPath       = "/data/sourcelab.toml"
-	CurrentVersion    int64 = 1
+	CurrentVersion    int64 = 2
 	maxFileBytes            = 2 << 20
 	maxSecretBytes          = 1 << 20
 )
@@ -60,6 +60,9 @@ type Migration struct {
 	Version int64
 	Renames map[string]string
 	Removed []string
+	// RetiredSections removes obsolete top-level table declarations after a
+	// migration only if no settings or child tables remain in them.
+	RetiredSections []string
 }
 
 type Options struct {

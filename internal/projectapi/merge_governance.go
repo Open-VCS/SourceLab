@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const mergeGovernanceRoute = "/api/v1/organisations/{org_id}/merge-governance"
+const mergeGovernanceRoute = "/api/v1/teams/{team_id}/merge-governance"
 
 type mergeGovernanceAPI struct {
 	server *server
@@ -36,9 +36,9 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	org := r.PathValue("org_id")
+	org := r.PathValue("team_id")
 	if !validUUID(org) {
-		writeError(w, errNotFound("organisation"))
+		writeError(w, errNotFound("team"))
 		return
 	}
 	db := a.db.WithContext(r.Context())
@@ -55,14 +55,14 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		changed := false
 		err := db.Transaction(func(tx *gorm.DB) error {
-			if err := teamcreation.LockOrganisation(tx, org); err != nil {
+			if err := teamcreation.LockTeamNamespace(tx, org); err != nil {
 				return err
 			}
 			current, err := readGovernanceMinimum(tx, org, actor)
 			if err != nil || current == *body.Minimum {
 				return err
 			}
-			if err := tx.Table("organisations").Where("id=?", org).UpdateColumn("minimum_web_merge_approvals", *body.Minimum).Error; err != nil {
+			if err := tx.Table("teams").Where("id=?", org).UpdateColumn("minimum_web_merge_approvals", *body.Minimum).Error; err != nil {
 				return err
 			}
 			changed = true
@@ -73,7 +73,7 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if changed {
-			log.Printf("sourcelab: organisation_audit action=change_merge_governance organisation=%s actor=%s", org, actor)
+			log.Printf("sourcelab: team_audit action=change_merge_governance teamNamespace=%s actor=%s", org, actor)
 		}
 	}
 
@@ -88,8 +88,8 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 
 func readGovernanceMinimum(db *gorm.DB, org, actor string) (int, error) {
 	var fields struct{ Minimum int }
-	found := db.Table("organisations o").Select("o.minimum_web_merge_approvals AS minimum").
-		Joins("JOIN memberships m ON m.organisation_id=o.id AND m.user_id=? AND m.role='owner'", actor).
+	found := db.Table("teams o").Select("o.minimum_web_merge_approvals AS minimum").
+		Joins("JOIN memberships m ON m.team_id=o.id AND m.user_id=? AND m.role='owner'", actor).
 		Joins("JOIN users u ON u.id=m.user_id AND u.suspended=FALSE").
 		Where("o.id=?", org).Take(&fields)
 	return fields.Minimum, found.Error
@@ -97,7 +97,7 @@ func readGovernanceMinimum(db *gorm.DB, org, actor string) (int, error) {
 
 func writeGovernanceError(w http.ResponseWriter, err error) {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		writeError(w, errPermissionDenied("only active organisation owners can manage merge governance"))
+		writeError(w, errPermissionDenied("only active team owners can manage merge governance"))
 	} else {
 		writeInternal(w, err)
 	}

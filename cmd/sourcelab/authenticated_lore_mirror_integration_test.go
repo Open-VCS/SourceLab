@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	mirrorOrgID     = "11111111-1111-4111-8111-111111111111"
-	mirrorProjectID = "22222222-2222-4222-8222-222222222222"
+	mirrorTeamNamespaceID = "11111111-1111-4111-8111-111111111111"
+	mirrorProjectID       = "22222222-2222-4222-8222-222222222222"
 )
 
 type mirrorInstance struct {
@@ -60,7 +60,7 @@ func startMirrorInstanceWithAuth(t *testing.T, binary, server string, httpsAuth 
 	d := mirrorInstance{root: root, webURL: fmt.Sprintf("http://localhost:%d", listener.Addr().(*net.TCPAddr).Port),
 		loreURL: fmt.Sprintf("lores://localhost:%d", port), dbPath: filepath.Join(root, "database.db"),
 		workspaces: filepath.Join(root, "workspaces"), ca: filepath.Join(root, "lore", "tls", "ca.crt")}
-	seedOrgProject(t, d.dbPath, mirrorOrgID, mirrorProjectID)
+	seedOrgProject(t, d.dbPath, mirrorTeamNamespaceID, mirrorProjectID)
 	configPath := filepath.Join(root, "sourcelab.toml")
 	// Pin the file, not only the directory: TestMain supplies a per-process
 	// SOURCELAB_DATA_DIR unless it is set, which overrides the directory.
@@ -100,7 +100,7 @@ enabled = false
 	d.stop = startMirrorProcess(t, root, d.webURL, configPath, listener.(*net.TCPListener))
 	d.owner = newSessionClient(t, d.webURL)
 	id := d.owner.register(t, "mirrorowner", "mirrorowner@example.test", "disposable-strong-password")
-	insertMembership(t, d.dbPath, mirrorOrgID, id, "owner")
+	insertMembership(t, d.dbPath, mirrorTeamNamespaceID, id, "owner")
 	return d
 }
 

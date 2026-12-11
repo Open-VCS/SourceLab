@@ -83,10 +83,10 @@ func TestInstanceRepositoryInventoryPreservesPrivateACL(t *testing.T) {
 		}
 	}
 	org, project, team := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	execSQL("INSERT INTO organisations (id,slug,name,created_at) VALUES (?,?,?,?)", org, "tools", "Tools", nowTimestamp())
-	execSQL("INSERT INTO projects (id,organisation_id,slug,name,created_at) VALUES (?,?,?,?,?)", project, org, "engine", "Engine", nowTimestamp())
-	execSQL("INSERT INTO memberships (id,organisation_id,user_id,role,created_at) VALUES (?,?,?,?,?)", uuid.NewString(), org, owner.id, "owner", nowTimestamp())
-	execSQL("INSERT INTO organisation_teams (id,organisation_id,name_key,name,revision) VALUES (?,?,?,?,?)", team, org, "art", "Art", uuid.NewString())
+	execSQL("INSERT INTO teams (id,slug,name,created_at) VALUES (?,?,?,?)", org, "tools", "Tools", nowTimestamp())
+	execSQL("INSERT INTO projects (id,team_id,slug,name,created_at) VALUES (?,?,?,?,?)", project, org, "engine", "Engine", nowTimestamp())
+	execSQL("INSERT INTO memberships (id,team_id,user_id,role,created_at) VALUES (?,?,?,?,?)", uuid.NewString(), org, owner.id, "owner", nowTimestamp())
+	execSQL("INSERT INTO access_groups (id,team_id,name_key,name,revision) VALUES (?,?,?,?,?)", team, org, "art", "Art", uuid.NewString())
 	makeRepo := func(slug, visibility, status string) string {
 		t.Helper()
 		id := uuid.NewString()
@@ -99,7 +99,7 @@ func TestInstanceRepositoryInventoryPreservesPrivateACL(t *testing.T) {
 	for i := 0; i < repositoryInventoryPageSize; i++ {
 		makeRepo("public-"+uuid.NewString(), "public", "active")
 	}
-	execSQL("INSERT INTO organisation_team_repositories (team_id,repository_id,generation) VALUES (?,?,0)", team, private)
+	execSQL("INSERT INTO access_group_repositories (access_group_id,repository_id,generation) VALUES (?,?,0)", team, private)
 	const list = "/api/v1/admin/repositories"
 	path := list + "/" + private + "/archived"
 	check(http.MethodGet, list, inventoryTestAccount{}, false, "", 401)
@@ -152,7 +152,7 @@ func TestInstanceRepositoryInventoryPreservesPrivateACL(t *testing.T) {
 	if err := db.QueryRow("SELECT archived FROM repositories WHERE id=?", private).Scan(&archived); err != nil || archived {
 		t.Fatalf("failed audit did not roll back archive: %v %v", archived, err)
 	}
-	if err := db.QueryRow("SELECT count(*) FROM organisation_team_repositories WHERE repository_id=?", private).Scan(&grants); err != nil || grants != 1 {
+	if err := db.QueryRow("SELECT count(*) FROM access_group_repositories WHERE repository_id=?", private).Scan(&grants); err != nil || grants != 1 {
 		t.Fatalf("failed audit did not roll back team grants: %v %v", grants, err)
 	}
 	execSQL("DROP TRIGGER veto_repo_inventory")
@@ -167,7 +167,7 @@ func TestInstanceRepositoryInventoryPreservesPrivateACL(t *testing.T) {
 	if err := db.QueryRow("SELECT count(*) FROM repository_audit_events WHERE repository_id=? AND actor_id=? AND action IN ('archive','unarchive')", private, admin.id).Scan(&audits); err != nil || audits != 2 {
 		t.Fatalf("expected two audit events, got %v (%v)", audits, err)
 	}
-	if err := db.QueryRow("SELECT count(*) FROM organisation_team_repositories WHERE repository_id=?", private).Scan(&grants); err != nil || grants != 0 {
+	if err := db.QueryRow("SELECT count(*) FROM access_group_repositories WHERE repository_id=?", private).Scan(&grants); err != nil || grants != 0 {
 		t.Fatalf("grant incorrectly restored: %v %v", grants, err)
 	}
 	if root, script := os.Getenv("SOURCELAB_TEST_ADMIN_REPO_WEB"), os.Getenv("SOURCELAB_TEST_ADMIN_REPO_BROWSER"); root != "" && script != "" {

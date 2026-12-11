@@ -21,20 +21,20 @@ func newSQLTestDB(t *testing.T) *sql.DB {
 	statements := []string{
 		`CREATE TABLE username_aliases (name_key TEXT PRIMARY KEY, user_id TEXT NOT NULL)`,
 		`CREATE TABLE users (id text NOT NULL PRIMARY KEY, username text NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
-		`CREATE TABLE organisations (id TEXT PRIMARY KEY)`,
+		`CREATE TABLE teams (id TEXT PRIMARY KEY)`,
 		`CREATE TABLE lore_tokens (
 			user_id text NOT NULL, scopes text NOT NULL, expires_at text NOT NULL,
 			revoked_at text, jti text NOT NULL PRIMARY KEY)`,
-		`CREATE TABLE organisation_teams (id TEXT PRIMARY KEY, organisation_id TEXT)`,
-		`CREATE TABLE organisation_team_members (team_id TEXT, membership_id TEXT)`,
-		`CREATE TABLE organisation_team_repositories (team_id TEXT, repository_id TEXT, generation INTEGER)`,
-		`CREATE TABLE projects (id text NOT NULL PRIMARY KEY, organisation_id text NOT NULL)`,
+		`CREATE TABLE access_groups (id TEXT PRIMARY KEY, team_id TEXT)`,
+		`CREATE TABLE access_group_members (access_group_id TEXT, membership_id TEXT)`,
+		`CREATE TABLE access_group_repositories (access_group_id TEXT, repository_id TEXT, generation INTEGER)`,
+		`CREATE TABLE projects (id text NOT NULL PRIMARY KEY, team_id text NOT NULL)`,
 		`CREATE TABLE repositories (
 			id text NOT NULL PRIMARY KEY, project_id text NOT NULL, owner_id text NOT NULL,
-			visibility text NOT NULL, archived integer NOT NULL DEFAULT 0, team_grant_generation integer NOT NULL DEFAULT 0,
+			visibility text NOT NULL, archived integer NOT NULL DEFAULT 0, access_group_grant_generation integer NOT NULL DEFAULT 0,
 			lore_repository_id text, provisioning_state text NOT NULL)`,
 		`CREATE TABLE repository_collaborators (repository_id text NOT NULL, user_id text NOT NULL, role text NOT NULL)`,
-		`CREATE TABLE memberships (id text PRIMARY KEY, organisation_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at text NOT NULL)`,
+		`CREATE TABLE memberships (id text PRIMARY KEY, team_id text NOT NULL, user_id text NOT NULL, role text NOT NULL, created_at text NOT NULL)`,
 	}
 	for _, statement := range statements {
 		if _, err := db.Exec(statement); err != nil {
@@ -105,12 +105,12 @@ func TestSQLRepositoryAccessPrecedence(t *testing.T) {
 	setup := []string{
 		`INSERT INTO users (id, username) VALUES
 			('alice','alice'), ('bob','bob'), ('carol','carol'), ('dave','dave'), ('erin','erin')`,
-		`INSERT INTO projects (id, organisation_id) VALUES ('project-1', 'org-1')`,
+		`INSERT INTO projects (id, team_id) VALUES ('project-1', 'org-1')`,
 		`INSERT INTO repositories (id, project_id, owner_id, visibility, lore_repository_id, provisioning_state) VALUES
 			('repo-1','project-1','alice','private','abc','active'),
 			('repo-public','project-1','alice','public','pub','active')`,
 		`INSERT INTO repository_collaborators (repository_id, user_id, role) VALUES ('repo-1','bob','write')`,
-		`INSERT INTO memberships (organisation_id, user_id, role, created_at) VALUES
+		`INSERT INTO memberships (team_id, user_id, role, created_at) VALUES
 			('org-1','carol','maintainer','2026-01-01T00:00:00Z'),
 			('org-1','dave','guest','2026-01-01T00:00:00Z')`,
 	}
@@ -155,7 +155,7 @@ func TestSQLRepositoryAccessListReadable(t *testing.T) {
 	db := newSQLTestDB(t)
 	setup := []string{
 		`INSERT INTO users (id, username) VALUES ('alice','alice'), ('erin','erin')`,
-		`INSERT INTO projects (id, organisation_id) VALUES ('project-1', 'org-1')`,
+		`INSERT INTO projects (id, team_id) VALUES ('project-1', 'org-1')`,
 		`INSERT INTO repositories (id, project_id, owner_id, visibility, lore_repository_id, provisioning_state) VALUES
 			('repo-1','project-1','alice','private','abc','active'),
 			('repo-public','project-1','alice','public','pub','active'),
@@ -192,7 +192,7 @@ func TestSQLRepositoryAccessReflectsVisibilityAndArchiveChanges(t *testing.T) {
 	db := newSQLTestDB(t)
 	setup := []string{
 		`INSERT INTO users (id, username) VALUES ('alice','alice'), ('erin','erin')`,
-		`INSERT INTO projects (id, organisation_id) VALUES ('project-1', 'org-1')`,
+		`INSERT INTO projects (id, team_id) VALUES ('project-1', 'org-1')`,
 		`INSERT INTO repositories (id, project_id, owner_id, visibility, archived, lore_repository_id, provisioning_state) VALUES
 			('repo-1','project-1','alice','private',0,'abc','active')`,
 	}

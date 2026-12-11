@@ -21,17 +21,17 @@ for (const [width, colorScheme] of [[1280, 'light'], [390, 'dark']] as const) {
       return { Origin: origin, 'X-CSRF-Token': csrf };
     }
     async function project(ctx: BrowserContext, headers: Record<string, string>, slug: string) {
-      const org = await ctx.request.post('/api/v1/organisations', {
+      const org = await ctx.request.post('/api/v1/teams', {
         headers, data: { name: 'Game Studio', slug },
       });
       expect(org.status()).toBe(201);
-      const organisation = await org.json() as { id: string };
-      const response = await ctx.request.post(`/api/v1/organisations/${organisation.id}/projects`, {
+      const team = await org.json() as { id: string };
+      const response = await ctx.request.post(`/api/v1/teams/${team.id}/projects`, {
         headers, data: { name: 'Shared Name', slug: 'shared-name' },
       });
       expect(response.status()).toBe(201);
       const { id } = await response.json() as { id: string };
-      return { orgID: organisation.id, projectID: id };
+      return { orgID: team.id, projectID: id };
     }
 
     try {
@@ -48,7 +48,7 @@ for (const [width, colorScheme] of [[1280, 'light'], [390, 'dark']] as const) {
       const second = await project(other, otherHeaders, secondSlug);
       const denied = await project(other, otherHeaders, `studio-c-${tag}`);
       for (const [id, role] of [[second.orgID, 'maintainer'], [denied.orgID, 'developer']]) {
-        const membership = await other.request.post(`/api/v1/organisations/${id}/members`, {
+        const membership = await other.request.post(`/api/v1/teams/${id}/members`, {
           headers: otherHeaders, data: { username, role },
         });
         expect(membership.status()).toBe(201);

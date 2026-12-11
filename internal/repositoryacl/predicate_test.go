@@ -30,14 +30,14 @@ func TestPolicyReadAndFinalWriteAgreeOnSQLite(t *testing.T) {
 		}
 	}
 	for _, statement := range []string{
-		"CREATE TABLE repositories (id TEXT PRIMARY KEY, project_id TEXT, owner_id TEXT, archived BOOL DEFAULT FALSE, provisioning_state TEXT DEFAULT 'active', team_grant_generation INTEGER DEFAULT 0)",
-		"CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT)",
+		"CREATE TABLE repositories (id TEXT PRIMARY KEY, project_id TEXT, owner_id TEXT, archived BOOL DEFAULT FALSE, provisioning_state TEXT DEFAULT 'active', access_group_grant_generation INTEGER DEFAULT 0)",
+		"CREATE TABLE projects (id TEXT PRIMARY KEY, team_id TEXT)",
 		"CREATE TABLE repository_collaborators (repository_id TEXT, user_id TEXT, role TEXT)",
-		"CREATE TABLE memberships (id INTEGER PRIMARY KEY, organisation_id TEXT, user_id TEXT, role TEXT)",
-		"CREATE TABLE organisations (id TEXT PRIMARY KEY)",
-		"CREATE TABLE organisation_teams (id TEXT PRIMARY KEY, organisation_id TEXT)",
-		"CREATE TABLE organisation_team_members (team_id TEXT, membership_id INTEGER)",
-		"CREATE TABLE organisation_team_repositories (team_id TEXT, repository_id TEXT, generation INTEGER)",
+		"CREATE TABLE memberships (id INTEGER PRIMARY KEY, team_id TEXT, user_id TEXT, role TEXT)",
+		"CREATE TABLE teams (id TEXT PRIMARY KEY)",
+		"CREATE TABLE access_groups (id TEXT PRIMARY KEY, team_id TEXT)",
+		"CREATE TABLE access_group_members (access_group_id TEXT, membership_id INTEGER)",
+		"CREATE TABLE access_group_repositories (access_group_id TEXT, repository_id TEXT, generation INTEGER)",
 		"CREATE TABLE users (id TEXT PRIMARY KEY, suspended BOOL DEFAULT FALSE)",
 		"CREATE TABLE operation (id INTEGER PRIMARY KEY, allowed BOOL)",
 		"INSERT INTO projects VALUES ('project','org')",
@@ -70,7 +70,7 @@ func TestPolicyReadAndFinalWriteAgreeOnSQLite(t *testing.T) {
 			actor := trial.label
 			exec("INSERT INTO users (id) VALUES (?)", actor)
 			exec("INSERT INTO repository_collaborators VALUES ('repo',?,?)", actor, trial.direct)
-			exec("INSERT INTO memberships (organisation_id,user_id,role) VALUES ('org',?,?)", actor, trial.org)
+			exec("INSERT INTO memberships (team_id,user_id,role) VALUES ('org',?,?)", actor, trial.org)
 			for _, entry := range []struct {
 				policy Policy
 				want   bool

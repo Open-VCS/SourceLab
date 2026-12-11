@@ -130,8 +130,8 @@ func listResult(t *testing.T, response *httptest.ResponseRecorder) itemList {
 
 func TestWorkQueueAccessDoesNotLeakItemsOrCounts(t *testing.T) {
 	db, mux := newFixture(t)
-	execute(t, db, "INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES ('group-project', 'org', 'group', 'Group', ?)", createdAt)
-	execute(t, db, "INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES ('m1', 'org', 'viewer', 'guest', ?)", createdAt)
+	execute(t, db, "INSERT INTO projects (id, team_id, slug, name, created_at) VALUES ('group-project', 'org', 'group', 'Group', ?)", createdAt)
+	execute(t, db, "INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES ('m1', 'org', 'viewer', 'guest', ?)", createdAt)
 	type repo struct {
 		id, project, owner, visibility, provisioning string
 		enabled                                      bool

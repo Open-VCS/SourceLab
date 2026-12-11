@@ -40,8 +40,8 @@ const instanceStatsSchema = z.object({
   admins: count,
   active_admins: count,
   suspended_users: count,
-  organisations: count,
   teams: count,
+  access_groups: count,
   repositories: count,
   public_repositories: count,
   private_repositories: count,
@@ -61,16 +61,33 @@ const instanceStatsSchema = z.object({
 
 export type InstanceStats = z.infer<typeof instanceStatsSchema>;
 
-export function fetchInstanceStats(): Promise<InstanceStats> {
+export function fetchInstanceStats(lifecycle?: AbortSignal): Promise<InstanceStats> {
   return readWithDeadline(
     async (signal) =>
       instanceStatsSchema.parse(
         await requestJson('/api/v1/admin/stats', {
           cache: 'no-store',
           errorLabel: 'Instance statistics API',
-          signal,
+          signal: lifecycle ? AbortSignal.any([signal, lifecycle]) : signal,
         }),
       ),
     'SourceLab did not respond to the statistics request.',
+  );
+}
+
+
+const resourceStatsSchema = instanceStatsSchema.pick({ resource_usage: true });
+
+export function fetchInstanceResourceStats(lifecycle: AbortSignal): Promise<z.infer<typeof resourceStatsSchema>> {
+  return readWithDeadline(
+    async (signal) =>
+      resourceStatsSchema.parse(
+        await requestJson('/api/v1/admin/stats/resources', {
+          cache: 'no-store',
+          errorLabel: 'Instance resource statistics API',
+          signal: AbortSignal.any([signal, lifecycle]),
+        }),
+      ),
+    'SourceLab did not respond to the resource statistics request.',
   );
 }

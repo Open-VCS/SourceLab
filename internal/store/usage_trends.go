@@ -17,7 +17,7 @@ type usageTrendSample struct {
 	ObservedMS   int64 `gorm:"not null"`
 	Users        int64 `gorm:"not null"`
 	Repositories int64 `gorm:"not null"`
-	Teams        int64 `gorm:"not null"`
+	AccessGroups int64 `gorm:"not null"`
 }
 
 func (usageTrendSample) TableName() string { return "instance_usage_trends" }
@@ -26,7 +26,7 @@ type UsageTrendPoint struct {
 	SampledAt    time.Time `json:"sampled_at"`
 	Users        int64     `json:"users"`
 	Repositories int64     `json:"repositories"`
-	Teams        int64     `json:"teams"`
+	AccessGroups int64     `json:"access_groups"`
 }
 
 func usageTrendDay(now time.Time) int64 {
@@ -49,7 +49,7 @@ func CaptureUsageTrend(ctx context.Context, db *gorm.DB, now time.Time) error {
 	// without loading entities or addressing either external/native transport.
 	if err := op.Raw(`SELECT (SELECT COUNT(*) FROM users) AS users,
 		(SELECT COUNT(*) FROM repositories) AS repositories,
-		(SELECT COUNT(*) FROM organisation_teams) AS teams`).Scan(&sample).Error; err != nil {
+		(SELECT COUNT(*) FROM access_groups) AS access_groups`).Scan(&sample).Error; err != nil {
 		return err
 	}
 	sample.Day, sample.ObservedMS = day, now.UnixMilli()
@@ -73,7 +73,7 @@ func ReadUsageTrend(ctx context.Context, db *gorm.DB, now time.Time) ([]UsageTre
 	points := make([]UsageTrendPoint, 0, len(rows))
 	for _, row := range rows {
 		points = append(points, UsageTrendPoint{
-			SampledAt: time.UnixMilli(row.ObservedMS).UTC(), Users: row.Users, Repositories: row.Repositories, Teams: row.Teams,
+			SampledAt: time.UnixMilli(row.ObservedMS).UTC(), Users: row.Users, Repositories: row.Repositories, AccessGroups: row.AccessGroups,
 		})
 	}
 	return points, nil

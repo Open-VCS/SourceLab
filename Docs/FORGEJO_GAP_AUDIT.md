@@ -48,7 +48,7 @@ See `internal/lore/cli.go:30-63`, `internal/repoapi/browse.go:94-153`,
 ## Executive summary
 
 SourceLab already has a credible **repository-hosting core**: accounts and sessions,
-organisations and projects, repository creation and provisioning, repository browsing,
+teams and projects, repository creation and provisioning, repository browsing,
 file viewing, revision history, two-revision comparison, collaborator permissions,
 repository settings, archive/transfer/delete, native Lore token login, and a supervised
 official `loreserver`.
@@ -66,9 +66,9 @@ It does not yet have a credible **full forge**. The largest gaps are:
 4. **Self-hosting operations.** Backup/restore is documented as a requirement but has no
    product command. Instance administration is limited to health, readiness, and an
    unauthenticated diagnostics endpoint.
-5. **Permission consistency.** Repository APIs apply owner → collaborator → organisation
-   precedence, while issue APIs only consult organisation membership. A repository owner
-   or direct collaborator outside the organisation can be denied issue access.
+5. **Permission consistency.** Repository APIs apply owner → collaborator → Team
+   precedence, while issue APIs only consult Team membership. A repository owner
+   or direct collaborator outside the Team can be denied issue access.
 
 The correct order is: make the existing repository core truthful and operable, finish
 issues and their UI, then add collaboration only where Lore exposes a real workflow.
@@ -269,7 +269,7 @@ may change (`Docs/adr/0003-lore-integration-gate.md:45`).
 - No topics, repository avatar, website field, licence selection, `.gitignore`
   template, or initial README.
 - No fork, mirror, template, or import flow.
-- No organisation-owned repository administration surface; creation uses the caller's
+- No team-owned repository administration surface; creation uses the caller's
   default project, and transfer targets a user only.
 - No repository units (wiki, packages, projects, actions).
 - No repository-level audit table; administration is recorded as structured log lines
@@ -286,12 +286,12 @@ verification**; none is documented or integrated.
 **Recommendation (P0 polish, P1 expansion)**
 
 1. Keep the native-rename limitation visible wherever rename is offered.
-2. Add organisation/project repository lists so self-hosted teams can administer more
+2. Add Team/project repository lists so self-hosted teams can administer more
    than a personal default project.
 3. Add topics and a repository list/filter before larger repository features.
 4. Do not add fork/mirror/template until Lore support is confirmed.
 
-### 5. Users, organisations, and teams
+### 5. Users, teams, and access groups
 
 **Current state**
 
@@ -299,28 +299,28 @@ verification**; none is documented or integrated.
   issue/list/revoke are implemented (`internal/authapi/authapi.go:91-97`).
 - Lore tokens persist scopes (`lore:read` or `lore:read lore:write`) and revocation
   metadata (`internal/authapi/lore_scopes.go`, `internal/store/models.go:145-156`).
-- Organisations support create, read, update, delete, and member roles
+- Teams support create, read, update, delete, and member roles
   (`internal/projectapi/server.go:29-48`).
 - Membership roles are `owner`, `maintainer`, `developer`, `reporter`, and `guest`
   (`internal/repoapi/permissions.go:12-37`).
-- Projects are organisation-scoped and CRUD-capable; a default project can be created
+- Projects are team-scoped and CRUD-capable; a default project can be created
   on demand (`internal/projectapi/server.go:41-48`).
 
 **Missing or partial**
 
 - No team entity. Forgejo's teams (grouped users with repository grants) have no
-  equivalent; permissions are per-user collaborator grants plus organisation roles.
+  equivalent; permissions are per-user collaborator grants plus Team roles.
 - No team-to-repository assignment, nested teams, or team mentions.
 - No user profile page, avatar upload, SSH keys, personal access tokens beyond Lore
   tokens, email verification, password reset, or account deletion.
 - No invitation flow; adding a member or collaborator requires an existing account.
-- No organisation or project management UI; APIs exist but the browser only exposes
+- No Team or project management UI; APIs exist but the browser only exposes
   repository creation against the default project.
 - No instance-level user administration.
 
 **Lore support and limits**
 
-Identity, organisations, and permissions are SourceLab-owned
+Identity, teams, and permissions are SourceLab-owned
 (`Docs/ARCHITECTURE.md:5-9`); Lore only verifies issuer-signed tokens and calls back
 for grants. There is no upstream dependency for teams, so this is a SourceLab product
 gap, not a Lore limitation.
@@ -328,7 +328,7 @@ gap, not a Lore limitation.
 **Recommendation (P1)**
 
 1. Add a team model only after the single-user/collaborator path is stable.
-2. In the meantime, add organisation and project management screens and an invitation
+2. In the meantime, add Team and project management screens and an invitation
    or add-existing-user flow.
 3. Keep Lore token management distinct from future general-purpose access tokens.
 
@@ -337,9 +337,9 @@ gap, not a Lore limitation.
 **Current state**
 
 - Repository permission precedence is owner, then explicit collaborator, then
-  organisation membership (`internal/repoapi/permissions.go:67-117`).
+  Team membership (`internal/repoapi/permissions.go:67-117`).
 - Collaborator roles are `read`, `write`, and `admin`
-  (`internal/repoapi/repoapi.go:241-243`); organisation roles map to view, push, issue,
+  (`internal/repoapi/repoapi.go:241-243`); Team roles map to view, push, issue,
   project-management, and repository-admin permissions
   (`internal/repoapi/permissions.go:12-37`).
 - Visibility is `public` or `private`; private repositories are concealed as 404 from
@@ -354,9 +354,9 @@ gap, not a Lore limitation.
 **Missing or partial**
 
 - **Inconsistent issue authorization.** `internal/issueapi/store.go:159-191` resolves
-  only organisation membership. It ignores repository ownership and direct
+  only Team membership. It ignores repository ownership and direct
   collaborator grants, unlike `internal/repoapi/permissions.go:67-117`. A repository
-  owner or collaborator outside the organisation can be denied issue access.
+  owner or collaborator outside the Team can be denied issue access.
 - No team-based grants, per-branch permissions, path restrictions, deploy keys, or
   anonymous public content access.
 - Revocation is not immediate for an already-open QUIC session (upstream limit).
@@ -376,7 +376,7 @@ documented.
 
 **Recommendation (P0 fix consistency, P1 expand)**
 
-1. Make issue authorization use the same owner → collaborator → organisation
+1. Make issue authorization use the same owner → collaborator → Team
    precedence as repository access, or call the shared permission service.
 2. Decide whether public repositories should allow anonymous read; document the answer.
 3. Add team grants only after the team model exists.
@@ -404,7 +404,7 @@ documented.
   references, or issue search. No label/milestone tables or routes exist in
   `internal/store/models.go` or `internal/issueapi`.
 - Comments exist in the API but have no issue-detail UI to host them.
-- Issue authorization only checks organisation membership (see §6).
+- Issue authorization only checks Team membership (see §6).
 - The package comment describes "read-only" endpoints although mutating handlers are
   present (`internal/issueapi/issueapi.go:1-5`), which is stale documentation.
 
@@ -700,7 +700,7 @@ managed process.
 **Missing or partial**
 
 - No instance-admin role or UI.
-- No global user, organisation, project, or repository administration.
+- No global user, Team, project, or repository administration.
 - No audit log storage, filtering, or export.
 - No quotas, rate limits, abuse controls, or tenant isolation review.
 - No metrics endpoint, alerting, upgrade/rollback tooling, or queue/worker view.
@@ -717,7 +717,7 @@ API used here. Instance administration is a SourceLab product gap.
 
 1. Put diagnostics behind an operator/admin check or restrict it to a private
    listener; do not expose migration and pool details publicly.
-2. Add a read-only admin surface for users, organisations, repositories, and recent
+2. Add a read-only admin surface for users, teams, repositories, and recent
    administrative events.
 3. Persist audit events before adding more mutating admin actions.
 4. Add metrics and upgrade/rollback only after backup/restore is trustworthy.
@@ -757,7 +757,7 @@ papered over with UI that cannot work.
    links to 404s.
 2. **Decide public-read policy.** Either allow anonymous browsing of public
    repositories or document that all content requires a session.
-3. **Fix issue authorization consistency.** Use owner → collaborator → organisation
+3. **Fix issue authorization consistency.** Use owner → collaborator → Team
    precedence, matching repository access.
 4. **Protect diagnostics.** Require an operator/admin check or bind it privately.
 5. **Ship backup and restore.** A tested procedure/command for database plus Lore
@@ -774,7 +774,7 @@ papered over with UI that cannot work.
    API, then add labels and milestones.
 9. **Enrich history** with author/date/parents if Lore emits them; add commit detail and
    pagination.
-10. **Add a team model** and team-based repository grants, with organisation/project
+10. **Add a team model** and team-based repository grants, with Team/project
     management screens.
 11. **Verify pull-request/merge/review support in Lore.** If it exists, implement it
     faithfully; if not, offer a metadata-only review request over revision comparison

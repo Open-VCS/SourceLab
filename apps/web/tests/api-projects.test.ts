@@ -8,7 +8,7 @@ import {
 
 const validProject = {
   id: '550e8400-e29b-41d4-a716-446655440000',
-  organisation_id: '550e8400-e29b-41d4-a716-446655440001',
+  team_id: '550e8400-e29b-41d4-a716-446655440001',
   name: 'My Project',
   slug: 'my-project',
   created_at: '2026-01-15T10:30:00Z',
@@ -27,7 +27,7 @@ describe('projectResponseSchema', () => {
 
   it('rejects payload with missing id', () => {
     const payload: unknown = {
-      organisation_id: '550e8400-e29b-41d4-a716-446655440001',
+      team_id: '550e8400-e29b-41d4-a716-446655440001',
       name: 'My Project',
       slug: 'my-project',
       created_at: '2026-01-15T10:30:00Z',
@@ -40,7 +40,7 @@ describe('projectResponseSchema', () => {
     expect(() => projectResponseSchema.parse(payload)).toThrow();
   });
 
-  it('rejects payload with missing organisation_id', () => {
+  it('rejects payload with missing team_id', () => {
     const payload: unknown = {
       id: '550e8400-e29b-41d4-a716-446655440000',
       name: 'My Project',
@@ -63,7 +63,7 @@ describe('projectResponseSchema', () => {
   it('rejects payload with missing created_at', () => {
     const payload: unknown = {
       id: '550e8400-e29b-41d4-a716-446655440000',
-      organisation_id: '550e8400-e29b-41d4-a716-446655440001',
+      team_id: '550e8400-e29b-41d4-a716-446655440001',
       name: 'My Project',
       slug: 'my-project',
     };

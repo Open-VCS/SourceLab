@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
+	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"gorm.io/gorm"
 )
 
@@ -41,7 +41,7 @@ type result struct {
 	Counts     *milestoneCounts `json:"counts,omitempty"`
 }
 
-// Register serves distinct member-only organisation and visible milestone
+// Register serves distinct member-only teamNamespace and visible milestone
 // listings. Repository paths are built from current owners and slugs.
 func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (string, error)) {
 	mux.HandleFunc("GET /api/v1/user/work/directory", func(w http.ResponseWriter, r *http.Request) {
@@ -68,10 +68,10 @@ func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (strin
 		var items []entry
 		var counts *milestoneCounts
 		switch r.URL.Query().Get("view") {
-		case "organisations":
-			items, err = organisations(q, id, offset)
-		case "organisation":
-			items, err = organisationRepos(q, id, r.URL.Query().Get("id"), offset)
+		case "teams":
+			items, err = teamNamespaces(q, id, offset)
+		case "team":
+			items, err = teamNamespaceRepos(q, id, r.URL.Query().Get("id"), offset)
 		case "milestones":
 			state, search := r.URL.Query().Get("state"), strings.TrimSpace(r.URL.Query().Get("q"))
 			if state == "" {
@@ -113,15 +113,15 @@ func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (strin
 	})
 }
 
-func organisations(db *gorm.DB, userID string, offset int) ([]entry, error) {
+func teamNamespaces(db *gorm.DB, userID string, offset int) ([]entry, error) {
 	var items []entry
-	err := db.Table("organisations AS o").
+	err := db.Table("teams AS o").
 		Select("o.id, o.name AS title, o.slug AS context, m.role AS state").
-		Joins("JOIN memberships AS m ON m.organisation_id = o.id").
+		Joins("JOIN memberships AS m ON m.team_id = o.id").
 		Where("m.user_id = ? AND m.role IN ?", userID, membershipRoles).
 		Order("o.name ASC, o.id ASC").Limit(pageSize + 1).Offset(offset).Scan(&items).Error
 	for i := range items {
-		items[i].Href = "/dashboard/directory?view=organisation&id=" + url.QueryEscape(items[i].ID)
+		items[i].Href = "/dashboard/directory?view=team&id=" + url.QueryEscape(items[i].ID)
 	}
 	return items, err
 }
@@ -145,19 +145,19 @@ func repoQuery(q *gorm.DB, userID string) *gorm.DB {
 		Where("r.provisioning_state = ?", "active").
 		Where(`(r.visibility = 'public' OR r.owner_id = ?
 			OR EXISTS (SELECT 1 FROM memberships m
-				WHERE m.organisation_id = p.organisation_id AND m.user_id = ? AND m.role IN ?)
+				WHERE m.team_id = p.team_id AND m.user_id = ? AND m.role IN ?)
 			OR EXISTS (SELECT 1 FROM repository_collaborators c
 				WHERE c.repository_id = r.id AND c.user_id = ? AND c.role IN ?))`,
 			userID, userID, membershipRoles, userID, []string{"read", "write", "admin"})
 }
 
-func organisationRepos(db *gorm.DB, userID, id string, offset int) ([]entry, error) {
+func teamNamespaceRepos(db *gorm.DB, userID, id string, offset int) ([]entry, error) {
 	var rows []repoEntry
 	err := repoQuery(db, userID).
-		Joins("JOIN organisations AS organisation ON organisation.id = p.organisation_id").
-		Where(`p.organisation_id = ? AND EXISTS (SELECT 1 FROM memberships m
-			WHERE m.organisation_id = p.organisation_id AND m.user_id = ? AND m.role IN ?)`, id, userID, membershipRoles).
-		Select("r.id, r.slug AS title, r.description, p.name AS context, r.visibility AS state, CASE WHEN r.slug IN ? THEN organisation.slug ELSE u.username END AS owner, r.slug", []string{organisationprofile.PublicRepository, organisationprofile.PrivateRepository}).
+		Joins("JOIN teams AS teamNamespace ON teamNamespace.id = p.team_id").
+		Where(`p.team_id = ? AND EXISTS (SELECT 1 FROM memberships m
+			WHERE m.team_id = p.team_id AND m.user_id = ? AND m.role IN ?)`, id, userID, membershipRoles).
+		Select("r.id, r.slug AS title, r.description, p.name AS context, r.visibility AS state, CASE WHEN r.slug IN ? THEN teamNamespace.slug ELSE u.username END AS owner, r.slug", []string{teamprofile.PublicRepository, teamprofile.PrivateRepository}).
 		Order("p.name ASC, r.slug ASC, r.id ASC").Limit(pageSize + 1).Offset(offset).Scan(&rows).Error
 	items := make([]entry, 0, len(rows))
 	for _, row := range rows {
@@ -168,10 +168,10 @@ func organisationRepos(db *gorm.DB, userID, id string, offset int) ([]entry, err
 	return items, err
 }
 
-// Matches issueapi's permWriteRepository: repository owners and organisation
+// Matches issueapi's permWriteRepository: repository owners and teamNamespace
 // developers/maintainers/owners may create and edit milestones.
 const milestoneWriteGrant = `(r.owner_id = ? OR EXISTS (SELECT 1 FROM memberships m
-	WHERE m.organisation_id = p.organisation_id AND m.user_id = ?
+	WHERE m.team_id = p.team_id AND m.user_id = ?
 		AND m.role IN ('developer','maintainer','owner')))`
 
 func milestoneRepositories(db *gorm.DB, userID string, offset int) ([]entry, error) {

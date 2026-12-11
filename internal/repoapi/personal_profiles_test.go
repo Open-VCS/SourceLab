@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 )
 
 func TestPersonalProfileIsOptInAndUsesSeparatePublicProjection(t *testing.T) {
@@ -32,7 +32,7 @@ func TestPersonalProfileIsOptInAndUsesSeparatePublicProjection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	apply("UPDATE repositories SET slug=? WHERE id=?", organisationprofile.PublicRepository, specialID)
+	apply("UPDATE repositories SET slug=? WHERE id=?", teamprofile.PublicRepository, specialID)
 	apply("UPDATE repositories SET provisioning_state='pending' WHERE id=?", pendingID)
 	mux := http.NewServeMux()
 	RegisterWithOptions(mux, db, testUserID, &fakeCLI{}, Options{Root: t.TempDir()})

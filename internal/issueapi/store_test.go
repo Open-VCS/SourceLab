@@ -26,19 +26,19 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	for _, statement := range []string{
-		`CREATE TABLE organisations (id TEXT PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE teams (id TEXT PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE users (
 			id TEXT PRIMARY KEY, username TEXT NOT NULL, email TEXT NOT NULL,
 			password_hash TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
-		`CREATE TABLE organisation_teams (id TEXT PRIMARY KEY, organisation_id TEXT)`,
-		`CREATE TABLE organisation_team_members (team_id TEXT, membership_id TEXT)`,
-		`CREATE TABLE organisation_team_repositories (team_id TEXT, repository_id TEXT, generation INTEGER)`,
-		`CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
-		`CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE access_groups (id TEXT PRIMARY KEY, team_id TEXT)`,
+		`CREATE TABLE access_group_members (access_group_id TEXT, membership_id TEXT)`,
+		`CREATE TABLE access_group_repositories (access_group_id TEXT, repository_id TEXT, generation INTEGER)`,
+		`CREATE TABLE projects (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE memberships (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repositories (
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, owner_id TEXT NOT NULL,
 			slug TEXT NOT NULL, name TEXT NOT NULL, provisioning_state TEXT NOT NULL DEFAULT 'active', visibility TEXT NOT NULL DEFAULT 'private',
-			issues_enabled INTEGER NOT NULL DEFAULT 1, archived INTEGER NOT NULL DEFAULT 0, team_grant_generation INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`,
+			issues_enabled INTEGER NOT NULL DEFAULT 1, archived INTEGER NOT NULL DEFAULT 0, access_group_grant_generation INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repository_collaborators (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, user_id TEXT NOT NULL,
 			role TEXT NOT NULL, created_at TEXT NOT NULL,
@@ -89,13 +89,13 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 		query string
 		args  []any
 	}{
-		{`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, ?, ?, ?)`, []any{seed.orgID, "acme", "Acme", now}},
+		{`INSERT INTO teams (id, slug, name, created_at) VALUES (?, ?, ?, ?)`, []any{seed.orgID, "acme", "Acme", now}},
 		{`INSERT INTO users (id, username, email, created_at) VALUES (?, ?, ?, ?)`, []any{"owner-1", "owner", "owner@example.com", now}},
 		{`INSERT INTO users (id, username, email, created_at) VALUES (?, ?, ?, ?)`, []any{"repo-owner-1", "repo-owner", "repo-owner@example.com", now}},
-		{`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`, []any{seed.projectID, seed.orgID, "core", "Core", now}},
+		{`INSERT INTO projects (id, team_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`, []any{seed.projectID, seed.orgID, "core", "Core", now}},
 		{`INSERT INTO repositories (id, project_id, owner_id, slug, name, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, []any{seed.repository, seed.projectID, "repo-owner-1", "repo", "Repo", "private", now}},
-		{`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"m-owner", seed.orgID, "owner-1", "owner", now}},
-		{`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"m-guest", seed.orgID, "guest-1", "guest", now}},
+		{`INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"m-owner", seed.orgID, "owner-1", "owner", now}},
+		{`INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"m-guest", seed.orgID, "guest-1", "guest", now}},
 	}
 	for _, statement := range statements {
 		if _, err := db.Exec(statement.query, statement.args...); err != nil {
@@ -169,9 +169,9 @@ func TestSQLStoreRepositoryGrantAuthorization(t *testing.T) {
 		want     error
 	}{
 		{"repository owner inherits org role", privateRepo, "repo-owner-1", permAdministerRepository, nil},
-		{"organisation owner remains valid", privateRepo, "owner-1", permAdministerRepository, nil},
-		{"organisation guest can view", privateRepo, "guest-1", permViewRepository, nil},
-		{"organisation guest cannot create", privateRepo, "guest-1", permCreateIssue, errForbidden},
+		{"teamNamespace owner remains valid", privateRepo, "owner-1", permAdministerRepository, nil},
+		{"teamNamespace guest can view", privateRepo, "guest-1", permViewRepository, nil},
+		{"teamNamespace guest cannot create", privateRepo, "guest-1", permCreateIssue, errForbidden},
 		{"collaborator read can view", privateRepo, "reader-1", permViewRepository, nil},
 		{"collaborator read cannot create", privateRepo, "reader-1", permCreateIssue, errForbidden},
 		{"collaborator write can create", privateRepo, "writer-1", permCreateIssue, nil},

@@ -65,7 +65,7 @@ func TestSystemHookRoutesAndReleaseFanout(t *testing.T) {
 	expect(http.MethodGet, api, seed.OwnerID, nil, 200)
 	expect(http.MethodGet, path+"/deliveries", seed.OutsiderID, nil, 403)
 	expect(http.MethodGet, "/api/v1/repos/"+public+"/webhooks/"+hook.ID+"/deliveries", seed.OwnerID, nil, 404)
-	expect(http.MethodGet, "/api/v1/organisations/"+seed.OrgID+"/webhooks/"+hook.ID+"/deliveries", seed.OwnerID, nil, 404)
+	expect(http.MethodGet, "/api/v1/teams/"+seed.TeamNamespaceID+"/webhooks/"+hook.ID+"/deliveries", seed.OwnerID, nil, 404)
 	for _, repo := range []string{public, private} {
 		expect(http.MethodPost, "/api/v1/repos/"+repo+"/releases", seed.OwnerID, releaseInput("v1.0", branchID, revision), 201)
 	}
