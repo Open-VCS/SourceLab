@@ -45,7 +45,7 @@ test('production surface saves backup scope, mode, time, retention and destinati
     enabled: saved, scope: saved ? 'full' : 'database', mode: saved ? 'incremental' : 'full',
     runner: saved ? 'offline_host' : 'online', result: 'never', next_run_at: saved ? '2027-01-04T04:30:00Z' : null,
   } }));
-  await page.goto('/admin/settings');
+  await page.goto('/admin/settings?section=backups');
   const status = page.getByRole('region', { name: 'Backup status' });
   await expect(status.getByText('Disabled', { exact: true })).toBeVisible();
   await page.getByLabel('Enable additional scheduled backups').check();
@@ -101,7 +101,7 @@ test('database backup status and monthly settings are separate from additional b
     enabled: true, scope: 'database', mode: 'full', runner: 'online', result: 'verified',
     archive: 'sourcelab-sql-database-20261208T020000Z.tar.gz',
   } }));
-  await page.goto('/admin/settings');
+  await page.goto('/admin/settings?section=backups');
   await expect(page.getByRole('region', { name: 'Backup status', exact: true }).getByText('Disabled', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Database Backups' }).click();
   const status = page.getByRole('region', { name: 'Database backup status' });
