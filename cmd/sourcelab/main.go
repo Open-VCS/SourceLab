@@ -731,6 +731,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	events.loreReady(supervisor.TLSEnabled())
 	defer func() { events.stopped(retErr) }()
 
+	stopConfigAuditCleanup := startConfigurationAuditCleanup(ctx, policyDB, cfg.configuration, opts.stderr)
+	defer stopConfigAuditCleanup()
+
 	if trendStore, err := store.OpenGORMFromDB(db); err == nil {
 		trendsDone := make(chan struct{})
 		go func() {
