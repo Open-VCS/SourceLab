@@ -1,6 +1,7 @@
 package repoapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -17,6 +18,7 @@ func (s *Server) registerCIServiceIdentities(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+endpoint, s.listCIServiceIdentities)
 	mux.HandleFunc("POST "+endpoint, s.createCIServiceIdentity)
 	mux.HandleFunc("POST "+endpoint+"/{identity_id}/disable", s.disableCIServiceIdentity)
+	s.registerInstanceServiceAccounts(mux)
 }
 
 func (s *Server) listCIServiceIdentities(w http.ResponseWriter, r *http.Request) {
@@ -35,8 +37,12 @@ func (s *Server) listCIServiceIdentities(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) createCIServiceIdentity(w http.ResponseWriter, r *http.Request) {
+	s.createScopedCIServiceIdentity(w, r, false)
+}
+
+func (s *Server) createScopedCIServiceIdentity(w http.ResponseWriter, r *http.Request, instanceAdmin bool) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	repo, actor, ok := s.loadAdminRepository(w, r)
+	repo, actor, ok := s.serviceIdentityRepository(w, r, instanceAdmin)
 	if !ok {
 		return
 	}
@@ -55,7 +61,7 @@ func (s *Server) createCIServiceIdentity(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	bot := revisionstatus.ServiceIdentity{ID: uuid.NewString(), RepositoryID: repo.ID, Name: in.Name, CreatedAt: time.Now().Unix()}
-	err := s.auditMutation(r.Context(), actor, repo.ID, "create_ci_service_identity", func(tx *Server) error {
+	err := s.auditServiceIdentityMutation(r.Context(), actor, repo.ID, "create_ci_service_identity", instanceAdmin, func(tx *Server) error {
 		var active int64
 		if err := tx.orm.Model(&repositoryRow{}).Where("id=? AND archived=FALSE AND provisioning_state='active'", repo.ID).Count(&active).Error; err != nil {
 			return err
@@ -90,8 +96,12 @@ func (s *Server) createCIServiceIdentity(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) disableCIServiceIdentity(w http.ResponseWriter, r *http.Request) {
+	s.disableScopedCIServiceIdentity(w, r, false)
+}
+
+func (s *Server) disableScopedCIServiceIdentity(w http.ResponseWriter, r *http.Request, instanceAdmin bool) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	repo, actor, ok := s.loadAdminRepository(w, r)
+	repo, actor, ok := s.serviceIdentityRepository(w, r, instanceAdmin)
 	if !ok {
 		return
 	}
@@ -100,7 +110,7 @@ func (s *Server) disableCIServiceIdentity(w http.ResponseWriter, r *http.Request
 		fail(w, r, http.StatusNotFound, "CI service identity not found")
 		return
 	}
-	err := s.auditMutation(r.Context(), actor, repo.ID, "disable_ci_service_identity", func(tx *Server) error {
+	err := s.auditServiceIdentityMutation(r.Context(), actor, repo.ID, "disable_ci_service_identity", instanceAdmin, func(tx *Server) error {
 		var bot revisionstatus.ServiceIdentity
 		err := tx.orm.Where("id=? AND repository_id=?", id, repo.ID).Take(&bot).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -141,4 +151,17 @@ func activeCIServiceName(db *gorm.DB, repo, id string) (string, error) {
 		return "", err
 	}
 	return bot.Name, nil
+}
+
+func (s *Server) auditServiceIdentityMutation(ctx context.Context, actor, repoID, action string, instanceAdmin bool, mutate func(*Server) error) error {
+	if !instanceAdmin {
+		return s.auditMutation(ctx, actor, repoID, action, mutate)
+	}
+	return s.auditRepositoryMutation(ctx, actor, repoID, action, func(tx *Server, _ *repository) (bool, error) {
+		// Recheck the administrator under the same lock as suspension and role changes.
+		if err := tx.orm.Exec("UPDATE users SET id=id WHERE id=?", actor).Error; err != nil {
+			return false, err
+		}
+		return tx.canAdministerRepositoryInventory(ctx, actor)
+	}, mutate)
 }
