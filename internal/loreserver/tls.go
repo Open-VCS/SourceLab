@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/persistfile"
 )
 
 // TLSConfig controls transport certificates for the public Lore listeners.
@@ -423,11 +425,8 @@ func loadKeyPair(certPath, keyPath string) (*x509.Certificate, *ecdsa.PrivateKey
 
 func writeCertificate(path string, cert *x509.Certificate, mode os.FileMode) error {
 	data := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
-	if err := os.WriteFile(path, data, mode); err != nil {
+	if err := persistfile.Replace(path, data, mode); err != nil {
 		return fmt.Errorf("loreserver: write certificate: %w", err)
-	}
-	if err := os.Chmod(path, mode); err != nil {
-		return fmt.Errorf("loreserver: secure certificate: %w", err)
 	}
 	return nil
 }
@@ -438,11 +437,8 @@ func writePrivateKey(path string, key *ecdsa.PrivateKey) error {
 		return fmt.Errorf("loreserver: encode TLS key: %w", err)
 	}
 	data := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	if err := persistfile.Replace(path, data, 0o600); err != nil {
 		return fmt.Errorf("loreserver: write TLS key: %w", err)
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		return fmt.Errorf("loreserver: secure TLS key: %w", err)
 	}
 	return nil
 }
