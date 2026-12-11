@@ -115,8 +115,8 @@ const eligibleQueuedPull = `id=? AND repository_id=? AND state='open' AND draft=
 	AND head_revision=? AND base_revision=? AND source_branch_id=? AND target_branch_id=?
 	AND NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews WHERE pull_id=pull_requests.id)`
 
-func queuedPolicyArgs(j mergejob.Job) []any {
-	return []any{j.PullID, j.RepositoryID, j.Head, j.Base, j.SourceID, j.TargetID, j.ActorID, j.NativeID}
+func (s *Server) queuedPolicyArgs(j mergejob.Job) []any {
+	return []any{j.PullID, j.RepositoryID, j.Head, j.Base, j.SourceID, j.TargetID, j.ActorID, j.NativeID, s.instanceApprovalFloor()}
 }
 
 // The second component binds the same immutable managed native repository.
@@ -176,7 +176,7 @@ func (s *Server) enqueueMergeJob(w http.ResponseWriter, r *http.Request) {
 		}
 		var can bool
 		err := tx.Raw("SELECT EXISTS (SELECT 1 FROM pull_requests WHERE "+eligibleQueuedPull+
-			" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+")", queuedPolicyArgs(j)...).Row().Scan(&can)
+			" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+")", s.queuedPolicyArgs(j)...).Row().Scan(&can)
 		if err != nil {
 			return err
 		}

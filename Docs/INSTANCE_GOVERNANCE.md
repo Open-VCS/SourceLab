@@ -1,0 +1,58 @@
+# Instance administration and governance
+
+## Where a setting belongs
+
+Instance values belong in `sourcelab.toml`. The configuration schema owns
+validation, defaults, live/restart semantics and environment precedence.
+Organisation and repository values belong to their respective records,
+not to a second store for instance settings. Expose local and effective
+values separately. A reset removes a local contribution; it does not
+copy the current parent value. Enforce restrictions at the operation
+boundary, including workers, not only in forms.
+
+## Pull request approval minimums
+
+- **Instance Settings → Repositories:** minimum independent approvals
+  for merges by SourceLab (`repositories.minimum_web_merge_approvals`).
+  `SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS` takes priority over TOML, as for
+  other instance settings.
+- **Organisation → Merge policies:** an active owner can add a stricter
+  minimum for repositories in that organisation. Zero inherits.
+- **Repository Settings → Pull requests:** a repository administrator can
+  add a stricter minimum or reset to inheritance. The page shows the
+  instance and organisation minimums and the effective total.
+
+The greatest of the three minimums wins, not their sum. For example,
+instance 1, organisation 2 and repository 3 requires three independent
+approvals; resetting the repository returns to two. All values allow
+0–20; existing values are retained and both new parent minimums default
+to zero. The readiness checks, synchronous merge and merge worker
+use the effective floor. Queued merges recheck it before publication.
+Changes apply live to subsequent authorisation decisions; they cannot
+recall a native push already admitted.
+
+This governs SourceLab pull request merges, not direct native Lore
+pushes or mirror writes. For a protected target, configure native branch
+protection separately. No Lore binary or client modifications are involved.
+
+The organisation endpoint is
+`GET /api/v1/organisations/{org_id}/merge-governance`.
+`PUT` takes `{"minimum_approvals": 2}`. Both are owner-only. Responses
+include `minimum_approvals`, `instance_minimum_approvals` and
+`effective_minimum_approvals`. Repository pull settings retain the
+existing `minimum_approvals` field and add `approval_policy` with the
+instance, organisation and effective values.
+
+## Milestone audit and remaining work
+
+| Area | Reuse from Dev | Next deliverable and acceptance |
+| --- | --- | --- |
+| Admin workspace | User, team, repository and runner pages; operational usage and restart markers | Group real routes into a responsive dedicated workspace. Add settings search, useful error states, live health and real queue records. None of the reference pages should imply an unsupported operation. |
+| Account and access | Public registration gate, team invitations, MFA/OIDC, sessions, protected admin lifecycle | Instance invitation and account policies; explicit session/device lifetimes and revocation. Prove account, web and stock Lore paths obey the corresponding policy without locking out the last admin. |
+| Organisations, repositories, issues | Repository/team creation settings, project team allowlists, native ACLs, issue toggle, repo metadata | Effective defaults and restrictive override/reset for visibility, creation, quotas, deletion and issue settings. Prove parity for web, API and native operations where supported. Never reclassify existing public/private repositories silently. |
+| Pull requests and branches | Merge readiness, branch protection, external checks, merge queue | Extend approval inheritance into merge strategies and required checks. Test queued policy changes and publish-time fences; distinguish native push policy. |
+| Runners, CI and storage | Instance/team/repo runners; package and artifact storage; size and snapshot settings | Scoped concurrency and retention, operator-visible usage and capacity. Count only actual measured bytes and distinguish logical from physical storage. |
+| Mirrors and integrations | Scheduled Git/Lore mirrors, webhook delivery and signed plugin catalog | Operator policy for mirror eligibility, destinations and outbound integrations; test worker revalidation and credentials without exposing them. |
+| Backups and recovery | Backup scheduling, retention and restore tooling | Measurable recovery status and restore verification. Keep destructive restores explicitly gated, and confirm backup compatibility with existing data. |
+| Maintenance and operations | Health checks, stats sampler, resource settings and worker leases | Define and enforce maintenance across covered mutation paths; preserve health and administrator recovery access. Do not represent an HTTP-only gate as native or worker maintenance. |
+| Notifications, audit and branding | In-app notifications, operation-specific audits, instance branding and Labs | SMTP delivery/verification, redacted durable history and retention, announcements and availability policies. Keep secrets out of responses and logs; audit only what the system actually records. |

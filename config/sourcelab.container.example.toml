@@ -317,6 +317,12 @@ allow_user_creation = true
 # Environment: SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY.
 default_visibility = 'private'
 
+# Instance-wide floor for independent approvals on web and queued pull request merges. Organisations and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.
+# Default: 0. Restart required: no (live).
+# Supported: 0–20 approvals; 0 sets no instance-wide floor.
+# Environment: SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS.
+minimum_web_merge_approvals = 0
+
 # Maximum tracked file bytes in a pinned branch or release ZIP. Raising this does not change repository storage or native downloads.
 # Default: 4294967296. Restart required: no (live).
 # Supported: 1–68719476736 bytes (64 GiB).

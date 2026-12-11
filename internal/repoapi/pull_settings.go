@@ -9,26 +9,43 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 )
 
 const (
-	maxRequiredPullApprovals = 20
-	maxMergeMessageTemplate  = 1000
-	maxMergeMessage          = 16000
+	maxMergeMessageTemplate = 1000
+	maxMergeMessage         = 16000
 )
 
 type pullSettings struct {
-	RequiredCheckContexts              []string `json:"required_check_contexts" gorm:"-"`
-	PullsEnabled                       bool     `json:"pulls_enabled"`
-	InvalidateApprovalsOnSourceRefresh bool     `json:"invalidate_approvals_on_source_refresh"`
-	MinimumApprovals                   int      `json:"minimum_approvals" gorm:"column:minimum_pull_approvals"`
-	MergeMessageTemplate               string   `json:"merge_message_template" gorm:"column:merge_message_template"`
+	RequiredCheckContexts              []string        `json:"required_check_contexts" gorm:"-"`
+	PullsEnabled                       bool            `json:"pulls_enabled"`
+	InvalidateApprovalsOnSourceRefresh bool            `json:"invalidate_approvals_on_source_refresh"`
+	ApprovalPolicy                     *approvalPolicy `json:"approval_policy,omitempty" gorm:"-"`
+	MinimumApprovals                   int             `json:"minimum_approvals" gorm:"column:minimum_pull_approvals"`
+	MergeMessageTemplate               string          `json:"merge_message_template" gorm:"column:merge_message_template"`
+}
+
+type approvalPolicy struct {
+	Instance     int `json:"instance"`
+	Organisation int `json:"organisation"`
+	Effective    int `json:"effective"`
 }
 
 func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSettings, error) {
-	var settings pullSettings
-	res := s.orm.WithContext(ctx).Raw(`SELECT pulls_enabled, invalidate_approvals_on_source_refresh, minimum_pull_approvals, COALESCE(merge_message_template, '') AS merge_message_template
-		FROM repositories WHERE id = ?`, repoID).Scan(&settings)
+	var row struct {
+		Settings     pullSettings `gorm:"embedded"`
+		Organisation int
+	}
+	res := s.orm.WithContext(ctx).Raw(`SELECT r.pulls_enabled, r.invalidate_approvals_on_source_refresh, r.minimum_pull_approvals,
+		COALESCE(r.merge_message_template, '') AS merge_message_template, COALESCE(o.minimum_web_merge_approvals, 0) AS organisation
+		FROM repositories r LEFT JOIN projects p ON p.id=r.project_id
+		LEFT JOIN organisations o ON o.id=p.organisation_id WHERE r.id = ?`, repoID).Scan(&row)
+	settings := row.Settings
+	instance := s.instanceApprovalFloor()
+	settings.ApprovalPolicy = &approvalPolicy{Instance: instance, Organisation: row.Organisation,
+		Effective: max(instance, row.Organisation, settings.MinimumApprovals)}
 	if res.Error != nil {
 		return settings, res.Error
 	}
@@ -81,7 +98,7 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 		updates["invalidate_approvals_on_source_refresh"] = *body.InvalidateApprovalsOnSourceRefresh
 	}
 	if body.MinimumApprovals != nil {
-		if *body.MinimumApprovals < 0 || *body.MinimumApprovals > maxRequiredPullApprovals {
+		if *body.MinimumApprovals < 0 || *body.MinimumApprovals > instanceconfig.MaxWebMergeApprovals {
 			fail(w, r, http.StatusUnprocessableEntity, "minimum approvals must be between 0 and 20")
 			return
 		}
