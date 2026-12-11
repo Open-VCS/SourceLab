@@ -664,3 +664,20 @@ test('production surface: only a successful preview settings save refreshes the 
   await expect(page.getByRole('alert')).toHaveText('Configuration changed. Reload before saving.');
   expect(requests).toBe(1);
 });
+
+test('settings links restore the active section and keep edits when switching sections', async ({ page }) => {
+  await mockSignedInInstance(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/admin/settings?section=authentication');
+  await expect(page.getByRole('heading', { name: 'Authentication', exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Public registration' }).check();
+  await page.getByRole('button', { name: /^server\b/i }).click();
+  await expect(page).toHaveURL(/section=server/);
+  await expect(page.getByText('1 unsaved change', { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('checkbox', { name: 'Public registration' })).toBeChecked();
+  const search = page.getByRole('searchbox', { name: 'Find a setting' });
+  await search.fill('registration account');
+  await expect(page.getByRole('checkbox', { name: 'Public registration' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Public web URL' })).toHaveCount(0);
+});
