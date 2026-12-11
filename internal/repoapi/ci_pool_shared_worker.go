@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
 	"github.com/google/uuid"
@@ -159,9 +160,10 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		ciPoolAction
-		Executor string `json:"executor,omitempty"`
-		OS       string `json:"os,omitempty"`
-		Arch     string `json:"arch,omitempty"`
+		Executor         string `json:"executor,omitempty"`
+		OS               string `json:"os,omitempty"`
+		Arch             string `json:"arch,omitempty"`
+		VariablesVersion int    `json:"variables_version,omitempty"`
 	}
 	if !decodeStatusRequest(w, r, &in) {
 		return
@@ -174,8 +176,15 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "executor capability is only allowed on a claim")
 		return
 	}
+	if in.VariablesVersion != 0 && (in.VariablesVersion != ciVariableProtocol ||
+		(in.Action != "claim" && in.Action != "checkout") || worker.Executor != "docker" || worker.OS != "linux") {
+		fail(w, r, http.StatusUnprocessableEntity, "unsupported CI/CD variable protocol")
+		return
+	}
+
 	var run cijob.PoolRun
 	var path string
+	var checkoutRepo *repository
 	err = db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now().Unix()
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND revoked_at=0 AND expires_at>?", id, now).Take(&worker).Error; err != nil {
@@ -192,7 +201,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 				return &apiError{http.StatusConflict, "runner executor capability does not match registration"}
 			}
 			var err error
-			run, err = s.claimSharedRun(ctx, tx, worker, now)
+			run, err = s.claimSharedRun(ctx, tx, worker, now, in.VariablesVersion)
 			return err
 		}
 		q := tx.Where("id=? AND runner_id=? AND lease=?", in.ID, worker.ID, in.Lease)
@@ -220,7 +229,10 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			Where("id=? AND runner_id=? AND lease=? AND finished=0 AND lease_until>?", in.ID, worker.ID, in.Lease, now)
 		switch in.Action {
 		case "checkout":
-			path = repo.LoreRemoteName
+			if run.VariableProtocol != in.VariablesVersion {
+				return stale
+			}
+			path, checkoutRepo = repo.LoreRemoteName, repo
 			return nil
 		case "heartbeat":
 			return active.Update("lease_until", min(now+ciLeaseSeconds, worker.ExpiresAt)).Error
@@ -246,7 +258,19 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var token string
+	var variables *[]civariable.Payload
 	if in.Action == "checkout" {
+		payload, variableErr := s.checkoutCIVariables(ctx, db, run, checkoutRepo)
+		if variableErr != nil {
+			statusMutationError(w, r, variableErr, "could not resolve CI/CD variables")
+			return
+		}
+		if run.VariableProtocol == ciVariableProtocol {
+			if payload == nil {
+				payload = []civariable.Payload{}
+			}
+			variables = &payload
+		}
 		// The issuer independently resolves the live lease through the
 		// database. Never mint while a dispatch transaction is open.
 		token, err = s.issueRunnerCheckoutToken(ctx, run.Lease)
@@ -256,23 +280,28 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, struct {
-		ID             string `json:"id"`
-		Lease          string `json:"lease"`
-		RepositoryID   string `json:"repository_id"`
-		NativeID       string `json:"native_repository_id"`
-		Branch         string `json:"branch_id"`
-		Revision       string `json:"revision"`
-		RepositoryPath string `json:"repository_path,omitempty"`
-		LoreToken      string `json:"lore_token,omitempty"`
-	}{run.ID, run.Lease, run.RepositoryID, run.NativeID, run.Branch, run.Revision, path, token})
+		ID               string                `json:"id"`
+		Lease            string                `json:"lease"`
+		RepositoryID     string                `json:"repository_id"`
+		NativeID         string                `json:"native_repository_id"`
+		Branch           string                `json:"branch_id"`
+		Revision         string                `json:"revision"`
+		RepositoryPath   string                `json:"repository_path,omitempty"`
+		LoreToken        string                `json:"lore_token,omitempty"`
+		VariablesVersion int                   `json:"variables_version,omitempty"`
+		Variables        *[]civariable.Payload `json:"variables,omitempty"`
+	}{run.ID, run.Lease, run.RepositoryID, run.NativeID, run.Branch, run.Revision, path, token, run.VariableProtocol, variables})
 }
 
-func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64) (cijob.PoolRun, error) {
+func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64, variableProtocol int) (cijob.PoolRun, error) {
 	var active int64
 	if err := tx.Model(&cijob.PoolRun{}).Where("runner_id=? AND finished=0 AND lease_until>?", worker.ID, now).Count(&active).Error; err != nil || active != 0 {
 		return cijob.PoolRun{}, err
 	}
 	candidates := tx.Where("finished=0 AND lease_until<=? AND actor_id<>''", now)
+	if variableProtocol != ciVariableProtocol {
+		candidates = candidates.Where(ciWithoutManagedVariables)
+	}
 	if worker.Scope == ciSharedRepository {
 		candidates = candidates.Where("repository_id=? AND native_id=?", worker.ScopeID, worker.NativeID)
 	} else {
@@ -308,7 +337,8 @@ func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.S
 			}
 			run.RunnerID, run.GrantID, run.State, run.Lease = worker.ID, grant, "running", uuid.NewString()
 			run.LeaseUntil = min(now+ciLeaseSeconds, worker.ExpiresAt)
-			result := q.Updates(map[string]any{"runner_id": run.RunnerID, "grant_id": grant, "state": run.State, "lease": run.Lease, "lease_until": run.LeaseUntil, "attempts": run.Attempts + 1})
+			run.VariableProtocol = variableProtocol
+			result := q.Updates(map[string]any{"runner_id": run.RunnerID, "grant_id": grant, "state": run.State, "lease": run.Lease, "lease_until": run.LeaseUntil, "attempts": run.Attempts + 1, "variable_protocol": run.VariableProtocol})
 			if result.Error != nil {
 				return cijob.PoolRun{}, result.Error
 			}

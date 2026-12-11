@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -26,6 +27,7 @@ func (s *Server) registerCIPool(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+CIPoolWorkerPath, s.dispatchCIPoolWorker)
 	if s.issueRunnerCheckoutToken != nil {
 		s.registerCISharedAdministration(mux)
+		s.registerCIVariables(mux)
 	}
 	const runner = "/api/v1/repos/{repo_id}/ci-pool-runners"
 	mux.HandleFunc("GET "+runner, s.listCIPoolRunners)
@@ -266,8 +268,26 @@ func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "could not verify this revision on the active native branch")
 		return
 	}
+	var counts struct{ Total, Protected int64 }
+	if err := statusDB(s.orm, ctx).Model(&civariable.Record{}).Where("repository_id=?", repo.ID).
+		Select("COUNT(*) AS total, COUNT(CASE WHEN protected=? THEN 1 END) AS protected", true).Scan(&counts).Error; err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "could not read CI/CD variable policy")
+		return
+	}
+	if counts.Total > 0 && in.Executor == "kubernetes" {
+		fail(w, r, http.StatusConflict, "CI/CD variables require a compatible shared Linux Docker runner")
+		return
+	}
+	pinProtected := false
+	if counts.Protected > 0 {
+		pinProtected, err = s.verifyCIVariablePin(ctx, repo, actor, in.Branch, in.Revision)
+		if err != nil {
+			fail(w, r, http.StatusServiceUnavailable, "could not verify current native branch protection")
+			return
+		}
+	}
 	row := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: repo.ID, NativeID: *repo.LoreRepositoryID, Branch: in.Branch,
-		Revision: in.Revision, ActorID: actor, RequiredTags: tags, Executor: in.Executor, State: "queued", Created: time.Now().Unix()}
+		Revision: in.Revision, ActorID: actor, RequiredTags: tags, Executor: in.Executor, State: "queued", Created: time.Now().Unix(), ProtectedVariablePin: pinProtected}
 	err = s.auditMutation(ctx, actor, repo.ID, "queue_ci_pool_run", func(tx *Server) error {
 		if err := s.ciPoolScope(ctx, tx.orm, repo.ID, row.NativeID, actor, false); err != nil {
 			return ciPoolAdminError(err)
@@ -360,7 +380,7 @@ func (s *Server) ciPoolWorker(w http.ResponseWriter, r *http.Request) {
 	if in.Action == "claim" {
 		// Quiet pollers need not hold an exclusive repository lock.
 		var waiting int64
-		if err := db.Model(&cijob.PoolRun{}).Where("repository_id=? AND native_id=? AND finished=0 AND lease_until<=? AND required_tags='' AND executor='' AND os='' AND arch=''", worker.RepositoryID, worker.NativeID, now).Count(&waiting).Error; err != nil {
+		if err := db.Model(&cijob.PoolRun{}).Where("repository_id=? AND native_id=? AND finished=0 AND lease_until<=? AND required_tags='' AND executor='' AND os='' AND arch=''", worker.RepositoryID, worker.NativeID, now).Where(ciWithoutManagedVariables).Count(&waiting).Error; err != nil {
 			fail(w, r, http.StatusServiceUnavailable, "project runner queue unavailable")
 			return
 		}
@@ -421,7 +441,7 @@ func claimCIPoolRun(tx *gorm.DB, worker cijob.PoolRunner, now int64) (cijob.Pool
 	}
 	for {
 		var row cijob.PoolRun
-		err := tx.Where("repository_id=? AND native_id=? AND finished=0 AND lease_until<=? AND required_tags='' AND executor='' AND os='' AND arch=''", worker.RepositoryID, worker.NativeID, now).
+		err := tx.Where("repository_id=? AND native_id=? AND finished=0 AND lease_until<=? AND required_tags='' AND executor='' AND os='' AND arch=''", worker.RepositoryID, worker.NativeID, now).Where(ciWithoutManagedVariables).
 			Order("created,id").Take(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return cijob.PoolRun{}, nil
@@ -438,7 +458,7 @@ func claimCIPoolRun(tx *gorm.DB, worker cijob.PoolRunner, now int64) (cijob.Pool
 			continue
 		}
 		row.RunnerID, row.State, row.Lease, row.LeaseUntil = worker.ID, "running", uuid.NewString(), min(now+ciLeaseSeconds, worker.ExpiresAt)
-		res := q.Updates(map[string]any{"runner_id": row.RunnerID, "state": row.State, "lease": row.Lease, "lease_until": row.LeaseUntil, "attempts": row.Attempts + 1, "grant_id": ""})
+		res := q.Updates(map[string]any{"runner_id": row.RunnerID, "state": row.State, "lease": row.Lease, "lease_until": row.LeaseUntil, "attempts": row.Attempts + 1, "grant_id": "", "variable_protocol": 0})
 		if res.Error != nil || res.RowsAffected != 1 {
 			return cijob.PoolRun{}, res.Error
 		}
