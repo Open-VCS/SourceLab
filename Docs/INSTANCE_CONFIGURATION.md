@@ -172,3 +172,14 @@ Server settings has two independent, live boolean controls:
 - **Organisations → Allow users to create teams** (`organisations.allow_user_team_creation`) governs new teams, not new organisations or projects.
 
 Both default to enabled. Disabling one limits that operation to instance administrators, without making them project maintainers or organisation owners. Existing access, team management, and work in existing repositories are unchanged. The deployment overrides are `SOURCELAB_ALLOW_USER_REPOSITORY_CREATION` and `SOURCELAB_ALLOW_USER_TEAM_CREATION`. No restart is needed when saving in Server settings.
+
+### Administration dashboard
+
+An instance administrator can open **Administration** from the account menu.
+The dashboard uses the same protected instance statistics as **Monitoring →
+Stats and usage**: counts include private repositories and are not exposed to
+ordinary accounts. Repositories, Users and Teams link to their existing
+management pages. The sidebar groups operational pages separately from server
+settings and preview plugins; it collapses into a navigation button on narrow
+screens. The overview is a point-in-time snapshot, not a health probe or usage
+trend.

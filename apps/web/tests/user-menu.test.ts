@@ -123,13 +123,14 @@ describe('UserMenu', () => {
     expect(document.activeElement).toBe(profile);
   });
 
-  it('shows Server settings only for instance administrators', async () => {
+  it('shows Administration and Server settings only for instance administrators', async () => {
     const admin = await renderUserMenu(true);
     await openMenu(admin.view);
     const serverSettings = admin.view.getByRole('menuitem', {
       name: 'Server settings',
     });
     expect(serverSettings.getAttribute('href')).toBe('/admin/settings');
+    expect(admin.view.getByRole('menuitem', { name: 'Administration' }).getAttribute('href')).toBe('/admin');
     cleanup();
 
     const member = await renderUserMenu(false);
@@ -137,6 +138,7 @@ describe('UserMenu', () => {
     expect(
       member.view.queryByRole('menuitem', { name: 'Server settings' }),
     ).toBeNull();
+    expect(member.view.queryByRole('menuitem', { name: 'Administration' })).toBeNull();
   });
 
   it('links Profile and Settings to the existing account routes', async () => {
