@@ -13,6 +13,7 @@
     type InstanceConfiguration,
   } from '$lib/api/instance-configuration';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { refreshMarkdownEmbedPolicy } from '$lib/markdown-embed-policy.svelte';
   import { refreshPreviewPlugins } from '$lib/preview-plugins.svelte';
   import { instanceInfo, refreshInstanceInfo } from '$lib/instance-info.svelte';
   import { currentInstanceSection, describeInstanceSection, instanceSettingGroup } from '$lib/instance-setting-sections';
@@ -204,6 +205,7 @@
       if (Object.keys(changes).some((key) => key.startsWith('preview_plugins.'))) {
         void refreshPreviewPlugins({ force: true });
       }
+      if (Object.keys(changes).some((key) => key.startsWith('markdown_embeds.'))) refreshMarkdownEmbedPolicy(true);
       const pending = response.settings.some((setting) => setting.restart_pending);
       applyResponse(response);
       notice = pending

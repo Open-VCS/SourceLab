@@ -35,6 +35,17 @@ stop() {
     "$engine" stop --time 20 "$name" >/dev/null
     "$engine" rm "$name" >/dev/null
 }
+assert_build_identity() {
+    local version revision path
+    version=$("$engine" image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")
+    revision=$("$engine" image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
+    test "$version" = "${EXPECTED_BUILD_VERSION:-$version}"
+    test "$revision" = "${EXPECTED_BUILD_REVISION:-$revision}"
+    for path in health ready; do
+        "$engine" exec "$name" curl -fsS "http://localhost:8080/$path" |
+            jq -e --arg version "$version" --arg revision "$revision" '.version == $version and .revision == $revision' >/dev/null
+    done
+}
 assert_runtime() {
     # This script is evaluated inside the container, not by the host shell.
     # shellcheck disable=SC2016
@@ -66,6 +77,7 @@ sign_in() {
 # A new named volume must work with no permission commands or uid override.
 start --mount "$volume"
 assert_runtime 1000 1000 /home/sourcelab
+assert_build_identity
 sign_in register '{"email":"runtime@example.test","username":"runtime","password":"fixture-password-only"}'
 cert=$("$engine" exec "$name" sha256sum /data/lore/tls/ca.crt)
 stop

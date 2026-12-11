@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - Dockerfile
+      - .github/workflows/ci.yml
       - 'docker-compose*.yml'
       - scripts/test-container-nonroot.sh
       - scripts/container-entrypoint.sh
@@ -34,8 +35,14 @@ jobs:
           load: true
           no-cache: true
           tags: sourcelab:nonroot-smoke
+          build-args: |
+            SOURCELAB_BUILD_VERSION=0.0.0-ci.1
+            SOURCELAB_BUILD_REVISION=${{ github.sha }}
           cache-from: type=gha
-      - name: Check process credentials and persistent mounts
+      - name: Check process credentials, persistent mounts, and build identity
+        env:
+          EXPECTED_BUILD_VERSION: 0.0.0-ci.1
+          EXPECTED_BUILD_REVISION: ${{ github.sha }}
         run: |
           docker compose config --quiet
           shellcheck -x scripts/{container-entrypoint,test-container-nonroot,test-container-rootless-docker}.sh

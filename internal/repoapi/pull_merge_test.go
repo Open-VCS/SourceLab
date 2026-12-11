@@ -2,8 +2,12 @@ package repoapi
 
 import (
 	"encoding/json"
+	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 )
 
 func TestWebMergeChecksNativeEvidence(t *testing.T) {
@@ -42,4 +46,63 @@ func TestWebMergeChecksNativeEvidence(t *testing.T) {
 			t.Fatal("accepted insufficient or conflicting native evidence")
 		}
 	}
+}
+
+func TestDecodeExpectedMergeHead(t *testing.T) {
+	hash := strings.Repeat("b", 64)
+	for _, test := range []struct {
+		input, pin string
+		valid      bool
+	}{
+		{"", "", true}, {"{}", "", true}, {`{"head_revision":"` + hash + `"}`, hash, true},
+		{`{"head_revision":""}`, "", false}, {`{"head_revision":"bad"}`, "", false},
+		{`{"head_revision":null}`, "", false}, {`{"head_revision":42}`, "", false},
+		{`{"base_revision":"` + hash + `"}`, "", false}, {`{}{}`, "", false},
+		{`null`, "", false}, {`[]`, "", false},
+	} {
+		pin, err := decodeExpectedMergeHead(strings.NewReader(test.input))
+		if pin != test.pin || (err == nil) != test.valid {
+			t.Fatalf("decode %q got %q / %v", test.input, pin, err)
+		}
+	}
+}
+
+func TestRequireMergeHeadRevisionLiveAPI(t *testing.T) {
+	t.Setenv("SOURCELAB_REQUIRE_MERGE_HEAD_REVISION", "")
+	db := newPullSettingsDB(t)
+	seed := seedBase(t, db)
+	repo, _ := insertActiveRepository(t, db, seed, "private")
+	base, head := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	id := seedChecklistPull(t, db, seed.OwnerID, repo, base, head, strings.Repeat("c", 32), strings.Repeat("d", 32))
+	if _, err := db.Exec("UPDATE pull_requests SET draft=TRUE WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	RegisterWithOptions(mux, db, testUserID, nil, Options{Root: t.TempDir(), Configuration: cfg})
+	path := "/api/v1/repos/" + repo + "/pulls/" + id + "/merge"
+	assert := func(user string, body any, status int, message string) {
+		t.Helper()
+		rec := request(t, mux, http.MethodPost, path, user, body)
+		if rec.Code != status || !strings.Contains(rec.Body.String(), message) {
+			t.Fatalf("want %d %q, got %d %s", status, message, rec.Code, rec.Body)
+		}
+	}
+	assert(seed.OwnerID, nil, http.StatusConflict, "Mark this draft")
+	assert(seed.OwnerID, map[string]string{"head_revision": base}, http.StatusConflict, "reviewed source revision changed")
+	assert(seed.OwnerID, map[string]string{"head_revision": "not-a-revision"}, http.StatusBadRequest, "full 64-character")
+	if _, err := cfg.Update(cfg.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequireMergeHeadRevisionKey: json.RawMessage("true")}); err != nil {
+		t.Fatal(err)
+	}
+	assert("", nil, http.StatusUnauthorized, "")
+	assert(seed.OutsiderID, nil, http.StatusNotFound, "")
+	assert(seed.OwnerID, nil, http.StatusPreconditionRequired, "this instance requires head_revision")
+	assert(seed.OwnerID, map[string]string{"head_revision": strings.ToUpper(head)}, http.StatusConflict, "Mark this draft")
+	if _, err := cfg.Update(cfg.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequireMergeHeadRevisionKey: json.RawMessage("false")}); err != nil {
+		t.Fatal(err)
+	}
+	assert(seed.OwnerID, nil, http.StatusConflict, "Mark this draft")
 }

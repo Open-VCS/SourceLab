@@ -243,6 +243,10 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, authErr)
 		return
 	}
+	if !s.instanceManager.AllowsRegistrationEmail(req.Email) {
+		WriteError(w, errRegistrationEmailNotAllowed())
+		return
+	}
 	if invited {
 		if err := store.CheckRegistrationInvite(s.sessionStore(ctx), req.InviteCode, normalizedIdentity(req.Email), time.Now()); err != nil {
 			WriteError(w, registrationInviteError(err))
@@ -292,6 +296,9 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 			return errInvalidOperation(err.Error())
 		}
 
+		if !s.instanceManager.AllowsRegistrationEmail(email) {
+			return errRegistrationEmailNotAllowed()
+		}
 		if invited {
 			if err := store.ConsumeRegistrationInvite(tx, req.InviteCode, email, time.Now()); err != nil {
 				return registrationInviteError(err)
@@ -325,6 +332,10 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	}
 	setAuthCookies(w, s.cfg, session.token, csrf, session.expiresAt)
 	writeJSON(w, http.StatusCreated, authResponse{User: userResponseFrom(user)})
+}
+
+func errRegistrationEmailNotAllowed() *Error {
+	return newError(http.StatusForbidden, "This email address is not permitted for registration on this instance.")
 }
 
 func checkRegistrationPolicy(settings instance.Settings, invited bool) *Error {

@@ -1111,7 +1111,8 @@ const openAPISpecJSON = `{
         "required": ["status", "version"],
         "properties": {
           "status": { "type": "string", "example": "healthy" },
-          "version": { "type": "string" }
+          "version": { "type": "string" },
+          "revision": { "type": "string", "description": "Source commit of this build, or unknown for an unlabelled local build." }
         }
       },
       "ReadyComponent": {
@@ -1129,6 +1130,7 @@ const openAPISpecJSON = `{
         "properties": {
           "status": { "type": "string", "enum": ["healthy", "unhealthy"] },
           "version": { "type": "string" },
+          "revision": { "type": "string", "description": "Source commit of this build, or unknown for an unlabelled local build." },
           "components": { "type": "array", "items": { "$ref": "#/components/schemas/ReadyComponent" } }
         }
       },
@@ -2274,7 +2276,7 @@ const openAPISpecJSON = `{
           },
           "400": { "description": "Malformed body or missing fields.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Invalid credentials.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "Origin not allowed, registration disabled, or valid invitation needed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed, registration disabled, an instance email policy denied the address, or a valid invitation is needed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Username or email already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -4085,6 +4087,34 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/markdown-embeds": {
+      "get": {
+        "tags": ["system"],
+        "summary": "Read effective Markdown embed permissions",
+        "operationId": "getMarkdownEmbedAvailability",
+        "responses": {
+          "200": { "description": "Effective availability of each fixed provider.", "content": { "application/json": { "schema": { "type": "object", "required": ["youtube", "figma"], "properties": { "youtube": { "type": "boolean" }, "figma": { "type": "boolean" } } } } } },
+          "401": { "description": "Authentication is required by this instance." }
+        }
+      }
+    },
+    "/api/v1/markdown-embeds/{provider}/{kind}/{id}": {
+      "get": {
+        "tags": ["system"],
+        "summary": "Open a user-initiated, permitted Markdown embed",
+        "operationId": "openMarkdownEmbed",
+        "parameters": [
+          { "name": "provider", "in": "path", "required": true, "schema": { "type": "string", "enum": ["youtube", "figma"] } },
+          { "name": "kind", "in": "path", "required": true, "schema": { "type": "string", "enum": ["video", "design", "board", "proto"] } },
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "maxLength": 64 } }
+        ],
+        "responses": {
+          "307": { "description": "Uncached fixed-provider redirect. This endpoint does not fetch provider content." },
+          "401": { "description": "Authentication is required by this instance." },
+          "404": { "description": "Provider or media identifier not accepted, or disabled by instance policy." }
+        }
+      }
+    },
     "/api/v1/instance": {
       "get": {
         "tags": ["system"],
@@ -4819,7 +4849,7 @@ const openAPISpecJSON = `{
     },
     "/api/v1/repos/{repo_id}/pulls/{id}/merge": {
       "get": {"tags": ["work"],"summary": "Check native merge readiness and recorded result","operationId": "getPullMerge","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"name":"X-SourceLab-Merge-Checklist","in":"header","description":"Set to 1 to include independent results and retain readable facts if a native probe fails.","schema":{"type":"string","enum":["1"]}}],"responses": {"200": {"description": "Check native merge readiness and recorded result","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"},"can_refresh_source": {"type": "boolean"},"checks":{"type":"array","items":{"$ref":"#/components/schemas/PullMergeChecklistItem"}}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}},
-      "post": {"tags": ["work"],"summary": "Merge the reviewed Lore revisions or reconcile the same candidate","operationId": "mergePull","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"}],"responses": {"200": {"description": "Merge the reviewed Lore revisions or reconcile the same candidate","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"},"can_refresh_source": {"type": "boolean"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."},"409": {"description": "Merge blocked or awaiting confirmation.","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"},"can_refresh_source": {"type": "boolean"}}}}}}}}
+      "post": {"tags": ["work"],"summary": "Merge the reviewed Lore revisions or reconcile the same candidate","operationId": "mergePull","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"}],"requestBody":{"required":false,"description":"Direct merge requests accept a full reviewed source pin. Set repositories.require_merge_head_revision to require it. The background endpoint always requires both source and target pins.","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"properties":{"head_revision":{"type":"string","pattern":"^[0-9a-fA-F]{64}$","description":"Exact reviewed Lore source revision."}}}}}},"responses": {"200": {"description": "Merge the reviewed Lore revisions or reconcile the same candidate","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"},"can_refresh_source": {"type": "boolean"}}}}}},"400":{"description":"Invalid JSON or invalid head_revision."},"428":{"description":"This instance requires an explicit head_revision."},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."},"409": {"description": "Merge blocked, source pin changed or awaiting confirmation.","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"},"can_refresh_source": {"type": "boolean"}}}}}}}}
     },
     "/api/v1/repos/{repo_id}/labels": {
       "get": {

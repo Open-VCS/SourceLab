@@ -47,6 +47,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/markdownembed"
 	"github.com/Open-VCS/SourceLab/internal/metrics"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
@@ -64,14 +65,16 @@ import (
 )
 
 const (
-	version = "0.1.0"
-
 	defaultDatabaseURL = store.DefaultDatabaseURL
 	defaultBindAddress = instanceconfig.DefaultBindAddress
 	defaultRepoRoot    = instanceconfig.DefaultRepositoryRoot
 )
 
 var (
+	// Distribution builds set these together with the OCI image labels.
+	version  = "0.1.0-dev"
+	revision = "unknown"
+
 	errUsage     = errors.New("usage")
 	errUnhealthy = errors.New("unhealthy")
 )
@@ -136,7 +139,7 @@ func routes(cli lore.CLI, db *sql.DB, webDir string) *http.ServeMux {
 func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState, managers ...*instanceconfig.Manager) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version, "revision": revision})
 	})
 	web := os.DirFS(".")
 	if webDir != "" {
@@ -149,6 +152,7 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 			http.NotFound(w, r)
 			return
 		}
+		w.Header().Set("Content-Security-Policy", markdownembed.FramePolicy)
 		if name == "isolated-glb.html" {
 			w.Header().Set("Cache-Control", "private, no-store")
 			if len(managers) == 0 || !instanceconfig.PreviewPluginEnabled(managers[0], previewplugins.ForSurface(previewplugins.GLBGeometry)) {
@@ -253,6 +257,7 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 		writeJSON(w, code, map[string]any{
 			"status":     status,
 			"version":    version,
+			"revision":   revision,
 			"components": components,
 		})
 	})
@@ -1045,6 +1050,7 @@ func applicationWithRepoOptions(
 	}
 	issues := http.NewServeMux()
 	issueapi.Register(issues, db, userID)
+	markdownembed.Register(mux, manager)
 	repositories := repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
 	workqueue.RegisterReviewThreads(mux, db, userID, repositories.VerifyReviewAnchor, authapi.WriteError)
 	workqueue.RegisterReviewedFiles(mux, db, userID, repositories.VerifyReviewFile, authapi.WriteError)
