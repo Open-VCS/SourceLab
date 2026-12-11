@@ -4,39 +4,39 @@
   import { page } from '$app/state';
   import { untrack } from 'svelte';
   import {
-    answerOrganisationInvitation, fetchInvitations, revokeOrganisationInvitation,
-    sendOrganisationInvitation, type OrganisationInvitation,
-  } from '$lib/api/organisation-invitations';
+    answerTeamInvitation, fetchInvitations, revokeTeamInvitation,
+    sendTeamInvitation, type TeamInvitation,
+  } from '$lib/api/team-invitations';
   import {
-    editableOrganisationRoles, fetchOrganisationTeams, fetchOwnedOrganisations, type EditableOrganisationRole,
-    type Organisation, type OrganisationTeam,
-  } from '$lib/api/organisations';
+    editableTeamRoles, fetchAccessGroups, fetchOwnedTeams, type EditableTeamRole,
+    type Team, type AccessGroup,
+  } from '$lib/api/teams';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
 
   initialiseAuth();
 
-  let owned = $state<Organisation[]>([]);
-  let inbox = $state<OrganisationInvitation[]>([]);
-  let outbox = $state<OrganisationInvitation[]>([]);
-  let teams = $state<OrganisationTeam[]>([]);
+  let owned = $state<Team[]>([]);
+  let inbox = $state<TeamInvitation[]>([]);
+  let outbox = $state<TeamInvitation[]>([]);
+  let teams = $state<AccessGroup[]>([]);
   let selected = $state('');
   let teamId = $state('');
   let username = $state('');
-  let role = $state<EditableOrganisationRole>('guest');
+  let role = $state<EditableTeamRole>('guest');
   let notice = $state('');
   let error = $state('');
   let busy = $state(false);
   let ready = $state(false);
-  let acceptedOrganisation = $state('');
+  let acceptedTeam = $state('');
   let generation = 0;
 
-  const requested = $derived(page.url.searchParams.get('organisation') ?? '');
+  const requested = $derived(page.url.searchParams.get('team') ?? '');
 
-  function details(invite: OrganisationInvitation) {
-    const scope = invite.role ? `Organisation role: ${invite.role}` : 'Existing organisation role stays the same';
-    if (invite.team_name) return `${scope} · Team: ${invite.team_name}`;
-    return invite.team_id ? `${scope} · Team no longer available` : scope;
+  function details(invite: TeamInvitation) {
+    const scope = invite.role ? `Team role: ${invite.role}` : 'Existing team role stays the same';
+    if (invite.access_group_name) return `${scope} · Access group: ${invite.access_group_name}`;
+    return invite.access_group_id ? `${scope} · Access group no longer available` : scope;
   }
 
   async function run(task: (current: () => boolean) => Promise<void>) {
@@ -46,7 +46,7 @@
     busy = true;
     notice = '';
     error = '';
-    acceptedOrganisation = '';
+    acceptedTeam = '';
     try {
       await task(current);
     } catch (cause) {
@@ -58,19 +58,19 @@
 
   async function refreshOutgoing(id: string, current: () => boolean) {
     if (!id) return;
-    const [invites, index] = await Promise.all([fetchInvitations(id), fetchOrganisationTeams(id)]);
+    const [invites, index] = await Promise.all([fetchInvitations(id), fetchAccessGroups(id)]);
     if (!current()) return;
     outbox = invites;
-    teams = index.teams;
+    teams = index.access_groups;
   }
 
   async function load(preferred: string) {
     await run(async (current) => {
-      const [received, organisations] = await Promise.all([fetchInvitations(), fetchOwnedOrganisations()]);
+      const [received, ownedTeams] = await Promise.all([fetchInvitations(), fetchOwnedTeams()]);
       if (!current()) return;
       inbox = received;
-      owned = organisations;
-      selected = preferred ? organisations.find((org) => org.id === preferred)?.id ?? '' : organisations[0]?.id ?? '';
+      owned = ownedTeams;
+      selected = preferred ? ownedTeams.find((team) => team.id === preferred)?.id ?? '' : ownedTeams[0]?.id ?? '';
       ready = true;
       teams = [];
       outbox = [];
@@ -89,7 +89,7 @@
     return () => { generation++; };
   });
 
-  async function selectOrganisation(id: string) {
+  async function selectTeam(id: string) {
     await run(async (current) => {
       selected = id;
       teams = [];
@@ -101,34 +101,34 @@
 
   async function send(event: SubmitEvent) {
     event.preventDefault();
-    const org = selected;
+    const selectedTeam = selected;
     const recipient = username.trim();
     const team = teams.find(({ id }) => id === teamId);
-    if (!org || !recipient || (teamId && !team)) return;
+    if (!selectedTeam || !recipient || (teamId && !team)) return;
     await run(async (current) => {
-      await sendOrganisationInvitation(org, recipient, role, team);
+      await sendTeamInvitation(selectedTeam, recipient, role, team);
       if (!current()) return;
       username = '';
       role = 'guest';
       teamId = '';
       notice = `Sent an in-app invitation to ${recipient}.`;
-      await refreshOutgoing(org, current);
+      await refreshOutgoing(selectedTeam, current);
     });
   }
 
-  async function answer(invite: OrganisationInvitation, decision: 'accept' | 'decline') {
+  async function answer(invite: TeamInvitation, decision: 'accept' | 'decline') {
     await run(async (current) => {
-      await answerOrganisationInvitation(invite.id, decision);
+      await answerTeamInvitation(invite.id, decision);
       if (!current()) return;
       inbox = inbox.filter(({ id }) => id !== invite.id);
-      notice = decision === 'accept' ? `Accepted the invitation to ${invite.organisation_name}.` : `Declined the invitation to ${invite.organisation_name}.`;
-      if (decision === 'accept') acceptedOrganisation = invite.organisation_id;
+      notice = decision === 'accept' ? `Accepted the invitation to ${invite.team_name}.` : `Declined the invitation to ${invite.team_name}.`;
+      if (decision === 'accept') acceptedTeam = invite.team_id;
     });
   }
 
-  async function revoke(invite: OrganisationInvitation) {
+  async function revoke(invite: TeamInvitation) {
     await run(async (current) => {
-      await revokeOrganisationInvitation(invite.organisation_id, invite.id);
+      await revokeTeamInvitation(invite.team_id, invite.id);
       if (!current()) return;
       outbox = outbox.filter(({ id }) => id !== invite.id);
       notice = `Revoked the invitation for ${invite.recipient}.`;
@@ -136,17 +136,17 @@
   }
 </script>
 
-<svelte:head><title>Organisation invitations · SourceLab</title></svelte:head>
+<svelte:head><title>Team invitations · SourceLab</title></svelte:head>
 
-<DashboardSubpage title="Organisation invitations" intro="Accept or decline invitations, or invite an existing account to an organisation you own.">
+<DashboardSubpage title="Team invitations" intro="Accept or decline invitations, or invite an existing account to a team you own.">
   <div class="links">
-    <a href={resolve('/dashboard/directory')}>All organisations</a>
+    <a href={resolve('/dashboard/directory')}>All teams</a>
     <button type="button" disabled={busy} onclick={() => void load(selected || requested)}>Refresh invitations</button>
   </div>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
-  {#if acceptedOrganisation}
-    <p><a href={`${resolve('/dashboard/directory')}?view=organisation&id=${encodeURIComponent(acceptedOrganisation)}`}>Open organisation</a></p>
+  {#if acceptedTeam}
+    <p><a href={`${resolve('/dashboard/directory')}?view=team&id=${encodeURIComponent(acceptedTeam)}`}>Open team</a></p>
   {/if}
 
   <section aria-labelledby="incoming">
@@ -157,11 +157,11 @@
       <ul aria-label="Received invitations">
         {#each inbox as invite (invite.id)}
           <li>
-            <strong>{invite.organisation_name}</strong>
+            <strong>{invite.team_name}</strong>
             <p>{details(invite)}</p>
             <p>Invited by {invite.inviter}. Expires {new Date(invite.expires_at * 1000).toLocaleString()}.</p>
             <div class="actions">
-              {#if !invite.team_id || invite.team_name}
+              {#if !invite.access_group_id || invite.access_group_name}
                 <button type="button" class="primary" disabled={busy} onclick={() => void answer(invite, 'accept')}>Accept</button>
               {/if}
               <button type="button" disabled={busy} onclick={() => void answer(invite, 'decline')}>Decline</button>
@@ -176,10 +176,10 @@
     <section aria-labelledby="sent">
       <h2 id="sent">Invite members</h2>
       <form onsubmit={send}>
-        <label>Organisation
-          <select value={selected} disabled={busy} onchange={(event) => void selectOrganisation(event.currentTarget.value)}>
-            <option value="" disabled>Select an organisation</option>
-            {#each owned as org (org.id)}<option value={org.id}>{org.name}</option>{/each}
+        <label>Team
+          <select value={selected} disabled={busy} onchange={(event) => void selectTeam(event.currentTarget.value)}>
+            <option value="" disabled>Select a team</option>
+            {#each owned as selectedTeam (selectedTeam.id)}<option value={selectedTeam.id}>{selectedTeam.name}</option>{/each}
           </select>
         </label>
         <label>Username
@@ -187,20 +187,20 @@
         </label>
         <label>Role for new members
           <select bind:value={role} disabled={busy}>
-            {#each editableOrganisationRoles as item (item)}<option value={item}>{item}</option>{/each}
+            {#each editableTeamRoles as item (item)}<option value={item}>{item}</option>{/each}
           </select>
         </label>
-        <label>Team (optional)
+        <label>Access group (optional)
           <select bind:value={teamId} disabled={busy}>
-            <option value="">No team</option>
+            <option value="">No access group</option>
             {#each teams as team (team.id)}<option value={team.id}>{team.name}</option>{/each}
           </select>
         </label>
-        <p>The recipient must accept within seven days. Existing members keep their roles and can be invited to a team.</p>
+        <p>The recipient must accept within seven days. Existing members keep their roles and can be invited to an access group.</p>
         <button type="submit" class="primary" disabled={busy || !username.trim() || !selected}>Send invitation</button>
       </form>
       <h3>Sent invitations</h3>
-      {#if !outbox.length}<p>No pending invitations for this organisation.</p>
+      {#if !outbox.length}<p>No pending invitations for this team.</p>
       {:else}
         <ul aria-label="Sent invitations">
           {#each outbox as invite (invite.id)}

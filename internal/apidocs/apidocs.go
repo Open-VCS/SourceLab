@@ -36,8 +36,8 @@ func Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+UIPath, serveUI)
 }
 
-// Keep the newer organisation paths reviewable without moving the baseline spec.
-var openAPISpec = strings.Replace(openAPISpecJSON, `"paths": {`, `"paths": {`+organisationOwnershipSpecPaths+organisationInvitationsSpecPaths, 1)
+// Keep the newer teamNamespace paths reviewable without moving the baseline spec.
+var openAPISpec = strings.Replace(openAPISpecJSON, `"paths": {`, `"paths": {`+teamNamespaceOwnershipSpecPaths+teamNamespaceInvitationsSpecPaths, 1)
 
 // Spec returns the raw OpenAPI 3 JSON document.
 func Spec() []byte {

@@ -35,7 +35,7 @@ func TestTeamCreationPolicyLeavesManagementAndOwnerPermissionsIntact(t *testing.
 	mux := http.NewServeMux()
 	Register(mux, db, func(r *http.Request) (string, error) { return r.Header.Get("X-Test-User"), nil }, m)
 	org := createOrg(t, mux, userA, "team-creation-policy")["id"].(string)
-	path := "/api/v1/organisations/" + org + "/teams"
+	path := "/api/v1/teams/" + org + "/access-groups"
 	call := func(method, target, user, body string, want int, text string) map[string]any {
 		t.Helper()
 		resp := do(t, mux, method, target, user, body)
@@ -46,12 +46,17 @@ func TestTeamCreationPolicyLeavesManagementAndOwnerPermissionsIntact(t *testing.
 		_ = json.Unmarshal(resp.Body.Bytes(), &out)
 		return out
 	}
-	team := call("POST", path, userA, `{"name":"Existing"}`, 201, "Existing")
 	if _, err := m.Update(m.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.AllowUserTeamCreationKey: json.RawMessage("false")}); err != nil {
 		t.Fatal(err)
 	}
+	call("POST", "/api/v1/teams", userA, `{"name":"Denied team","slug":"denied-team"}`, 403, "restricted by instance policy")
+	call("POST", "/api/v1/teams", userB, `{"name":"Admin team","slug":"admin-team"}`, 201, "Admin team")
+	team := call("POST", path, userA, `{"name":"Existing"}`, 201, "Existing")
+	if _, err := m.Update(m.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.AllowUserAccessGroupCreationKey: json.RawMessage("false")}); err != nil {
+		t.Fatal(err)
+	}
 	call("POST", path, userA, `{"name":"Denied"}`, 403, "only instance administrators")
-	call("POST", path, userB, `{"name":"Not-owner"}`, 403, "only organisation owners")
+	call("POST", path, userB, `{"name":"Not-owner"}`, 403, "only team owners")
 	input, err := json.Marshal(map[string]any{"name": "Renamed", "revision": team["revision"], "membership_ids": team["membership_ids"]})
 	if err != nil {
 		t.Fatal(err)

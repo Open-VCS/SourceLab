@@ -24,19 +24,19 @@ func fixture(t *testing.T) *gorm.DB {
 	}
 	for _, q := range []string{
 		"CREATE TABLE users (id text primary key,suspended boolean)",
-		"CREATE TABLE organisations (id text primary key)",
-		"CREATE TABLE projects (id text primary key, organisation_id text)",
-		"CREATE TABLE organisation_teams (id text primary key,organisation_id text,owner_membership_id text)",
-		"CREATE TABLE organisation_team_members (team_id text,membership_id text)",
-		"CREATE TABLE organisation_team_repositories (team_id text,repository_id text,generation integer)",
-		"CREATE TABLE memberships (id text primary key,user_id text,organisation_id text,role text)",
+		"CREATE TABLE teams (id text primary key)",
+		"CREATE TABLE projects (id text primary key, team_id text)",
+		"CREATE TABLE access_groups (id text primary key,team_id text,owner_membership_id text)",
+		"CREATE TABLE access_group_members (access_group_id text,membership_id text)",
+		"CREATE TABLE access_group_repositories (access_group_id text,repository_id text,generation integer)",
+		"CREATE TABLE memberships (id text primary key,user_id text,team_id text,role text)",
 		"CREATE TABLE repositories (id text primary key,project_id text,archived boolean)",
-		"INSERT INTO organisations VALUES ('studio'),('foreign')",
+		"INSERT INTO teams VALUES ('studio'),('foreign')",
 		"INSERT INTO projects VALUES ('movie','studio'),('personal','studio'),('foreign-project','foreign')",
-		"INSERT INTO organisation_teams VALUES ('animation','studio','developer-id'),('other-team','studio',NULL),('foreign-team','foreign','external-id')",
+		"INSERT INTO access_groups VALUES ('animation','studio','developer-id'),('other-team','studio',NULL),('foreign-team','foreign','external-id')",
 		"INSERT INTO users VALUES ('developer',FALSE),('guest',FALSE),('owner',FALSE),('inactive',TRUE),('external',FALSE)",
 		"INSERT INTO memberships VALUES ('developer-id','developer','studio','developer'),('guest-id','guest','studio','guest'),('owner-id','owner','studio','owner'),('inactive-id','inactive','studio','developer'),('external-id','external','foreign','owner')",
-		"INSERT INTO organisation_team_members VALUES ('animation','developer-id'),('animation','guest-id'),('animation','owner-id'),('animation','inactive-id'),('animation','external-id')",
+		"INSERT INTO access_group_members VALUES ('animation','developer-id'),('animation','guest-id'),('animation','owner-id'),('animation','inactive-id'),('animation','external-id')",
 	} {
 		if err = db.Exec(q).Error; err != nil {
 			t.Fatal(err)
@@ -46,7 +46,7 @@ func fixture(t *testing.T) *gorm.DB {
 }
 func TestNamedDelegationNeverAppliesOutsideExactProjectAndMembership(t *testing.T) {
 	db := fixture(t)
-	if err := db.Create(&Policy{ProjectID: "movie", OrganisationID: "studio", TeamID: "animation", Revision: "r1"}).Error; err != nil {
+	if err := db.Create(&Policy{ProjectID: "movie", TeamID: "studio", AccessGroupID: "animation", Revision: "r1"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"developer-id", "guest-id", "inactive-id", "external-id"} { // even if a malformed API write were present
@@ -69,34 +69,34 @@ func TestNamedDelegationNeverAppliesOutsideExactProjectAndMembership(t *testing.
 	expect("movie", "foreign", "developer", true, false)
 	expect("personal", "studio", "developer", false, false)
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("DELETE FROM organisation_team_members WHERE membership_id='developer-id'").Error; err != nil {
+		if err := tx.Exec("DELETE FROM access_group_members WHERE membership_id='developer-id'").Error; err != nil {
 			return err
 		}
 		return PruneOnTeamChange(tx, "animation")
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("INSERT INTO organisation_team_members VALUES ('animation','developer-id')").Error; err != nil {
+	if err := db.Exec("INSERT INTO access_group_members VALUES ('animation','developer-id')").Error; err != nil {
 		t.Fatal(err)
 	}
 	expect("movie", "studio", "developer", true, false)
 }
-func TestPolicyManagersCannotRebindOutsideOrganisationAuthority(t *testing.T) {
+func TestPolicyManagersCannotRebindOutsideTeamNamespaceAuthority(t *testing.T) {
 	db := fixture(t)
 	dev, guest := uuid.NewString(), uuid.NewString()
 	for _, pair := range [][2]string{{"developer-id", dev}, {"guest-id", guest}} {
-		for _, q := range []string{"UPDATE memberships SET id=? WHERE id=?", "UPDATE organisation_team_members SET membership_id=? WHERE membership_id=?", "UPDATE organisation_teams SET owner_membership_id=? WHERE owner_membership_id=?"} {
+		for _, q := range []string{"UPDATE memberships SET id=? WHERE id=?", "UPDATE access_group_members SET membership_id=? WHERE membership_id=?", "UPDATE access_groups SET owner_membership_id=? WHERE owner_membership_id=?"} {
 			if err := db.Exec(q, pair[1], pair[0]).Error; err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
 	now := time.Now()
-	ownerChange := Change{TeamID: "animation", Allow: []string{dev}}
+	ownerChange := Change{AccessGroupID: "animation", Allow: []string{dev}}
 	if _, err := SavePolicy(db, "studio", "movie", "developer", ownerChange, now); !errors.Is(err, ErrPermissions) {
 		t.Fatalf("team owner self-delegated: %v", err)
 	}
-	if _, err := SavePolicy(db, "studio", "movie", "owner", Change{TeamID: "foreign-team", Allow: []string{dev}}, now); !errors.Is(err, ErrTeam) {
+	if _, err := SavePolicy(db, "studio", "movie", "owner", Change{AccessGroupID: "foreign-team", Allow: []string{dev}}, now); !errors.Is(err, ErrTeam) {
 		t.Fatalf("cross-org team attached: %v", err)
 	}
 	policy, err := SavePolicy(db, "studio", "movie", "owner", ownerChange, now)
@@ -106,13 +106,13 @@ func TestPolicyManagersCannotRebindOutsideOrganisationAuthority(t *testing.T) {
 	if _, err := SavePolicy(db, "studio", "movie", "developer", Change{ExpectedRevision: policy.Revision}, now); !errors.Is(err, ErrPermissions) {
 		t.Fatalf("delegate disabled governing team: %v", err)
 	}
-	if _, err := SavePolicy(db, "studio", "movie", "developer", Change{ExpectedRevision: policy.Revision, TeamID: "animation", Allow: []string{guest}}, now); !errors.Is(err, ErrAssignment) {
+	if _, err := SavePolicy(db, "studio", "movie", "developer", Change{ExpectedRevision: policy.Revision, AccessGroupID: "animation", Allow: []string{guest}}, now); !errors.Is(err, ErrAssignment) {
 		t.Fatalf("guest delegation accepted: %v", err)
 	}
-	if _, err := SavePolicy(db, "studio", "movie", "developer", Change{TeamID: "animation"}, now); !errors.Is(err, ErrRevision) {
+	if _, err := SavePolicy(db, "studio", "movie", "developer", Change{AccessGroupID: "animation"}, now); !errors.Is(err, ErrRevision) {
 		t.Fatalf("stale policy mutation accepted: %v", err)
 	}
-	if _, err := SavePolicy(db, "studio", "movie", "developer", Change{ExpectedRevision: policy.Revision, TeamID: "animation"}, now); err != nil {
+	if _, err := SavePolicy(db, "studio", "movie", "developer", Change{ExpectedRevision: policy.Revision, AccessGroupID: "animation"}, now); err != nil {
 		t.Fatalf("designated team owner couldn't update list: %v", err)
 	}
 	d, err := Check(db, "movie", "studio", "developer")

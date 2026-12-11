@@ -108,12 +108,12 @@ baseline untouched and emit an operational warning. If an endpoint queue is full
 retain their previous observed revision and are reconsidered on the next
 scan, subject to the same coalescing rules.
 
-### Organisation release webhooks
+### TeamNamespace release webhooks
 
-An organisation owner can open **Your work → Organisations → [organisation]
+a team owner can open **Your work → Teams → [team]
 → Webhooks** and add a public HTTPS endpoint. This independently delivers
-`release.published` for active repositories in that organisation, including
-private repositories. The receiver sees the organisation ID, repository
+`release.published` for active repositories in that Team, including
+private repositories. The receiver sees the Team ID, repository
 ID and slug, release version, and exact immutable Lore branch and revision.
 Notes, file contents, access tokens and user information are not included.
 Repository subscriptions remain independent; if one receiver subscribes
@@ -122,9 +122,9 @@ at both scopes it will see two different delivery IDs for the same release.
 The owner who configured the endpoint must still be a current, active owner.
 A new owner can remove it and add a new endpoint and signing secret if the
 original owner's access has been lost. A release whose repository is moved
-out of the organisation or archived before dispatch is no longer eligible
+out of the Team or archived before dispatch is no longer eligible
 for delivery or retry. A request already admitted cannot be recalled.
 Test pings, delivery history and one manual retry use the same signatures,
 public-network checks, receipt limits and retry rules as repository hooks.
 There is no historical backfill, native branch observation or pull request
-subscription at organisation scope. Remove the endpoint to discard its queue.
+subscription at Team scope. Remove the endpoint to discard its queue.

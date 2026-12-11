@@ -346,11 +346,11 @@ func TestMigratePreservesExistingData(t *testing.T) {
 		"u1", "alice", "alice@example.com", "2026-01-01T00:00:00Z",
 	)
 	mustExec(t, db,
-		`INSERT INTO "organisations" ("id", "slug", "name", "created_at") VALUES (?, ?, ?, ?)`,
+		`INSERT INTO "teams" ("id", "slug", "name", "created_at") VALUES (?, ?, ?, ?)`,
 		"o1", "acme", "Acme", "2026-01-01T00:00:00Z",
 	)
 	mustExec(t, db,
-		`INSERT INTO "projects" ("id", "organisation_id", "slug", "name", "created_at") VALUES (?, ?, ?, ?, ?)`,
+		`INSERT INTO "projects" ("id", "team_id", "slug", "name", "created_at") VALUES (?, ?, ?, ?, ?)`,
 		"p1", "o1", "widgets", "Widgets", "2026-01-01T00:00:00Z",
 	)
 	mustExec(t, db,

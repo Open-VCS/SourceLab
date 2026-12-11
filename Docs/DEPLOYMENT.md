@@ -1330,7 +1330,7 @@ func authenticationExemptPath(path string) bool {
 		return true
 	}
 	name := path[strings.LastIndex(path, "/")+1:]
-	_, profileRepo := organisationprofile.RequiredVisibility(name)
+	_, profileRepo := teamprofile.RequiredVisibility(name)
 	return !profileRepo && strings.Contains(name, ".")
 }
 

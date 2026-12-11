@@ -33,7 +33,7 @@
   <header>
     {#if authState.isAdmin}<a href={resolve('/admin/stats')}>Stats and usage</a>{/if}
     <h1 id="usage-trends-heading">Usage trends</h1>
-    <p>Daily counts of accounts, repositories, and teams recorded by this instance.</p>
+    <p>Daily counts of accounts, repositories, and access groups recorded by this instance.</p>
   </header>
   {#if authState.isLoading}
     <p role="status">Checking your session…</p>
@@ -58,12 +58,12 @@
     </div>
     <UsageTrendChart label="Users" metric="users" points={trend.samples} />
     <UsageTrendChart label="Repositories" metric="repositories" points={trend.samples} />
-    <UsageTrendChart label="Teams" metric="teams" points={trend.samples} />
+    <UsageTrendChart label="Access groups" metric="teams" points={trend.samples} />
     <details class="panel">
       <summary>Exact daily counts</summary>
       <table>
         <caption>Recorded counts, newest first (UTC)</caption>
-        <thead><tr><th scope="col">Collected</th><th scope="col">Users</th><th scope="col">Repositories</th><th scope="col">Teams</th></tr></thead>
+        <thead><tr><th scope="col">Collected</th><th scope="col">Users</th><th scope="col">Repositories</th><th scope="col">Access groups</th></tr></thead>
         <tbody>
           {#each descending as sample (sample.sampled_at)}
             <tr>

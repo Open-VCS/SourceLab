@@ -165,11 +165,11 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 		t.Fatalf("configure release webhook: %d %s", hook.Code, hook.Body)
 	}
 	repoHook := decode[repositoryhook.Endpoint](t, hook)
-	orgHookResponse := request(t, mux, http.MethodPost, "/api/v1/organisations/"+seed.OrgID+"/webhooks", seed.OwnerID, map[string]string{
+	orgHookResponse := request(t, mux, http.MethodPost, "/api/v1/teams/"+seed.TeamNamespaceID+"/webhooks", seed.OwnerID, map[string]string{
 		"url": "https://ci.example.com/org-events", "secret": strings.Repeat("org-fixture-key", 4),
 	})
 	if orgHookResponse.Code != http.StatusCreated {
-		t.Fatalf("configure organisation release webhook: %d %s", orgHookResponse.Code, orgHookResponse.Body)
+		t.Fatalf("configure teamNamespace release webhook: %d %s", orgHookResponse.Code, orgHookResponse.Body)
 	}
 	orgHook := decode[repositoryhook.Endpoint](t, orgHookResponse)
 	if _, err := db.Exec("UPDATE users SET is_admin=TRUE WHERE id=?", seed.OwnerID); err != nil {
@@ -207,10 +207,10 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 		t.Fatal(err)
 	}
 	var orgEvent repositoryhook.Payload
-	if err := json.Unmarshal([]byte(queued), &orgEvent); err != nil || orgEvent.OrganisationID != seed.OrgID ||
+	if err := json.Unmarshal([]byte(queued), &orgEvent); err != nil || orgEvent.TeamID != seed.TeamNamespaceID ||
 		orgEvent.RepositoryID != repoID || orgEvent.Release == nil || orgEvent.Release.Revision != head.Latest ||
 		orgEvent.Release.BranchID != head.ID || orgEvent.DeliveryID == event.DeliveryID {
-		t.Fatalf("incorrect organisation delivery: %+v (%v)", orgEvent, err)
+		t.Fatalf("incorrect teamNamespace delivery: %+v (%v)", orgEvent, err)
 	}
 	// Test public fanout before advancing the branch. The head was already
 	// verified by the release endpoint; a separate list immediately after
@@ -229,7 +229,7 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 		t.Fatal(err)
 	}
 	var systemEvent repositoryhook.Payload
-	if err := json.Unmarshal([]byte(queued), &systemEvent); err != nil || systemEvent.OrganisationID != "" ||
+	if err := json.Unmarshal([]byte(queued), &systemEvent); err != nil || systemEvent.TeamID != "" ||
 		systemEvent.RepositoryID != repoID || systemEvent.Release == nil || systemEvent.Release.Revision != head.Latest ||
 		systemEvent.Release.BranchID != head.ID || systemEvent.Release.Version != "v2.0" {
 		t.Fatalf("incorrect system delivery: %+v (%v)", systemEvent, err)

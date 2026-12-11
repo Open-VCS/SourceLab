@@ -142,9 +142,9 @@ func TestRepositoryPermissionsCanCreateIssueMatchesIssueAuthorization(t *testing
 			t.Fatal(err)
 		}
 	}
-	// The outsider is an organisation reporter: may create issues but not write.
-	if _, err := db.Exec(`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
-		uuid.NewString(), seed.OrgID, seed.OutsiderID, "reporter", nowTimestamp()); err != nil {
+	// The outsider is an teamNamespace reporter: may create issues but not write.
+	if _, err := db.Exec(`INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+		uuid.NewString(), seed.TeamNamespaceID, seed.OutsiderID, "reporter", nowTimestamp()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,7 +154,7 @@ func TestRepositoryPermissionsCanCreateIssueMatchesIssueAuthorization(t *testing
 		want bool
 	}{
 		{"owner", seed.OwnerID, true},
-		{"organisation reporter", seed.OutsiderID, true},
+		{"teamNamespace reporter", seed.OutsiderID, true},
 		{"read collaborator", readID, false},
 		{"write collaborator", writeID, true},
 	}
@@ -463,9 +463,9 @@ func TestOwnershipTransfer(t *testing.T) {
 	}
 	// A second repository with the same slug for the target is a conflict.
 	conflictProjectID := uuid.NewString()
-	if _, err := db.Exec(`INSERT INTO projects (id, organisation_id, slug, name, created_at)
+	if _, err := db.Exec(`INSERT INTO projects (id, team_id, slug, name, created_at)
 		VALUES (?, ?, 'conflict-project', 'Conflict Project', ?)`,
-		conflictProjectID, seed.OrgID, nowTimestamp()); err != nil {
+		conflictProjectID, seed.TeamNamespaceID, nowTimestamp()); err != nil {
 		t.Fatal(err)
 	}
 	conflictID := uuid.NewString()

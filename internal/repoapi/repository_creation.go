@@ -22,21 +22,21 @@ const (
 )
 
 type repositoryCreation struct {
-	GoverningTeamID *string
-	GoverningOrgID  *string
-	NativeAttempted bool
-	fresh           bool   `gorm:"-"`
-	RepositoryID    string `gorm:"primaryKey"`
-	ProjectID       string
-	Slug            string
-	OwnerID         string
-	StorageID       string
-	LoreID          string
-	RemoteName      string
-	LeaseID         string
-	LeaseUntil      int64
-	InitialFiles    *string
-	InitialRevision *string
+	GoverningAccessGroupID *string
+	GoverningTeamID        *string
+	NativeAttempted        bool
+	fresh                  bool   `gorm:"-"`
+	RepositoryID           string `gorm:"primaryKey"`
+	ProjectID              string
+	Slug                   string
+	OwnerID                string
+	StorageID              string
+	LoreID                 string
+	RemoteName             string
+	LeaseID                string
+	LeaseUntil             int64
+	InitialFiles           *string
+	InitialRevision        *string
 }
 
 func (repositoryCreation) TableName() string { return "repository_creations" }
@@ -52,9 +52,9 @@ func retryableRepositoryState(state string) bool {
 func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope) (repositoryCreation, error) {
 	var receipt repositoryCreation
 	limit := s.userOwnedRepositoryLimit()
-	counted := !legacy && countsUserOwnedRepository(repo.Slug, scope.TeamID)
+	counted := !legacy && countsUserOwnedRepository(repo.Slug, scope.AccessGroupID)
 	err := s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := teamcreation.LockOrganisation(tx, scope.OrganisationID); err != nil {
+		if err := teamcreation.LockTeamNamespace(tx, scope.TeamID); err != nil {
 			return err
 		}
 		if counted {
@@ -98,9 +98,9 @@ func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.D
 		StorageID: repo.StorageID, LoreID: loreID, RemoteName: repo.LoreRemoteName,
 		LeaseID: uuid.NewString(), LeaseUntil: now.Add(repositoryCreationLease).Unix(), InitialFiles: fingerprintInitialFiles(initial),
 	}
-	if scope.TeamID != "" {
+	if scope.AccessGroupID != "" {
+		receipt.GoverningAccessGroupID = &scope.AccessGroupID
 		receipt.GoverningTeamID = &scope.TeamID
-		receipt.GoverningOrgID = &scope.OrganisationID
 	}
 	result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&receipt)
 	if result.Error != nil {
@@ -119,7 +119,7 @@ func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.D
 	if stored.OwnerID != repo.OwnerID || stored.RemoteName != repo.LoreRemoteName || (legacy && stored.RepositoryID != repo.ID) {
 		return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "another request has reserved this repository name"}
 	}
-	if (stored.GoverningTeamID == nil) != (scope.TeamID == "") || (stored.GoverningTeamID != nil && (*stored.GoverningTeamID != scope.TeamID || stored.GoverningOrgID == nil || *stored.GoverningOrgID != scope.OrganisationID)) {
+	if (stored.GoverningAccessGroupID == nil) != (scope.AccessGroupID == "") || (stored.GoverningAccessGroupID != nil && (*stored.GoverningAccessGroupID != scope.AccessGroupID || stored.GoverningTeamID == nil || *stored.GoverningTeamID != scope.TeamID)) {
 		return repositoryCreation{}, &apiError{http.StatusConflict, "retry repository creation under its original governing scope"}
 	}
 	if !sameInitialFingerprint(stored.InitialFiles, receipt.InitialFiles) {
@@ -277,9 +277,9 @@ func (s *Server) createRepositorySafely(ctx context.Context, repo repository, le
 
 func (s *Server) publishRepositoryCreation(ctx context.Context, receipt repositoryCreation, repo repository, legacy bool, scope teamcreation.Scope) error {
 	limit := s.userOwnedRepositoryLimit()
-	counted := !legacy && countsUserOwnedRepository(repo.Slug, scope.TeamID)
+	counted := !legacy && countsUserOwnedRepository(repo.Slug, scope.AccessGroupID)
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := teamcreation.LockOrganisation(tx, scope.OrganisationID); err != nil {
+		if err := teamcreation.LockTeamNamespace(tx, scope.TeamID); err != nil {
 			return err
 		}
 		if counted {
@@ -331,8 +331,8 @@ func (s *Server) publishRepositoryCreation(ctx context.Context, receipt reposito
 			if err := store.SeedRepositoryDefaultLabels(tx, repo.ID, repo.CreatedAt); err != nil {
 				return err
 			}
-			if scope.TeamID != "" {
-				return tx.Create(&teamcreation.Lineage{TeamID: scope.TeamID, OrganisationID: scope.OrganisationID, ProjectID: repo.ProjectID, RepositoryID: repo.ID}).Error
+			if scope.AccessGroupID != "" {
+				return tx.Create(&teamcreation.Lineage{AccessGroupID: scope.AccessGroupID, TeamID: scope.TeamID, ProjectID: repo.ProjectID, RepositoryID: repo.ID}).Error
 			}
 			return nil
 		}

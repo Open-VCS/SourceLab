@@ -65,7 +65,7 @@ func decodeArray(t *testing.T, rec *httptest.ResponseRecorder) []map[string]any 
 
 func createOrg(t *testing.T, mux *http.ServeMux, user, slug string) map[string]any {
 	t.Helper()
-	rec := do(t, mux, http.MethodPost, "/api/v1/organisations", user,
+	rec := do(t, mux, http.MethodPost, "/api/v1/teams", user,
 		`{"slug":"`+slug+`","name":"`+slug+` name"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create org status = %d body=%s", rec.Code, rec.Body.String())
@@ -76,11 +76,11 @@ func createOrg(t *testing.T, mux *http.ServeMux, user, slug string) map[string]a
 func TestUnauthenticatedRoutes(t *testing.T) {
 	mux := newTestMux(newFakeStore())
 	cases := []struct{ method, path string }{
-		{http.MethodGet, "/api/v1/organisations"},
-		{http.MethodPost, "/api/v1/organisations"},
-		{http.MethodGet, "/api/v1/organisations/00000000-0000-4000-8000-000000000000"},
-		{http.MethodGet, "/api/v1/organisations/00000000-0000-4000-8000-000000000000/members"},
-		{http.MethodGet, "/api/v1/organisations/00000000-0000-4000-8000-000000000000/projects"},
+		{http.MethodGet, "/api/v1/teams"},
+		{http.MethodPost, "/api/v1/teams"},
+		{http.MethodGet, "/api/v1/teams/00000000-0000-4000-8000-000000000000"},
+		{http.MethodGet, "/api/v1/teams/00000000-0000-4000-8000-000000000000/members"},
+		{http.MethodGet, "/api/v1/teams/00000000-0000-4000-8000-000000000000/projects"},
 		{http.MethodGet, "/api/v1/user/projects"},
 		{http.MethodGet, "/api/v1/user/repository-destinations"},
 		{http.MethodGet, "/api/v1/user/default-project"},
@@ -97,10 +97,10 @@ func TestUnauthenticatedRoutes(t *testing.T) {
 	}
 }
 
-func TestOrganisationLifecycle(t *testing.T) {
+func TestTeamNamespaceLifecycle(t *testing.T) {
 	mux := newTestMux(newFakeStore())
 
-	rec := do(t, mux, http.MethodPost, "/api/v1/organisations", userA, `{"slug":"acme","name":"Acme"}`)
+	rec := do(t, mux, http.MethodPost, "/api/v1/teams", userA, `{"slug":"acme","name":"Acme"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -116,42 +116,42 @@ func TestOrganisationLifecycle(t *testing.T) {
 		t.Fatalf("created_at not parseable: %v", org["created_at"])
 	}
 
-	rec = do(t, mux, http.MethodGet, "/api/v1/organisations", userA, "")
+	rec = do(t, mux, http.MethodGet, "/api/v1/teams", userA, "")
 	list := decodeArray(t, rec)
 	if rec.Code != http.StatusOK || len(list) != 1 || list[0]["id"] != id {
 		t.Fatalf("list = %d %#v", rec.Code, list)
 	}
 
-	rec = do(t, mux, http.MethodGet, "/api/v1/organisations", userB, "")
+	rec = do(t, mux, http.MethodGet, "/api/v1/teams", userB, "")
 	if rec.Code != http.StatusOK || len(decodeArray(t, rec)) != 0 || strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("non-member list body = %q", rec.Body.String())
 	}
 
-	rec = do(t, mux, http.MethodGet, "/api/v1/organisations/"+id, userA, "")
+	rec = do(t, mux, http.MethodGet, "/api/v1/teams/"+id, userA, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get as member = %d", rec.Code)
 	}
-	rec = do(t, mux, http.MethodGet, "/api/v1/organisations/"+id, userB, "")
+	rec = do(t, mux, http.MethodGet, "/api/v1/teams/"+id, userB, "")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("get as outsider = %d", rec.Code)
 	}
 
-	rec = do(t, mux, http.MethodPut, "/api/v1/organisations/"+id, userA, `{"slug":"acme2","name":"Acme 2"}`)
+	rec = do(t, mux, http.MethodPut, "/api/v1/teams/"+id, userA, `{"slug":"acme2","name":"Acme 2"}`)
 	if rec.Code != http.StatusOK || decodeObject(t, rec)["slug"] != "acme2" {
 		t.Fatalf("update = %d %s", rec.Code, rec.Body.String())
 	}
 
-	rec = do(t, mux, http.MethodDelete, "/api/v1/organisations/"+id, userA, "")
+	rec = do(t, mux, http.MethodDelete, "/api/v1/teams/"+id, userA, "")
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("delete = %d", rec.Code)
 	}
-	rec = do(t, mux, http.MethodGet, "/api/v1/organisations/"+id, userA, "")
+	rec = do(t, mux, http.MethodGet, "/api/v1/teams/"+id, userA, "")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("get after delete = %d", rec.Code)
 	}
 }
 
-func TestOrganisationValidation(t *testing.T) {
+func TestTeamNamespaceValidation(t *testing.T) {
 	mux := newTestMux(newFakeStore())
 	cases := []struct {
 		name string
@@ -164,14 +164,14 @@ func TestOrganisationValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := do(t, mux, http.MethodPost, "/api/v1/organisations", userA, tc.body)
+			rec := do(t, mux, http.MethodPost, "/api/v1/teams", userA, tc.body)
 			if rec.Code != tc.want {
 				t.Fatalf("status = %d, want %d body=%s", rec.Code, tc.want, rec.Body.String())
 			}
 		})
 	}
 
-	rec := do(t, mux, http.MethodGet, "/api/v1/organisations/not-a-uuid", userA, "")
+	rec := do(t, mux, http.MethodGet, "/api/v1/teams/not-a-uuid", userA, "")
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid org id = %d", rec.Code)
 	}
@@ -181,7 +181,7 @@ func TestMembershipAuthorizationAndLastOwner(t *testing.T) {
 	mux := newTestMux(newFakeStore())
 	org := createOrg(t, mux, userA, "team")
 	orgID := org["id"].(string)
-	membersPath := "/api/v1/organisations/" + orgID + "/members"
+	membersPath := "/api/v1/teams/" + orgID + "/members"
 
 	rec := do(t, mux, http.MethodPost, membersPath, userB, `{"user_id":"`+userC+`","role":"developer"}`)
 	if rec.Code != http.StatusForbidden {
@@ -198,7 +198,7 @@ func TestMembershipAuthorizationAndLastOwner(t *testing.T) {
 		t.Fatalf("add developer = %d %s", rec.Code, rec.Body.String())
 	}
 	developer := decodeObject(t, rec)
-	if developer["role"] != "developer" || developer["organisation_id"] != orgID {
+	if developer["role"] != "developer" || developer["team_id"] != orgID {
 		t.Fatalf("unexpected membership %#v", developer)
 	}
 
@@ -258,14 +258,14 @@ func TestProjectAuthorizationAndIDOR(t *testing.T) {
 	mux := newTestMux(newFakeStore())
 	org := createOrg(t, mux, userA, "proj-org")
 	orgID := org["id"].(string)
-	projectsPath := "/api/v1/organisations/" + orgID + "/projects"
+	projectsPath := "/api/v1/teams/" + orgID + "/projects"
 
 	rec := do(t, mux, http.MethodPost, projectsPath, userA, `{"slug":"my-project","name":"My Project"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create project = %d %s", rec.Code, rec.Body.String())
 	}
 	proj := decodeObject(t, rec)
-	if proj["slug"] != "my-project" || proj["organisation_id"] != orgID {
+	if proj["slug"] != "my-project" || proj["team_id"] != orgID {
 		t.Fatalf("unexpected project %#v", proj)
 	}
 	projectID := proj["id"].(string)
@@ -276,7 +276,7 @@ func TestProjectAuthorizationAndIDOR(t *testing.T) {
 	}
 
 	// Developer can view but not manage projects.
-	do(t, mux, http.MethodPost, "/api/v1/organisations/"+orgID+"/members", userA,
+	do(t, mux, http.MethodPost, "/api/v1/teams/"+orgID+"/members", userA,
 		`{"user_id":"`+userB+`","role":"developer"}`)
 	rec = do(t, mux, http.MethodGet, projectsPath, userB, "")
 	if rec.Code != http.StatusOK || len(decodeArray(t, rec)) != 1 {
@@ -290,11 +290,11 @@ func TestProjectAuthorizationAndIDOR(t *testing.T) {
 	// A second org owned by the same caller enables the cross-org IDOR check.
 	otherOrg := createOrg(t, mux, userA, "other-org")
 	otherID := otherOrg["id"].(string)
-	rec = do(t, mux, http.MethodGet, "/api/v1/organisations/"+otherID+"/projects/"+projectID, userA, "")
+	rec = do(t, mux, http.MethodGet, "/api/v1/teams/"+otherID+"/projects/"+projectID, userA, "")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("cross-org project = %d %s", rec.Code, rec.Body.String())
 	}
-	rec = do(t, mux, http.MethodGet, "/api/v1/organisations/"+orgID+"/projects/"+projectID, userA, "")
+	rec = do(t, mux, http.MethodGet, "/api/v1/teams/"+orgID+"/projects/"+projectID, userA, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("own project = %d", rec.Code)
 	}
@@ -307,7 +307,7 @@ func TestProjectAuthorizationAndIDOR(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("missing project = %d", rec.Code)
 	}
-	rec = do(t, mux, http.MethodGet, "/api/v1/organisations/nope/projects", userA, "")
+	rec = do(t, mux, http.MethodGet, "/api/v1/teams/nope/projects", userA, "")
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid org = %d", rec.Code)
 	}
@@ -347,7 +347,7 @@ func TestUserProjectsAndDefaultProject(t *testing.T) {
 		t.Fatalf("user projects = %#v", projects)
 	}
 
-	orgs := decodeArray(t, do(t, mux, http.MethodGet, "/api/v1/organisations", userA, ""))
+	orgs := decodeArray(t, do(t, mux, http.MethodGet, "/api/v1/teams", userA, ""))
 	desiredSlug := "default-" + simpleUUID(userA)
 	if len(orgs) != 1 || orgs[0]["slug"] != desiredSlug {
 		t.Fatalf("default orgs = %#v, want slug %s", orgs, desiredSlug)
@@ -366,10 +366,10 @@ func TestRepositoryDestinationsMatchCreationPermissions(t *testing.T) {
 	for _, permission := range []role{roleGuest, roleReporter, roleDeveloper, roleMaintainer} {
 		slug := string(permission)
 		orgID := createOrg(t, mux, userB, slug)["id"].(string)
-		if err := st.CreateMembership(ctx, membership{ID: newUUID(), OrganisationID: orgID, UserID: userA, Role: permission, CreatedAt: nowUTC()}); err != nil {
+		if err := st.CreateMembership(ctx, membership{ID: newUUID(), TeamID: orgID, UserID: userA, Role: permission, CreatedAt: nowUTC()}); err != nil {
 			t.Fatal(err)
 		}
-		if err := st.CreateProject(ctx, project{ID: newUUID(), OrganisationID: orgID, Slug: "game", Name: "Game", CreatedAt: nowUTC()}); err != nil {
+		if err := st.CreateProject(ctx, project{ID: newUUID(), TeamID: orgID, Slug: "game", Name: "Game", CreatedAt: nowUTC()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -377,8 +377,8 @@ func TestRepositoryDestinationsMatchCreationPermissions(t *testing.T) {
 	if len(out) != 2 {
 		t.Fatalf("destinations = %#v; want personal default and maintainer project", out)
 	}
-	byOrg := map[any]map[string]any{out[0]["organisation_slug"]: out[0], out[1]["organisation_slug"]: out[1]}
-	if byOrg["maintainer"]["name"] != "Game" || byOrg["maintainer"]["organisation_name"] != "maintainer name" || byOrg["default-"+simpleUUID(userA)]["id"] != first[0]["id"] {
+	byOrg := map[any]map[string]any{out[0]["team_slug"]: out[0], out[1]["team_slug"]: out[1]}
+	if byOrg["maintainer"]["name"] != "Game" || byOrg["maintainer"]["team_name"] != "maintainer name" || byOrg["default-"+simpleUUID(userA)]["id"] != first[0]["id"] {
 		t.Fatalf("destinations = %#v", out)
 	}
 }
@@ -388,10 +388,10 @@ func TestRepositoryDestinationsWithoutCreatePermission(t *testing.T) {
 	mux := newTestMux(st)
 	ctx := context.Background()
 	orgID := createOrg(t, mux, userA, "studio")["id"].(string)
-	if err := st.CreateMembership(ctx, membership{ID: newUUID(), OrganisationID: orgID, UserID: userB, Role: roleGuest, CreatedAt: nowUTC()}); err != nil {
+	if err := st.CreateMembership(ctx, membership{ID: newUUID(), TeamID: orgID, UserID: userB, Role: roleGuest, CreatedAt: nowUTC()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateProject(ctx, project{ID: newUUID(), OrganisationID: orgID, Slug: "game", Name: "Game", CreatedAt: nowUTC()}); err != nil {
+	if err := st.CreateProject(ctx, project{ID: newUUID(), TeamID: orgID, Slug: "game", Name: "Game", CreatedAt: nowUTC()}); err != nil {
 		t.Fatal(err)
 	}
 	out := decodeArray(t, do(t, mux, http.MethodGet, "/api/v1/user/repository-destinations", userB, ""))

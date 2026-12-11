@@ -70,8 +70,8 @@ func TestRepositoryQuotaCountsArchivedAndBlocksOwnershipTransfer(t *testing.T) {
 	// Exempt repositories may still use either path while the user's slots
 	// are full. Their per-user owner field is not governance ownership.
 	teamRepo, _ := insertRepositoryWithSlug(t, db, seed, "governed", "private")
-	exec("INSERT INTO team_repository_lineage(repository_id,team_id,organisation_id,project_id) VALUES (?,?,?,?)",
-		teamRepo, uuid.NewString(), seed.OrgID, seed.ProjectID)
+	exec("INSERT INTO access_group_repository_lineage(repository_id,access_group_id,team_id,project_id) VALUES (?,?,?,?)",
+		teamRepo, uuid.NewString(), seed.TeamNamespaceID, seed.ProjectID)
 	expect("POST", "/api/v1/repos/"+teamRepo+"/transfer", seed.OwnerID, map[string]string{"user_id": seed.OutsiderID}, http.StatusOK, "")
 	expect("POST", path, seed.OwnerID, map[string]string{"slug": ".sourcelab-private"}, http.StatusCreated, "")
 	expect("POST", path, seed.OwnerID, map[string]string{"slug": "denied"}, http.StatusConflict, "limit (1)")
@@ -83,7 +83,7 @@ func TestRepositoryQuotaCountsArchivedAndBlocksOwnershipTransfer(t *testing.T) {
 	expect("POST", path, seed.OwnerID, map[string]string{"slug": "unlimited"}, http.StatusCreated, "")
 }
 
-func TestRepositoryQuotaReservesInFlightSlotsAcrossOrganisations(t *testing.T) {
+func TestRepositoryQuotaReservesInFlightSlotsAcrossTeamNamespaces(t *testing.T) {
 	db := newPullSettingsDB(t)
 	seed := seedBase(t, db)
 	m := quotaConfig(t, "1")
@@ -94,9 +94,9 @@ func TestRepositoryQuotaReservesInFlightSlotsAcrossOrganisations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("INSERT INTO organisations(id,slug,name,created_at) VALUES (?,'second','Second',?)", secondOrg, nowTimestamp())
-	exec("INSERT INTO projects(id,organisation_id,slug,name,created_at) VALUES (?,?,'second','Second',?)", secondProject, secondOrg, nowTimestamp())
-	exec("INSERT INTO memberships(id,organisation_id,user_id,role,created_at) VALUES (?,?,?,'owner',?)", uuid.NewString(), secondOrg, seed.OwnerID, nowTimestamp())
+	exec("INSERT INTO teams(id,slug,name,created_at) VALUES (?,'second','Second',?)", secondOrg, nowTimestamp())
+	exec("INSERT INTO projects(id,team_id,slug,name,created_at) VALUES (?,?,'second','Second',?)", secondProject, secondOrg, nowTimestamp())
+	exec("INSERT INTO memberships(id,team_id,user_id,role,created_at) VALUES (?,?,?,'owner',?)", uuid.NewString(), secondOrg, seed.OwnerID, nowTimestamp())
 
 	cli := &remoteCLI{}
 	started, release := make(chan struct{}), make(chan struct{})
@@ -129,7 +129,7 @@ func TestRepositoryQuotaReservesInFlightSlotsAcrossOrganisations(t *testing.T) {
 	}
 	blocked := request(t, mux, "POST", "/api/v1/projects/"+secondProject+"/repos", seed.OwnerID, map[string]string{"slug": "other"})
 	if blocked.Code != 409 || !strings.Contains(blocked.Body.String(), "limit (1)") {
-		t.Fatalf("in-flight reservation did not count across organisations: %d %s", blocked.Code, blocked.Body)
+		t.Fatalf("in-flight reservation did not count across teamNamespaces: %d %s", blocked.Code, blocked.Body)
 	}
 	// A transfer to the same account must also respect the in-flight slot.
 	other := seed

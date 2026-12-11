@@ -22,7 +22,7 @@ func TestMergeGovernanceInheritanceAndAuthority(t *testing.T) {
 	mux := http.NewServeMux()
 	projectapi.Register(mux, db, testUserID, config)
 	RegisterWithOptions(mux, db, testUserID, nil, Options{Configuration: config, Root: t.TempDir()})
-	orgPath := "/api/v1/organisations/" + seed.OrgID + "/merge-governance"
+	orgPath := "/api/v1/teams/" + seed.TeamNamespaceID + "/merge-governance"
 	repoPath := "/api/v1/repos/" + repo + "/pull-settings"
 	for _, tc := range []struct {
 		user, method, path string
@@ -31,7 +31,7 @@ func TestMergeGovernanceInheritanceAndAuthority(t *testing.T) {
 		{"", "GET", orgPath, 0, 401},
 		{seed.OutsiderID, "GET", orgPath, 0, 403},
 		{seed.OutsiderID, "PUT", orgPath, 1, 403},
-		{seed.OwnerID, "PUT", "/api/v1/organisations/" + uuid.NewString() + "/merge-governance", 1, 403},
+		{seed.OwnerID, "PUT", "/api/v1/teams/" + uuid.NewString() + "/merge-governance", 1, 403},
 		{seed.OwnerID, "PUT", orgPath, 21, 422},
 	} {
 		rec := request(t, mux, tc.method, tc.path, tc.user, map[string]int{"minimum_approvals": tc.minimum})
@@ -51,8 +51,8 @@ func TestMergeGovernanceInheritanceAndAuthority(t *testing.T) {
 		return nil
 	}
 	set("PUT", orgPath, 3)
-	if got := set("PATCH", repoPath, 1); got == nil || *got != (approvalPolicy{Instance: 2, Organisation: 3, Effective: 3}) {
-		t.Fatalf("repository attempted to weaken organisation floor: %+v", got)
+	if got := set("PATCH", repoPath, 1); got == nil || *got != (approvalPolicy{Instance: 2, TeamNamespace: 3, Effective: 3}) {
+		t.Fatalf("repository attempted to weaken teamNamespace floor: %+v", got)
 	}
 	if got := set("PATCH", repoPath, 4); got == nil || got.Effective != 4 {
 		t.Fatalf("stricter override ineffective: %+v", got)
@@ -62,8 +62,8 @@ func TestMergeGovernanceInheritanceAndAuthority(t *testing.T) {
 	}
 	set("PUT", orgPath, 0)
 	rec := request(t, mux, "GET", repoPath, seed.OwnerID, nil)
-	if got := decode[pullSettings](t, rec).ApprovalPolicy; got == nil || *got != (approvalPolicy{Instance: 2, Organisation: 0, Effective: 2}) {
-		t.Fatalf("organisation reset weakened instance floor: %+v", got)
+	if got := decode[pullSettings](t, rec).ApprovalPolicy; got == nil || *got != (approvalPolicy{Instance: 2, TeamNamespace: 0, Effective: 2}) {
+		t.Fatalf("teamNamespace reset weakened instance floor: %+v", got)
 	}
 	if _, err := db.Exec("UPDATE users SET suspended=TRUE WHERE id=?", seed.OwnerID); err != nil {
 		t.Fatal(err)

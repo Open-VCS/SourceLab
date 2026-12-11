@@ -26,17 +26,17 @@ func TestTeamRepositoryAssignmentEpochLifecycle(t *testing.T) {
 	legacyTeam, legacyRepo, legacyRevision := newUUID(), newUUID(), newUUID()
 	// Exercise an upgrade from the pre-ownership and pre-epoch schemas;
 	// native grants must survive without guessing who created or owns a team.
-	exec(`CREATE TABLE organisation_teams (
-		id varchar(36) PRIMARY KEY, organisation_id varchar(36) not null,
+	exec(`CREATE TABLE access_groups (
+		id varchar(36) PRIMARY KEY, team_id varchar(36) not null,
 		name_key varchar(80) not null, name varchar(80) not null, revision varchar(36) not null)`)
-	exec("INSERT INTO organisation_teams VALUES(?,?,'legacy team','Legacy Team',?)", legacyTeam, newUUID(), legacyRevision)
-	exec(`CREATE TABLE team_repository_creation_policies (project_id TEXT PRIMARY KEY, organisation_id TEXT, team_id TEXT, revision TEXT)`)
-	exec(`CREATE TABLE team_repository_lineage (repository_id TEXT PRIMARY KEY,team_id TEXT,project_id TEXT,organisation_id TEXT)`)
-	exec(`CREATE TABLE team_repository_creation_members (project_id TEXT, membership_id TEXT)`)
-	exec(`CREATE TABLE organisation_team_repositories (
-		team_id varchar(36), repository_id varchar(36), generation integer not null,
-		PRIMARY KEY(team_id,repository_id))`)
-	exec("INSERT INTO organisation_team_repositories VALUES (?,?,0)", legacyTeam, legacyRepo)
+	exec("INSERT INTO access_groups VALUES(?,?,'legacy team','Legacy Team',?)", legacyTeam, newUUID(), legacyRevision)
+	exec(`CREATE TABLE access_group_repository_creation_policies (project_id TEXT PRIMARY KEY, team_id TEXT, access_group_id TEXT, revision TEXT)`)
+	exec(`CREATE TABLE access_group_repository_lineage (repository_id TEXT PRIMARY KEY,access_group_id TEXT,project_id TEXT,team_id TEXT)`)
+	exec(`CREATE TABLE access_group_repository_creation_members (project_id TEXT, membership_id TEXT)`)
+	exec(`CREATE TABLE access_group_repositories (
+		access_group_id varchar(36), repository_id varchar(36), generation integer not null,
+		PRIMARY KEY(access_group_id,repository_id))`)
+	exec("INSERT INTO access_group_repositories VALUES (?,?,0)", legacyTeam, legacyRepo)
 	for range 2 {
 		if err := store.Migrate(t.Context(), db); err != nil {
 			t.Fatal(err)
@@ -50,20 +50,20 @@ func TestTeamRepositoryAssignmentEpochLifecycle(t *testing.T) {
 	mux := http.NewServeMux()
 	Register(mux, db, func(r *http.Request) (string, error) { return r.Header.Get("X-Test-User"), nil })
 	org := createOrg(t, mux, userA, "teams-epoch")["id"].(string)
-	path := "/api/v1/organisations/" + org + "/teams"
+	path := "/api/v1/teams/" + org + "/access-groups"
 	project, repo, otherRepo, member := newUUID(), newUUID(), newUUID(), newUUID()
 	stamp := formatTime(nowUTC())
-	exec("INSERT INTO projects(id,organisation_id,slug,name,created_at) VALUES (?,?,'p','Project',?)", project, org, stamp)
+	exec("INSERT INTO projects(id,team_id,slug,name,created_at) VALUES (?,?,'p','Project',?)", project, org, stamp)
 	for _, id := range []string{repo, otherRepo, legacyRepo} {
 		exec(`INSERT INTO repositories(id,project_id,storage_id,owner_id,slug,visibility,lore_remote_name,provisioning_state,created_at)
 			VALUES (?,?,?,?,?,'private',?,'active',?)`, id, project, newUUID(), userA, id, "alice/"+id, stamp)
 	}
-	exec("INSERT INTO memberships(id,organisation_id,user_id,role,created_at) VALUES (?,?,?,'guest',?)", member, org, userB, stamp)
-	exec("UPDATE organisation_teams SET organisation_id=? WHERE id=?", org, legacyTeam)
+	exec("INSERT INTO memberships(id,team_id,user_id,role,created_at) VALUES (?,?,?,'guest',?)", member, org, userB, stamp)
+	exec("UPDATE access_groups SET team_id=? WHERE id=?", org, legacyTeam)
 	epoch := func(team, repo string) (string, error) {
 		t.Helper()
 		var out string
-		err := db.QueryRowContext(t.Context(), "SELECT assignment_epoch FROM organisation_team_repositories WHERE team_id=? AND repository_id=?", team, repo).Scan(&out)
+		err := db.QueryRowContext(t.Context(), "SELECT assignment_epoch FROM access_group_repositories WHERE access_group_id=? AND repository_id=?", team, repo).Scan(&out)
 		return out, err
 	}
 	wantEpoch := func(team, repo, want string) {
@@ -144,7 +144,7 @@ func TestTeamRepositoryAssignmentEpochLifecycle(t *testing.T) {
 	wantEpoch(team.ID, otherRepo, otherEpoch)
 	// A repository lifecycle event invalidates the old assignment even if
 	// its stale team row has not yet been cleaned up.
-	exec("UPDATE repositories SET team_grant_generation=1 WHERE id=?", repo)
+	exec("UPDATE repositories SET access_group_grant_generation=1 WHERE id=?", repo)
 	save(team.ID, team.Revision, team.Name, repos, []string{ownerMember}, http.StatusConflict)
 	wantEpoch(team.ID, repo, current) // stale validation rolls back the complete edit
 	repos[0].Generation = 1

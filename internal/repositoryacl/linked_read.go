@@ -1,7 +1,7 @@
 package repositoryacl
 
 // LinkedRead matches ownership, a direct collaborator grant, or the
-// repository project's organisation membership. The outer repository table
+// repository project's teamNamespace membership. The outer repository table
 // must be aliased r. Bind the returned values through GORM, which expands the
 // role lists for the configured dialect. EXISTS keeps multiple grants from
 // duplicating rows before a LIMIT, pagination, or an aggregate.

@@ -15,7 +15,7 @@
     ['issues', 'Issues'],
     ['pulls', 'Pull requests'],
     ['todo', 'To-do list'],
-    ['organisations', 'Organisations'],
+    ['teams', 'Teams'],
     ['milestones', 'Milestones'],
     ['activity', 'Activity'],
     ['notifications', 'Notifications'],
@@ -34,7 +34,7 @@
 
   <nav aria-label="Your work" id="work-navigation" class:mobile-open={mobileOpen}>
     {#each items as [id, label] (id)}
-      <a href={id === 'home' ? '/dashboard' : id === 'notifications' ? '/dashboard/notifications' : `/dashboard${id === 'organisations' || id === 'milestones' ? '/directory' : ''}?view=${id}`} aria-current={view === id ? 'page' : undefined} onclick={() => mobileOpen = false}>
+      <a href={id === 'home' ? '/dashboard' : id === 'notifications' ? '/dashboard/notifications' : `/dashboard${id === 'teams' || id === 'milestones' ? '/directory' : ''}?view=${id}`} aria-current={view === id ? 'page' : undefined} onclick={() => mobileOpen = false}>
         <WorkIcon kind={id} />
         <span>{label}</span>
         {#if (counts[id] ?? 0) > 0}<small>{counts[id]}</small>{/if}

@@ -7,7 +7,7 @@ const rowSchema = z.object({
   slug: z.string(),
   owner: z.string(),
   project: z.string(),
-  organisation: z.string(),
+  team: z.string(),
   visibility: z.string(),
   state: z.string(),
   archived: z.boolean(),

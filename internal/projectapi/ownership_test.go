@@ -12,7 +12,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
-func TestAtomicOrganisationOwnershipTransfer(t *testing.T) {
+func TestAtomicTeamNamespaceOwnershipTransfer(t *testing.T) {
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "org.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -37,14 +37,14 @@ func TestAtomicOrganisationOwnershipTransfer(t *testing.T) {
 		}
 		return decodeObject(t, r)["id"].(string)
 	}
-	organisation := func(name string) string {
-		return "/api/v1/organisations/" + createOrg(t, mux, userA, name)["id"].(string)
+	teamNamespace := func(name string) string {
+		return "/api/v1/teams/" + createOrg(t, mux, userA, name)["id"].(string)
 	}
 	body := func(member, username string) string {
 		raw, _ := json.Marshal(ownershipTransferRequest{MembershipID: member, ConfirmUsername: username})
 		return string(raw)
 	}
-	path, other := organisation("transfer"), organisation("other")
+	path, other := teamNamespace("transfer"), teamNamespace("other")
 	bob, charlie, cross := add(path, "bob"), add(path, "charlie"), add(other, "bob")
 	roster := decodeArray(t, do(t, mux, http.MethodGet, path+"/members", userA, ""))
 	var alice string
@@ -86,7 +86,7 @@ func TestAtomicOrganisationOwnershipTransfer(t *testing.T) {
 		{http.MethodPut, "", `{"name":"Unauthorized","slug":"transfer"}`},
 		{http.MethodDelete, "", ""},
 		{http.MethodPost, "/projects", `{"name":"Unauthorized","slug":"unauthorized"}`},
-		{http.MethodPost, "/teams", `{"name":"Unauthorized"}`},
+		{http.MethodPost, "/access-groups", `{"name":"Unauthorized"}`},
 		{http.MethodPost, "/ownership-transfer", body(charlie, "charlie")},
 		{http.MethodDelete, "/members/" + bob, ""},
 	} {
@@ -94,15 +94,15 @@ func TestAtomicOrganisationOwnershipTransfer(t *testing.T) {
 			t.Fatalf("same former-owner session retained %s %s: %d %s", action.verb, action.suffix, r.Code, r.Body)
 		}
 	}
-	if r := do(t, mux, http.MethodGet, path+"/teams", userB, ""); r.Code != 200 {
+	if r := do(t, mux, http.MethodGet, path+"/access-groups", userB, ""); r.Code != 200 {
 		t.Fatalf("same successor session lacks owner access: %d %s", r.Code, r.Body)
 	}
-	if r := do(t, mux, http.MethodGet, "/api/v1/organisations?ownership=owned", userA, ""); r.Code != 200 || strings.Contains(r.Body.String(), `"slug":"transfer"`) || !strings.Contains(r.Body.String(), `"slug":"other"`) {
-		t.Fatalf("owned organisation filter: %d %s", r.Code, r.Body)
+	if r := do(t, mux, http.MethodGet, "/api/v1/teams?ownership=owned", userA, ""); r.Code != 200 || strings.Contains(r.Body.String(), `"slug":"transfer"`) || !strings.Contains(r.Body.String(), `"slug":"other"`) {
+		t.Fatalf("owned teamNamespace filter: %d %s", r.Code, r.Body)
 	}
 
 	for i := 0; i < 12; i++ {
-		racePath := organisation("race-" + newUUID())
+		racePath := teamNamespace("race-" + newUUID())
 		target := add(racePath, "bob")
 		start := make(chan struct{})
 		codes := make(chan int, 2)
@@ -122,7 +122,7 @@ func TestAtomicOrganisationOwnershipTransfer(t *testing.T) {
 			t.Fatalf("concurrent transfer/removal: %d %d", x, y)
 		}
 		var count int
-		if err := db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM memberships WHERE organisation_id=? AND role='owner'", strings.TrimPrefix(racePath, "/api/v1/organisations/")).Scan(&count); err != nil || count != 1 {
+		if err := db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM memberships WHERE team_id=? AND role='owner'", strings.TrimPrefix(racePath, "/api/v1/teams/")).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("owner invariant after concurrent requests: %d %v", count, err)
 		}
 	}

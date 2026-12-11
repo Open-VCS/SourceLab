@@ -38,7 +38,7 @@ async function routeRepository(page: Page, admin: boolean) {
     archived: false, issues_enabled: true, pulls_enabled: true,
   } }));
   await page.route(`${api}/ci-shared-runners`, (route) => route.fulfill({ json: [] }));
-  await page.route(`${api}/ci-shared-runner-grants`, (route) => route.fulfill({ json: { grants: [], available_teams: [] } }));
+  await page.route(`${api}/ci-shared-runner-grants`, (route) => route.fulfill({ json: { grants: [], available_access_groups: [] } }));
   await page.route(`${api}/open-counts`, (route) => route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
   await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
 }

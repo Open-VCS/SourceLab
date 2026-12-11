@@ -6,7 +6,7 @@ changes to instance administrators. This is a live policy; the TOML key is
 `repositories.allow_user_public_visibility` (default `true`) and can be
 overridden by `SOURCELAB_ALLOW_USER_PUBLIC_VISIBILITY`.
 
-The rule also applies to public organisation README repositories and when
+The rule also applies to public Team README repositories and when
 an API request omits visibility and the configured default is public. Those
 requests receive `403` from restricted callers. The new-repository form
 instead offers private as the available choice. A pending legacy repository

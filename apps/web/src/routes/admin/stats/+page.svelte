@@ -1,14 +1,17 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { fetchInstanceStats, type InstanceStats } from '$lib/api/instance-stats';
+  import { fetchInstanceResourceStats, fetchInstanceStats, type InstanceStats } from '$lib/api/instance-stats';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { untrack } from 'svelte';
 
   initialiseAuth();
 
   let stats = $state<InstanceStats>();
   let loading = $state(true);
   let failed = $state(false);
-  let refresh = $state(0);
+  let usage = $state<InstanceStats['resource_usage']>(null);
+  let requestFullRefresh = () => {};
+  const resourceRefreshMs = 5000;
   const number = new Intl.NumberFormat();
   const percentage = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
   const date = new Intl.DateTimeFormat(undefined, {
@@ -28,32 +31,72 @@
     return `${size.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[unit]}`;
   }
 
-  async function load(cancelled: () => boolean) {
-    loading = true;
-    failed = false;
-    try {
-      const result = await fetchInstanceStats();
-      if (!cancelled()) stats = result;
-    } catch {
-      if (!cancelled()) {
-        stats = undefined;
-        failed = true;
-      }
-    } finally {
-      if (!cancelled()) loading = false;
-    }
-  }
-
   $effect(() => {
     if (!authState.isAdmin || authState.status !== 'authenticated') {
       stats = undefined;
+      usage = null;
       return;
     }
-    let disposed = false;
-    // Track only refresh and authentication; loading/value writes are not dependencies.
-    void refresh;
-    void load(() => disposed);
-    return () => { disposed = true; };
+    const lifecycle = new AbortController();
+    let current: 'full' | 'resources' | undefined;
+    let fullQueued = false;
+
+    async function load(kind: NonNullable<typeof current>) {
+      if (current || lifecycle.signal.aborted) return;
+      current = kind;
+      try {
+        if (kind === 'full') {
+          loading = true;
+          failed = false;
+          const result = await fetchInstanceStats(lifecycle.signal);
+          if (!lifecycle.signal.aborted) {
+            stats = result;
+            usage = result.resource_usage;
+          }
+        } else {
+          const result = await fetchInstanceResourceStats(lifecycle.signal);
+          if (!lifecycle.signal.aborted && result.resource_usage &&
+            (!usage || Date.parse(result.resource_usage.sampled_at) >= Date.parse(usage.sampled_at))) {
+            usage = result.resource_usage;
+          }
+        }
+      } catch {
+        // Retain the previous timestamp and all data on a transient failure.
+        // Automatic samples are quiet; a requested full refresh shows an error.
+        if (!lifecycle.signal.aborted && kind === 'full') failed = true;
+      } finally {
+        current = undefined;
+        if (!lifecycle.signal.aborted) {
+          if (kind === 'full') loading = false;
+          if (fullQueued) {
+            fullQueued = false;
+            void load('full');
+          }
+        }
+      }
+    }
+
+    function refreshResources() {
+      if (document.visibilityState === 'visible' && stats) void load('resources');
+    }
+
+    requestFullRefresh = () => {
+      if (current === 'resources') {
+        fullQueued = true;
+        loading = true;
+      } else {
+        void load('full');
+      }
+    };
+    untrack(() => void load('full'));
+    const timer = window.setInterval(refreshResources, resourceRefreshMs);
+    document.addEventListener('visibilitychange', refreshResources);
+    return () => {
+      lifecycle.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshResources);
+      requestFullRefresh = () => {};
+    };
   });
 
   const groups = $derived(stats ? [
@@ -68,15 +111,14 @@
       note: 'Archived repositories are also counted under their visibility.',
     },
     {
-      name: 'Accounts and groups',
+      name: 'Accounts and teams',
       rows: [
         { name: 'Registered accounts', value: stats.users },
         { name: 'Active instance admins', value: stats.active_admins },
         { name: 'Suspended accounts', value: stats.suspended_users },
-        { name: 'Organisations', value: stats.organisations },
         { name: 'Teams', value: stats.teams },
       ],
-      note: 'The organisation count includes personal namespaces.',
+      note: 'Personal namespaces are not counted as teams.',
     },
     {
       name: 'Issues and pull requests',
@@ -130,15 +172,14 @@
           Collected <time datetime={stats.sampled_at}>{date.format(new Date(stats.sampled_at))} UTC</time>
         {/if}
       </p>
-      <button type="button" disabled={loading} onclick={() => { refresh += 1; }}>
+      <button type="button" disabled={loading} onclick={() => requestFullRefresh()}>
         {failed ? 'Try again' : 'Refresh statistics'}
       </button>
     </div>
     {#if failed}
-      <p role="alert">Could not load instance statistics. Try again in a moment.</p>
+      <p role="alert">{stats ? 'Could not refresh instance statistics. Showing the last successful results.' : 'Could not load instance statistics. Try again in a moment.'}</p>
     {/if}
     {#if stats}
-      {@const usage = stats.resource_usage}
       {@const ranking = stats.repository_usage}
       <section class="card resources" aria-labelledby="resource-heading">
         <div class="resource-heading">
@@ -167,6 +208,7 @@
         {:else}
           <p>CPU and memory counters are not available on this server.</p>
         {/if}
+        <p>Resource readings refresh every five seconds while this tab is visible. Use Refresh statistics to update repository and account totals.</p>
         <p>HTTP rate counts body bytes from completed SourceLab responses. It excludes native Lore transfers and is not total network traffic.</p>
         {#if usage?.storage}
           <p>Volume figures cover the entire filesystem backing Lore data, including unrelated files on that volume.</p>

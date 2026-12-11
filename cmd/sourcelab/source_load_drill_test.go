@@ -50,7 +50,7 @@ func startSourceLoadServer(t *testing.T, cli, daemon string) sourceLoadServer {
 		dbPath: filepath.Join(root, "test.db"), workspaces: filepath.Join(root, "workspaces"),
 		ca: filepath.Join(root, "lore", "tls", "ca.crt"),
 	}, logs: &lockedBuffer{}}
-	seedOrgProject(t, d.dbPath, mirrorOrgID, mirrorProjectID)
+	seedOrgProject(t, d.dbPath, mirrorTeamNamespaceID, mirrorProjectID)
 	config := filepath.Join(root, "sourcelab.toml")
 	mirrorWrite(t, config, []byte(fmt.Sprintf(`[server]
 bind_address = "127.0.0.1:%d"
@@ -102,7 +102,7 @@ enabled = false
 	d.owner = newSessionClient(t, d.webURL)
 	d.owner.http.Timeout = 30 * time.Second
 	user := d.owner.register(t, "loadowner", "loadowner@example.test", "disposable-strong-password")
-	insertMembership(t, d.dbPath, mirrorOrgID, user, "owner")
+	insertMembership(t, d.dbPath, mirrorTeamNamespaceID, user, "owner")
 	return d
 }
 

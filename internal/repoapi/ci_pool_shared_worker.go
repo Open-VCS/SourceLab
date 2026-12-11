@@ -37,7 +37,7 @@ func (s *Server) ciSharedAuthority(ctx context.Context, tx *gorm.DB, worker cijo
 			return errStatusScope
 		}
 		return ciTeamRunnerOwner(ctx, tx, ciTeamRunnerAuthority{
-			ActorID: worker.ActorID, OrganisationID: worker.OrganisationID, TeamID: worker.ScopeID, MembershipID: worker.MembershipID,
+			ActorID: worker.ActorID, TeamID: worker.TeamID, AccessGroupID: worker.ScopeID, MembershipID: worker.MembershipID,
 		}, false)
 	case ciSharedInstance:
 		if worker.ScopeID != "" {
@@ -75,7 +75,7 @@ func (s *Server) ciSharedRunScope(ctx context.Context, tx *gorm.DB, worker cijob
 	}
 	if fenceGrant {
 		// Serialize the attempt's consent against deletion without taking
-		// any additional organisation locks. Checkout revalidates again
+		// any additional teamNamespace locks. Checkout revalidates again
 		// via the resolver in a fresh transaction before minting.
 		var locked cijob.PoolShareGrant
 		lockErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", grant.ID).Take(&locked).Error
@@ -92,9 +92,9 @@ func (s *Server) ciSharedRunScope(ctx context.Context, tx *gorm.DB, worker cijob
 	}
 	if worker.Scope == ciSharedTeam {
 		if err := s.ciTeamRunnerScope(ctx, tx, ciTeamRunnerAuthority{
-			ActorID: worker.ActorID, OrganisationID: worker.OrganisationID, TeamID: worker.ScopeID, MembershipID: worker.MembershipID,
+			ActorID: worker.ActorID, TeamID: worker.TeamID, AccessGroupID: worker.ScopeID, MembershipID: worker.MembershipID,
 		}, repo.ID, run.NativeID, &ciTeamRepoConsent{
-			TeamID: worker.ScopeID, RepositoryID: repo.ID, Generation: grant.Generation, AssignmentEpoch: grant.TeamEpoch,
+			AccessGroupID: worker.ScopeID, RepositoryID: repo.ID, Generation: grant.Generation, AssignmentEpoch: grant.AccessGroupEpoch,
 		}, false); err != nil {
 			return nil, "", err
 		}

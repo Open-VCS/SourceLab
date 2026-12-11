@@ -30,8 +30,8 @@ func TestLinkedReadFiltersStoredRolesBeforePagination(t *testing.T) {
 		}
 	}
 	exec("CREATE TABLE repositories (id VARCHAR(36) PRIMARY KEY, project_id VARCHAR(36), owner_id VARCHAR(36), visibility VARCHAR(16), provisioning_state VARCHAR(16))")
-	exec("CREATE TABLE projects (id VARCHAR(36) PRIMARY KEY, organisation_id VARCHAR(36))")
-	exec("CREATE TABLE memberships (organisation_id VARCHAR(36), user_id VARCHAR(36), role VARCHAR(16))")
+	exec("CREATE TABLE projects (id VARCHAR(36) PRIMARY KEY, team_id VARCHAR(36))")
+	exec("CREATE TABLE memberships (team_id VARCHAR(36), user_id VARCHAR(36), role VARCHAR(16))")
 	exec("CREATE TABLE repository_collaborators (repository_id VARCHAR(36), user_id VARCHAR(36), role VARCHAR(16))")
 	exec("INSERT INTO projects VALUES ('p','my-org'),('q','other-org')")
 	exec(`INSERT INTO repositories VALUES

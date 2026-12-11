@@ -8,6 +8,7 @@ const fallback: InstanceInfo = {
   allow_user_repository_creation: true,
   allow_user_public_visibility: true,
   allow_user_team_creation: true,
+  allow_user_access_group_creation: true,
   default_repository_visibility: 'private',
 };
 let current = $state(fallback);
@@ -34,6 +35,9 @@ export const instanceInfo = {
   },
   get canCreateTeam(): boolean {
     return current.allow_user_team_creation || authState.isAdmin;
+  },
+  get canCreateAccessGroup(): boolean {
+    return current.allow_user_access_group_creation || authState.isAdmin;
   },
   get canMakeRepositoryPublic(): boolean {
     return current.allow_user_public_visibility || authState.isAdmin;

@@ -4,7 +4,7 @@ const destinations = [
   ['Instance overview', 'Dashboard', '/admin', 'Instance overview'],
   ['Settings', 'Server settings', '/admin/settings', 'Server settings'],
   ['Instance overview', 'Users', '/admin/users', 'Users'],
-  ['Instance overview', 'Teams', '/admin/teams', 'Teams'],
+  ['Instance overview', 'Access groups', '/admin/access-groups', 'Access groups'],
   ['Instance overview', 'Repositories', '/admin/repositories', 'Repositories'],
   ['CI/CD', 'Instance runners', '/admin/runners', 'Instance runners'],
   ['CI/CD', 'Jobs', '/admin/background-jobs', 'Background jobs'],
@@ -24,13 +24,13 @@ async function fixture(page: Page, isAdmin: boolean) {
     sampled_at: '2026-12-11T17:04:00Z', version: 'test', database: { backend: 'sqlite' },
     lore: { status: 'not_configured', version: '' }, resource_usage: null,
     repository_usage: { eligible_count: 0, measured_count: 0, stale_count: 0, top_repositories: [] },
-    users: 5, admins: 2, active_admins: 1, suspended_users: 1, organisations: 3, teams: 4,
+    users: 5, admins: 2, active_admins: 1, suspended_users: 1, teams: 1, access_groups: 4,
     repositories: 10, public_repositories: 3, private_repositories: 7, archived_repositories: 2,
     issues: 25, open_issues: 5, pull_requests: 9, open_pull_requests: 2, active_package_versions: 2, package_payload_bytes: 150,
   } }));
   await page.route('**/api/v1/admin/configuration', (route) => route.fulfill({ json: { revision: 'fixture', settings: [] } }));
   await page.route('**/api/v1/admin/users?*', (route) => route.fulfill({ json: { users: [], total: 0, page: 1, per_page: 25 } }));
-  await page.route('**/api/v1/admin/teams?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
+  await page.route('**/api/v1/admin/access-groups?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
   await page.route('**/api/v1/admin/repositories?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
   await page.route('**/api/v1/admin/ci-shared-runners', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/v1/admin/background-jobs?*', (route) => route.fulfill({ json: { jobs: [], sampled_at: '2026-12-11T17:04:00Z', has_more: false } }));
@@ -46,9 +46,9 @@ for (const width of [1440, 390]) {
     await page.getByRole('button', { name: 'Account menu for operator' }).click();
     await page.getByRole('menuitem', { name: 'Administration', exact: true }).click();
     const navigation = page.getByRole('navigation', { name: 'Instance management' });
-    await expect(page.getByRole('link', { name: 'Manage teams', exact: true })).toHaveAttribute('href', '/admin/teams');
+    await expect(page.getByRole('link', { name: 'View instance statistics', exact: true })).toHaveAttribute('href', '/admin/stats');
     await expect(page.getByText('3 public · 7 private · 2 archived')).toBeVisible();
-    await expect(page.getByText('Organisations: 3')).toBeVisible();
+    await expect(page.getByText('Excludes personal namespaces')).toBeVisible();
     await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
     for (const [group, label, href, heading] of destinations) {
       if (width < 760) await navigation.getByRole('button', { name: /Admin navigation/ }).click();
@@ -120,6 +120,21 @@ test('settings category links use real sections and only one current link', asyn
   await expect(nav.getByRole('button', { name: /Admin navigation/ })).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('team settings use the current label without changing the persisted key', async ({ page }) => {
+  await fixture(page, true);
+  await page.route('**/api/v1/admin/configuration', (route) => route.fulfill({ json: {
+    revision: 'fixture',
+    settings: [{
+      section: 'teams', key: 'teams.allow_user_access_group_creation',
+      label: 'Allow users to create access groups', type: 'boolean', value: true,
+      description: 'Allow eligible team owners to create access groups.',
+      source: 'toml', editable: true, sensitive: false, restart_required: false, restart_pending: false,
+    }],
+  } }));
+  await page.goto('/admin/settings');
+  await expect(page.getByRole('heading', { name: 'Teams', exact: true })).toBeVisible();
+  await expect(page.getByText('Allow users to create access groups', { exact: true })).toBeVisible();
+});
 for (const [width, height] of [[1440, 1200], [390, 920]] as const) {
   test(`production surface: admin workspace reaches the viewport edge at ${width}×${height} without changing the public footer`, async ({ page }) => {
     await fixture(page, true);

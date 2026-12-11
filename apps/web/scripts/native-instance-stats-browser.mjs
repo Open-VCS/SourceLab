@@ -26,7 +26,7 @@ try {
     await expect(page.getByRole('heading', { name: 'Instance overview', exact: true })).toBeVisible();
     await expect(page.getByText('Active admins: 1 · Suspended: 0')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Manage repositories' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Manage teams' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'View instance statistics' })).toBeVisible();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     const nav = page.getByRole('navigation', { name: 'Instance management' });
     if (width < 760) await nav.getByRole('button', { name: /Admin navigation/ }).click();
@@ -72,9 +72,13 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.getByRole('link', { name: 'Server settings', exact: true }).filter({ visible: true }).click();
     await expect(page.getByRole('heading', { name: 'Server settings', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Instance runners', exact: true }).click();
+    if (width < 760) await nav.getByRole('button', { name: /Admin navigation/ }).click();
+    const ciNavigation = nav.getByRole('button', { name: 'CI/CD' });
+    if (await ciNavigation.getAttribute('aria-expanded') !== 'true') await ciNavigation.click();
+    await nav.getByRole('link', { name: 'Instance runners', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Instance runners', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Background jobs', exact: true }).click();
+    if (width < 760) await nav.getByRole('button', { name: /Admin navigation/ }).click();
+    await nav.getByRole('link', { name: 'Jobs', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Background jobs', exact: true })).toBeVisible();
     await expect(page.getByText('fixture-pipeline', { exact: true })).toBeVisible();
     await expect(page.getByText('queued', { exact: true })).toBeVisible();

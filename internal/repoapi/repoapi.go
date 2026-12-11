@@ -2,7 +2,7 @@
 // browsing/commit HTTP endpoints to the Go backend.
 //
 // Access control mirrors the Rust service layer: repository owners,
-// repository collaborators, and organisation memberships with the required
+// repository collaborators, and teamNamespace memberships with the required
 // permission all grant access. Public repositories remain readable without a
 // session. Repository workspaces are always addressed by the generated UUID
 // storage ID beneath the configured root; user-controlled names never become

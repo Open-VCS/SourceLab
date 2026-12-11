@@ -2,19 +2,19 @@
   import { instanceInfo } from '$lib/instance-info.svelte';
   import { page } from '$app/state';
   import { untrack } from 'svelte';
-  import { fetchOrganisationProfile, setOrganisationProfileVisibility, type OrganisationProfile } from '$lib/api/organisations';
+  import { fetchTeamProfile, setTeamProfileVisibility, type TeamProfile } from '$lib/api/teams';
   import { fetchOptionalReadme, type ReadmeResponse } from '$lib/api/lore';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
-  import { createOrganisationProject, fetchOrganisationProjects, type Project } from '$lib/api/projects';
+  import { createTeamProject, fetchTeamProjects, type Project } from '$lib/api/projects';
   import { fetchWorkDirectory, type WorkDirectoryEntry } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
-  import OrganisationPublicView from '$lib/components/OrganisationPublicView.svelte';
-  import OrganisationDetail from '$lib/dashboard/OrganisationDetail.svelte';
+  import TeamPublicView from '$lib/components/TeamPublicView.svelte';
+  import TeamDetail from '$lib/dashboard/TeamDetail.svelte';
 
   initialiseAuth();
   const slug = $derived(page.params.username ?? '');
   const publicView = $derived(page.url.searchParams.get('view') === 'public');
-  let profile = $state<OrganisationProfile>();
+  let profile = $state<TeamProfile>();
   let loading = $state(true);
   let missing = $state(false);
   let error = $state('');
@@ -42,7 +42,7 @@
     projectsBusy = true;
     projectError = '';
     try {
-      const entries = await fetchOrganisationProjects(id, signal);
+      const entries = await fetchTeamProjects(id, signal);
       if (request === epoch) projects = entries;
     } catch {
       if (request === epoch) projectError = 'Could not load projects.';
@@ -58,7 +58,7 @@
     projectSaving = true;
     projectError = '';
     try {
-      const created = await createOrganisationProject(id, projectName.trim(), projectSlug);
+      const created = await createTeamProject(id, projectName.trim(), projectSlug);
       if (request !== epoch) return;
       projects = [...projects, created];
       projectName = '';
@@ -117,18 +117,18 @@
     saveError = '';
     saveMessage = '';
     confirmPublish = false;
-    void fetchOrganisationProfile(name, isPublic, 0, controller.signal)
+    void fetchTeamProfile(name, isPublic, 0, controller.signal)
       .then((result) => {
         if (request !== epoch) return;
         profile = result;
         missing = !result;
         if (result?.readme_repository) void loadReadme(result.readme_repository.id, request, controller.signal);
-        if (result?.view === 'member' && result.member_organisation_id) {
-          if (result.can_create_project) void loadProjects(result.member_organisation_id, request, controller.signal);
-          untrack(() => void loadMemberRepositories(result.member_organisation_id ?? '', 0, request));
+        if (result?.view === 'member' && result.member_team_id) {
+          if (result.can_create_project) void loadProjects(result.member_team_id, request, controller.signal);
+          untrack(() => void loadMemberRepositories(result.member_team_id ?? '', 0, request));
         }
       })
-      .catch(() => { if (request === epoch && !controller.signal.aborted) error = 'Could not load the organisation.'; })
+      .catch(() => { if (request === epoch && !controller.signal.aborted) error = 'Could not load the team.'; })
       .finally(() => { if (request === epoch && !controller.signal.aborted) loading = false; });
     return () => { epoch++; controller.abort(); };
   });
@@ -138,7 +138,7 @@
     memberBusy = true;
     memberError = '';
     try {
-      const result = await fetchWorkDirectory('organisation', id, offset);
+      const result = await fetchWorkDirectory('team', id, offset);
       if (request !== epoch) return;
       memberRepos = offset === 0 ? result.items : [...memberRepos, ...result.items];
       memberNext = result.next_offset;
@@ -156,7 +156,7 @@
     moreBusy = true;
     moreError = '';
     try {
-      const result = await fetchOrganisationProfile(name, true, offset);
+      const result = await fetchTeamProfile(name, true, offset);
       if (epoch !== request) return;
       if (!result || result.view !== 'public') {
         profile = undefined;
@@ -172,14 +172,14 @@
   }
 
   async function changeVisibility(published: boolean) {
-    const id = profile?.member_organisation_id;
+    const id = profile?.member_team_id;
     if (!id || !profile?.can_publish || saving) return;
     const request = epoch;
     saving = true;
     saveError = '';
     saveMessage = '';
     try {
-      await setOrganisationProfileVisibility(id, published);
+      await setTeamProfileVisibility(id, published);
       if (request !== epoch || !profile) return;
       profile = { ...profile, published };
       confirmPublish = false;
@@ -192,13 +192,13 @@
   }
 </script>
 
-<svelte:head><title>{profile?.name ?? 'Organisation'} · SourceLab</title></svelte:head>
+<svelte:head><title>{profile?.name ?? 'Team'} · SourceLab</title></svelte:head>
 
 {#snippet readme()}
   {#if profile?.readme_repository}
     {@const repo = profile.readme_repository}
     {#if profileReadme || readmeLoading || readmeError}
-      <section class="readme" aria-label="Organisation README">
+      <section class="readme" aria-label="Team README">
         <h2>README</h2>
         {#if profileReadme}
           <MarkdownView source={profileReadme.content} repository={{
@@ -207,7 +207,7 @@
         {:else if readmeLoading}
           <p role="status">Loading README…</p>
         {:else}
-          <p role="alert">Could not load the organisation README.</p>
+          <p role="alert">Could not load the team README.</p>
           <button type="button" onclick={() => void loadReadme(repo.id, epoch)}>Try again</button>
         {/if}
       </section>
@@ -217,38 +217,38 @@
 
 <div class="workspace">
   {#if loading}
-    <p role="status">Loading organisation…</p>
+    <p role="status">Loading team…</p>
   {:else if error}
     <p role="alert">{error}</p>
     <button type="button" onclick={() => retry++}>Try again</button>
   {:else if missing}
-    <h1>Organisation not found</h1>
-    <p>This organisation may not exist or may not be visible to you.</p>
+    <h1>Team not found</h1>
+    <p>This team may not exist or may not be visible to you.</p>
     <a href="/explore">Explore SourceLab</a>
   {:else if profile}
-    {#if profile.member_organisation_id}
-      <nav class="viewer" aria-label="Organisation view">
+    {#if profile.member_team_id}
+      <nav class="viewer" aria-label="Team view">
         <span>View as</span>
         <a href={canonical} aria-current={profile.view === 'member' ? 'page' : undefined}>Member</a>
         <a href={`${canonical}?view=public`} aria-current={profile.view === 'public' ? 'page' : undefined}>Public</a>
       </nav>
     {/if}
     {#if profile.view === 'public'}
-      <OrganisationPublicView name={profile.name} slug={profile.slug} repositories={profile.repositories}
+      <TeamPublicView name={profile.name} slug={profile.slug} repositories={profile.repositories}
         hasMore={profile.next_offset !== null} loadingMore={moreBusy} {moreError} onLoadMore={loadPublicMore}
-        preview={Boolean(profile.member_organisation_id)} {readme} />
-      {#if profile.member_organisation_id && !profile.published}<p>This is a preview. Visitors can’t see this profile until an owner publishes it.</p>{/if}
-    {:else if profile.member_organisation_id}
-      {@const id = profile.member_organisation_id}
+        preview={Boolean(profile.member_team_id)} {readme} />
+      {#if profile.member_team_id && !profile.published}<p>This is a preview. Visitors can’t see this profile until an owner publishes it.</p>{/if}
+    {:else if profile.member_team_id}
+      {@const id = profile.member_team_id}
       <header class="identity">
-        <p>Organisation</p>
+        <p>Team</p>
         <h1>{profile.name}</h1>
         <p>/{profile.slug}</p>
       </header>
       {@render readme()}
       <div class="columns">
         {#key id}
-          <OrganisationDetail {id} standalone>
+          <TeamDetail {id} standalone>
             <div class="repo-heading">
               <h2>Repositories</h2>
               {#if profile?.can_create_project}
@@ -262,7 +262,7 @@
                 <button type="submit" disabled={!projectSlug || projectSaving}>{projectSaving ? 'Creating…' : 'Create project'}</button>
               </form>
             {:else if profile?.can_create_project && !projectsBusy && !projectError && !projects.length}
-              <p>Create a project before adding repositories to this organisation.</p>
+              <p>Create a project before adding repositories to this team.</p>
             {/if}
             {#if projectError}
               <p role="alert">{projectError}</p>
@@ -275,24 +275,24 @@
                 {/each}
               </ul>
             {:else if !memberBusy && !memberError}
-              <p>No repositories to show in this organisation.</p>
+              <p>No repositories to show in this team.</p>
             {/if}
             {#if memberBusy}<p role="status">Loading repositories…</p>{/if}
             {#if memberError}<p role="alert">{memberError}</p>{/if}
             {#if memberNext !== null || memberError}
               <button type="button" disabled={memberBusy} onclick={() => void loadMemberRepositories(id, memberNext ?? 0)}>{memberError ? 'Try again' : 'Load more repositories'}</button>
             {/if}
-          </OrganisationDetail>
+          </TeamDetail>
         {/key}
-        <aside aria-label="Organisation information">
+        <aside aria-label="Team information">
           <h2>About</h2>
           <p>Public profile: <strong>{profile.published ? 'Published' : 'Not published'}</strong></p>
-          <a href="/dashboard/directory">All organisations</a>
-          <a href={`/dashboard/invitations?organisation=${encodeURIComponent(id)}`}>Organisation invitations</a>
+          <a href="/dashboard/directory">All teams</a>
+          <a href={`/dashboard/invitations?team=${encodeURIComponent(id)}`}>Team invitations</a>
           {#if profile.can_publish}
             <div class="visibility">
               <h3>Profile visibility</h3>
-              <p>Publishing displays the organisation name and public repositories. Private repositories, memberships and teams stay private.</p>
+              <p>Publishing displays the team name and public repositories. Private repositories, memberships and access groups stay private.</p>
               {#if profile.published}
                 <button type="button" disabled={saving} onclick={() => void changeVisibility(false)}>Unpublish profile</button>
               {:else if confirmPublish}

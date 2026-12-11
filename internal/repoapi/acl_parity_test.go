@@ -39,7 +39,7 @@ func TestRepositoryWebAndNativePermissionParity(t *testing.T) {
 		{name: "reporter", org: "reporter", read: true, issue: true},
 		{name: "developer", org: "developer", read: true, write: true, issue: true},
 		{name: "maintainer", org: "maintainer", read: true, write: true, admin: true, issue: true, nativeAdmin: true},
-		{name: "organisation owner", org: "owner", read: true, write: true, admin: true, issue: true, nativeAdmin: true, nativeOwner: true},
+		{name: "teamNamespace owner", org: "owner", read: true, write: true, admin: true, issue: true, nativeAdmin: true, nativeOwner: true},
 		{name: "repo owner", owner: true, read: true, write: true, admin: true, issue: true, nativeAdmin: true, nativeOwner: true},
 		{name: "collaborator read", collaborator: "read", read: true},
 		{name: "collaborator write", collaborator: "write", read: true, write: true, issue: true},
@@ -63,7 +63,7 @@ func TestRepositoryWebAndNativePermissionParity(t *testing.T) {
 			exec("DELETE FROM memberships WHERE user_id=?", seed.OutsiderID)
 			exec("DELETE FROM repository_collaborators WHERE user_id=?", seed.OutsiderID)
 			if ex.org != "" {
-				exec("INSERT INTO memberships(id,organisation_id,user_id,role,created_at) VALUES(?,?,?,?,?)", uuid.NewString(), seed.OrgID, seed.OutsiderID, ex.org, nowTimestamp())
+				exec("INSERT INTO memberships(id,team_id,user_id,role,created_at) VALUES(?,?,?,?,?)", uuid.NewString(), seed.TeamNamespaceID, seed.OutsiderID, ex.org, nowTimestamp())
 			}
 			if ex.collaborator != "" {
 				exec("INSERT INTO repository_collaborators(id,repository_id,user_id,role,created_at) VALUES(?,?,?,?,?)", uuid.NewString(), repo, seed.OutsiderID, ex.collaborator, nowTimestamp())

@@ -1,34 +1,34 @@
 <script lang="ts">
-  import { fetchOrganisationProjects, type Project } from '$lib/api/projects';
-  import { fetchTeamCreationPolicy, saveTeamCreationPolicy, type TeamCreationPolicy } from '$lib/api/team-creation-policy';
+  import { fetchTeamProjects, type Project } from '$lib/api/projects';
+  import { fetchAccessGroupCreationPolicy, saveAccessGroupCreationPolicy, type AccessGroupCreationPolicy } from '$lib/api/access-group-creation-policy';
 
-  let { organisationId }: { organisationId: string } = $props();
+  let { teamId }: { teamId: string } = $props();
   let projects = $state<Project[]>([]);
   let project = $state('');
   let team = $state('');
-  let candidates = $state<TeamCreationPolicy['eligible_members']>([]);
+  let candidates = $state<AccessGroupCreationPolicy['eligible_members']>([]);
   let selected = $state<string[]>([]);
-  let policy = $state<TeamCreationPolicy>();
+  let policy = $state<AccessGroupCreationPolicy>();
   let message = $state('');
   let error = $state('');
   let loading = $state(false);
   let saving = $state(false);
   let confirmation = $state(false);
   let ownerOptionsRequest: AbortController | undefined;
-  const currentTeamName = $derived(policy?.teams.find((item) => item.id === policy?.team_id)?.name ?? 'Current governing team');
+  const currentTeamName = $derived(policy?.access_groups.find((item) => item.id === policy?.access_group_id)?.name ?? 'Current governing access group');
 
   $effect(() => {
-    const org = organisationId;
+    const ownerTeamId = teamId;
     const c = new AbortController();
-    void fetchOrganisationProjects(org, c.signal).then((items) => {
+    void fetchTeamProjects(ownerTeamId, c.signal).then((items) => {
       if (!c.signal.aborted) projects = items;
     }).catch(() => { if (!c.signal.aborted) error = 'Could not load projects.'; });
     return () => c.abort();
   });
 
-  function replaceDraft(view: TeamCreationPolicy): void {
+  function replaceDraft(view: AccessGroupCreationPolicy): void {
     policy = view;
-    team = view.team_id;
+    team = view.access_group_id;
     candidates = view.eligible_members;
     selected = view.allowed_membership_ids.filter((id) => candidates.some((candidate) => candidate.id === id));
     confirmation = false;
@@ -36,7 +36,7 @@
 
   $effect(() => {
     const id = project;
-    const org = organisationId;
+    const ownerTeamId = teamId;
     ownerOptionsRequest?.abort();
     policy = undefined;
     error = '';
@@ -44,7 +44,7 @@
     if (!id) return;
     const c = new AbortController();
     loading = true;
-    void fetchTeamCreationPolicy(org, id, undefined, c.signal).then((view) => {
+    void fetchAccessGroupCreationPolicy(ownerTeamId, id, undefined, c.signal).then((view) => {
       if (!c.signal.aborted) replaceDraft(view);
     }).catch((cause) => {
       if (!c.signal.aborted) error = cause instanceof Error ? cause.message : 'Could not load the project policy.';
@@ -65,13 +65,13 @@
     ownerOptionsRequest = c;
     loading = true;
     try {
-      const view = await fetchTeamCreationPolicy(organisationId, project, team, c.signal);
+      const view = await fetchAccessGroupCreationPolicy(teamId, project, team, c.signal);
       if (c.signal.aborted) return;
       if (view.revision !== policy.revision) throw new Error('The policy changed. Select the project again to reload.');
       selected = view.allowed_membership_ids;
       candidates = view.eligible_members;
     } catch (cause) {
-      if (!c.signal.aborted) error = cause instanceof Error ? cause.message : 'Could not verify team members.';
+      if (!c.signal.aborted) error = cause instanceof Error ? cause.message : 'Could not verify access group members.';
     } finally {
       if (!c.signal.aborted) loading = false;
     }
@@ -82,8 +82,8 @@
     saving = true;
     const id = project;
     try {
-      await saveTeamCreationPolicy(organisationId, id, team, policy.revision, selected);
-      replaceDraft(await fetchTeamCreationPolicy(organisationId, id));
+      await saveAccessGroupCreationPolicy(teamId, id, team, policy.revision, selected);
+      replaceDraft(await fetchAccessGroupCreationPolicy(teamId, id));
       message = 'Repository creation policy saved.';
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Could not save the policy.';
@@ -96,7 +96,7 @@
 
 <section class="card" aria-labelledby="creation-policy-heading">
   <h2 id="creation-policy-heading">Project repository creation</h2>
-  <p>A governing team can limit creation to named, active team members. This does not change instance creation rules or grant access to existing repositories.</p>
+  <p>A governing access group can limit creation to named, active access group members. This does not change instance creation rules or grant access to existing repositories.</p>
   <label>Project
     <select bind:value={project} disabled={saving} onchange={() => { message = ''; }}>
       <option value="">Select a project</option>
@@ -107,15 +107,15 @@
   {#if error}<p role="alert">{error}</p>{/if}
   {#if message}<p role="status">{message}</p>{/if}
   {#if policy}
-    {#if policy.can_choose_team}
-      <label>Governing team
+    {#if policy.can_choose_access_group}
+      <label>Governing access group
         <select value={team} onchange={choose} disabled={loading || saving}>
-          <option value="">No governing team (organisation roles)</option>
-          {#each policy.teams as item (item.id)}<option value={item.id}>{item.name}</option>{/each}
+          <option value="">No governing access group (team roles)</option>
+          {#each policy.access_groups as item (item.id)}<option value={item.id}>{item.name}</option>{/each}
         </select>
       </label>
     {:else}
-      <p>Governing team: <strong>{currentTeamName}</strong>. Only an organisation owner can change this team.</p>
+      <p>Governing access group: <strong>{currentTeamName}</strong>. Only a team owner can change this access group.</p>
     {/if}
     {#if team}
       <fieldset disabled={loading || saving || confirmation}>
@@ -130,7 +130,7 @@
     {/if}
     {#if confirmation}
       <div class="actions">
-        <p>{team ? 'Save these named creation permissions?' : 'Return this project to ordinary organisation creation rules? Existing team repositories stay associated.'}</p>
+        <p>{team ? 'Save these named creation permissions?' : 'Return this project to ordinary team creation rules? Existing governed repositories stay associated.'}</p>
         <button type="button" disabled={saving} onclick={() => void save()}>{saving ? 'Saving…' : 'Confirm policy change'}</button>
         <button type="button" disabled={saving} onclick={() => { confirmation = false; }}>Cancel</button>
       </div>

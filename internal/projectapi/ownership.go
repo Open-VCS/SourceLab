@@ -23,24 +23,24 @@ func (s *server) transferOwnership(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orgID := r.PathValue("org_id")
+	orgID := r.PathValue("team_id")
 	var input ownershipTransferRequest
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
-		writeError(w, errBadRequest("invalid organisation ownership transfer request"))
+		writeError(w, errBadRequest("invalid team ownership transfer request"))
 		return
 	}
 	if !validUUID(orgID) || !validUUID(input.MembershipID) || !validName(input.ConfirmUsername) {
-		writeError(w, errInvalidOperation("choose an organisation member and confirm their exact username"))
+		writeError(w, errInvalidOperation("choose a team member and confirm their exact username"))
 		return
 	}
 	ctx := r.Context()
 	var out ownershipTransferResponse
-	err := s.organisationWrite(ctx, orgID, actor, permissionManageOrganisation, "only an organisation owner can transfer ownership",
+	err := s.teamNamespaceWrite(ctx, orgID, actor, permissionManageTeamNamespace, "only a team owner can transfer ownership",
 		func(tx dataStore, current *membership) error {
 			next, err := tx.FindMembershipByID(ctx, input.MembershipID)
-			if errors.Is(err, errStoreNotFound) || err == nil && next.OrganisationID != orgID {
+			if errors.Is(err, errStoreNotFound) || err == nil && next.TeamID != orgID {
 				return errNotFound("membership")
 			}
 			if err != nil {
@@ -72,9 +72,9 @@ func (s *server) transferOwnership(w http.ResponseWriter, r *http.Request) {
 			out = ownershipTransferResponse{PreviousOwner: demoted.response(), NewOwner: promoted.response()}
 			return nil
 		})
-	if writeOrganisationError(w, err) {
+	if writeTeamNamespaceError(w, err) {
 		return
 	}
-	log.Printf("sourcelab: organisation_audit action=transfer_ownership organisation=%s actor=%s successor=%s", orgID, actor, out.NewOwner.UserID)
+	log.Printf("sourcelab: team_audit action=transfer_ownership teamNamespace=%s actor=%s successor=%s", orgID, actor, out.NewOwner.UserID)
 	writeJSON(w, http.StatusOK, out)
 }

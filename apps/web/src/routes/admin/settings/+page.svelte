@@ -73,6 +73,7 @@
 
   function title(text: string): string {
     if (text === 'preview_plugins') return 'Plugins';
+    if (text === 'teams') return 'Teams';
     if (text === 'smtp') return 'SMTP';
     return text.split(/[_-]/g)
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))

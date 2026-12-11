@@ -135,7 +135,7 @@
           <input id="minimum-approvals" type="number" min="0" max="20" step="1" required aria-describedby="approval-help" bind:value={minimumApprovals} oninput={() => { saved = false; }} />
           <p id="approval-help">Only the latest verdict from each current repository participant counts. The pull request author cannot count toward the minimum. Use 0 to inherit. Outstanding change requests still block merges.</p>
           {#if original?.approval_policy}
-            <p>Inherited minimums: instance {original.approval_policy.instance}, organisation {original.approval_policy.organisation}.
+            <p>Inherited minimums: instance {original.approval_policy.instance}, team {original.approval_policy.team}.
               The strictest rule wins. <strong>Effective minimum: {original.approval_policy.effective}.</strong></p>
             <button type="button" disabled={minimumApprovals === 0} onclick={() => { minimumApprovals = 0; saved = false; }}>Use inherited minimum</button>
           {/if}

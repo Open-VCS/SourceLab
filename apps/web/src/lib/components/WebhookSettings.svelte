@@ -7,7 +7,7 @@
 
   const label = {
     repository: 'Repository webhooks',
-    organisation: 'Organisation webhooks',
+    team: 'Team webhooks',
     system: 'System hooks',
   };
   let hooks = $state<Webhook[]>([]);
@@ -110,7 +110,7 @@
     <p>Receive signed <code>release.published</code> events for active public repositories across the instance. Private repositories are not included. Test delivery sends a <code>ping</code> without any repository data.</p>
     <p>Use a receiver you trust. A system hook may send the repository slug and release version, IDs, and pinned revision outside your instance.</p>
   {:else}
-    <p>Receive signed <code>release.published</code> events for active repositories in this organisation, including private repositories. Use a receiver you trust with release and repository metadata.</p>
+    <p>Receive signed <code>release.published</code> events for active repositories in this team, including private repositories. Use a receiver you trust with release and repository metadata.</p>
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if message}<p role="status">{message}</p>{/if}

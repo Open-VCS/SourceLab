@@ -214,8 +214,8 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	outsider.http.Timeout = 30 * time.Second
 	outsider.register(t, "drilloutsider", "drilloutsider@example.test", "disposable-different-password")
 	var org, project struct{ ID string }
-	drillJSON(t, owner, http.MethodPost, "/api/v1/organisations", map[string]string{"name": "Recovery drill", "slug": "recovery-drill"}, &org, http.StatusCreated)
-	orgPath := "/api/v1/organisations/" + org.ID
+	drillJSON(t, owner, http.MethodPost, "/api/v1/teams", map[string]string{"name": "Recovery drill", "slug": "recovery-drill"}, &org, http.StatusCreated)
+	orgPath := "/api/v1/teams/" + org.ID
 	drillJSON(t, owner, http.MethodPost, orgPath+"/projects", map[string]string{"name": "Saved project", "slug": "saved-project"}, &project, http.StatusCreated)
 	var repo mirrorRepo
 	drillJSON(t, owner, http.MethodPost, "/api/v1/projects/"+project.ID+"/repos", map[string]string{"slug": "saved-repository", "visibility": "private"}, &repo, http.StatusCreated)

@@ -30,11 +30,11 @@ func TestDirectoryFiltersBeforeListingAndLinksMilestones(t *testing.T) {
 	}
 	exec(`INSERT INTO users (id,username,email,password_hash,created_at)
 		VALUES ('owner','owner','owner@example.test','x','2026-01-01T00:00:00Z')`)
-	exec(`INSERT INTO organisations (id,slug,name,created_at)
+	exec(`INSERT INTO teams (id,slug,name,created_at)
 		VALUES ('org','sample','Sample org','2026-01-01T00:00:00Z')`)
-	exec(`INSERT INTO projects (id,organisation_id,slug,name,created_at)
+	exec(`INSERT INTO projects (id,team_id,slug,name,created_at)
 		VALUES ('p','org','workspace','Workspace','2026-01-01T00:00:00Z')`)
-	exec(`INSERT INTO memberships (id,organisation_id,user_id,role,created_at)
+	exec(`INSERT INTO memberships (id,team_id,user_id,role,created_at)
 		VALUES ('m','org','member','developer','2026-01-01T00:00:00Z')`)
 	exec(`INSERT INTO repositories (id,project_id,storage_id,owner_id,slug,visibility,provisioning_state,lore_remote_name,created_at)
 		VALUES ('private','p','storage-private','owner','private','private','active','native-private','2026-01-01T00:00:00Z'),
@@ -78,14 +78,14 @@ func TestDirectoryFiltersBeforeListingAndLinksMilestones(t *testing.T) {
 	if got := list("member", "view=milestones", 200); len(got) != 2 || got[1].Href != "/owner/private/issues?milestone=10000000-0000-4000-8000-000000000001" {
 		t.Fatalf("member milestone list = %+v", got)
 	}
-	if got := list("member", "view=organisations", 200); len(got) != 1 || got[0].Href != "/dashboard/directory?view=organisation&id=org" {
-		t.Fatalf("member organisation list = %+v", got)
+	if got := list("member", "view=teams", 200); len(got) != 1 || got[0].Href != "/dashboard/directory?view=team&id=org" {
+		t.Fatalf("member teamNamespace list = %+v", got)
 	}
-	if got := list("outsider", "view=organisation&id=org", 200); len(got) != 0 {
-		t.Fatalf("outsider browsed organisation private directory: %+v", got)
+	if got := list("outsider", "view=team&id=org", 200); len(got) != 0 {
+		t.Fatalf("outsider browsed teamNamespace private directory: %+v", got)
 	}
-	if got := list("member", "view=organisation&id=org", 200); len(got) != 2 || got[0].Href != "/owner/private" {
-		t.Fatalf("organisation repository list = %+v", got)
+	if got := list("member", "view=team&id=org", 200); len(got) != 2 || got[0].Href != "/owner/private" {
+		t.Fatalf("teamNamespace repository list = %+v", got)
 	}
 	exec("DELETE FROM memberships WHERE id = 'm'")
 	if got := list("member", "view=milestones", 200); len(got) != 1 || got[0].Title != "Public milestone" {
@@ -112,10 +112,10 @@ func TestMilestoneDirectoryCountsSearchProgressAndManageGrants(t *testing.T) {
 	const stamp = "2026-01-01T00:00:00Z"
 	exec("INSERT INTO users (id,username,email,password_hash,created_at) VALUES ('owner','owner','owner@example.test','x',?)", stamp)
 	for _, org := range []string{"one", "two"} {
-		exec("INSERT INTO organisations (id,slug,name,created_at) VALUES (?,?,?,?)", org, org, org, stamp)
-		exec("INSERT INTO projects (id,organisation_id,slug,name,created_at) VALUES (?,?,?,?,?)", "p-"+org, org, org, org, stamp)
+		exec("INSERT INTO teams (id,slug,name,created_at) VALUES (?,?,?,?)", org, org, org, stamp)
+		exec("INSERT INTO projects (id,team_id,slug,name,created_at) VALUES (?,?,?,?,?)", "p-"+org, org, org, org, stamp)
 	}
-	exec(`INSERT INTO memberships (id,organisation_id,user_id,role,created_at)
+	exec(`INSERT INTO memberships (id,team_id,user_id,role,created_at)
 		VALUES ('d','one','developer','developer',?), ('r','one','reader','reporter',?)`, stamp, stamp)
 	for _, repo := range []struct {
 		id, org, visibility, status string

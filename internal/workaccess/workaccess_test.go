@@ -65,8 +65,8 @@ func newFixture(t *testing.T) fixture {
 	for _, member := range []struct{ id, name string }{{owner, "owner"}, {guest, "guest"}} {
 		exec(t, db, "INSERT INTO users (id, username, email, created_at) VALUES (?, ?, ?, ?)", member.id, member.name, member.name+"@example.invalid", epoch)
 	}
-	exec(t, db, "INSERT INTO organisations (id, slug, name, created_at) VALUES (?, 'org', 'Organisation', ?)", org, epoch)
-	exec(t, db, "INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, 'project', 'Project', ?)", project, org, epoch)
+	exec(t, db, "INSERT INTO teams (id, slug, name, created_at) VALUES (?, 'org', 'TeamNamespace', ?)", org, epoch)
+	exec(t, db, "INSERT INTO projects (id, team_id, slug, name, created_at) VALUES (?, ?, 'project', 'Project', ?)", project, org, epoch)
 	return fixture{db, mux, url}
 }
 
@@ -205,7 +205,7 @@ func TestPrivateAccessAndRevocation(t *testing.T) {
 			t.Fatalf("revoked %s: %+v", filter, got)
 		}
 	}
-	exec(t, f.db, `INSERT INTO memberships (id, organisation_id, user_id, role, created_at)
+	exec(t, f.db, `INSERT INTO memberships (id, team_id, user_id, role, created_at)
 		VALUES (?, ?, ?, 'guest', ?)`, uuid.NewString(), org, guest, epoch)
 	if got := list(t, f.mux, guest, "filter=repositories"); len(got.Items) != 1 {
 		t.Fatalf("member: %+v", got)

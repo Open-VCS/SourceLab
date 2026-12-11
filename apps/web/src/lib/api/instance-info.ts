@@ -10,6 +10,7 @@ const instanceInfoSchema = z.object({
   allow_user_public_visibility: z.boolean().default(true),
   allow_user_repository_creation: z.boolean().default(true),
   allow_user_team_creation: z.boolean().default(true),
+  allow_user_access_group_creation: z.boolean().default(true),
   default_repository_visibility: z.enum(['public', 'private']),
 });
 
