@@ -363,7 +363,7 @@
     <div class="review-file-nav">
       {#if progressReady}
         <div class="review-progress">
-          <span role="status">Your review: {reviewedCount} of {totalFiles} files reviewed</span>
+          <span role="status">Your review: {reviewedCount} of {totalFiles} {comparison.files_omitted ? 'shown ' : ''}files reviewed</span>
           <progress aria-label="Files you’ve reviewed for these revisions" value={reviewedCount} max={totalFiles}></progress>
           <small>Private to you, for these revisions.</small>
         </div>

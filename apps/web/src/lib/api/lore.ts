@@ -64,6 +64,7 @@ export const compareFileSchema = z.object({
   path: z.string(),
   action: z.enum(['add', 'delete', 'keep', 'move']),
   patch: z.string(),
+  patch_omitted: z.enum(['file_bytes', 'diff_lines']).optional(),
   binary: z.boolean(),
   additions: z.number().int().nonnegative(),
   deletions: z.number().int().nonnegative(),
@@ -81,6 +82,7 @@ export const compareResponseSchema = z.object({
   head: z.string(),
   files: z.array(compareFileSchema),
   files_changed: z.number().int().nonnegative(),
+  files_omitted: z.number().int().nonnegative().optional(),
   additions: z.number().int().nonnegative(),
   deletions: z.number().int().nonnegative(),
 });
