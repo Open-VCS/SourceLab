@@ -49,11 +49,14 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     let destinationConfigured = false;
     let replayDirection: 'push' | 'pull' | null = null;
     let mirrored: Mirror | undefined;
+    let paused = false;
     await page.route(`**/api/v1/repos/${repoId}/mirrors**`, async (route) => {
       const request = route.request();
       if (request.method() === 'GET') {
         await route.fulfill({ json: {
-          available: true,
+          available: !paused,
+          instance_paused: paused,
+          can_manage_peers: paused,
           commit_replay_allowed: true,
           peers: destinationConfigured ? [{ id: 'staging', label: 'Staging', kind: 'git', branch: 'release' }] : [],
           mirrors: mirrored ? [mirrored] : [],
@@ -65,6 +68,9 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
         mirrored = undefined;
       } else if (request.url().endsWith('/run')) {
         if (mirrored) mirrored = { ...mirrored, status: 'awaiting_resolution', review_id: reviewId };
+      } else if (request.method() === 'PATCH' && paused) {
+        expect(request.postDataJSON()).toEqual({ enabled: false });
+        if (mirrored) mirrored = { ...mirrored, enabled: false };
       } else if (request.method() === 'PATCH') {
         const direction = replayDirection ?? 'two_way';
         const interval_minutes = replayDirection ? 60 : 45;
@@ -135,6 +141,14 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Refresh status' }).click();
     await expect(page.getByText('Reviewed · local differences kept')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Review sync conflict' })).toHaveCount(0);
+    paused = true;
+    await page.getByRole('button', { name: 'Refresh status' }).click();
+    await expect(page.getByText('Paused by instance policy', { exact: true })).toBeVisible();
+    await expect(page.getByText(/paused managed mirroring\. No new transfers/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add mirror destination' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Sync now' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Disable schedule' }).click();
+    await expect(page.getByText('Mirror disabled.')).toBeVisible();
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm removal' }).click();
     await expect(page.getByText('No mirrors configured yet.')).toBeVisible();

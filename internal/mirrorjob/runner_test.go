@@ -400,3 +400,40 @@ func TestPullReviewSettlesWithoutPeerWrite(t *testing.T) {
 		})
 	}
 }
+
+func TestInstancePausePreservesDueJobAndInterruptedLease(t *testing.T) {
+	for _, direction := range []mirrorpolicy.Direction{mirrorpolicy.Pull, mirrorpolicy.Push, mirrorpolicy.TwoWay} {
+		t.Run(string(direction), func(t *testing.T) {
+			db := openDB(t, filepath.Join(t.TempDir(), "mirrors.db"))
+			now := time.Unix(1000, 0)
+			job := add(t, db, now, direction, false)
+			paused := true
+			openCalls := 0
+			failures := 0
+			src := &endpoint{tip: snap("same", "already equal")}
+			runner := Runner{DB: db, clock: func() time.Time { return now }, Paused: func() bool { return paused },
+				ReportFailure: func(string, string) { failures++ }, Open: func(context.Context, Job) (Session, func(), error) {
+					openCalls++
+					if openCalls == 1 {
+						paused = true // Pause races with the already claimed job.
+						return Session{}, nil, ErrInstancePaused
+					}
+					return Session{Local: src, Peer: src}, nil, nil
+				}}
+			run(t, runner, false)
+			if persisted := row(t, db, job.ID); persisted != job || openCalls != 0 {
+				t.Fatalf("pause changed the job or opened a peer: %+v", persisted)
+			}
+			paused = false
+			run(t, runner, true)
+			if persisted := row(t, db, job.ID); persisted != job || openCalls != 1 || failures != 0 {
+				t.Fatalf("pause while claimed changed schedule or failure history: %+v", persisted)
+			}
+			paused = false
+			run(t, runner, true)
+			if persisted := row(t, db, job.ID); persisted.LastRun != now.Unix() || openCalls != 2 || failures != 0 {
+				t.Fatalf("resume did not process the preserved job: %+v", persisted)
+			}
+		})
+	}
+}
