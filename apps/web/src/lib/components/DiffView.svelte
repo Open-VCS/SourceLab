@@ -243,10 +243,10 @@
   .diff-file-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); background: var(--color-surface-1); }
   .diff-path { min-width: 0; overflow-wrap: anywhere; color: var(--color-ink-1); font: var(--type-code) var(--font-mono); }
   .diff-action { border-radius: 999px; padding: 0 var(--space-2); color: var(--color-ink-2); background: var(--color-surface-3); font: var(--type-caption) var(--font-ui); text-transform: uppercase; letter-spacing: 0.04em; }
-  .diff-action--add { color: var(--color-status-info); }
+  .diff-action--add { color: var(--color-diff-add); }
   .diff-action--delete { color: var(--color-status-error); }
   .diff-counts { display: flex; gap: var(--space-2); margin-left: auto; font: var(--type-caption) var(--font-mono); }
-  .diff-additions { color: var(--color-status-info); }
+  .diff-additions { color: var(--color-diff-add); }
   .diff-deletions { color: var(--color-status-error); }
   .diff-body { max-height: 60vh; overflow: auto; padding: var(--space-2) 0; background: var(--color-surface-2); font: var(--type-code) var(--font-mono); }
   .diff-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -264,8 +264,10 @@
   button.diff-number { border: 0; background: none; font: inherit; cursor: pointer; }
   button.diff-number:hover, button.diff-number:focus-visible { background: var(--color-surface-selected); color: var(--color-signal-1); }
   .diff-marker { width: 2.2em; flex: 0 0 2.2em; color: var(--color-ink-3); text-align: center; user-select: none; }
-  .diff-line--add { background: color-mix(in srgb, var(--color-status-info) 14%, transparent); }
+  .diff-line--add { background: color-mix(in srgb, var(--color-diff-add) 14%, transparent); }
   .diff-line--delete { background: color-mix(in srgb, var(--color-status-error) 14%, transparent); }
+  .diff-line--add .diff-marker { color: var(--color-diff-add); }
+  .diff-line--delete .diff-marker { color: var(--color-status-error); }
   .diff-line--hunk { color: var(--color-signal-1); background: var(--color-surface-3); }
   .diff-line--meta { color: var(--color-ink-3); }
   .diff-binary, .diff-truncated { margin: 0; padding: var(--space-3) var(--space-4); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
