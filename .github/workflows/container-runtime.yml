@@ -9,6 +9,7 @@ on:
       - scripts/migrate-container-data-access.sh
       - scripts/container-entrypoint.sh
       - scripts/test-container-rootless.sh
+      - scripts/test-container-upgrade-fixture.sh
       - 'internal/persistfile/**'
       - internal/loreserver/tls.go
       - internal/internaltls/certs.go
@@ -18,6 +19,10 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # Published Dev commit 0a18561, before the switch to a non-root identity.
+  LEGACY_IMAGE: ghcr.io/open-vcs/sourcelab@sha256:baae3ae962f55701a077c42b852b8ba7f2b1b20b4ad4851d456bc89f27a9a732
 
 jobs:
   runtime:
@@ -44,11 +49,15 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: sourcelab-data-access:smoke
+      - name: Pull the published pre-upgrade image
+        run: |
+          docker pull "$LEGACY_IMAGE"
+          docker image tag "$LEGACY_IMAGE" sourcelab:legacy-upgrade-fixture
       - name: Check process credentials and persistent mounts
         run: |
           docker compose config --quiet
-          shellcheck scripts/{test-container-nonroot,migrate-container-data-access}.sh
-          bash scripts/test-container-nonroot.sh sourcelab:nonroot-smoke sourcelab-data-access:smoke
+          shellcheck -x scripts/{test-container-nonroot,migrate-container-data-access,test-container-upgrade-fixture}.sh
+          bash scripts/test-container-nonroot.sh sourcelab:nonroot-smoke sourcelab-data-access:smoke sourcelab:legacy-upgrade-fixture
       - name: Prepare rootless Podman on the disposable runner
         run: |
           set -euo pipefail
@@ -65,5 +74,5 @@ jobs:
           podman info --format '{{.Host.Security.Rootless}}' | grep -qx true
       - name: Check the same image in rootless Podman
         run: |
-          shellcheck scripts/{container-entrypoint,test-container-rootless}.sh
-          bash scripts/test-container-rootless.sh sourcelab:nonroot-smoke
+          shellcheck -x scripts/{container-entrypoint,test-container-rootless}.sh
+          bash scripts/test-container-rootless.sh sourcelab:nonroot-smoke sourcelab:legacy-upgrade-fixture
