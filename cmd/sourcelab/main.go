@@ -599,11 +599,12 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		CanCreateRepository: func(ctx context.Context, user string) (bool, error) {
 			return instance.CanCreate(ctx, policyDB, cfg.configuration, instanceconfig.AllowUserRepositoryCreationKey, user)
 		},
-		Devices:         loreauth.SQLDeviceStore{DB: db},
-		OIDCClientID:    cfg.loreOIDCClientID,
-		PublicURL:       cfg.publicURL,
-		LorePublicURL:   cfg.lorePublicURL,
-		DiscoveryIssuer: endpoints.Discovery,
+		Devices:               loreauth.SQLDeviceStore{DB: db},
+		DeviceApprovalAllowed: cfg.configuration.LoreDeviceApprovalAllowed,
+		OIDCClientID:          cfg.loreOIDCClientID,
+		PublicURL:             cfg.publicURL,
+		LorePublicURL:         cfg.lorePublicURL,
+		DiscoveryIssuer:       endpoints.Discovery,
 	})
 	if err != nil {
 		return fmt.Errorf("configure Lore auth service: %w", err)
