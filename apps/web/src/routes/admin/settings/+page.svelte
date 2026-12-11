@@ -1,7 +1,7 @@
 <script lang="ts">
   import BackupStatusPanel from './BackupStatusPanel.svelte';
   import ConfigurationHistoryPanel from './ConfigurationHistoryPanel.svelte';
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import {
     fetchInstanceConfiguration,
@@ -89,6 +89,10 @@
   ]);
   const sectionGroups = $derived(groupInstanceSections(sections));
   const requestedSection = $derived(page.url.searchParams.get('section') ?? '');
+  afterNavigate(({ from, to }) => {
+    if (from?.route.id === '/admin/settings' && to?.route.id === '/admin/settings' &&
+      from.url.searchParams.get('section') !== to.url.searchParams.get('section')) filter = '';
+  });
   const activeSection = $derived(sections.includes(requestedSection) ? requestedSection : sections[0] || '');
 
   function selectSection(section: string): void {
