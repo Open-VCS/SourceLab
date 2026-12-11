@@ -105,6 +105,7 @@
     <p class="eyebrow">Instance administration</p>
     <h1 id="inventory-title">Repositories</h1>
     <p>Find and manage repositories across this instance, including private ones. This page doesn’t grant access to their files.</p>
+    {#if authState.isAdmin}<a href={resolve('/admin/default-labels')}>Default labels</a>{/if}
   </header>
   {#if authState.isLoading}
     <p role="status">Checking your session…</p>
