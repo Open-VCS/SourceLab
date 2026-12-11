@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import SharedRunnerRegistry from '$lib/ci/SharedRunnerRegistry.svelte';
@@ -19,6 +20,7 @@
     <p role="status">Checking your session…</p>
   {:else if authState.isAdmin}
     <InstanceAdminNav />
+    <a class="jobs-link" href={resolve('/admin/background-jobs')}>Background jobs</a>
     <SharedRunnerRegistry registrationScope={{ kind: 'instance' }} />
   {:else}
     <p role="alert">Only an instance administrator can manage instance runners.</p>
@@ -30,6 +32,7 @@
   header { display: grid; gap: var(--space-3); }
   h1, p { margin: 0; }
   p { color: var(--color-ink-2); }
+  .jobs-link { justify-self: start; color: var(--color-signal-1); }
   @media (max-width: 640px) {
     section { padding: var(--space-4); }
   }

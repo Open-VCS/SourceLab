@@ -172,3 +172,18 @@ Server settings has two independent, live boolean controls:
 - **Organisations → Allow users to create teams** (`organisations.allow_user_team_creation`) governs new teams, not new organisations or projects.
 
 Both default to enabled. Disabling one limits that operation to instance administrators, without making them project maintainers or organisation owners. Existing access, team management, and work in existing repositories are unchanged. The deployment overrides are `SOURCELAB_ALLOW_USER_REPOSITORY_CREATION` and `SOURCELAB_ALLOW_USER_TEAM_CREATION`. No restart is needed when saving in Server settings.
+
+### Background job inspection
+
+Under **Server settings → Instance runners → Background jobs**, instance administrators can inspect
+durable CI pipeline runs, revision checks, web merges, repository mirrors,
+and webhook delivery records. Choose the queue, find a repository by name or
+enter an exact job, repository, or runner ID, and optionally filter by status.
+**Refresh jobs** reads a new snapshot from the durable queues.
+
+The snapshot is read-only and returns up to 25 entries. Most queues show the
+newest jobs; mirrors show the earliest scheduled runs first (disabled mirrors
+are labelled and have no displayed schedule). State reflects stored records or
+an active mirror lease, not a live worker health guarantee. Jobs that have been
+pruned by the original queue are not retained by this view. It exposes no
+credentials, endpoints, worker leases, command output, or payload contents.

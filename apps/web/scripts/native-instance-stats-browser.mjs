@@ -64,7 +64,33 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.getByRole('link', { name: 'Server settings', exact: true }).last().click();
     await expect(page.getByRole('heading', { name: 'Server settings', exact: true })).toBeVisible();
-    console.log(`Authenticated instance data verified on ${width}px ${colorScheme}`);
+    await page.getByRole('link', { name: 'Instance runners', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Instance runners', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Background jobs', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Background jobs', exact: true })).toBeVisible();
+    await expect(page.getByText('fixture-pipeline', { exact: true })).toBeVisible();
+    await expect(page.getByText('queued', { exact: true })).toBeVisible();
+    await expect(page.getByText('ranked-10', { exact: true })).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Find a job' }).fill('ranked-10');
+    await page.getByLabel('Status', { exact: true }).selectOption('success');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page.getByText('No jobs match these filters.')).toBeVisible();
+    await page.getByLabel('Status', { exact: true }).selectOption('queued');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page.getByText('fixture-pipeline', { exact: true })).toBeVisible();
+    const jobs = await page.request.get(`${origin}/api/v1/admin/background-jobs?queue=ci`);
+    assert.equal(jobs.status(), 200);
+    assert.ok(!(await jobs.text()).includes('private-fixture-lease'));
+    await page.getByLabel('Queue', { exact: true }).selectOption('merges');
+    await expect(page.getByText('fixture-merge', { exact: true })).toBeVisible();
+    await expect(page.getByText('publishing', { exact: true })).toBeVisible();
+    await page.getByLabel('Queue', { exact: true }).selectOption('mirrors');
+    await expect(page.getByText('No jobs recorded in this queue.')).toBeVisible();
+    const refreshed = page.waitForResponse((r) => r.url().includes('/admin/background-jobs?queue=mirrors'));
+    await page.getByRole('button', { name: 'Refresh jobs' }).click();
+    assert.equal((await refreshed).status(), 200);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    console.log(`Authenticated instance stats and background queues verified on ${width}px ${colorScheme}`);
     await page.close();
   }
 
@@ -81,6 +107,10 @@ try {
   const denied = await member.request.get(`${origin}/api/v1/admin/stats`);
   assert.equal(denied.status(), 403, await denied.text());
   assert.equal(denied.headers()['cache-control'], 'private, no-store');
+  await member.goto(`${origin}/admin/background-jobs`);
+  await expect(member.getByRole('alert')).toContainText('Only an instance administrator');
+  const deniedJobs = await member.request.get(`${origin}/api/v1/admin/background-jobs?queue=ci`);
+  assert.equal(deniedJobs.status(), 403);
   await member.close();
 } finally {
   await browser.close();
