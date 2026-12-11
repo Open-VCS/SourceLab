@@ -2,7 +2,6 @@
   import { resolve } from '$app/paths';
   import { fetchBackgroundJobs, type BackgroundJobs, type BackgroundQueue } from '$lib/api/background-jobs';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
-  import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
 
   initialiseAuth();
 
@@ -80,7 +79,7 @@
 
 <section class="background-jobs" aria-labelledby="jobs-heading">
   {#if authState.isAdmin}
-    <InstanceAdminNav />
+    <a class="runners-link" href={resolve('/admin/runners')}>Back to instance runners</a>
   {/if}
   <header>
     <h1 id="jobs-heading">Background jobs</h1>
@@ -162,6 +161,7 @@
 
 <style>
   .background-jobs { max-width: 72rem; margin: 0 auto; padding: var(--space-4); display: grid; gap: var(--space-3); }
+  .runners-link { justify-self: start; color: var(--color-signal-1); }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   button, select, input { min-height: 44px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
   form.toolbar { align-items: end; }
