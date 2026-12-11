@@ -19,9 +19,9 @@ type adminTeam struct {
 	ID                string  `json:"id"`
 	Name              string  `json:"name"`
 	Revision          string  `json:"revision"`
-	OrganisationID    string  `json:"organisation_id"`
-	Organisation      string  `json:"organisation"`
-	OrganisationSlug  string  `json:"organisation_slug"`
+	TeamID            string  `json:"team_id"`
+	TeamNamespace     string  `json:"team"`
+	TeamSlug          string  `json:"team_slug"`
 	OwnerMembershipID *string `json:"owner_membership_id"`
 	OwnerUsername     *string `json:"owner_username"`
 	OwnerActive       bool    `json:"owner_active"`
@@ -36,25 +36,25 @@ type adminTeamMember struct {
 }
 
 const adminTeamPage = 25
-const adminTeamsPath = "/api/v1/admin/teams"
+const adminTeamsPath = "/api/v1/admin/access-groups"
 
 func (s *server) registerInstanceTeams(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+adminTeamsPath, s.listInstanceTeams)
-	mux.HandleFunc("GET "+adminTeamsPath+"/{team_id}/owners", s.instanceTeamOwnerOptions)
-	mux.HandleFunc("PATCH "+adminTeamsPath+"/{team_id}", s.updateInstanceTeam)
+	mux.HandleFunc("GET "+adminTeamsPath+"/{access_group_id}/owners", s.instanceTeamOwnerOptions)
+	mux.HandleFunc("PATCH "+adminTeamsPath+"/{access_group_id}", s.updateInstanceTeam)
 }
 
 func instanceTeamIndex(db *gorm.DB) *gorm.DB {
-	return db.Table("organisation_teams t").
-		Joins("JOIN organisations o ON o.id=t.organisation_id").
-		Joins("LEFT JOIN organisation_team_members om ON om.team_id=t.id AND om.membership_id=t.owner_membership_id").
-		Joins("LEFT JOIN memberships m ON m.id=om.membership_id AND m.organisation_id=o.id").
+	return db.Table("access_groups t").
+		Joins("JOIN teams o ON o.id=t.team_id").
+		Joins("LEFT JOIN access_group_members om ON om.access_group_id=t.id AND om.membership_id=t.owner_membership_id").
+		Joins("LEFT JOIN memberships m ON m.id=om.membership_id AND m.team_id=o.id").
 		Joins("LEFT JOIN users u ON u.id=m.user_id").
-		Select(`t.id,t.name,t.revision,o.id AS organisation_id,o.name AS organisation,o.slug AS organisation_slug,
+		Select(`t.id,t.name,t.revision,o.id AS team_id,o.name AS team_namespace,o.slug AS team_slug,
  t.owner_membership_id,u.username AS owner_username,CASE WHEN u.id IS NOT NULL AND u.suspended=FALSE THEN TRUE ELSE FALSE END AS owner_active,
- (SELECT COUNT(*) FROM organisation_team_members tm JOIN memberships mm ON mm.id=tm.membership_id AND mm.organisation_id=o.id WHERE tm.team_id=t.id) AS member_count,
- (SELECT COUNT(*) FROM organisation_team_members tm JOIN memberships mm ON mm.id=tm.membership_id AND mm.organisation_id=o.id JOIN users uu ON uu.id=mm.user_id AND uu.suspended=FALSE WHERE tm.team_id=t.id) AS active_member_count,
- (SELECT COUNT(*) FROM organisation_team_repositories tr JOIN repositories rr ON rr.id=tr.repository_id AND rr.archived=FALSE AND rr.provisioning_state='active' AND rr.team_grant_generation=tr.generation JOIN projects p ON p.id=rr.project_id AND p.organisation_id=o.id WHERE tr.team_id=t.id) AS repository_count`)
+ (SELECT COUNT(*) FROM access_group_members tm JOIN memberships mm ON mm.id=tm.membership_id AND mm.team_id=o.id WHERE tm.access_group_id=t.id) AS member_count,
+ (SELECT COUNT(*) FROM access_group_members tm JOIN memberships mm ON mm.id=tm.membership_id AND mm.team_id=o.id JOIN users uu ON uu.id=mm.user_id AND uu.suspended=FALSE WHERE tm.access_group_id=t.id) AS active_member_count,
+ (SELECT COUNT(*) FROM access_group_repositories tr JOIN repositories rr ON rr.id=tr.repository_id AND rr.archived=FALSE AND rr.provisioning_state='active' AND rr.access_group_grant_generation=tr.generation JOIN projects p ON p.id=rr.project_id AND p.team_id=o.id WHERE tr.access_group_id=t.id) AS repository_count`)
 }
 
 func (s *server) listInstanceTeams(w http.ResponseWriter, r *http.Request) {
@@ -90,9 +90,9 @@ func (s *server) listInstanceTeams(w http.ResponseWriter, r *http.Request) {
 }
 
 func activeTeamOwners(db *gorm.DB, id, org string) *gorm.DB {
-	return db.Table("organisation_team_members tm").Joins("JOIN memberships m ON m.id=tm.membership_id").
+	return db.Table("access_group_members tm").Joins("JOIN memberships m ON m.id=tm.membership_id").
 		Joins("JOIN users u ON u.id=m.user_id AND u.suspended=FALSE").
-		Where("tm.team_id=? AND m.organisation_id=?", id, org).Select("m.id AS membership_id,u.username")
+		Where("tm.access_group_id=? AND m.team_id=?", id, org).Select("m.id AS membership_id,u.username")
 }
 
 func (s *server) instanceTeamOwnerOptions(w http.ResponseWriter, r *http.Request) {
@@ -100,13 +100,13 @@ func (s *server) instanceTeamOwnerOptions(w http.ResponseWriter, r *http.Request
 	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
-	id := r.PathValue("team_id")
+	id := r.PathValue("access_group_id")
 	if !isUUID(id) {
 		writeError(w, 404, "team not found")
 		return
 	}
 	db := s.orm.WithContext(r.Context())
-	var team store.OrganisationTeam
+	var team store.AccessGroup
 	err := db.Where("id=?", id).Take(&team).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		writeError(w, 404, "team not found")
@@ -117,7 +117,7 @@ func (s *server) instanceTeamOwnerOptions(w http.ResponseWriter, r *http.Request
 		return
 	}
 	members := []adminTeamMember{}
-	if err = activeTeamOwners(db, id, team.OrganisationID).Order("u.username,m.id").Limit(500).Scan(&members).Error; err != nil {
+	if err = activeTeamOwners(db, id, team.TeamID).Order("u.username,m.id").Limit(500).Scan(&members).Error; err != nil {
 		writeInternal(w, err)
 		return
 	}
@@ -137,7 +137,7 @@ func (s *server) updateInstanceTeam(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id := r.PathValue("team_id")
+	id := r.PathValue("access_group_id")
 	if !isUUID(id) {
 		writeError(w, 404, "team not found")
 		return
@@ -164,19 +164,19 @@ func (s *server) updateInstanceTeam(w http.ResponseWriter, r *http.Request) {
 	db := s.orm.WithContext(r.Context()).Session(&gorm.Session{Logger: logger.Discard})
 	var out adminTeam
 	err := db.Transaction(func(tx *gorm.DB) error {
-		var team store.OrganisationTeam
+		var team store.AccessGroup
 		if err := tx.Where("id=?", id).Take(&team).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return errAdminTeamMissing
 			}
 			return err
 		}
-		// Shared organisation-row fence: serializes org owners, membership
+		// Shared team-row fence: serializes org owners, membership
 		// removal and admin changes on the same team.
-		if err := tx.Exec("UPDATE organisations SET id=id WHERE id=?", team.OrganisationID).Error; err != nil {
+		if err := tx.Exec("UPDATE teams SET id=id WHERE id=?", team.TeamID).Error; err != nil {
 			return err
 		}
-		current := tx.Where("id=? AND organisation_id=?", id, team.OrganisationID)
+		current := tx.Where("id=? AND team_id=?", id, team.TeamID)
 		if tx.Dialector.Name() != "sqlite" {
 			current = current.Clauses(clause.Locking{Strength: "UPDATE"})
 		}
@@ -204,13 +204,13 @@ func (s *server) updateInstanceTeam(w http.ResponseWriter, r *http.Request) {
 			return errAdminTeamAuthority
 		}
 		changes := map[string]any{}
-		audit := store.AdminTeamAudit{ID: uuid.NewString(), ActorID: actor, TeamID: id, OrganisationID: team.OrganisationID, OccurredAt: formatTimestamp(s.now())}
+		audit := store.AdminTeamAudit{ID: uuid.NewString(), ActorID: actor, AccessGroupID: id, TeamID: team.TeamID, OccurredAt: formatTimestamp(s.now())}
 		if input.Name != nil && *input.Name != team.Name {
 			audit.Action = "rename"
 			changes["name"], changes["name_key"] = *input.Name, strings.ToLower(*input.Name)
 		}
 		if input.Owner != nil && (team.OwnerMembershipID == nil || *input.Owner != *team.OwnerMembershipID) {
-			candidates := activeTeamOwners(tx, id, team.OrganisationID).Where("m.id=?", *input.Owner)
+			candidates := activeTeamOwners(tx, id, team.TeamID).Where("m.id=?", *input.Owner)
 			if tx.Dialector.Name() != "sqlite" {
 				candidates = candidates.Clauses(clause.Locking{Strength: "UPDATE"})
 			}
@@ -232,7 +232,7 @@ func (s *server) updateInstanceTeam(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(changes) > 0 {
 			changes["revision"] = uuid.NewString()
-			res := tx.Model(&store.OrganisationTeam{}).Where("id=? AND organisation_id=? AND revision=?", id, team.OrganisationID, input.Revision).Updates(changes)
+			res := tx.Model(&store.AccessGroup{}).Where("id=? AND team_id=? AND revision=?", id, team.TeamID, input.Revision).Updates(changes)
 			if res.Error != nil {
 				return res.Error
 			}
@@ -253,7 +253,7 @@ func (s *server) updateInstanceTeam(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errAdminTeamStale) || errors.Is(err, errAdminTeamOwner):
 		writeError(w, 409, err.Error())
 	case err != nil && isUniqueViolation(err):
-		writeError(w, 409, "an organisation team already uses that name")
+		writeError(w, 409, "an access group in this team already uses that name")
 	case err != nil:
 		writeInternal(w, errors.New("instance team transaction failed"))
 	default:

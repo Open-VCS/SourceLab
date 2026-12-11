@@ -26,8 +26,8 @@ func TestOfficialLoreDeviceApprovalPolicyKeepsEstablishedSignIns(t *testing.T) {
 	admin := newSessionClient(t, site.webURL)
 	admin.register(t, "device-admin", "device-admin@example.test", "disposable-device-fixture-password")
 	var org, project struct{ ID string }
-	drillJSON(t, admin, "POST", "/api/v1/organisations", map[string]string{"name": "Device lab", "slug": "device-lab"}, &org, 201)
-	drillJSON(t, admin, "POST", "/api/v1/organisations/"+org.ID+"/projects", map[string]string{"name": "Project", "slug": "project"}, &project, 201)
+	drillJSON(t, admin, "POST", "/api/v1/teams", map[string]string{"name": "Device lab", "slug": "device-lab"}, &org, 201)
+	drillJSON(t, admin, "POST", "/api/v1/teams/"+org.ID+"/projects", map[string]string{"name": "Project", "slug": "project"}, &project, 201)
 	var repo struct {
 		Remote string `json:"lore_remote_name"`
 	}

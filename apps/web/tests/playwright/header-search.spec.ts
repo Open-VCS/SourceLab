@@ -36,8 +36,8 @@ for (const width of viewports) {
         expect(response.status(), await response.text()).toBe(201);
         return await response.json() as { id: string };
       };
-      const org = await create('/api/v1/organisations', { slug: `org-${tag}`, name: 'Search test studio' });
-      const project = await create(`/api/v1/organisations/${org.id}/projects`, {
+      const org = await create('/api/v1/teams', { slug: `org-${tag}`, name: 'Search test studio' });
+      const project = await create(`/api/v1/teams/${org.id}/projects`, {
         slug: 'aurora',
         name: 'Aurora',
       });

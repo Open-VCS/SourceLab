@@ -67,7 +67,7 @@ const mergeApprovalsRequired = `(SELECT CASE
 	WHEN r.minimum_pull_approvals >= COALESCE(o.minimum_web_merge_approvals, 0) THEN r.minimum_pull_approvals
 	ELSE o.minimum_web_merge_approvals END
 	FROM repositories r LEFT JOIN projects p ON p.id=r.project_id
-	LEFT JOIN organisations o ON o.id=p.organisation_id WHERE r.id=pull_requests.repository_id)`
+	LEFT JOIN teams o ON o.id=p.team_id WHERE r.id=pull_requests.repository_id)`
 
 func (s *Server) instanceApprovalFloor() int {
 	return instanceconfig.MinimumWebMergeApprovals(s.configuration)

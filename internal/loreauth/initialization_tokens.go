@@ -19,7 +19,7 @@ func (a SQLRepositoryAccess) ScopedInitializationPermissions(ctx context.Context
 	}
 	var storedActor, storedLease, storedLoreID, orgID string
 	err = a.DB.QueryRowContext(ctx, `
-		SELECT c.owner_id, c.lease_id, c.lore_id, p.organisation_id
+		SELECT c.owner_id, c.lease_id, c.lore_id, p.team_id
 		FROM repository_creations c
 		JOIN users u ON u.id = c.owner_id AND u.suspended = FALSE
 		JOIN projects p ON p.id = c.project_id

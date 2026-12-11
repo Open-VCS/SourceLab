@@ -12,10 +12,10 @@ const delivery = z.object({
 export type Webhook = z.infer<typeof endpoint>;
 export type WebhookDelivery = z.infer<typeof delivery>;
 export type WebhookScope =
-  | { kind: 'repository' | 'organisation'; id: string }
+  | { kind: 'repository' | 'team'; id: string }
   | { kind: 'system' };
 const route = (scope: WebhookScope, hook = '') => {
-  const group = scope.kind === 'repository' ? 'repos' : 'organisations';
+  const group = scope.kind === 'repository' ? 'repos' : 'teams';
   const base = scope.kind === 'system'
     ? '/api/v1/admin/system-hooks'
     : `/api/v1/${group}/${encodeURIComponent(scope.id)}/webhooks`;

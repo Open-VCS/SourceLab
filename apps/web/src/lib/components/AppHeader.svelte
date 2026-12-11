@@ -3,13 +3,13 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { onMount, tick } from 'svelte';
-  import { fetchOwnedOrganisations, type Organisation } from '$lib/api/organisations';
+  import { fetchOwnedTeams, type Team } from '$lib/api/teams';
   import WorkIcon from '$lib/dashboard/WorkIcon.svelte';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { instanceInfo, refreshInstanceInfo } from '$lib/instance-info.svelte';
   import BrandMark from './BrandMark.svelte';
   import Icon from './Icon.svelte';
-  import OrganisationChooser from './OrganisationChooser.svelte';
+  import TeamChooser from './TeamChooser.svelte';
   import UserMenu from './UserMenu.svelte';
 
   let menuOpen = $state(false);
@@ -21,8 +21,8 @@
   let searchInput = $state<HTMLInputElement>();
   let menuButton: HTMLButtonElement;
   let createButton = $state<HTMLButtonElement>();
-  let ownedOrganisations = $state<Organisation[]>([]);
-  let chooser = $state<{ actor: string; choices: Organisation[] }>();
+  let ownedTeams = $state<Team[]>([]);
+  let chooser = $state<{ actor: string; choices: Team[] }>();
   let createDropdown = $state<HTMLDivElement>();
 
   const links = [
@@ -43,25 +43,25 @@
   $effect(() => {
     if (!showCreateMenu || !authState.user?.id) return;
     const abort = new AbortController();
-    void fetchOwnedOrganisations(abort.signal).then((organisations) => {
-      if (!abort.signal.aborted) ownedOrganisations = organisations;
+    void fetchOwnedTeams(abort.signal).then((teams) => {
+      if (!abort.signal.aborted) ownedTeams = teams;
     }).catch(() => {
       // Fail closed without a verified owner roster.
     });
-    return () => { abort.abort(); ownedOrganisations = []; };
+    return () => { abort.abort(); ownedTeams = []; };
   });
 
-  function openTeamComposer(id: string) {
-    const query = new URLSearchParams({ view: 'organisation', id, team: 'new' });
+  function openAccessGroupComposer(id: string) {
+    const query = new URLSearchParams({ view: 'team', id, 'access-group': 'new' });
     void goto(`${resolve('/dashboard/directory')}?${query}`);
   }
 
-  function createTeam() {
-    const choices = [...ownedOrganisations];
+  function createAccessGroup() {
+    const choices = [...ownedTeams];
     const actor = authState.user?.id;
     if (!actor || choices.length === 0) return;
     showCreateMenu = false;
-    if (choices.length === 1 && choices[0]) openTeamComposer(choices[0].id);
+    if (choices.length === 1 && choices[0]) openAccessGroupComposer(choices[0].id);
     else chooser = { actor, choices };
   }
 
@@ -208,8 +208,8 @@
                 showCreateMenu = false;
                 void goto(resolve('/dashboard/pulls/new'));
               }}><WorkIcon kind="pull" /> New pull request</button>
-              {#if ownedOrganisations.length && instanceInfo.canCreateTeam}
-                <button type="button" role="menuitem" onclick={createTeam}><WorkIcon kind="organisations" /> New team</button>
+              {#if ownedTeams.length && instanceInfo.canCreateAccessGroup}
+                <button type="button" role="menuitem" onclick={createAccessGroup}><WorkIcon kind="teams" /> New access group</button>
               {/if}
             </div>
           {/if}
@@ -246,9 +246,9 @@
 </header>
 
 {#if chooser && chooser.actor === authState.user?.id}
-  <OrganisationChooser organisations={chooser.choices}
-    title="Choose an organisation" description="Create the team in an organisation you own."
-    onchoose={(id) => { chooser = undefined; openTeamComposer(id); }}
+  <TeamChooser teams={chooser.choices}
+    title="Choose a team" description="Create the access group in a team you own."
+    onchoose={(id) => { chooser = undefined; openAccessGroupComposer(id); }}
     oncancel={() => { chooser = undefined; createButton?.focus(); }} />
 {/if}
 

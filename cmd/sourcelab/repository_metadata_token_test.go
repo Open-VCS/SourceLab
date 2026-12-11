@@ -44,8 +44,8 @@ func TestRepositoryMetadataCredentialBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	execSQL("INSERT INTO organisations(id,slug,name,created_at) VALUES (?,?,?,?)", org, "scope-org", "Scope org", "2026-12-01T00:00:00Z")
-	execSQL("INSERT INTO projects(id,organisation_id,slug,name,created_at) VALUES (?,?,?,?,?)", project, org, "scope-project", "Scope Project", "2026-12-01T00:00:00Z")
+	execSQL("INSERT INTO teams(id,slug,name,created_at) VALUES (?,?,?,?)", org, "scope-org", "Scope org", "2026-12-01T00:00:00Z")
+	execSQL("INSERT INTO projects(id,team_id,slug,name,created_at) VALUES (?,?,?,?,?)", project, org, "scope-project", "Scope Project", "2026-12-01T00:00:00Z")
 	for id, slug := range map[string]string{requested: "example", other: "other-repo"} {
 		execSQL(`INSERT INTO repositories (id,project_id,storage_id,owner_id,slug,description,visibility,lore_repository_id,lore_remote_name,provisioning_state,created_at)
 			VALUES (?,?,?,?,?,'description from SourceLab','private',?,?, 'active','2026-12-01T00:00:00Z')`,

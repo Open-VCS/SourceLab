@@ -13,7 +13,7 @@ const (
 )
 
 // hasRepositoryPermission applies the same precedence as the Rust service:
-// owner, then explicit collaborator, then organisation membership.
+// owner, then explicit collaborator, then teamNamespace membership.
 func (s *Server) hasRepositoryPermission(
 	ctx context.Context,
 	repo *repository,
@@ -75,7 +75,7 @@ func (s *Server) canAdmin(ctx context.Context, repo *repository, userID string) 
 // repositoryReadableBy reports whether a caller may read a repository. Public
 // active repositories are readable by anyone, including anonymous visitors;
 // private repositories require the owner, a suitable collaborator, or an
-// organisation membership. Non-browsable provisioning states are never
+// teamNamespace membership. Non-browsable provisioning states are never
 // readable. Listing endpoints use this to keep the visibility decision in one
 // place while still filtering internal recovery states from their rows.
 func (s *Server) repositoryReadableBy(ctx context.Context, repo *repository, userID string) (bool, error) {
@@ -90,7 +90,7 @@ func (s *Server) repositoryReadableBy(ctx context.Context, repo *repository, use
 
 // repositoryForView loads a repository if the caller may see it. Public
 // repositories are visible to any caller; private repositories require the
-// owner, a suitable collaborator, or an organisation membership.
+// owner, a suitable collaborator, or an teamNamespace membership.
 func (s *Server) repositoryForView(ctx context.Context, repoID, userID string) (*repository, error) {
 	repo, err := s.findRepository(ctx, repoID)
 	if err != nil {

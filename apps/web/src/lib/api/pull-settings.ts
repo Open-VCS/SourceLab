@@ -11,7 +11,7 @@ const pullSettingsSchema = z.object({
   minimum_approvals: approvalMinimum,
   approval_policy: z.object({
     instance: approvalMinimum,
-    organisation: approvalMinimum,
+    team: approvalMinimum,
     effective: approvalMinimum,
   }).optional(),
   required_check_contexts: z.array(z.string()).max(20).default([]),
@@ -42,22 +42,22 @@ export const savePullSettings = async (
     }),
   );
 
-const organisationGovernanceSchema = z.object({
+const teamGovernanceSchema = z.object({
   minimum_approvals: approvalMinimum,
   instance_minimum_approvals: approvalMinimum,
   effective_minimum_approvals: approvalMinimum,
 });
 
-export type OrganisationMergeGovernance = z.infer<typeof organisationGovernanceSchema>;
+export type TeamMergeGovernance = z.infer<typeof teamGovernanceSchema>;
 
-const organisationPath = (id: string): string =>
-  `/api/v1/organisations/${encodeURIComponent(id)}/merge-governance`;
+const teamPath = (id: string): string =>
+  `/api/v1/teams/${encodeURIComponent(id)}/merge-governance`;
 
-export const fetchOrganisationMergeGovernance = async (id: string): Promise<OrganisationMergeGovernance> =>
-  organisationGovernanceSchema.parse(await requestJson(organisationPath(id)));
+export const fetchTeamMergeGovernance = async (id: string): Promise<TeamMergeGovernance> =>
+  teamGovernanceSchema.parse(await requestJson(teamPath(id)));
 
-export const saveOrganisationMergeGovernance = async (id: string, minimum: number): Promise<OrganisationMergeGovernance> =>
-  organisationGovernanceSchema.parse(await requestJson(organisationPath(id), {
+export const saveTeamMergeGovernance = async (id: string, minimum: number): Promise<TeamMergeGovernance> =>
+  teamGovernanceSchema.parse(await requestJson(teamPath(id), {
     method: 'PUT',
     headers: mutationHeaders(),
     body: JSON.stringify({ minimum_approvals: minimum }),

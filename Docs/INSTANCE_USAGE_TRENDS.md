@@ -2,7 +2,7 @@
 
 Open **Stats and usage → Usage trends** as an instance administrator. The
 page charts persisted daily observations of SourceLab user accounts,
-repository records and teams. Users include suspended accounts; repositories
+repository records and access groups. The historical series counts scoped access groups, not owning teams. Users include suspended accounts; repositories
 include private, archived and other recorded states. An exact counts table
 is available below the charts. Counts can decrease when records are removed.
 

@@ -44,9 +44,9 @@ func newCISharedAdminFixture(t *testing.T) ciSharedAdminFixture {
 	f := ciSharedAdminFixture{orm: orm, seed: seed, repoID: repo, siblingID: sibling, teamID: uuid.NewString(), nativeID: strings.Repeat("a", 32), teamEpoch: uuid.NewString()}
 	f.exec(t, "UPDATE repositories SET lore_repository_id=? WHERE id=?", f.nativeID, repo)
 	f.exec(t, "UPDATE repositories SET lore_repository_id=? WHERE id=?", strings.Repeat("b", 32), sibling)
-	f.exec(t, "INSERT INTO organisation_teams(id,organisation_id,name,name_key,revision) VALUES (?,?, 'Build', 'build', ?)", f.teamID, seed.OrgID, uuid.NewString())
-	f.exec(t, "INSERT INTO organisation_team_repositories(team_id,repository_id,generation,assignment_epoch) VALUES (?,?,0,?)", f.teamID, repo, f.teamEpoch)
-	if err := db.QueryRow("SELECT id FROM memberships WHERE user_id=? AND organisation_id=?", seed.OwnerID, seed.OrgID).Scan(&f.membershipID); err != nil {
+	f.exec(t, "INSERT INTO access_groups(id,team_id,name,name_key,revision) VALUES (?,?, 'Build', 'build', ?)", f.teamID, seed.TeamNamespaceID, uuid.NewString())
+	f.exec(t, "INSERT INTO access_group_repositories(access_group_id,repository_id,generation,assignment_epoch) VALUES (?,?,0,?)", f.teamID, repo, f.teamEpoch)
+	if err := db.QueryRow("SELECT id FROM memberships WHERE user_id=? AND team_id=?", seed.OwnerID, seed.TeamNamespaceID).Scan(&f.membershipID); err != nil {
 		t.Fatal(err)
 	}
 	f.s = &Server{orm: orm, userID: testUserID, remote: "lore://test.invalid", lore: &fakeCLI{}, tokens: TokenProviderFunc(nil)}
@@ -74,7 +74,7 @@ func (f ciSharedAdminFixture) request(t *testing.T, method, path, actor string, 
 func TestCISharedRunnerAdministration(t *testing.T) {
 	f := newCISharedAdminFixture(t)
 	instance := "/api/v1/admin/ci-shared-runners"
-	team := "/api/v1/organisations/" + f.seed.OrgID + "/teams/" + f.teamID + "/ci-shared-runners"
+	team := "/api/v1/teams/" + f.seed.TeamNamespaceID + "/access-groups/" + f.teamID + "/ci-shared-runners"
 	repo := "/api/v1/repos/" + f.repoID + "/ci-shared-runners"
 	sibling := "/api/v1/repos/" + f.siblingID + "/ci-shared-runners"
 	f.request(t, "GET", instance, "", nil, 401)
@@ -129,7 +129,7 @@ func TestCISharedRunnerAdministration(t *testing.T) {
 	inst := create(instance, f.seed.OutsiderID)
 	tWorker := create(team, f.seed.OwnerID)
 	rWorker := create(repo, f.seed.OwnerID)
-	if inst.ScopeID != "" || inst.Scope != ciSharedInstance || tWorker.ScopeID != f.teamID || tWorker.MembershipID != f.membershipID || tWorker.OrganisationID != f.seed.OrgID ||
+	if inst.ScopeID != "" || inst.Scope != ciSharedInstance || tWorker.ScopeID != f.teamID || tWorker.MembershipID != f.membershipID || tWorker.TeamID != f.seed.TeamNamespaceID ||
 		rWorker.Scope != ciSharedRepository || rWorker.ScopeID != f.repoID || rWorker.NativeID != f.nativeID {
 		t.Fatal("incorrect authority binding")
 	}
@@ -167,7 +167,7 @@ func TestCISharedRunnerGrantDirectory(t *testing.T) {
 		body := f.request(t, "GET", path, f.seed.OwnerID, nil, 200)
 		var view struct {
 			Grants []ciSharedGrantView     `json:"grants"`
-			Teams  []ciSharedAvailableTeam `json:"available_teams"`
+			Teams  []ciSharedAvailableTeam `json:"available_access_groups"`
 		}
 		if err := json.Unmarshal([]byte(body), &view); err != nil || len(view.Teams) != 1 || view.Teams[0].ID != f.teamID {
 			t.Fatalf("incorrect grant directory: %s (%v)", body, err)
@@ -197,16 +197,16 @@ func TestCISharedRunnerGrantDirectory(t *testing.T) {
 		t.Fatal("duplicate request changed a current grant")
 	}
 	var stored cijob.PoolShareGrant
-	if err := f.orm.Take(&stored, "id=?", old.ID).Error; err != nil || stored.TeamEpoch != f.teamEpoch || stored.NativeID != f.nativeID {
+	if err := f.orm.Take(&stored, "id=?", old.ID).Error; err != nil || stored.AccessGroupEpoch != f.teamEpoch || stored.NativeID != f.nativeID {
 		t.Fatalf("grant lost exact team epoch or repo native ID: %+v (%v)", stored, err)
 	}
 	runningID := uuid.NewString()
 	f.exec(t, "INSERT INTO ci_pool_runs(id,repository_id,native_id,branch,revision,runner_id,lease,lease_until,attempts,state,created,finished,grant_id) VALUES (?,?,?,?,?,?,?,?,1,'running',?,0,?)",
 		runningID, f.repoID, f.nativeID, strings.Repeat("c", 32), strings.Repeat("d", 64), uuid.NewString(), uuid.NewString(), time.Now().Unix()+100, time.Now().Unix(), old.ID)
 	f.request(t, "DELETE", sibling+"/"+old.ID, f.seed.OwnerID, nil, 404)
-	f.exec(t, "UPDATE organisation_team_repositories SET assignment_epoch=? WHERE team_id=? AND repository_id=?", uuid.NewString(), f.teamID, f.repoID)
+	f.exec(t, "UPDATE access_group_repositories SET assignment_epoch=? WHERE access_group_id=? AND repository_id=?", uuid.NewString(), f.teamID, f.repoID)
 	rows := read()
-	if len(rows) != 2 || rows[0].ID != inst.ID || !rows[0].Active || rows[1].ID != old.ID || rows[1].Active {
+	if len(rows) != 2 || rows[1].ID != inst.ID || !rows[1].Active || rows[0].ID != old.ID || rows[0].Active {
 		t.Fatalf("changed link epoch did not invalidate team-only consent: %+v", rows)
 	}
 	replacement := grant(team, 201)

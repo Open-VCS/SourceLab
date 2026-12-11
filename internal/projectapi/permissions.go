@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// role is an organisation membership role.
+// role is an teamNamespace membership role.
 type role string
 
 const (
@@ -27,7 +27,7 @@ const (
 	permissionManageProject
 	permissionAdministerRepository
 	permissionManageMemberships
-	permissionManageOrganisation
+	permissionManageTeamNamespace
 )
 
 func parseRole(s string) (role, bool) {

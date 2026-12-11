@@ -252,7 +252,7 @@ func (s *server) removeUserLocked(tx *gorm.DB, id, confirmation string) error {
 		"DELETE FROM lore_tokens WHERE user_id = ?",
 		"DELETE FROM repository_lore_tokens WHERE user_id = ?",
 		"DELETE FROM repository_collaborators WHERE user_id = ?",
-		"DELETE FROM organisation_team_members WHERE membership_id IN (SELECT id FROM memberships WHERE user_id = ?)",
+		"DELETE FROM access_group_members WHERE membership_id IN (SELECT id FROM memberships WHERE user_id = ?)",
 		"DELETE FROM memberships WHERE user_id = ?",
 		"DELETE FROM users WHERE id = ?",
 	}

@@ -25,7 +25,7 @@
     <path d="M9 4H4v16h16v-8M8 11l4 4 8-9" />
   {:else if kind === 'check'}
     <path d="m5 12 4 4L19 6" />
-  {:else if kind === 'organisations'}
+  {:else if kind === 'teams'}
     <circle cx="12" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="18" r="3" /><path d="m10 8-3 7m7-7 3 7m-8 3h6" />
   {:else if kind === 'milestones'}
     <path d="M5 21V4m0 1h14l-4 4 4 4H5" />

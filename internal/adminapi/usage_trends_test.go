@@ -37,8 +37,8 @@ func TestUsageTrendsRequireAdminAndDoNotExposeEntityMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Add(-time.Hour)
-	if err := orm.Create(&store.OrganisationTeam{
-		ID: "fixture-team-id", OrganisationID: "fixture-organisation", NameKey: "private-name", Name: "private-name", Revision: "next-revision",
+	if err := orm.Create(&store.AccessGroup{
+		ID: "fixture-team-id", TeamID: "fixture-teamNamespace", NameKey: "private-name", Name: "private-name", Revision: "next-revision",
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestUsageTrendsRequireAdminAndDoNotExposeEntityMetadata(t *testing.T) {
 		}
 	}
 	got := decodeJSONBody[history](t, response)
-	if len(got.Samples) != 1 || got.Samples[0].Users != 2 || got.Samples[0].Repositories != 1 || got.Samples[0].Teams != 1 {
+	if len(got.Samples) != 1 || got.Samples[0].Users != 2 || got.Samples[0].Repositories != 1 || got.Samples[0].AccessGroups != 1 {
 		t.Fatalf("incorrect totals: %+v", got)
 	}
 }

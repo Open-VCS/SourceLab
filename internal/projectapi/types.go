@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// organisationResponse is the public organisation DTO. Field names match the
+// teamNamespaceResponse is the public teamNamespace DTO. Field names match the
 // Rust handler and the web contract in apps/web/src/lib/api.
-type organisationResponse struct {
+type teamNamespaceResponse struct {
 	ID        string `json:"id"`
 	Slug      string `json:"slug"`
 	Name      string `json:"name"`
@@ -19,30 +19,30 @@ type organisationResponse struct {
 
 // membershipResponse is the public membership DTO.
 type membershipResponse struct {
-	ID             string `json:"id"`
-	OrganisationID string `json:"organisation_id"`
-	UserID         string `json:"user_id"`
-	Username       string `json:"username,omitempty"`
-	Active         *bool  `json:"active,omitempty"`
-	Role           string `json:"role"`
-	CreatedAt      string `json:"created_at"`
+	ID        string `json:"id"`
+	TeamID    string `json:"team_id"`
+	UserID    string `json:"user_id"`
+	Username  string `json:"username,omitempty"`
+	Active    *bool  `json:"active,omitempty"`
+	Role      string `json:"role"`
+	CreatedAt string `json:"created_at"`
 }
 
 // projectResponse is the public project DTO.
 type projectResponse struct {
-	ID             string `json:"id"`
-	OrganisationID string `json:"organisation_id"`
-	Slug           string `json:"slug"`
-	Name           string `json:"name"`
-	CreatedAt      string `json:"created_at"`
+	ID        string `json:"id"`
+	TeamID    string `json:"team_id"`
+	Slug      string `json:"slug"`
+	Name      string `json:"name"`
+	CreatedAt string `json:"created_at"`
 }
 
-type createOrganisationRequest struct {
+type createTeamNamespaceRequest struct {
 	Slug string `json:"slug"`
 	Name string `json:"name"`
 }
 
-type updateOrganisationRequest struct {
+type updateTeamNamespaceRequest struct {
 	Slug string `json:"slug"`
 	Name string `json:"name"`
 }
@@ -67,9 +67,9 @@ type updateProjectRequest struct {
 	Name string `json:"name"`
 }
 
-// organisation, membership, and project are persistence-facing values shared by
+// teamNamespace, membership, and project are persistence-facing values shared by
 // the SQL store and the handler layer. They never escape this package.
-type organisation struct {
+type teamNamespace struct {
 	ID        string
 	Slug      string
 	Name      string
@@ -77,46 +77,46 @@ type organisation struct {
 }
 
 type membership struct {
-	Active         *bool
-	Username       string
-	ID             string
-	OrganisationID string
-	UserID         string
-	Role           role
-	CreatedAt      time.Time
+	Active    *bool
+	Username  string
+	ID        string
+	TeamID    string
+	UserID    string
+	Role      role
+	CreatedAt time.Time
 }
 
 type project struct {
-	ID             string
-	OrganisationID string
-	Slug           string
-	Name           string
-	CreatedAt      time.Time
+	ID        string
+	TeamID    string
+	Slug      string
+	Name      string
+	CreatedAt time.Time
 }
 
-func (o organisation) response() organisationResponse {
-	return organisationResponse{ID: o.ID, Slug: o.Slug, Name: o.Name, CreatedAt: formatTime(o.CreatedAt)}
+func (o teamNamespace) response() teamNamespaceResponse {
+	return teamNamespaceResponse{ID: o.ID, Slug: o.Slug, Name: o.Name, CreatedAt: formatTime(o.CreatedAt)}
 }
 
 func (m membership) response() membershipResponse {
 	return membershipResponse{
-		ID:             m.ID,
-		OrganisationID: m.OrganisationID,
-		UserID:         m.UserID,
-		Username:       m.Username,
-		Active:         m.Active,
-		Role:           string(m.Role),
-		CreatedAt:      formatTime(m.CreatedAt),
+		ID:        m.ID,
+		TeamID:    m.TeamID,
+		UserID:    m.UserID,
+		Username:  m.Username,
+		Active:    m.Active,
+		Role:      string(m.Role),
+		CreatedAt: formatTime(m.CreatedAt),
 	}
 }
 
 func (p project) response() projectResponse {
 	return projectResponse{
-		ID:             p.ID,
-		OrganisationID: p.OrganisationID,
-		Slug:           p.Slug,
-		Name:           p.Name,
-		CreatedAt:      formatTime(p.CreatedAt),
+		ID:        p.ID,
+		TeamID:    p.TeamID,
+		Slug:      p.Slug,
+		Name:      p.Name,
+		CreatedAt: formatTime(p.CreatedAt),
 	}
 }
 

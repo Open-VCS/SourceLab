@@ -67,33 +67,33 @@ type sessionModel struct {
 
 func (sessionModel) TableName() string { return "sessions" }
 
-type organisationModel struct {
+type teamNamespaceModel struct {
 	MinimumWebMergeApprovals int    `gorm:"not null;default:0"`
 	ProfilePublic            bool   `gorm:"column:profile_public;not null;default:false"`
 	ID                       string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	Slug                     string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_organisations_slug"`
+	Slug                     string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_teams_slug"`
 	Name                     string `gorm:"column:name;type:varchar(255);not null"`
 	CreatedAt                string `gorm:"column:created_at;type:varchar(64);not null"`
 }
 
-func (organisationModel) TableName() string { return "organisations" }
+func (teamNamespaceModel) TableName() string { return "teams" }
 
 type membershipModel struct {
-	ID             string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	OrganisationID string `gorm:"column:organisation_id;type:varchar(36);not null;uniqueIndex:idx_memberships_organisation_user,priority:1"`
-	UserID         string `gorm:"column:user_id;type:varchar(36);not null;uniqueIndex:idx_memberships_organisation_user,priority:2;index:idx_memberships_user_id"`
-	Role           string `gorm:"column:role;type:varchar(32);not null"`
-	CreatedAt      string `gorm:"column:created_at;type:varchar(64);not null"`
+	ID        string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	TeamID    string `gorm:"column:team_id;type:varchar(36);not null;uniqueIndex:idx_memberships_team_user,priority:1"`
+	UserID    string `gorm:"column:user_id;type:varchar(36);not null;uniqueIndex:idx_memberships_team_user,priority:2;index:idx_memberships_user_id"`
+	Role      string `gorm:"column:role;type:varchar(32);not null"`
+	CreatedAt string `gorm:"column:created_at;type:varchar(64);not null"`
 }
 
 func (membershipModel) TableName() string { return "memberships" }
 
 type projectModel struct {
-	ID             string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	OrganisationID string `gorm:"column:organisation_id;type:varchar(36);not null;uniqueIndex:idx_projects_organisation_slug,priority:1"`
-	Slug           string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_projects_organisation_slug,priority:2"`
-	Name           string `gorm:"column:name;type:varchar(255);not null"`
-	CreatedAt      string `gorm:"column:created_at;type:varchar(64);not null"`
+	ID        string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	TeamID    string `gorm:"column:team_id;type:varchar(36);not null;uniqueIndex:idx_projects_team_slug,priority:1"`
+	Slug      string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_projects_team_slug,priority:2"`
+	Name      string `gorm:"column:name;type:varchar(255);not null"`
+	CreatedAt string `gorm:"column:created_at;type:varchar(64);not null"`
 }
 
 func (projectModel) TableName() string { return "projects" }
@@ -127,7 +127,7 @@ type repositoryModel struct {
 	UsageAttemptedAt  int64  `gorm:"column:usage_attempted_at;not null;default:0;index"`
 
 	// Bumped by repository archival and ownership transfer.
-	TeamGrantGeneration int64 `gorm:"column:team_grant_generation;not null;default:0"`
+	AccessGroupGrantGeneration int64 `gorm:"column:access_group_grant_generation;not null;default:0"`
 
 	// Web merge policy is optional and applies to this repository only.
 	MinimumPullApprovals int     `gorm:"column:minimum_pull_approvals;not null;default:0"`
@@ -155,20 +155,20 @@ func (repositoryIconModel) TableName() string { return "repository_icons" }
 // Repository creation receipts reserve a native identity without creating
 // a repository visible to SourceLab users or granting native access.
 type repositoryCreationModel struct {
-	GoverningTeamID *string `gorm:"type:varchar(36);index"`
-	GoverningOrgID  *string `gorm:"type:varchar(36);index"`
-	NativeAttempted bool    `gorm:"not null;default:false"`
-	RepositoryID    string  `gorm:"column:repository_id;type:varchar(36);primaryKey"`
-	ProjectID       string  `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repo_creations_project_slug,priority:1"`
-	Slug            string  `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repo_creations_project_slug,priority:2"`
-	OwnerID         string  `gorm:"column:owner_id;type:varchar(36);not null;index:idx_repo_creation_owner_lease,priority:1"`
-	StorageID       string  `gorm:"column:storage_id;type:varchar(36);not null"`
-	LoreID          string  `gorm:"column:lore_id;type:varchar(32);not null"`
-	RemoteName      string  `gorm:"column:remote_name;type:varchar(255);not null;uniqueIndex:idx_repo_creations_remote_name"`
-	LeaseID         string  `gorm:"column:lease_id;type:varchar(36);not null"`
-	LeaseUntil      int64   `gorm:"column:lease_until;not null;index:idx_repo_creation_owner_lease,priority:2"`
-	InitialFiles    *string `gorm:"column:initial_files;type:varchar(64)"`
-	InitialRevision *string `gorm:"column:initial_revision;type:varchar(64)"`
+	GoverningAccessGroupID *string `gorm:"type:varchar(36);index"`
+	GoverningTeamID        *string `gorm:"type:varchar(36);index"`
+	NativeAttempted        bool    `gorm:"not null;default:false"`
+	RepositoryID           string  `gorm:"column:repository_id;type:varchar(36);primaryKey"`
+	ProjectID              string  `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repo_creations_project_slug,priority:1"`
+	Slug                   string  `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repo_creations_project_slug,priority:2"`
+	OwnerID                string  `gorm:"column:owner_id;type:varchar(36);not null;index:idx_repo_creation_owner_lease,priority:1"`
+	StorageID              string  `gorm:"column:storage_id;type:varchar(36);not null"`
+	LoreID                 string  `gorm:"column:lore_id;type:varchar(32);not null"`
+	RemoteName             string  `gorm:"column:remote_name;type:varchar(255);not null;uniqueIndex:idx_repo_creations_remote_name"`
+	LeaseID                string  `gorm:"column:lease_id;type:varchar(36);not null"`
+	LeaseUntil             int64   `gorm:"column:lease_until;not null;index:idx_repo_creation_owner_lease,priority:2"`
+	InitialFiles           *string `gorm:"column:initial_files;type:varchar(64)"`
+	InitialRevision        *string `gorm:"column:initial_revision;type:varchar(64)"`
 }
 
 func (repositoryCreationModel) TableName() string { return "repository_creations" }
@@ -414,14 +414,14 @@ func schemaModels() []any {
 		&WebTOTP{},
 		&WebOIDCIdentity{},
 		&WebOIDCFlow{},
-		&organisationModel{},
+		&teamNamespaceModel{},
 		&membershipModel{},
-		&OrganisationTeam{},
-		&OrganisationTeamMember{},
-		&OrganisationTeamRepository{},
+		&AccessGroup{},
+		&AccessGroupMember{},
+		&AccessGroupRepository{},
 		&AdminTeamAudit{},
 		&AdminConfigurationAudit{},
-		&OrganisationInvitation{},
+		&TeamInvitation{},
 		&projectModel{},
 		&repositoryModel{},
 		&RepositoryReport{},

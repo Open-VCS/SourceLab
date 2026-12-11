@@ -1,7 +1,7 @@
 // Presentation only: sections and settings still come from the server schema.
 // Unrecognised sections remain visible rather than silently losing new settings.
 const directory = [
-  { id: 'general', label: 'General', sections: ['instance', 'organisations', 'features'] },
+  { id: 'general', label: 'General', sections: ['instance', 'teams', 'features'] },
   { id: 'access', label: 'Account and access', sections: ['authentication', 'security'] },
   { id: 'repositories', label: 'Repositories and mirrors', sections: ['repositories', 'mirroring'] },
   { id: 'storage', label: 'Storage and recovery', sections: ['database', 'packages', 'backups', 'database_backups'] },

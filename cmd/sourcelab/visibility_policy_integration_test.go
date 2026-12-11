@@ -25,8 +25,8 @@ func TestOfficialPublicVisibilityPolicyPreservesNativeLore(t *testing.T) {
 	createProject := func(c *sessionClient, slug string) string {
 		t.Helper()
 		var org, project struct{ ID string }
-		drillJSON(t, c, "POST", "/api/v1/organisations", map[string]string{"name": slug, "slug": slug}, &org, 201)
-		drillJSON(t, c, "POST", "/api/v1/organisations/"+org.ID+"/projects", map[string]string{"name": "Project", "slug": "project"}, &project, 201)
+		drillJSON(t, c, "POST", "/api/v1/teams", map[string]string{"name": slug, "slug": slug}, &org, 201)
+		drillJSON(t, c, "POST", "/api/v1/teams/"+org.ID+"/projects", map[string]string{"name": "Project", "slug": "project"}, &project, 201)
 		return "/api/v1/projects/" + project.ID + "/repos"
 	}
 	adminRepoPath := createProject(admin, "admin-lab")

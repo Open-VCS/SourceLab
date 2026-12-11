@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
-	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -79,7 +79,7 @@ func (s *Server) readPersonalProfile(ctx context.Context, ownerID, username stri
 	query := s.orm.WithContext(ctx).Model(&repositoryRow{}).
 		Select("id,slug,description,visibility,archived,icon_version").
 		Where("owner_id = ? AND provisioning_state = ? AND slug NOT IN ?", identity.ID, "active",
-			[]string{organisationprofile.PublicRepository, organisationprofile.PrivateRepository}).
+			[]string{teamprofile.PublicRepository, teamprofile.PrivateRepository}).
 		Order("slug ASC")
 	if !own {
 		query = query.Where("visibility = ?", "public")

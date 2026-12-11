@@ -110,7 +110,7 @@ func (d SQLUserDirectory) UserIDByDisplayName(ctx context.Context, _ string, dis
 
 // SQLRepositoryAccess is the default RepositoryAccess implementation. It
 // mirrors SourceLab's repository precedence: owner, explicit collaborator, then
-// organisation membership. Public repositories grant read to any authenticated
+// teamNamespace membership. Public repositories grant read to any authenticated
 // caller. An unknown resource grants nothing.
 type SQLRepositoryAccess struct {
 	DB *sql.DB
@@ -256,7 +256,7 @@ func (a SQLRepositoryAccess) levelFor(ctx context.Context, repo sqlRepository, u
 	if found {
 		level = max(level, repositoryacl.DirectLevel(role))
 	}
-	org, found, err := repositoryacl.ProjectOrganisation(ctx, a.DB.QueryRowContext, repo.ProjectID)
+	org, found, err := repositoryacl.ProjectTeamNamespace(ctx, a.DB.QueryRowContext, repo.ProjectID)
 	if err != nil {
 		return 0, err
 	}

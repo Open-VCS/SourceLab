@@ -28,8 +28,8 @@ for (const [device, width, colorScheme] of [
         expect(response.status(), await response.text()).toBe(201);
         return await response.json() as { id: string };
       }
-      const org = await create('/api/v1/organisations', { name: 'Usage test', slug: name });
-      const project = await create(`/api/v1/organisations/${org.id}/projects`, { name: 'Game', slug: 'game' });
+      const org = await create('/api/v1/teams', { name: 'Usage test', slug: name });
+      const project = await create(`/api/v1/teams/${org.id}/projects`, { name: 'Game', slug: 'game' });
       const repo = await create(`/api/v1/projects/${project.id}/repos`, { slug, visibility: 'private' });
       const db = new DatabaseSync(dbPath, { readOnly: true });
       const row = db.prepare('SELECT storage_id FROM repositories WHERE id=?').get(repo.id);

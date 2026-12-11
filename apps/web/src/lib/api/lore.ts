@@ -198,7 +198,7 @@ export async function fetchOptionalReadme(repoId: string, signal?: AbortSignal):
     credentials: 'same-origin', cache: 'no-store', signal,
   });
   if (response.status === 404) return undefined;
-  if (!response.ok) throw new Error('Could not load the organisation README.');
+  if (!response.ok) throw new Error('Could not load the team README.');
   return readmeResponseSchema.parse(await response.json());
 }
 

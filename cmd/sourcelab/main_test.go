@@ -204,9 +204,9 @@ func TestByPathRouteGatePreservesAuthorization(t *testing.T) {
 	}{
 		{`INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, '', ?)`,
 			[]any{ownerID, "owner", "owner@example.com", now}},
-		{`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, ?, ?, ?)`,
+		{`INSERT INTO teams (id, slug, name, created_at) VALUES (?, ?, ?, ?)`,
 			[]any{orgID, "gate-org", "Gate Org", now}},
-		{`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`,
+		{`INSERT INTO projects (id, team_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`,
 			[]any{project, orgID, "gate-project", "Gate Project", now}},
 		{`INSERT INTO repositories (id, project_id, storage_id, owner_id, slug, visibility, lore_remote_name, provisioning_state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
 			[]any{public, project, "00000000-0000-4000-8000-00000000a006", ownerID, "public-repo", "public", "owner/public-repo", now}},
@@ -995,9 +995,9 @@ func seedNativeFixtures(t *testing.T, databasePath, ownerID, outsiderID, loreID 
 		ownerID, "owner", "owner@example.com", stamp)
 	exec(`INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, '', ?)`,
 		outsiderID, "outsider", "outsider@example.com", stamp)
-	exec(`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, ?, ?, ?)`,
+	exec(`INSERT INTO teams (id, slug, name, created_at) VALUES (?, ?, ?, ?)`,
 		"33333333-3333-3333-3333-333333333333", "org", "Org", stamp)
-	exec(`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`,
+	exec(`INSERT INTO projects (id, team_id, slug, name, created_at) VALUES (?, ?, ?, ?, ?)`,
 		"44444444-4444-4444-4444-444444444444", "33333333-3333-3333-3333-333333333333", "project", "Project", stamp)
 	exec(`INSERT INTO repositories
 		(id, project_id, storage_id, owner_id, slug, visibility, lore_repository_id, lore_remote_name, provisioning_state, created_at)
@@ -1839,11 +1839,11 @@ func seedOrgProject(t *testing.T, databasePath, orgID, projectID string) {
 	}
 	stamp := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := db.ExecContext(ctx,
-		`INSERT INTO organisations (id, slug, name, created_at) VALUES (?, 'org', 'Org', ?)`, orgID, stamp); err != nil {
+		`INSERT INTO teams (id, slug, name, created_at) VALUES (?, 'org', 'Org', ?)`, orgID, stamp); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx,
-		`INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, 'project', 'Project', ?)`,
+		`INSERT INTO projects (id, team_id, slug, name, created_at) VALUES (?, ?, 'project', 'Project', ?)`,
 		projectID, orgID, stamp); err != nil {
 		t.Fatal(err)
 	}
@@ -1858,7 +1858,7 @@ func insertMembership(t *testing.T, databasePath, orgID, userID, role string) {
 	}
 	defer func() { _ = db.Close() }()
 	if _, err := db.ExecContext(ctx,
-		`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+		`INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
 		"77777777-7777-7777-7777-777777777777", orgID, userID, role,
 		time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 		t.Fatal(err)

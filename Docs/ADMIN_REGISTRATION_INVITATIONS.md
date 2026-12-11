@@ -24,7 +24,7 @@ Lists show management metadata, never the code or digest. A failed account
 creation does not consume a code. Disabling invitations blocks issuance and
 redemption, but retains records and permits revocation.
 
-Organisation invitations still grant membership to existing accounts and
+TeamNamespace invitations still grant membership to existing accounts and
 remain separate. Web OIDC sign-in continues to require an existing, linked
 account and does not provision accounts. Existing official Lore clients
 continue to use the same accounts.

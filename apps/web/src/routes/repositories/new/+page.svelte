@@ -68,7 +68,7 @@
     loading = true;
     error = null;
     try {
-      const created = await createRepository(projectId, slug, profileVisibility ?? visibility, description, { initializeReadme, license }, selectedProject?.governing_team_id);
+      const created = await createRepository(projectId, slug, profileVisibility ?? visibility, description, { initializeReadme, license }, selectedProject?.governing_access_group_id);
       await goto(`/${created.owner}/${created.slug}`);
     } catch (reason: unknown) {
       error = reason instanceof Error ? reason.message : 'Failed to create repository';
@@ -113,7 +113,7 @@
               {:else}
                 <option value="" disabled>Select a project</option>
                 {#each destinations as project (project.id)}
-                  <option value={project.id}>{project.personal_default ? `${project.name} (personal)` : `${project.organisation_name} (${project.organisation_slug}) / ${project.name} (${project.slug})`}</option>
+                  <option value={project.id}>{project.personal_default ? `${project.name} (personal)` : `${project.team_name} (${project.team_slug}) / ${project.name} (${project.slug})`}</option>
                 {/each}
               {/if}
             </select>
@@ -122,10 +122,10 @@
             <p class="form-error" role="alert">Could not load projects.</p>
             <button type="button" class="button button--secondary" onclick={() => { retry += 1; }}>Retry loading projects</button>
           {:else if destinationState === 'ready' && !destinations.length}
-            <p class="field-help" role="status">You need an eligible project: organisational Maintainer or Owner access, or a named team creation grant in a governed project.</p>
+            <p class="field-help" role="status">You need an eligible project: team Maintainer or Owner access, or a named creation grant through an access group in a governed project.</p>
           {/if}
-          <p id="project-help" class="field-help">{#if selectedProject?.governing_team_id}
-            This is a repository governed by <strong>{selectedProject.governing_team_name}</strong>. You will be its repository owner. Existing team access is not changed.
+          <p id="project-help" class="field-help">{#if selectedProject?.governing_access_group_id}
+            This is a repository governed by <strong>{selectedProject.governing_access_group_name}</strong>. You will be its repository owner. Existing team access is not changed.
           {:else}
             Choose where this repository belongs.
           {/if}</p>
@@ -163,7 +163,7 @@
           <label class="config-row">
             <span class="config-label">
               <strong>Choose visibility *</strong>
-              <span>{profileVisibility ? `This reserved organisation README repository is always ${profileVisibility}.` : 'Choose who can see this repository.'}</span>
+              <span>{profileVisibility ? `This reserved team README repository is always ${profileVisibility}.` : 'Choose who can see this repository.'}</span>
               {#if !instanceInfo.canMakeRepositoryPublic}
                 <span id="repository-public-policy">Only instance administrators can make repositories public on this instance.</span>
               {/if}

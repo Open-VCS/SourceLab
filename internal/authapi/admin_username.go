@@ -41,9 +41,9 @@ func renameAdminUsername(tx *gorm.DB, target, former, next string) error {
 			return err
 		}
 	}
-	var organisation struct{ ID string }
-	if err := tx.Table("organisations").Select("id").Where("LOWER(slug) = ?", next).Take(&organisation).Error; err == nil {
-		return newError(http.StatusConflict, "That username is already used by an organisation.")
+	var teamNamespace struct{ ID string }
+	if err := tx.Table("teams").Select("id").Where("LOWER(slug) = ?", next).Take(&teamNamespace).Error; err == nil {
+		return newError(http.StatusConflict, "That username is already used by a Team.")
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}

@@ -56,7 +56,7 @@ func (p Policy) SQL(permission, repo, actor string) string {
 	direct, membership := p.roles(permission)
 	quoted := func(roles []string) string { return "('" + strings.Join(roles, "','") + "')" }
 	if len(direct) == 0 || len(membership) == 0 {
-		// This helper serves repository permissions, not organisation-level
+		// This helper serves repository permissions, not team-level
 		// project management. An unsupported permission is denied.
 		return "(1 = 0)"
 	}
@@ -72,6 +72,6 @@ func grantSQL(repo, actor, direct, membership string, team bool) string {
  OR EXISTS (SELECT 1 FROM repository_collaborators acl_collaborator
    WHERE acl_collaborator.repository_id = ` + repo + `.id AND acl_collaborator.user_id = ` + actor + ` AND acl_collaborator.role IN ` + direct + `)
  OR EXISTS (SELECT 1 FROM projects acl_project JOIN memberships acl_member
-   ON acl_member.organisation_id = acl_project.organisation_id
+   ON acl_member.team_id = acl_project.team_id
    WHERE acl_project.id = ` + repo + `.project_id AND acl_member.user_id = ` + actor + ` AND ` + orgGrant + `))`
 }

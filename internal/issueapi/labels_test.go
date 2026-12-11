@@ -14,7 +14,7 @@ import (
 func addMembership(t *testing.T, st *sqlStore, seed issueTestSeed, id, userID, role string) {
 	t.Helper()
 	if _, err := st.db.Exec(
-		`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+		`INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
 		id, seed.orgID, userID, role, storedTime(time.Now().UTC()),
 	); err != nil {
 		t.Fatalf("seed membership %s: %v", role, err)

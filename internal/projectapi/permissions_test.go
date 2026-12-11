@@ -11,7 +11,7 @@ func TestRolePermissionMatrix(t *testing.T) {
 		permissionManageProject,
 		permissionAdministerRepository,
 		permissionManageMemberships,
-		permissionManageOrganisation,
+		permissionManageTeamNamespace,
 	}
 	expected := map[role]map[permission]bool{
 		roleGuest: {
@@ -44,7 +44,7 @@ func TestRolePermissionMatrix(t *testing.T) {
 			permissionManageProject:        true,
 			permissionAdministerRepository: true,
 			permissionManageMemberships:    true,
-			permissionManageOrganisation:   true,
+			permissionManageTeamNamespace:  true,
 		},
 	}
 	for r, allowed := range expected {

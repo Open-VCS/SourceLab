@@ -4,7 +4,7 @@ Repository web permission checks and native SourceLab authorization share
 existing stored role lookups and predicates in `internal/repositoryacl`.
 Web mutations keep their GORM transaction; native checks keep the existing
 database/sql and credential boundaries. Ownership, direct collaborators and
-the repository project's organisation membership remain separate grants.
+the repository project's Team membership remain separate grants.
 Unknown roles grant nothing. Instance administration does not imply access
 to a private repository in these paths.
 
@@ -39,19 +39,19 @@ individual reads and to authorization inside mutation and list SQL:
   merge candidate claim and final publish/recording policy, mirror
   resolution, and custom properties. Preserve repository archive, current
   user/account and exact-pin predicates.
-- Repository/organisation/user removal and repository-scoped token sponsor
+- Repository/Team/user removal and repository-scoped token sponsor
   rights. A grant must not survive removal of the parent membership, or
-  appear in a different organisation after a move.
+  appear in a different Team after a move.
 
-A future grant should reference exactly one same-organisation repository and
-one team, require an active, non-suspended organisation member at evaluation
+A future grant should reference exactly one same-Team repository and
+one team, require an active, non-suspended Team member at evaluation
 time, and remain distinct from direct collaborator rows. Never materialize
 team membership as direct collaborator entries: that loses provenance and
 prevents accurate revocation when permissions overlap. Expose no team
 permission control before shared transaction predicates, stock native tests,
-and negative cross-organisation tests cover the change.
+and negative cross-Team tests cover the change.
 
-All current organisation roles already grant read to the organisation's
+All current Team roles already grant read to the Team's
 repositories. A team Read grant would therefore not create private
 team-only repositories; such a restriction would require a separate,
 explicit access-mode policy and a backwards-compatible default. A team

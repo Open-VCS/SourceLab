@@ -134,7 +134,7 @@ func TestAuthenticationGateBlocksAnonymousBrowsing(t *testing.T) {
 
 	for _, path := range []string{
 		"/api/v1/repos/by-path/missing/missing",
-		"/api/v1/organisations",
+		"/api/v1/teams",
 		"/api/v1/admin/settings",
 	} {
 		rec := request(t, h, http.MethodGet, path, "")
@@ -143,7 +143,7 @@ func TestAuthenticationGateBlocksAnonymousBrowsing(t *testing.T) {
 		}
 	}
 
-	rec = request(t, h, http.MethodPost, "/api/v1/organisations", `{"name":"x"}`)
+	rec = request(t, h, http.MethodPost, "/api/v1/teams", `{"name":"x"}`)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous API write = %d, want 401 JSON", rec.Code)
 	}

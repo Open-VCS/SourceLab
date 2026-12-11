@@ -60,7 +60,7 @@ func TestUsageTrendsBrowser(t *testing.T) {
 	if err := store.CaptureUsageTrend(ctx, orm, now.AddDate(0, 0, -3)); err != nil {
 		t.Fatal(err)
 	}
-	if err := orm.Create(&store.OrganisationTeam{ID: "real-team-data", OrganisationID: "fixture-org", Name: "Private sample team",
+	if err := orm.Create(&store.AccessGroup{ID: "real-team-data", TeamID: "fixture-org", Name: "Private sample team",
 		NameKey: "private-sample-team", Revision: "placeholder-revision"}).Error; err != nil {
 		t.Fatal(err)
 	}

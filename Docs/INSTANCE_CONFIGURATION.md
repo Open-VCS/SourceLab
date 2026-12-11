@@ -216,9 +216,9 @@ Browser tests check the signed-in settings forms, changes with and without a res
 Server settings has two independent, live boolean controls:
 
 - **Repositories → Allow users to create repositories** (`repositories.allow_user_creation`) governs new SourceLab and native Lore repositories.
-- **Organisations → Allow users to create teams** (`organisations.allow_user_team_creation`) governs new teams, not new organisations or projects.
+- **Teams → Allow users to create access groups** (`teams.allow_user_access_group_creation`) governs new access groups, not top-level teams or projects.
 
-Both default to enabled. Disabling one limits that operation to instance administrators, without making them project maintainers or organisation owners. Existing access, team management, and work in existing repositories are unchanged. The deployment overrides are `SOURCELAB_ALLOW_USER_REPOSITORY_CREATION` and `SOURCELAB_ALLOW_USER_TEAM_CREATION`. No restart is needed when saving in Server settings.
+Both default to enabled. Disabling one limits that operation to instance administrators, without making them project maintainers or Team owners. Existing access, team management, and work in existing repositories are unchanged. The deployment overrides are `SOURCELAB_ALLOW_USER_REPOSITORY_CREATION` and `SOURCELAB_ALLOW_USER_TEAM_CREATION`. No restart is needed when saving in Server settings.
 
 ### Administration dashboard
 

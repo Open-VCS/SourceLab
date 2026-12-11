@@ -12,8 +12,8 @@
   let busy = $state(false);
   let lifetime: AbortController | undefined;
   const activeInstance = $derived(data?.grants.some((item) => item.active && item.scope === 'instance'));
-  const availableTeams = $derived(data?.available_teams.filter((team) =>
-    !data?.grants.some((item) => item.active && item.scope === 'team' && item.scope_id === team.id)) ?? []);
+  const availableTeams = $derived(data?.available_access_groups.filter((team) =>
+    !data?.grants.some((item) => item.active && item.scope === 'access_group' && item.scope_id === team.id)) ?? []);
 
   $effect(() => {
     const id = repositoryId;
@@ -46,8 +46,8 @@
 
   function label(grant: RunnerGrant) {
     if (grant.scope === 'instance') return 'Instance runners';
-    const name = data?.available_teams.find((team) => team.id === grant.scope_id)?.name;
-    return name ? `Team: ${name}` : `Unavailable team (${grant.scope_id})`;
+    const name = data?.available_access_groups.find((team) => team.id === grant.scope_id)?.name;
+    return name ? `Access group: ${name}` : `Unavailable access group (${grant.scope_id})`;
   }
 
   async function add(event: SubmitEvent) {
@@ -60,7 +60,7 @@
     error = '';
     notice = '';
     try {
-      const row = await addRunnerGrant(repositoryId, instance ? 'instance' : 'team', instance ? '' : selected, signal);
+      const row = await addRunnerGrant(repositoryId, instance ? 'instance' : 'access_group', instance ? '' : selected, signal);
       if (signal.aborted) return;
       data = {
         ...data,
@@ -100,7 +100,7 @@
 </script>
 
 <div class="pool-content">
-  <p>Instance and team runners cannot claim jobs for this repository unless you authorise their scope here. Only teams assigned to this repository are available.</p>
+  <p>Instance and access group runners cannot claim jobs for this repository unless you authorise their scope here. Only access groups assigned to this repository are available.</p>
   <p>Authorise only runner operators you trust with repository contents. Revoking access stops new claims, but cannot undo data a runner already fetched.</p>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
@@ -135,7 +135,7 @@
             <select required bind:value={selected} disabled={busy || loading}>
               <option value="">Choose runner scope</option>
               {#if !activeInstance}<option value="instance">Instance runners</option>{/if}
-              {#each availableTeams as team (team.id)}<option value={team.id}>Team: {team.name}</option>{/each}
+              {#each availableTeams as team (team.id)}<option value={team.id}>Access group: {team.name}</option>{/each}
             </select>
           </label>
           <button type="submit" disabled={!selected || busy || loading}>Authorise runners</button>

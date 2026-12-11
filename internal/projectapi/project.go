@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 )
@@ -14,9 +15,9 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orgID := r.PathValue("org_id")
+	orgID := r.PathValue("team_id")
 	if !validUUID(orgID) {
-		writeError(w, errInvalidOperation("invalid organisation ID"))
+		writeError(w, errInvalidOperation("invalid team ID"))
 		return
 	}
 	m, ok := s.callerMembership(w, r, orgID, callerID)
@@ -27,7 +28,7 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errPermissionDenied("insufficient permissions"))
 		return
 	}
-	projects, err := s.store.ListProjectsForOrganisation(r.Context(), orgID)
+	projects, err := s.store.ListProjectsForTeamNamespace(r.Context(), orgID)
 	if err != nil {
 		writeInternal(w, err)
 		return
@@ -44,14 +45,14 @@ func (s *server) createProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orgID := r.PathValue("org_id")
+	orgID := r.PathValue("team_id")
 	var body createProjectRequest
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, err)
 		return
 	}
 	if !validUUID(orgID) {
-		writeError(w, errInvalidOperation("invalid organisation ID"))
+		writeError(w, errInvalidOperation("invalid team ID"))
 		return
 	}
 	if !validName(body.Slug) {
@@ -63,10 +64,10 @@ func (s *server) createProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	p := project{ID: newUUID(), OrganisationID: orgID, Slug: body.Slug, Name: body.Name, CreatedAt: nowUTC()}
-	err := s.organisationWrite(ctx, orgID, callerID, permissionManageProject, "insufficient permissions to create projects",
+	p := project{ID: newUUID(), TeamID: orgID, Slug: body.Slug, Name: body.Name, CreatedAt: nowUTC()}
+	err := s.teamNamespaceWrite(ctx, orgID, callerID, permissionManageProject, "insufficient permissions to create projects",
 		func(tx dataStore, _ *membership) error { return tx.CreateProject(ctx, p) })
-	if writeOrganisationError(w, err) {
+	if writeTeamNamespaceError(w, err) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, p.response())
@@ -77,7 +78,7 @@ func (s *server) getProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orgID := r.PathValue("org_id")
+	orgID := r.PathValue("team_id")
 	projectID := r.PathValue("project_id")
 	if !validUUID(projectID) {
 		writeError(w, errInvalidOperation("invalid project ID"))
@@ -92,7 +93,7 @@ func (s *server) getProject(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	m, ok := s.callerMembership(w, r, p.OrganisationID, callerID)
+	m, ok := s.callerMembership(w, r, p.TeamID, callerID)
 	if !ok {
 		return
 	}
@@ -100,7 +101,7 @@ func (s *server) getProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errPermissionDenied("insufficient permissions"))
 		return
 	}
-	if p.OrganisationID != orgID {
+	if p.TeamID != orgID {
 		writeError(w, errNotFound("project "+projectID))
 		return
 	}
@@ -112,7 +113,7 @@ func (s *server) updateProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orgID := r.PathValue("org_id")
+	orgID := r.PathValue("team_id")
 	projectID := r.PathValue("project_id")
 	var body updateProjectRequest
 	if err := decodeJSON(r, &body); err != nil {
@@ -120,21 +121,21 @@ func (s *server) updateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validUUID(orgID) || !validUUID(projectID) {
-		writeError(w, errInvalidOperation("invalid organisation or project ID"))
+		writeError(w, errInvalidOperation("invalid team or project ID"))
 		return
 	}
 	ctx := r.Context()
 	var updated *project
-	err := s.organisationWrite(ctx, orgID, callerID, permissionManageProject, "insufficient permissions to manage projects",
+	err := s.teamNamespaceWrite(ctx, orgID, callerID, permissionManageProject, "insufficient permissions to manage projects",
 		func(tx dataStore, _ *membership) error {
-			if err := checkOrganisationProject(ctx, tx, orgID, projectID); err != nil {
+			if err := checkTeamNamespaceProject(ctx, tx, orgID, projectID); err != nil {
 				return err
 			}
 			var err error
 			updated, err = tx.UpdateProject(ctx, projectID, body.Slug, body.Name)
 			return err
 		})
-	if writeOrganisationError(w, err) {
+	if writeTeamNamespaceError(w, err) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated.response())
@@ -145,29 +146,29 @@ func (s *server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orgID := r.PathValue("org_id")
+	orgID := r.PathValue("team_id")
 	projectID := r.PathValue("project_id")
 	if !validUUID(orgID) || !validUUID(projectID) {
-		writeError(w, errInvalidOperation("invalid organisation or project ID"))
+		writeError(w, errInvalidOperation("invalid team or project ID"))
 		return
 	}
 	ctx := r.Context()
-	err := s.organisationWrite(ctx, orgID, callerID, permissionManageProject, "insufficient permissions to manage projects",
+	err := s.teamNamespaceWrite(ctx, orgID, callerID, permissionManageProject, "insufficient permissions to manage projects",
 		func(tx dataStore, _ *membership) error {
-			if err := checkOrganisationProject(ctx, tx, orgID, projectID); err != nil {
+			if err := checkTeamNamespaceProject(ctx, tx, orgID, projectID); err != nil {
 				return err
 			}
 			return tx.DeleteProject(ctx, projectID)
 		})
-	if writeOrganisationError(w, err) {
+	if writeTeamNamespaceError(w, err) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func checkOrganisationProject(ctx context.Context, tx dataStore, orgID, projectID string) error {
+func checkTeamNamespaceProject(ctx context.Context, tx dataStore, orgID, projectID string) error {
 	p, err := tx.GetProject(ctx, projectID)
-	if errors.Is(err, errStoreNotFound) || err == nil && p.OrganisationID != orgID {
+	if errors.Is(err, errStoreNotFound) || err == nil && p.TeamID != orgID {
 		return errNotFound("project " + projectID)
 	}
 	return err
@@ -213,30 +214,30 @@ func (s *server) getOrCreateDefaultProject(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, p.response())
 }
 
-func (s *server) createDefaultProject(ctx context.Context, callerID string) (project, organisation, error) {
-	org := organisation{
+func (s *server) createDefaultProject(ctx context.Context, callerID string) (project, teamNamespace, error) {
+	org := teamNamespace{
 		ID:        newUUID(),
-		Slug:      "default-" + simpleUUID(callerID),
-		Name:      "Default Organisation",
+		Slug:      accountnamespace.DefaultNamespaceSlug(callerID),
+		Name:      "Default TeamNamespace",
 		CreatedAt: nowUTC(),
 	}
-	if err := s.store.CreateOrganisation(ctx, org, callerID); err != nil {
-		return project{}, organisation{}, err
+	if err := s.store.CreateTeamNamespace(ctx, org, callerID); err != nil {
+		return project{}, teamNamespace{}, err
 	}
 	p := project{
-		ID:             newUUID(),
-		OrganisationID: org.ID,
-		Slug:           "default",
-		Name:           "Default Project",
-		CreatedAt:      nowUTC(),
+		ID:        newUUID(),
+		TeamID:    org.ID,
+		Slug:      "default",
+		Name:      "Default Project",
+		CreatedAt: nowUTC(),
 	}
 	if err := s.store.CreateProject(ctx, p); err != nil {
-		return project{}, organisation{}, err
+		return project{}, teamNamespace{}, err
 	}
 	return p, org, nil
 }
 
-// userProjects returns the projects across every organisation the caller
+// userProjects returns the projects across every teamNamespace the caller
 // belongs to, ordered by membership creation then project slug.
 func (s *server) userProjects(r *http.Request, callerID string) ([]project, error) {
 	memberships, err := s.store.ListMembershipsForUser(r.Context(), callerID)
@@ -245,7 +246,7 @@ func (s *server) userProjects(r *http.Request, callerID string) ([]project, erro
 	}
 	var all []project
 	for _, m := range memberships {
-		projects, err := s.store.ListProjectsForOrganisation(r.Context(), m.OrganisationID)
+		projects, err := s.store.ListProjectsForTeamNamespace(r.Context(), m.TeamID)
 		if err != nil {
 			return nil, err
 		}
@@ -256,11 +257,11 @@ func (s *server) userProjects(r *http.Request, callerID string) ([]project, erro
 
 type repositoryDestination struct {
 	projectResponse
-	OrganisationName  string `json:"organisation_name"`
-	OrganisationSlug  string `json:"organisation_slug"`
-	PersonalDefault   bool   `json:"personal_default"`
-	GoverningTeamID   string `json:"governing_team_id,omitempty"`
-	GoverningTeamName string `json:"governing_team_name,omitempty"`
+	TeamName               string `json:"team_name"`
+	TeamSlug               string `json:"team_slug"`
+	PersonalDefault        bool   `json:"personal_default"`
+	GoverningAccessGroupID string `json:"governing_access_group_id,omitempty"`
+	GoverningTeamName      string `json:"governing_access_group_name,omitempty"`
 }
 
 func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Request) {
@@ -276,16 +277,16 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 	}
 	out := make([]repositoryDestination, 0)
 	hasProjects := false
-	defaultOrgSlug := "default-" + simpleUUID(callerID)
-	add := func(p project, org organisation, d teamcreation.Destination) {
-		out = append(out, repositoryDestination{projectResponse: p.response(), OrganisationName: org.Name, OrganisationSlug: org.Slug, PersonalDefault: org.Slug == defaultOrgSlug && p.Slug == "default",
-			GoverningTeamID: d.TeamID, GoverningTeamName: d.TeamName})
+	defaultOrgSlug := accountnamespace.DefaultNamespaceSlug(callerID)
+	add := func(p project, org teamNamespace, d teamcreation.Destination) {
+		out = append(out, repositoryDestination{projectResponse: p.response(), TeamName: org.Name, TeamSlug: org.Slug, PersonalDefault: org.Slug == defaultOrgSlug && p.Slug == "default",
+			GoverningAccessGroupID: d.AccessGroupID, GoverningTeamName: d.AccessGroupName})
 	}
 	for _, m := range memberships {
 		canCreate := repositoryacl.MembershipAllows(string(m.Role), repositoryacl.ManageProject)
 		var scoped map[string]teamcreation.Destination
 		if sql, ok := s.store.(*sqlStore); ok {
-			scoped, err = teamcreation.Destinations(sql.orm.WithContext(ctx), m.OrganisationID, callerID)
+			scoped, err = teamcreation.Destinations(sql.orm.WithContext(ctx), m.TeamID, callerID)
 			if err != nil {
 				writeInternal(w, err)
 				return
@@ -294,7 +295,7 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 		if hasProjects && !canCreate && len(scoped) == 0 {
 			continue
 		}
-		projects, err := s.store.ListProjectsForOrganisation(ctx, m.OrganisationID)
+		projects, err := s.store.ListProjectsForTeamNamespace(ctx, m.TeamID)
 		if err != nil {
 			writeInternal(w, err)
 			return
@@ -303,14 +304,14 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 			continue
 		}
 		hasProjects = true
-		var org *organisation
+		var org *teamNamespace
 		for _, p := range projects {
 			d, governed := scoped[p.ID]
 			if (governed && !d.Allowed) || (!governed && !canCreate) {
 				continue
 			}
 			if org == nil {
-				org, err = s.store.GetOrganisation(ctx, m.OrganisationID)
+				org, err = s.store.GetTeamNamespace(ctx, m.TeamID)
 				if err != nil {
 					writeInternal(w, err)
 					return

@@ -28,7 +28,7 @@
 
   const support = {
     instance: 'Repositories must opt in before instance runners can claim jobs.',
-    team: 'Only repositories assigned to this team can opt in to its runners.',
+    access_group: 'Only repositories assigned to this access group can opt in to its runners.',
     repository: 'These runners can claim jobs only for this repository.',
   };
 

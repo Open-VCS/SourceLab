@@ -5,7 +5,7 @@ import { requestJson } from './request';
 
 export const projectResponseSchema = z.object({
   id: z.uuid(),
-  organisation_id: z.uuid(),
+  team_id: z.uuid(),
   name: z.string().min(1),
   slug: z.string().min(1),
   created_at: z.string(),
@@ -28,11 +28,11 @@ export const fetchUserDefaultProject = async (): Promise<ProjectResponse> => {
 };
 
 const repositoryDestinationSchema = projectResponseSchema.extend({
-  organisation_name: z.string().min(1),
-  organisation_slug: z.string().min(1),
+  team_name: z.string().min(1),
+  team_slug: z.string().min(1),
   personal_default: z.boolean(),
-  governing_team_id: z.uuid().optional(),
-  governing_team_name: z.string().optional(),
+  governing_access_group_id: z.uuid().optional(),
+  governing_access_group_name: z.string().optional(),
 });
 
 export type RepositoryDestination = z.infer<typeof repositoryDestinationSchema>;
@@ -42,12 +42,12 @@ export const fetchRepositoryDestinations = async (signal?: AbortSignal): Promise
   return z.array(repositoryDestinationSchema).parse(payload);
 };
 
-const projectCollection = (id: string) => `/api/v1/organisations/${encodeURIComponent(id)}/projects`;
-export async function fetchOrganisationProjects(id: string, signal?: AbortSignal): Promise<Project[]> {
+const projectCollection = (id: string) => `/api/v1/teams/${encodeURIComponent(id)}/projects`;
+export async function fetchTeamProjects(id: string, signal?: AbortSignal): Promise<Project[]> {
   return userProjectsResponseSchema.parse(await requestJson(projectCollection(id), { signal, cache: 'no-store' }));
 }
 
-export async function createOrganisationProject(id: string, name: string, slug: string): Promise<Project> {
+export async function createTeamProject(id: string, name: string, slug: string): Promise<Project> {
   return projectResponseSchema.parse(await requestJson(projectCollection(id), {
     method: 'POST', headers: mutationHeaders(), body: JSON.stringify({ name, slug }),
   }));

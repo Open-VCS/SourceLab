@@ -105,10 +105,10 @@ func DirectRole(ctx context.Context, q RowQuery, repoID, userID string) (string,
 	return one(ctx, q, `SELECT role FROM repository_collaborators WHERE repository_id = ? AND user_id = ? LIMIT 1`, repoID, userID)
 }
 
-func ProjectOrganisation(ctx context.Context, q RowQuery, projectID string) (string, bool, error) {
-	return one(ctx, q, `SELECT organisation_id FROM projects WHERE id = ? LIMIT 1`, projectID)
+func ProjectTeamNamespace(ctx context.Context, q RowQuery, projectID string) (string, bool, error) {
+	return one(ctx, q, `SELECT team_id FROM projects WHERE id = ? LIMIT 1`, projectID)
 }
 
 func MembershipRole(ctx context.Context, q RowQuery, orgID, userID string) (string, bool, error) {
-	return one(ctx, q, `SELECT role FROM memberships WHERE organisation_id = ? AND user_id = ? ORDER BY created_at LIMIT 1`, orgID, userID)
+	return one(ctx, q, `SELECT role FROM memberships WHERE team_id = ? AND user_id = ? ORDER BY created_at LIMIT 1`, orgID, userID)
 }
