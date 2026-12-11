@@ -3046,7 +3046,7 @@ const openAPISpecJSON = `{
         "description": "Requires repository administration. The bearer credential is never included.",
         "operationId": "listRepositoryAccessTokens",
         "responses": {
-          "200": { "description": "Token metadata and whether native token creation is available." },
+          "200": { "description": "Token metadata, whether native token creation is available, and max_expiry_days (the current instance maximum)." },
           "401": { "description": "Authentication required." },
           "403": { "description": "Repository administration permission required." },
           "404": { "description": "Repository not found." }
@@ -3054,7 +3054,7 @@ const openAPISpecJSON = `{
       },
       "post": {
         "tags": ["repositories"],
-        "summary": "Create a read-only native Lore access token",
+        "summary": "Create a repository-scoped native Lore access token",
         "description": "Requires repository administration. Returns a signed bearer only this once; it is restricted to the repository and cannot authenticate to this web API.",
         "operationId": "createRepositoryAccessToken",
         "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
@@ -3067,7 +3067,8 @@ const openAPISpecJSON = `{
                 "required": ["name", "expires_in_days"],
                 "properties": {
                   "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-                  "expires_in_days": { "type": "integer", "minimum": 1, "maximum": 365 }
+                  "expires_in_days": { "type": "integer", "minimum": 1, "maximum": 365, "description": "Must not exceed the current max_expiry_days from GET." },
+                  "mode": { "type": "string", "enum": ["read", "mirror_write"], "default": "read" }
                 }
               }
             }

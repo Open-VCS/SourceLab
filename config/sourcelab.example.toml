@@ -260,6 +260,12 @@ lore_auth_url = ''
 # Environment: SOURCELAB_LORE_AUTH_JWKS_URL, SOURCELAB_LORE_JWKS_URL.
 lore_jwks_url = ''
 
+# Maximum lifetime in days for newly issued repository-scoped read and mirror-write Lore access tokens. Existing tokens and other credential types are unchanged.
+# Default: 365. Restart required: no (live).
+# Supported: 1–365 days.
+# Environment: SOURCELAB_REPOSITORY_TOKEN_MAX_DAYS.
+repository_token_max_days = 365
+
 # OIDC client identifier advertised in the SourceLab discovery document and managed Lore server.
 # Default: 'sourcelab'. Restart required: yes.
 # Environment: SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID.
