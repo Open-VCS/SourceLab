@@ -96,9 +96,11 @@ func (s *server) getPublicInstance(w http.ResponseWriter, r *http.Request) {
 		AllowPublicRegistration     bool   `json:"allow_public_registration"`
 		DefaultRepositoryVisibility string `json:"default_repository_visibility"`
 		IconURL                     string `json:"icon_url,omitempty"`
+		AllowUserPublicVisibility   bool   `json:"allow_user_public_visibility"`
 		AllowUserRepositoryCreation bool   `json:"allow_user_repository_creation"`
 		AllowUserTeamCreation       bool   `json:"allow_user_team_creation"`
 	}{settings.InstanceName, settings.AllowPublicRegistration, settings.DefaultRepositoryVisibility, iconURL(s.configuredIcon()),
+		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserPublicVisibilityKey),
 		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserRepositoryCreationKey),
 		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserTeamCreationKey)})
 }

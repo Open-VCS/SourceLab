@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 const (
@@ -116,6 +117,7 @@ type Manager struct {
 	present     bool
 	vals        values
 	running     map[string]any
+	live        atomic.Pointer[map[string]any]
 	warnings    []string
 }
 
@@ -216,6 +218,8 @@ func Open(path string, opts Options) (*Manager, error) {
 	}
 	m.doc, m.present, m.vals, m.running, m.warnings = old, exists, vals, cloneValues(vals.effective), append(notes, m.unknown(doc)...)
 	m.opts.Seed = nil
+	running := m.running
+	m.live.Store(&running)
 	m.warn(m.warnings)
 	return m, nil
 }
@@ -250,10 +254,13 @@ func (m *Manager) Values() map[string]any {
 	return cloneValues(m.running)
 }
 
+// Value reads the latest complete live snapshot without taking the config
+// writer lock. Policy checks can use it while holding a database transaction.
 func (m *Manager) Value(key string) any {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return cloneValue(m.running[key])
+	if snapshot := m.live.Load(); snapshot != nil {
+		return cloneValue((*snapshot)[key])
+	}
+	return nil
 }
 
 func (m *Manager) Configured(key string) any {
@@ -485,12 +492,15 @@ func (m *Manager) apply(data []byte, present bool, vals values, notes []string) 
 	if !bytes.Equal(m.doc, data) || m.present != present || !reflect.DeepEqual(m.vals, vals) {
 		m.revision = newRevision()
 	}
+	running := cloneValues(m.running)
 	for _, s := range m.schema {
 		if !s.Restart {
-			m.running[s.Key] = cloneValue(vals.effective[s.Key])
+			running[s.Key] = cloneValue(vals.effective[s.Key])
 		}
 	}
 	m.doc, m.present, m.vals, m.warnings = data, present, vals, notes
+	m.running = running
+	m.live.Store(&running)
 	m.warn(notes)
 }
 

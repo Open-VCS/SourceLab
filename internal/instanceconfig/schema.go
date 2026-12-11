@@ -29,6 +29,7 @@ const (
 const MirrorCommitReplayKey = "labs.mirror_commit_replay"
 
 const (
+	AllowUserPublicVisibilityKey   = "repositories.allow_user_public_visibility"
 	AllowUserRepositoryCreationKey = "repositories.allow_user_creation"
 	AllowUserTeamCreationKey       = "organisations.allow_user_team_creation"
 )
@@ -95,6 +96,7 @@ var Schema = append(append(append(append(append([]Setting{
 	{Key: "repositories.root", Label: "Workspace repository directory", Description: "Persistent root for SourceLab-managed repository content. Pointing it elsewhere does not move existing repositories.", Default: DefaultRepositoryRoot, ContainerDefault: "/data/repos", Env: []string{"SOURCELAB_LORE_REPO_ROOT", "SOURCELAB_REPOSITORY_ROOT"}, NativeEnv: []string{"SOURCELAB_LORE_DATA_ROOT"}, Restart: true, DeploymentReason: "This locates the managed workspaces. Changing it does not move them, and a wrong path can make repository content unavailable.", Validate: validateNotEmpty},
 	{Key: AllowUserTeamCreationKey, Label: "Allow users to create teams", Description: "Allow eligible organisation owners to create teams. When disabled, only instance administrators who also own the organisation can create teams. Existing teams and their management are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_TEAM_CREATION"}},
 	{Key: AllowUserRepositoryCreationKey, Label: "Allow users to create repositories", Description: "Allow eligible users to create repositories through SourceLab and native Lore. When disabled, only instance administrators can create them; existing access and project permissions still apply. Existing repositories are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_REPOSITORY_CREATION"}},
+	{Key: AllowUserPublicVisibilityKey, Label: "Allow users to make repositories public", Description: "When disabled, only instance administrators can create a public repository or change a private repository to public. Existing public repositories are unchanged.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_PUBLIC_VISIBILITY"}},
 	{Key: "repositories.default_visibility", Label: "Default repository visibility", Description: "Initial visibility for newly created repositories; existing repositories are unchanged.", Constraints: "public or private.", Default: "private", Env: []string{"SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY"}, Editable: true, Choices: repositoryVisibilityChoices, Validate: oneOf(repositoryVisibilityChoices...)},
 
 	{Key: MinimumWebMergeApprovalsKey, Label: "Minimum approvals for SourceLab merges", Description: "Instance-wide floor for independent approvals on web and queued pull request merges. Organisations and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.", Constraints: "0–20 approvals; 0 sets no instance-wide floor.", Default: int64(0), Env: []string{"SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS"}, Editable: true, Validate: integerRange(0, MaxWebMergeApprovals)},

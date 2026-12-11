@@ -311,6 +311,11 @@ root = '.data/go-lore/repos'
 # Environment: SOURCELAB_ALLOW_USER_REPOSITORY_CREATION.
 allow_user_creation = true
 
+# When disabled, only instance administrators can create a public repository or change a private repository to public. Existing public repositories are unchanged.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_USER_PUBLIC_VISIBILITY.
+allow_user_public_visibility = true
+
 # Initial visibility for newly created repositories; existing repositories are unchanged.
 # Default: 'private'. Restart required: no (live).
 # Supported: public or private.
