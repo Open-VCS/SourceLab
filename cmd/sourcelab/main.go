@@ -333,6 +333,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	cfg, err := loadPersistentConfig()
 	if err != nil {
+		if os.Getenv("SOURCELAB_CONTAINER_DEFAULTS") == "1" && errors.Is(err, os.ErrPermission) {
+			return fmt.Errorf("instance configuration: container UID %d/GID %d cannot access the mounted configuration; check access for this mapped identity (no ownership or data was changed): %w", os.Geteuid(), os.Getegid(), err)
+		}
 		return fmt.Errorf("instance configuration: %w", err)
 	}
 	switch command {
