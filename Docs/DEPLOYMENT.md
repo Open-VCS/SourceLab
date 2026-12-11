@@ -167,7 +167,7 @@ secrets world-readable.
   docker run --rm --network none --read-only --cap-drop ALL \
     --cap-add DAC_OVERRIDE --cap-add FOWNER --security-opt no-new-privileges \
     --mount 'type=bind,src=/absolute/path/to/existing/data,dst=/data,bind-recursive=disabled' \
-    ghcr.io/open-vcs/sourcelab-data-access:dev
+    ghcr.io/open-vcs/sourcelab:data-access
   ```
 
   Use the actual host path in the existing container's `/data` mount. The
@@ -185,7 +185,7 @@ secrets world-readable.
   ```yaml
   services:
     data-access:
-      image: ghcr.io/open-vcs/sourcelab-data-access:dev
+      image: ghcr.io/open-vcs/sourcelab:data-access
       restart: "no"
       network_mode: none
       read_only: true
@@ -193,11 +193,7 @@ secrets world-readable.
       cap_add: [DAC_OVERRIDE, FOWNER]
       security_opt: [no-new-privileges:true]
       volumes:
-        - type: bind
-          source: /absolute/path/to/existing/data
-          target: /data
-          bind:
-            create_host_path: false
+        - /absolute/path/to/existing/data:/data
   ```
 
   Wait for exit code 0, then remove the temporary stack and start the original

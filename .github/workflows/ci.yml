@@ -270,7 +270,7 @@ jobs:
 
       # The maintenance image is never an application dependency or used on PRs.
       - name: Build and push opt-in data access helper
-        if: github.ref == 'refs/heads/Dev'
+        if: github.repository == 'Open-VCS/SourceLab' && github.ref == 'refs/heads/Dev'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -278,6 +278,4 @@ jobs:
           target: data-access
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ghcr.io/open-vcs/sourcelab-data-access:dev
-            ghcr.io/open-vcs/sourcelab-data-access:sha-${{ github.sha }}
+          tags: ghcr.io/open-vcs/sourcelab:data-access
