@@ -212,8 +212,33 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 		orgEvent.Release.BranchID != head.ID || orgEvent.DeliveryID == event.DeliveryID {
 		t.Fatalf("incorrect organisation delivery: %+v (%v)", orgEvent, err)
 	}
+	// Test public fanout before advancing the branch. The head was already
+	// verified by the release endpoint; a separate list immediately after
+	// push can observe a stale remote tip on the official Lore server.
+	var systemCount int
+	if err := db.QueryRow("SELECT COUNT(*) FROM repository_webhook_deliveries WHERE endpoint_id=?", systemHook.ID).Scan(&systemCount); err != nil || systemCount != 0 {
+		t.Fatalf("private release reached the system outbox: %d %v", systemCount, err)
+	}
+	if _, err := db.Exec("UPDATE repositories SET visibility='public' WHERE id=?", repoID); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(t, mux, http.MethodPost, path, seed.OwnerID, releaseInput("v2.0", head.ID, head.Latest)); rec.Code != http.StatusCreated {
+		t.Fatalf("publish the unchanged public Lore pin: %d %s", rec.Code, rec.Body)
+	}
+	if err := db.QueryRow("SELECT payload FROM repository_webhook_deliveries WHERE event='release.published' AND endpoint_id=?", systemHook.ID).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	var systemEvent repositoryhook.Payload
+	if err := json.Unmarshal([]byte(queued), &systemEvent); err != nil || systemEvent.OrganisationID != "" ||
+		systemEvent.RepositoryID != repoID || systemEvent.Release == nil || systemEvent.Release.Revision != head.Latest ||
+		systemEvent.Release.BranchID != head.ID || systemEvent.Release.Version != "v2.0" {
+		t.Fatalf("incorrect system delivery: %+v (%v)", systemEvent, err)
+	}
+	if _, err := db.Exec("UPDATE repositories SET visibility='private' WHERE id=?", repoID); err != nil {
+		t.Fatal(err)
+	}
 	f.commit(workspace, "version.txt", "branch now advanced")
-	result := request(t, mux, http.MethodPost, path, seed.OwnerID, releaseInput("v2.0", head.ID, head.Latest))
+	result := request(t, mux, http.MethodPost, path, seed.OwnerID, releaseInput("v3.0", head.ID, head.Latest))
 	if result.Code != http.StatusConflict {
 		t.Fatalf("stale native selection: %d %s", result.Code, result.Body)
 	}
@@ -237,24 +262,5 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 	if denied := request(t, mux, http.MethodGet, release.DownloadURL, "", nil); denied.Code != http.StatusNotFound {
 		t.Fatalf("private release ZIP visible: %d", denied.Code)
 	}
-	var systemCount int
-	if err := db.QueryRow("SELECT COUNT(*) FROM repository_webhook_deliveries WHERE endpoint_id=?", systemHook.ID).Scan(&systemCount); err != nil || systemCount != 0 {
-		t.Fatalf("private release reached the system outbox: %d %v", systemCount, err)
-	}
-	if _, err := db.Exec("UPDATE repositories SET visibility='public' WHERE id=?", repoID); err != nil {
-		t.Fatal(err)
-	}
-	latest := f.get(workspace, "main", true)
-	if rec := request(t, mux, http.MethodPost, path, seed.OwnerID, releaseInput("v2.0", latest.ID, latest.Latest)); rec.Code != http.StatusCreated {
-		t.Fatalf("publish the current public Lore pin: %d %s", rec.Code, rec.Body)
-	}
-	if err := db.QueryRow("SELECT payload FROM repository_webhook_deliveries WHERE event='release.published' AND endpoint_id=?", systemHook.ID).Scan(&queued); err != nil {
-		t.Fatal(err)
-	}
-	var systemEvent repositoryhook.Payload
-	if err := json.Unmarshal([]byte(queued), &systemEvent); err != nil || systemEvent.OrganisationID != "" ||
-		systemEvent.RepositoryID != repoID || systemEvent.Release == nil || systemEvent.Release.Revision != latest.Latest ||
-		systemEvent.Release.BranchID != latest.ID || systemEvent.Release.Version != "v2.0" {
-		t.Fatalf("incorrect system delivery: %+v (%v)", systemEvent, err)
-	}
+
 }
