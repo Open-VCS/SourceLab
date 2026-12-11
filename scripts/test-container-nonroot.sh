@@ -40,6 +40,9 @@ start() {
   wait_ready
   docker exec "$container" sh -ec '
     test "$(id -u):$(id -g)" = 10001:10001
+    test "$HOME" = /home/sourcelab
+    test -w "$HOME"
+    test "$(stat -c "%u:%g %a" "$HOME")" = "10001:10001 700"
     test -r /data/sourcelab.toml
     test ! -w /usr/local/bin/sourcelab
     source_process=0

@@ -46,7 +46,7 @@ fixture_read_revision() {
   # shellcheck disable=SC2016
   "$engine" exec -i "$container" sh -ec '
     IFS= read -r token
-    home=$(mktemp -d)
+    home=$(mktemp -d "$HOME/.upgrade-fixture.XXXXXXXX")
     trap '\''rm -rf -- "$home"'\'' EXIT
     export HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data"
     export SSL_CERT_FILE=/data/lore/tls/ca.crt

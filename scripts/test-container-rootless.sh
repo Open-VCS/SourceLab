@@ -34,9 +34,11 @@ start() {
     return 1
 }
 verify_processes() {
-    local uid=$1
+    local uid=$1 gid=$2 expected_home=$3
     podman exec "$container" sh -ec '
-        test "$(id -u)" = "$1"
+        test "$(id -u):$(id -g)" = "$1:$2"
+        test "$HOME" = "$3"
+        test -w "$HOME" && test "$(stat -c "%a" "$HOME")" = 700
         test -s /data/sourcelab.db
         test -r /data/sourcelab.toml
         test "$(awk '\''$1 == "NoNewPrivs:" {print $2}'\'' /proc/1/status)" = 1
@@ -45,11 +47,12 @@ verify_processes() {
           name=$(cat "$process/comm" 2>/dev/null) || continue
           if [ "$name" = loreserver ]; then
             test "$(awk '\''$1 == "Uid:" {print $3}'\'' "$process/status")" = "$1"
+            test "$(tr "\000" "\n" <"$process/environ" | grep "^HOME=")" = "HOME=$3"
             found=1
           fi
         done
         test "$found" = 1
-    ' -- "$uid"
+    ' -- "$uid" "$gid" "$expected_home"
 }
 request() {
     local action=$1
@@ -62,9 +65,9 @@ login() { request login '{"email":"runtime@example.test","password":"rootless-fi
 
 # Fresh private bind directory: the host data owner maps to the image's
 # unprivileged default identity. Nothing calls chown or uses a named volume.
-mkdir -m 0700 "$work/fresh" "$work/existing"
+mkdir -m 0700 "$work/fresh" "$work/existing" "$work/home"
 start "$image" "$work/fresh" --userns=keep-id:uid=10001,gid=10001
-verify_processes 10001
+verify_processes 10001 10001 /home/sourcelab
 register
 podman stop --time 10 "$container" >/dev/null
 podman rm -f "$container" >/dev/null
@@ -84,15 +87,19 @@ podman rm -f "$container" >/dev/null
 owner=$(stat -c '%u:%g' "$work/existing/sourcelab.toml")
 data_hash=$(sha256sum "$work/existing/sourcelab.toml")
 native_ca_digest=$(sha256sum "$work/existing/lore/tls/ca.crt")
-start "$image" "$work/existing" --userns=keep-id:uid=65533,gid=65533 --user 65533:65533
-verify_processes 65533
+custom_identity=(--userns=keep-id:uid=65533,gid=65532 --user 65533:65532)
+for invalid_home in /home/sourcelab /tmp; do
+    if output=$(podman run --rm --network none --security-opt no-new-privileges \
+        "${custom_identity[@]}" --env "HOME=$invalid_home" "$image" 2>&1); then
+        echo "Expected startup to reject HOME=$invalid_home" >&2
+        exit 1
+    fi
+    grep -Fq "SourceLab container: HOME ($invalid_home)" <<<"$output"
+done
+start "$image" "$work/existing" "${custom_identity[@]}" \
+    --env HOME=/home/custom --mount "type=bind,src=$work/home,dst=/home/custom"
+verify_processes 65533 65532 /home/custom
 fixture_verify
 test "$(sha256sum "$work/existing/lore/tls/ca.crt")" = "$native_ca_digest"
 test "$(stat -c '%u:%g' "$work/existing/sourcelab.toml")" = "$owner"
 test "$(sha256sum "$work/existing/sourcelab.toml")" = "$data_hash"
-# The default HOME is not owned by this mapped identity; the entrypoint
-# assigns a usable private one, visible to SourceLab and its child.
-podman exec "$container" sh -ec '
-    home=$(tr "\000" "\n" </proc/1/environ | sed -n "s/^HOME=//p")
-    test -n "$home" && test -w "$home" && test "$(stat -c "%a" "$home")" = 700
-'
