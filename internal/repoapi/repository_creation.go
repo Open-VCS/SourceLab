@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -277,6 +278,9 @@ func (s *Server) publishRepositoryCreation(ctx context.Context, receipt reposito
 		}
 		if !legacy {
 			if err := tx.Create(repositoryRowFor(repo)).Error; err != nil {
+				return err
+			}
+			if err := store.SeedRepositoryDefaultLabels(tx, repo.ID, repo.CreatedAt); err != nil {
 				return err
 			}
 			if scope.TeamID != "" {

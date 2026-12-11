@@ -47,6 +47,7 @@ var applicationTables = []string{
 	"issue_board_cards",
 	"issue_comments",
 	"labels",
+	"instance_default_labels",
 	"milestones",
 	"issue_labels",
 	"issue_milestones",

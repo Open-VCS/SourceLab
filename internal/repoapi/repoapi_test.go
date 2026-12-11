@@ -143,7 +143,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := orm.AutoMigrate(&mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}); err != nil {
+	if err := orm.AutoMigrate(&store.DefaultLabel{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -450,6 +450,7 @@ func schemaModels() []any {
 		&IssueBoardCard{},
 		&issueCommentModel{},
 		&labelModel{},
+		&DefaultLabel{},
 		&milestoneModel{},
 		&issueLabelModel{},
 		&issueMilestoneModel{},

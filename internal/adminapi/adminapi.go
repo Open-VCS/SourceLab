@@ -117,6 +117,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/repository-reports", s.listRepositoryReports)
 	mux.HandleFunc("PATCH /api/v1/admin/repository-reports/{report_id}", s.resolveRepositoryReport)
 	s.registerPreviewCatalog(mux)
+	s.registerDefaultLabels(mux)
 	s.registerInstanceTeams(mux)
 }
 
