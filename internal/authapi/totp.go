@@ -106,6 +106,9 @@ func (s *server) mfaTransactionWithAccountLocks(ctx context.Context, user userRe
 	})
 }
 func (s *server) completePasswordLogin(ctx context.Context, user userRecord, proof string) (session startedSession, csrf string, err error) {
+	// A configuration audit can hold the configuration lock while writing
+	// to the database. Capture this before taking database locks.
+	lifetime := s.webSessionLifetime()
 	err = s.mfaTransaction(ctx, user, func(tx *server) error {
 		row, e := tx.state(ctx, user.id)
 		if e != nil {
@@ -119,7 +122,7 @@ func (s *server) completePasswordLogin(ctx context.Context, user userRecord, pro
 				return e
 			}
 		}
-		session, csrf, e = tx.startSession(ctx, user.id)
+		session, csrf, e = tx.startSessionFor(ctx, user.id, lifetime)
 		return e
 	})
 	return
@@ -310,7 +313,13 @@ func (s *server) runTOTP(w http.ResponseWriter, r *http.Request, action string) 
 		if e := tx.deleteSessionsForUser(ctx, user.id); e != nil {
 			return e
 		}
-		session, csrf, e = tx.startSession(ctx, user.id)
+		// This replaces credentials for the authorised session; it does not
+		// establish a fresh sign-in or remove an external identity binding.
+		issued := time.Now().UTC()
+		if !current.expiresAt.After(issued) {
+			return errAuthenticationRequired()
+		}
+		session, csrf, e = tx.issueSessionUntil(ctx, user.id, current.externalIdentityID, issued, current.expiresAt)
 		return e
 	})
 	if e != nil {
