@@ -1,5 +1,4 @@
 <script lang="ts">
-  import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import SharedRunnerRegistry from '$lib/ci/SharedRunnerRegistry.svelte';
 
@@ -18,7 +17,6 @@
   {#if authState.status === 'loading'}
     <p role="status">Checking your session…</p>
   {:else if authState.isAdmin}
-    <InstanceAdminNav />
     <SharedRunnerRegistry registrationScope={{ kind: 'instance' }} />
   {:else}
     <p role="alert">Only an instance administrator can manage instance runners.</p>

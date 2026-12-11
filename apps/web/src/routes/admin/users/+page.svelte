@@ -1,5 +1,4 @@
 <script lang="ts">
-  import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
   import { tick } from 'svelte';
   import {
     type AdminAccount, type AdminAccountPage, createAdminUser, deleteAdminUser,
@@ -174,7 +173,6 @@
   {:else if !authState.isAdmin}
     <p class="alert" role="alert">Only instance administrators can manage users.</p>
   {:else}
-    <InstanceAdminNav />
     <form class="search" onsubmit={applySearch} aria-label="Find users">
       <label for="users-search">Search by username or email</label>
       <div class="search-controls">
