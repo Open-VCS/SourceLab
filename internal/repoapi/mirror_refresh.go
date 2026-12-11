@@ -3,10 +3,13 @@ package repoapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/pullversion"
+	"gorm.io/gorm"
 )
 
 func (s *Server) isMirrorResolution(ctx context.Context, pullID string) (bool, error) {
@@ -62,12 +65,27 @@ func (s *Server) refreshMirrorResolution(w http.ResponseWriter, r *http.Request)
 		fail(w, r, http.StatusConflict, "the resolution must preserve the original temporary branch history")
 		return
 	}
-	result := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET head_revision=?, updated_at=? WHERE id=? AND repository_id=?
-		AND state='open' AND base_revision=? AND head_revision=? AND COALESCE(merge_revision,'')=''
-		AND EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=pull_requests.id)
-		AND `+mergeRepoPermission, head, nowTimestamp(), pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, user)
-	if result.Error != nil || result.RowsAffected != 1 {
-		fail(w, r, http.StatusConflict, "mirror resolution changed before it could be refreshed")
+	errChanged := errors.New("mirror resolution changed before it could be refreshed")
+	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		now := nowTimestamp()
+		result := tx.Exec(`UPDATE pull_requests SET head_revision=?, updated_at=? WHERE id=? AND repository_id=?
+			AND state='open' AND base_revision=? AND head_revision=? AND COALESCE(merge_revision,'')=''
+			AND EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=pull_requests.id)
+			AND `+mergeRepoPermission, head, now, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, user)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errChanged
+		}
+		return pullversion.Advance(tx, pull.ID, pull.BaseRevision, pull.HeadRevision, head, pullversion.MirrorUpdated, now)
+	})
+	if err != nil {
+		if errors.Is(err, errChanged) {
+			fail(w, r, http.StatusConflict, errChanged.Error())
+		} else {
+			fail(w, r, http.StatusInternalServerError, "could not refresh mirror resolution comparison")
+		}
 		return
 	}
 	pull.HeadRevision = head

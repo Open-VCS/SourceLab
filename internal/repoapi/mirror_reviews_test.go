@@ -26,6 +26,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/workqueue"
 	"github.com/google/uuid"
@@ -835,6 +836,15 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	rec := request(t, mux, http.MethodPost, pullPath+"/merge", local.actor, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("scheduled conflict merge: %d %s", rec.Code, rec.Body)
+	}
+	versionsResponse := request(t, mux, http.MethodGet, "/api/v1/user/work/pulls/"+pending.ReviewID+"/comparison-versions", local.actor, nil)
+	if versionsResponse.Code != http.StatusOK {
+		t.Fatalf("merged mirror versions: %d %s", versionsResponse.Code, versionsResponse.Body)
+	}
+	versions := decode[struct{ Versions []pullversion.Version }](t, versionsResponse).Versions
+	if len(versions) != 2 || versions[0].Reason != pullversion.MirrorUpdated || versions[0].Head != status.HeadRevision ||
+		versions[1].Reason != pullversion.Opened || versions[1].Head != oldPin || versions[1].Base != versions[0].Base {
+		t.Fatalf("incorrect mirror comparison versions: %+v", versions)
 	}
 	synced := run("synced") // only the verified resolution may go back to Git
 	if synced.ReviewID != "" || synced.CommonLocalRevision == pulled.CommonLocalRevision {

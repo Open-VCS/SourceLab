@@ -7,6 +7,7 @@
   import { type CompareResponse, fetchCompare } from '$lib/api/lore';
   import { fetchWorkPull, recordWorkVisit, setPullDraft, setPullState, type WorkPullDetail } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import PullComparisonHistory from '$lib/dashboard/PullComparisonHistory.svelte';
   import PullReviewChanges from '$lib/dashboard/PullReviewChanges.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
@@ -220,13 +221,17 @@
     {/if}
     {#if showChanges}
       <div class="changes">
-        <p>Comparing the revisions currently pinned by this pull request.</p>
         {#if changesLoading}<p role="status">Loading Lore changes…</p>
         {:else if changesError}
           <p role="alert">{changesError}</p>
           <button type="button" onclick={() => { if (detail) void loadChanges(detail); }}>Try again</button>
         {:else if changes}
-          <PullReviewChanges pullId={detail.id} comparison={changes} {conflicts} onReviewSubmitted={() => { reviewRefresh++; }} />
+          {#key `${detail.id}:${changes.base}:${changes.head}`}
+            <PullComparisonHistory pullId={detail.id} repoId={detail.repository_id} base={changes.base} head={changes.head}>
+              <p>Comparing the revisions currently pinned by this pull request.</p>
+              <PullReviewChanges pullId={detail.id} comparison={changes} {conflicts} onReviewSubmitted={() => { reviewRefresh++; }} />
+            </PullComparisonHistory>
+          {/key}
         {:else}<p>No file changes between these revisions.</p>
         {/if}
       </div>
