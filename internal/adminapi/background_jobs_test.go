@@ -1,0 +1,101 @@
+package adminapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/mergejob"
+	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/google/uuid"
+)
+
+func TestBackgroundJobsReadOnlyRedactedAndAdminOnly(t *testing.T) {
+	e := newTestEnv(t)
+	admin := e.register("administrator", "admin@example.test", "password-long-enough")
+	member := e.register("member", "member@example.test", "password-long-enough")
+	orm, err := store.OpenGORMFromDB(e.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/v1/admin/background-jobs?queue="
+	if got := e.request(http.MethodGet, path+"ci", testClient{}, nil); got.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %d", got.Code)
+	}
+	if got := e.request(http.MethodGet, path+"ci", member, nil); got.Code != http.StatusForbidden {
+		t.Fatalf("member: %d", got.Code)
+	}
+	if got := e.request(http.MethodGet, path+"unknown", admin, nil); got.Code != http.StatusBadRequest {
+		t.Fatalf("unknown queue: %d", got.Code)
+	}
+	if got := e.request(http.MethodPost, path+"ci", admin, nil); got.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("mutating request: %d", got.Code)
+	}
+	const secret = "do-not-expose"
+	const repo = "repository-id"
+	now := int64(1)
+	rows := []struct {
+		queue           string
+		row             any
+		id, state, repo string
+	}{
+		{"ci", &cijob.PoolRun{ID: "pool", RepositoryID: repo, Lease: secret, State: "queued", Created: now}, "pool", "queued", repo},
+		{"revision_checks", &cijob.Job{ID: "check", RunnerID: "runner", Lease: secret, State: "queued", Created: now}, "check", "queued", repo},
+		{"merges", &mergejob.Job{ID: "merge", PullID: "pull", RepositoryID: repo, Lease: secret, State: "publishing", RequestedAt: now}, "merge", "publishing", repo},
+		{"mirrors", &mirrorjob.Job{ID: "mirror", RepositoryID: repo, PeerRef: secret, NextDue: now, Status: "synced"}, "mirror", "disabled", repo},
+		{"webhooks", &repositoryhook.Delivery{ID: "delivery", SourceRepositoryID: repo, Payload: secret, State: "failed", CreatedAt: now}, "delivery", "failed", repo},
+	}
+	if err := orm.Create(&cijob.Runner{ID: "runner", RepositoryID: repo, Digest: secret}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range rows {
+		if err := orm.Create(test.row).Error; err != nil {
+			t.Fatal(err)
+		}
+		t.Run(test.queue, func(t *testing.T) {
+			got := e.request(http.MethodGet, path+test.queue, admin, nil)
+			if got.Code != http.StatusOK || got.Header().Get("Cache-Control") != "private, no-store" || strings.Contains(got.Body.String(), secret) {
+				t.Fatalf("unsafe queue response: %d %s", got.Code, got.Body)
+			}
+			runnerID := ""
+			if test.queue == "revision_checks" {
+				runnerID = "runner"
+			}
+			var q backgroundQueue
+			if err := json.Unmarshal(got.Body.Bytes(), &q); err != nil {
+				t.Fatal(err)
+			}
+			if len(q.Jobs) != 1 || q.Jobs[0] != (backgroundJob{ID: test.id, RepositoryID: test.repo, RunnerID: runnerID, State: test.state, ObservedUnix: now}) || q.HasMore || q.SampledAt.IsZero() {
+				t.Fatalf("unexpected snapshot: %+v", q)
+			}
+		})
+	}
+	filtered := e.request(http.MethodGet, path+"revision_checks&q=runner&state=queued", admin, nil)
+	var exact backgroundQueue
+	if err := json.Unmarshal(filtered.Body.Bytes(), &exact); err != nil || len(exact.Jobs) != 1 {
+		t.Fatalf("cannot find job by runner and state: %v %s", err, filtered.Body)
+	}
+	filtered = e.request(http.MethodGet, path+"revision_checks&q=runner&state=failed", admin, nil)
+	if err := json.Unmarshal(filtered.Body.Bytes(), &exact); err != nil || len(exact.Jobs) != 0 {
+		t.Fatalf("state filter did not narrow jobs: %v %s", err, filtered.Body)
+	}
+	runs := make([]cijob.PoolRun, backgroundJobLimit)
+	for i := range runs {
+		runs[i] = cijob.PoolRun{ID: uuid.NewString(), RepositoryID: repo, State: "queued", Created: int64(i + 2)}
+	}
+	if err := orm.Create(&runs).Error; err != nil {
+		t.Fatal(err)
+	}
+	got := e.request(http.MethodGet, path+"ci", admin, nil)
+	var q backgroundQueue
+	if err := json.Unmarshal(got.Body.Bytes(), &q); err != nil {
+		t.Fatal(err)
+	}
+	if !q.HasMore || len(q.Jobs) != backgroundJobLimit || q.Jobs[0].ID != runs[len(runs)-1].ID || q.Jobs[len(q.Jobs)-1].ID != runs[0].ID {
+		t.Fatalf("unexpected limit/order: %+v", q)
+	}
+}

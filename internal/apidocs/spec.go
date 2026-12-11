@@ -4254,6 +4254,21 @@ const openAPISpecJSON = `{
         "responses": {"204": {"description": "Security action completed."}, "400": {"description": "Invalid JSON."}, "401": {"description": "Invalid or missing administrator proof."}, "403": {"description": "Administrator access and CSRF are required."}, "404": {"description": "Account not found."}, "409": {"description": "Conflicting or unsupported security change."}, "422": {"description": "Invalid security action or values."}, "429": {"description": "Proof attempts rate-limited."}}
       }
     },
+    "/api/v1/admin/background-jobs": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Inspect a background job queue",
+        "description": "Administrator-only, uncached snapshot of up to 25 jobs. No payloads, credentials, logs, or worker leases are included. CI runs, revision checks, merges, and webhook deliveries are ordered newest first. Mirrors are ordered by their next scheduled time.",
+        "operationId": "getAdminBackgroundJobs",
+        "parameters": [{"name": "queue", "in": "query", "required": true, "schema": {"type": "string", "enum": ["ci", "revision_checks", "merges", "mirrors", "webhooks"]}}, {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 255}, "description": "Substring in repository slug or an exact job, repository, or runner ID."}, {"name": "state", "in": "query", "schema": {"type": "string", "maxLength": 48}, "description": "Exact stored status code."}],
+        "responses": {
+          "200": {"description": "Queue snapshot.", "content": {"application/json": {"schema": {"type": "object", "required": ["jobs", "sampled_at", "has_more"], "properties": {"jobs": {"type": "array", "maxItems": 25, "items": {"type": "object", "required": ["id", "repository_id", "repository", "runner_id", "state", "time_unix"], "properties": {"id": {"type": "string"}, "repository_id": {"type": "string"}, "repository": {"type": "string"}, "runner_id": {"type": "string"}, "state": {"type": "string"}, "time_unix": {"type": "integer", "format": "int64", "description": "UTC Unix seconds at request/creation; next due time for mirrors."}}}}, "sampled_at": {"type": "string", "format": "date-time"}, "has_more": {"type": "boolean"}}}}}},
+          "400": {"description": "Missing or unsupported queue."},
+          "401": {"description": "Authentication required."},
+          "403": {"description": "Administrator access required."}
+        }
+      }
+    },
     "/api/v1/admin/stats": {
       "get": {
         "tags": ["admin"],
