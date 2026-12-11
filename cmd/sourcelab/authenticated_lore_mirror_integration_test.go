@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -50,7 +51,7 @@ func startMirrorInstanceWithAuth(t *testing.T, binary, server string, httpsAuth 
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = listener.Close()
+	defer listener.Close()
 	port, health := freePort(t), freePort(t)
 	for health == port {
 		health = freePort(t)
@@ -96,14 +97,14 @@ enabled = false
 		fixture += fmt.Sprintf("\n[authentication]\nlore_auth_url = %q\n", d.authURL)
 	}
 	mirrorWrite(t, configPath, []byte(fixture))
-	d.stop = startMirrorProcess(t, root, d.webURL, configPath)
+	d.stop = startMirrorProcess(t, root, d.webURL, configPath, listener.(*net.TCPListener))
 	d.owner = newSessionClient(t, d.webURL)
 	id := d.owner.register(t, "mirrorowner", "mirrorowner@example.test", "disposable-strong-password")
 	insertMembership(t, d.dbPath, mirrorOrgID, id, "owner")
 	return d
 }
 
-func startMirrorProcess(t *testing.T, root, webURL, configPath string) func() {
+func startMirrorProcess(t *testing.T, root, webURL, configPath string, listeners ...*net.TCPListener) func() {
 	t.Helper()
 	output := &lockedBuffer{}
 	child := exec.Command(os.Args[0], "-test.run=^TestAuthenticatedMirrorServerHelper$")
@@ -114,9 +115,31 @@ func startMirrorProcess(t *testing.T, root, webURL, configPath string) func() {
 		"SOURCELAB_CONFIG_FILE=" + configPath, "SOURCELAB_TEST_MIRROR_CHILD=1",
 		"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1",
 	}
+	// Pass the bound web listener into the Unix test child. Releasing a
+	// discovered port and binding it again allowed a second fixture to take it
+	// while this process was starting. Windows does not support ExtraFiles.
+	var inherited *os.File
+	if len(listeners) > 0 && listeners[0] != nil {
+		if runtime.GOOS == "windows" {
+			_ = listeners[0].Close()
+		} else {
+			var err error
+			inherited, err = listeners[0].File()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer inherited.Close()
+			child.ExtraFiles = []*os.File{inherited}
+			child.Env = append(child.Env, "SOURCELAB_TEST_MIRROR_LISTENER=1")
+		}
+	}
 	child.Stdout, child.Stderr = output, output
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
+	}
+	if inherited != nil {
+		_ = inherited.Close()
+		_ = listeners[0].Close()
 	}
 	var stopped error
 	done := make(chan struct{})
@@ -148,6 +171,23 @@ func TestAuthenticatedMirrorServerHelper(t *testing.T) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if os.Getenv("SOURCELAB_TEST_MIRROR_LISTENER") == "1" {
+		file := os.NewFile(3, "mirror-test-web-listener")
+		listener, err := net.FileListener(file)
+		_ = file.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		cfg, err := loadPersistentConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: os.Stderr, listener: listener}); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	if err := run(ctx, []string{"serve"}, io.Discard, os.Stderr); err != nil {
 		t.Fatal(err)
 	}
