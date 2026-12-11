@@ -38,7 +38,8 @@ verify_processes() {
     podman exec "$container" sh -ec '
         test "$(id -u):$(id -g)" = "$1:$2"
         test "$HOME" = "$3"
-        test -w "$HOME" && test "$(stat -c "%a" "$HOME")" = 700
+        test -w "$HOME"
+        test "$(stat -c "%a" "$HOME")" = 700
         test -s /data/sourcelab.db
         test -r /data/sourcelab.toml
         test "$(awk '\''$1 == "NoNewPrivs:" {print $2}'\'' /proc/1/status)" = 1
@@ -87,7 +88,7 @@ podman rm -f "$container" >/dev/null
 owner=$(stat -c '%u:%g' "$work/existing/sourcelab.toml")
 data_hash=$(sha256sum "$work/existing/sourcelab.toml")
 native_ca_digest=$(sha256sum "$work/existing/lore/tls/ca.crt")
-custom_identity=(--userns=keep-id:uid=65533,gid=65532 --user 65533:65532)
+custom_identity=("--userns=keep-id:uid=65533,gid=65532" --user 65533:65532)
 for invalid_home in /home/sourcelab /tmp; do
     if output=$(podman run --rm --network none --security-opt no-new-privileges \
         "${custom_identity[@]}" --env "HOME=$invalid_home" "$image" 2>&1); then
