@@ -20,6 +20,7 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 		allowed bool
 	}{
 		{"unchanged", "", true},
+		{"late organisation approval floor", "UPDATE organisations SET minimum_web_merge_approvals=1 WHERE id=?", false},
 		{"late required CI", "INSERT INTO required_revision_checks (repository_id,status_context) VALUES (?,'ci/exact')", false},
 		{"actor suspended", "UPDATE users SET suspended=TRUE WHERE id=?", false},
 		{"draft", "UPDATE pull_requests SET draft=TRUE WHERE id=?", false},
@@ -58,6 +59,9 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 			}
 			if tc.change != "" {
 				key := repo
+				if tc.name == "late organisation approval floor" {
+					key = seed.OrgID
+				}
 				if tc.name == "actor suspended" {
 					key = seed.OwnerID
 				}

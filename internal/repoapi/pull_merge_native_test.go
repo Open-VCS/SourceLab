@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
 	"github.com/Open-VCS/SourceLab/internal/store"
@@ -166,7 +167,12 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	seed := seedBase(t, db)
 	mux := http.NewServeMux()
 	probe := &requiredCheckPublishProbe{CLI: cli}
-	RegisterWithOptions(mux, db, testUserID, probe, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	t.Setenv("SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS", "1")
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	RegisterWithOptions(mux, db, testUserID, probe, Options{Configuration: manager, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
 	workqueue.RegisterManaged(mux, db, testUserID, true)
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
@@ -205,7 +211,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	}
 	endpoint := "/api/v1/repos/" + repoID + "/pulls/" + id + "/merge"
 	settingsPath := "/api/v1/repos/" + repoID + "/pull-settings"
-	template := pullSettings{PullsEnabled: true, MinimumApprovals: 1, InvalidateApprovalsOnSourceRefresh: true, MergeMessageTemplate: "-Merge %{title} [%{source_branch} → %{target_branch}]\n\nSourceLab pull %{id}"}
+	template := pullSettings{PullsEnabled: true, MinimumApprovals: 0, InvalidateApprovalsOnSourceRefresh: true, MergeMessageTemplate: "-Merge %{title} [%{source_branch} → %{target_branch}]\n\nSourceLab pull %{id}"}
 	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, template); rec.Code != http.StatusOK {
 		t.Fatalf("configure repository merge policy: %d %s", rec.Code, rec.Body)
 	}

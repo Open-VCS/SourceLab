@@ -68,11 +68,12 @@ type sessionModel struct {
 func (sessionModel) TableName() string { return "sessions" }
 
 type organisationModel struct {
-	ProfilePublic bool   `gorm:"column:profile_public;not null;default:false"`
-	ID            string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	Slug          string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_organisations_slug"`
-	Name          string `gorm:"column:name;type:varchar(255);not null"`
-	CreatedAt     string `gorm:"column:created_at;type:varchar(64);not null"`
+	MinimumWebMergeApprovals int    `gorm:"not null;default:0"`
+	ProfilePublic            bool   `gorm:"column:profile_public;not null;default:false"`
+	ID                       string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	Slug                     string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_organisations_slug"`
+	Name                     string `gorm:"column:name;type:varchar(255);not null"`
+	CreatedAt                string `gorm:"column:created_at;type:varchar(64);not null"`
 }
 
 func (organisationModel) TableName() string { return "organisations" }

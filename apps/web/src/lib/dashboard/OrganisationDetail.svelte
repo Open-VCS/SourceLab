@@ -8,6 +8,7 @@
   import WebhookSettings from '$lib/components/WebhookSettings.svelte';
   import { authState } from '$lib/auth.svelte';
   import DashboardSubpage from './DashboardSubpage.svelte';
+  import OrganisationMergeGovernance from './OrganisationMergeGovernance.svelte';
   import OrganisationTeams from './OrganisationTeams.svelte';
   import RepositoryCreationPolicy from './RepositoryCreationPolicy.svelte';
 
@@ -22,7 +23,7 @@
   let teamNotice = $state('');
   let hasOwnedTeams = $state(false);
   let busy = $state(false);
-  let section = $state<'repositories' | 'members' | 'teams' | 'creation' | 'webhooks'>('repositories');
+  let section = $state<'repositories' | 'members' | 'teams' | 'creation' | 'webhooks' | 'governance'>('repositories');
   let username = $state('');
   let role = $state<EditableOrganisationRole>('guest');
   let edits = $state<Record<string, EditableOrganisationRole>>({});
@@ -219,11 +220,14 @@
         <button type="button" aria-pressed={section === 'creation'} onclick={() => { section = 'creation'; }}>Repository creation</button>
       {/if}
       {#if canManage}
+        <button type="button" aria-pressed={section === 'governance'} onclick={() => { section = 'governance'; }}>Merge policies</button>
         <button type="button" aria-pressed={section === 'webhooks'} onclick={() => { section = 'webhooks'; }}>Webhooks</button>
       {/if}
     </fieldset>
     {#if section === 'repositories'}
       {@render children()}
+    {:else if section === 'governance' && canManage}
+      {#key id}<OrganisationMergeGovernance organisationId={id} />{/key}
     {:else if section === 'webhooks' && canManage}
       {#key id}<WebhookSettings webhookScope={{ kind: 'organisation', id }} />{/key}
     {:else if section === 'creation' && (canManage || hasOwnedTeams)}
