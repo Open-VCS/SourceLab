@@ -131,3 +131,7 @@ func (l operationalLog) branchObservationUnavailable() {
 func (l operationalLog) mergeQueueUnavailable() {
 	l.emit(slog.LevelWarn, "merge_queue.state_unavailable", "background pull request worker could not load or persist a merge receipt")
 }
+
+func (l operationalLog) usageTrendUnavailable() {
+	l.emit(slog.LevelWarn, "usage_trends.sample_unavailable", "daily instance usage counts could not be read or saved")
+}

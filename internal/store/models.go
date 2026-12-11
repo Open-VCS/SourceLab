@@ -464,6 +464,7 @@ func schemaModels() []any {
 		&repositoryhook.Endpoint{},
 		&repositoryhook.BranchSubscription{},
 		&mergejob.Job{},
+		&usageTrendSample{},
 		&repositoryhook.Delivery{},
 		&repositoryPackageModel{},
 		&repositoryPackageBlobModel{},
