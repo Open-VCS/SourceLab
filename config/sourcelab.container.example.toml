@@ -241,6 +241,11 @@ require_authentication = false
 # Environment: SOURCELAB_WEB_SESSION_LIFETIME_MINUTES.
 web_session_lifetime_minutes = 43200
 
+# Allow local accounts to enroll and sign in with verified WebAuthn passkeys on the configured HTTPS public URL. Existing authenticator requirements remain in effect. Does not change native Lore or external identity provider login.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_WEB_PASSKEYS_ENABLED.
+passkeys_enabled = false
+
 # Use forwarded client addresses for login throttling only when the direct connection comes from one of these trusted reverse proxies. Empty trusts only the connection address.
 # Default: []. Restart required: yes.
 # Supported: Up to 16 literal proxy IP addresses; no hostnames, ports, or CIDR ranges.
