@@ -29,16 +29,19 @@ fixture_sign_in() {
   [[ $fixture_cookies == *sourcelab_csrf=* ]]
 }
 fixture_seed() {
+  echo "Seeding an account and Lore repository in the published image"
   fixture_sign_in register
   fixture_project=$(fixture_api user/default-project | jq -er .id)
   fixture_remote=$(fixture_api "projects/$fixture_project/repos" \
     '{"slug":"upgrade-fixture","visibility":"private","initialize_readme":true}' |
     jq -er 'select(.provisioning_state == "active").lore_remote_name | select(length > 0)')
+  echo "Issuing a read-only native token from the published image"
   fixture_token=$(fixture_api auth/lore-tokens \
-    '{"name":"container-upgrade","scopes":"lore:read","expires_in_days":1}' | jq -er .token)
+    '{"name":"container-upgrade","scopes":"lore:read","expires_in_days":30}' | jq -er .token)
   fixture_read_revision
 }
 fixture_read_revision() {
+  echo "Cloning the private fixture with stock Lore"
   # Variables in this block are expanded inside the container.
   # shellcheck disable=SC2016
   "$engine" exec -i "$container" sh -ec '
@@ -57,6 +60,7 @@ fixture_read_revision() {
   ' -- "lores://localhost:41337/$fixture_remote" "$origin" <<<"$fixture_token"
 }
 fixture_verify() {
+  echo "Checking the account in the upgraded image"
   fixture_sign_in login
   test "$(fixture_api user/default-project | jq -er .id)" = "$fixture_project"
   fixture_read_revision
