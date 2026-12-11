@@ -63,3 +63,14 @@ and the boundary between browser access and native Lore or machine credentials.
 | Backups and recovery | Backup scheduling, retention and restore tooling | Measurable recovery status and restore verification. Keep destructive restores explicitly gated, and confirm backup compatibility with existing data. |
 | Maintenance and operations | Health checks, stats sampler, resource settings and worker leases | Define and enforce maintenance across covered mutation paths; preserve health and administrator recovery access. Do not represent an HTTP-only gate as native or worker maintenance. |
 | Notifications, audit and branding | In-app notifications, operation-specific audits, instance branding and Labs | SMTP delivery/verification, redacted durable history and retention, announcements and availability policies. Keep secrets out of responses and logs; audit only what the system actually records. |
+
+
+### Expected source revision
+
+Set `repositories.require_merge_head_revision` to require direct pull request
+merge requests to include the exact reviewed, 64-character `head_revision`.
+An omitted pin is rejected with HTTP 428 when enabled. A stale supplied pin
+is always rejected with HTTP 409. The browser already sends the pin;
+background merge jobs require both source and target pins independently.
+This live setting defaults to off for API compatibility and does not
+change the official Lore protocol.

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ func TestOfficialLoreCIServiceIdentityLifecycle(t *testing.T) {
 	}
 	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
 	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")
-	d := startMirrorInstance(t, bin, daemon)
+	d := startMirrorInstanceWithAuthAndWeb(t, bin, daemon, false, os.Getenv("SOURCELAB_TEST_SERVICE_ACCOUNTS_WEB"))
 	repo := d.create(t, "ci-bot")
 	pin := d.seed(t, repo, "input.txt", []byte("native pinned build input"))
 	foreign := d.create(t, "other-ci-bot")
@@ -42,17 +43,54 @@ func TestOfficialLoreCIServiceIdentityLifecycle(t *testing.T) {
 	if code, _ := d.owner.request(t, http.MethodPost, identities, map[string]string{"name": "Invalid name"}); code != 422 {
 		t.Fatalf("invalid identity name accepted: %d", code)
 	}
+	const adminRoot = "/api/v1/admin/service-accounts"
+	operator := newSessionClient(t, d.webURL)
+	operatorID := operator.register(t, "serviceoperator", "serviceoperator@example.test", "disposable-strong-password")
+	db, err := store.Open(t.Context(), "sqlite:"+d.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("UPDATE users SET is_admin=TRUE WHERE id=?", operatorID); err != nil {
+		t.Fatal(err)
+	}
+	adminPath := adminRoot + "/" + repo.ID
+	proof := operator.csrf
+	operator.csrf = ""
+	if code, _ := operator.request(t, http.MethodPost, adminPath, map[string]string{"name": "no-mutation-proof"}); code != 403 {
+		t.Fatalf("central creation without CSRF proof: %d", code)
+	}
+	operator.csrf = proof
+	if code, _ := newSessionClient(t, d.webURL).request(t, http.MethodGet, adminRoot, nil); code != 401 {
+		t.Fatalf("anonymous service inventory: %d", code)
+	}
+	if code, _ := reader.request(t, http.MethodGet, adminRoot, nil); code != 403 {
+		t.Fatalf("ordinary user listed central identities: %d", code)
+	}
+	if code, _ := reader.request(t, http.MethodPost, adminPath, map[string]string{"name": "observer-ci"}); code != 403 {
+		t.Fatalf("ordinary user created central identity: %d", code)
+	}
+	if code, _ := operator.request(t, http.MethodGet, identities, nil); code != 403 {
+		t.Fatalf("central operator improperly gained ordinary repo ACL: %d", code)
+	}
 	type botView struct {
 		ID, Name   string
 		DisabledAt int64 `json:"disabled_at"`
 	}
 	var bot botView
-	code, raw := d.owner.request(t, http.MethodPost, identities, map[string]string{"name": "studio-ci"})
+	code, raw := operator.request(t, http.MethodPost, adminPath, map[string]string{"name": "studio-ci"})
 	if code != 201 || json.Unmarshal(raw, &bot) != nil || bot.ID == "" || bot.Name != "studio-ci" || bot.DisabledAt != 0 {
 		t.Fatalf("could not create CI identity: %d %s", code, raw)
 	}
 	if code, _ := d.owner.request(t, http.MethodPost, identities, map[string]string{"name": bot.Name}); code != 409 {
 		t.Fatalf("duplicate identity name accepted: %d", code)
+	}
+	if code, body := operator.request(t, http.MethodGet, adminRoot+"?q=studio", nil); code != 200 ||
+		!strings.Contains(string(body), bot.ID) || !strings.Contains(string(body), repo.ID) {
+		t.Fatalf("new identity missing from central inventory: %d %s", code, body)
+	}
+	if code, _ := operator.request(t, http.MethodPost, adminRoot+"/"+foreign.ID+"/"+bot.ID+"/disable", nil); code != 404 {
+		t.Fatalf("central disable did not respect repository binding: %d", code)
 	}
 	in := func(context string) map[string]any {
 		return map[string]any{"context": context, "expires_in_days": 20, "service_identity_id": bot.ID}
@@ -107,11 +145,6 @@ func TestOfficialLoreCIServiceIdentityLifecycle(t *testing.T) {
 	if err := invalidNative.Run(); err == nil {
 		t.Fatal("status bearer was accepted as a native Lore token")
 	}
-	db, err := store.Open(t.Context(), "sqlite:"+d.dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
 	if _, err := db.Exec("UPDATE users SET suspended=TRUE WHERE id=(SELECT actor_id FROM revision_status_credentials WHERE service_identity_id=? LIMIT 1)", bot.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +170,7 @@ func TestOfficialLoreCIServiceIdentityLifecycle(t *testing.T) {
 	if code, _ := reader.request(t, http.MethodPost, identities+"/"+bot.ID+"/disable", nil); code != 403 {
 		t.Fatalf("reader disabled bot: %d", code)
 	}
-	if code, _ := d.owner.request(t, http.MethodPost, identities+"/"+bot.ID+"/disable", nil); code != 204 {
+	if code, _ := operator.request(t, http.MethodPost, adminPath+"/"+bot.ID+"/disable", nil); code != 204 {
 		t.Fatalf("disable CI identity: %d", code)
 	}
 	if code := bearerRequest(http.MethodPost, repoapi.RevisionStatusIngestPath, second, input); code != 401 {
@@ -149,6 +182,17 @@ func TestOfficialLoreCIServiceIdentityLifecycle(t *testing.T) {
 	code, body := d.owner.request(t, http.MethodGet, credentials, nil)
 	if code != 200 || string(bytes.TrimSpace(body)) != "[]" {
 		t.Fatalf("disabled identity keys still listed: %d %s", code, body)
+	}
+	if code, _ := operator.request(t, http.MethodPost, adminPath+"/"+bot.ID+"/disable", nil); code != 204 {
+		t.Fatalf("central disable was not idempotent: %d", code)
+	}
+	if script := os.Getenv("SOURCELAB_TEST_SERVICE_ACCOUNTS_BROWSER"); script != "" {
+		child := exec.CommandContext(t.Context(), "node", script, d.webURL, repo.ID)
+		output, err := child.CombinedOutput()
+		if err != nil {
+			t.Fatalf("real service accounts browser: %v\n%s", err, output)
+		}
+		t.Log(string(output))
 	}
 	code, body = reader.request(t, http.MethodGet, path+"/revision-statuses?revision="+pin, nil)
 	if code != 200 || strings.Count(string(body), `"service_identity_name":"studio-ci"`) != 2 {

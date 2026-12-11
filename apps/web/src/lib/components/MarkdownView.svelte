@@ -1,7 +1,10 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { ElementContent } from 'hast';
-  import { type HighlightFence, renderMarkdown, repositoryMarkdownNodes } from '$lib/markdown';
+  import { type HighlightFence, renderMarkdown, markdownNodes } from '$lib/markdown';
+  import MarkdownEmbed from './MarkdownEmbed.svelte';
+  import { markdownEmbedEnabled, refreshMarkdownEmbedPolicy } from '$lib/markdown-embed-policy.svelte';
+  import { markdownEmbedPath, mayContainMarkdownEmbed, standaloneMarkdownEmbed } from '$lib/markdown-embeds';
   import { previewPlugins } from '$lib/preview-plugins.svelte';
   import { fragmentText, repositoryHeadingId, safeDOMAttributes } from '$lib/repositories/readme-html';
   import type { RepositoryMarkdownContext } from '$lib/repositories/markdown-links';
@@ -23,8 +26,20 @@
     repositoryId: previewPlugins.visible('raster') ? repository.repositoryId : undefined,
     allowTrustedBadges: previewPlugins.visible('raster'),
   } : undefined);
-  const nodes = $derived(context ? repositoryMarkdownNodes(source, scope, context, highlighter) : undefined);
-  const html = $derived(context ? '' : renderMarkdown(source, scope, undefined, highlighter));
+  const nodes = $derived(context || mayContainMarkdownEmbed(source)
+    ? markdownNodes(source, scope, context, highlighter) : undefined);
+  const content = $derived.by(() => {
+    let remaining = 4;
+    return nodes?.map((node) => {
+      const embed = remaining > 0 ? standaloneMarkdownEmbed(node) : undefined;
+      if (embed) remaining--;
+      return { node, embed };
+    });
+  });
+  const html = $derived(nodes ? '' : renderMarkdown(source, scope, undefined, highlighter));
+  $effect(() => {
+    if (content?.some(({ embed }) => embed)) refreshMarkdownEmbedPolicy();
+  });
   let body: HTMLElement;
   $effect(() => {
     if (!context || !nodes?.length) return;
@@ -58,9 +73,14 @@
 {/snippet}
 
 <article bind:this={body} class="markdown-body syntax-code" class:compact={compact}>
-  {#if nodes}
-    {#each nodes as node}
+  {#if content}
+    {#each content as { node, embed }}
       {@render repositoryNode(node)}
+      {#if embed && markdownEmbedEnabled(embed.provider)}
+        {#key markdownEmbedPath(embed)}
+          <MarkdownEmbed {embed} />
+        {/key}
+      {/if}
     {/each}
   {:else}
     {@html html}

@@ -60,6 +60,7 @@ func documentedPatterns(t *testing.T) map[string]string {
 		"../issueapi",
 		"../repoapi",
 		"../adminapi",
+		"../markdownembed",
 		"../workaccess",
 		"../workdirectory",
 		"../workfeed",

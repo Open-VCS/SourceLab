@@ -333,6 +333,24 @@ web_oidc_client_secret = ''
 # Environment: SOURCELAB_WEB_OIDC_CLIENT_SECRET_FILE.
 web_oidc_client_secret_file = ''
 
+# Allow public and invitation registrations only from these exact email domains. Empty allows every domain not otherwise blocked. Existing accounts and administrator-created accounts are unaffected.
+# Default: []. Restart required: no (live).
+# Supported: Up to 128 complete domains such as example.com. Case-insensitive; no wildcards, addresses or URLs. Subdomains must be listed separately.
+# Environment: SOURCELAB_REGISTRATION_EMAIL_ALLOW_DOMAINS.
+registration_email_allow_domains = []
+
+# Reject public and invitation registrations from these exact email domains, even if a domain also appears on the allow list. Empty blocks no domains.
+# Default: []. Restart required: no (live).
+# Supported: Up to 128 complete domains such as example.com. Case-insensitive; no wildcards, addresses or URLs. Subdomains must be listed separately.
+# Environment: SOURCELAB_REGISTRATION_EMAIL_BLOCK_DOMAINS.
+registration_email_block_domains = []
+
+# Require the entire normalized email address to match this pattern on public and invitation registration. The domain rules still apply. Empty disables pattern matching.
+# Default: ''. Restart required: no (live).
+# Supported: Go regular expression (RE2), at most 512 UTF-8 bytes. Matching uses the full lowercase address. Backreferences and lookaround are not supported.
+# Environment: SOURCELAB_REGISTRATION_EMAIL_PATTERN.
+registration_email_pattern = ''
+
 # Require every browser user to explicitly accept the current document before using SourceLab. Native Lore and scoped machine credentials are unchanged.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_REQUIRE_WEB_POLICY_ACCEPTANCE.
@@ -376,6 +394,11 @@ user_owned_limit = 0
 # Supported: 0–20 approvals; 0 sets no instance-wide floor.
 # Environment: SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS.
 minimum_web_merge_approvals = 0
+
+# Require direct pull request merge requests to send the exact reviewed Lore source revision. Stale revisions are always rejected when supplied. The browser and background merge queue already send revision pins. Native Lore operations are unchanged.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_REQUIRE_MERGE_HEAD_REVISION.
+require_merge_head_revision = false
 
 # Omit the text patch when a file exceeds this UTF-8 byte limit; its name and change counts remain visible. Applies to comparisons, pull request Changes and commit diffs, not native Lore operations.
 # Default: 0. Restart required: no (live).
@@ -423,6 +446,22 @@ allow_user_access_group_creation = true
 # Default: true. Restart required: no (live).
 # Environment: SOURCELAB_ALLOW_USER_TOP_LEVEL_TEAM_CREATION.
 allow_user_team_creation = true
+
+[markdown_embeds]
+# Allow users to embed content from selected providers in Markdown. Each viewer must choose to load it. Third-party providers may run scripts in isolated frames and collect visitor data.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_MARKDOWN_EMBEDS_ENABLED.
+enabled = false
+
+# Allow embedded videos from YouTube’s privacy-enhanced player. YouTube receives the visitor’s IP address and the instance origin when a viewer chooses to load a video.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_MARKDOWN_YOUTUBE_ENABLED.
+youtube_enabled = false
+
+# Allow sandboxed Figma designs, boards and prototypes. Figma receives the visitor’s IP address when a viewer chooses to load a file. Existing Figma sharing permissions still apply.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_MARKDOWN_FIGMA_ENABLED.
+figma_enabled = false
 
 [labs]
 # Experimental. Allow repository admins to replay up to 64 pending linear commits on one-way Git mappings. Replay is slower and uses more network, CPU and temporary disk than snapshot sync. Start with matching files in Git and Lore; Lore-to-Git can also start from an empty Git branch.

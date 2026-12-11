@@ -262,19 +262,46 @@ func (s *Server) pullMergeStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, check.status)
 }
 
+func decodeExpectedMergeHead(body io.Reader) (string, error) {
+	if body == nil {
+		return "", nil
+	}
+	dec := json.NewDecoder(body)
+	var fields map[string]json.RawMessage
+	err := dec.Decode(&fields)
+	if errors.Is(err, io.EOF) {
+		return "", nil
+	}
+	if err != nil || fields == nil || len(fields) > 1 || !errors.Is(dec.Decode(new(any)), io.EOF) {
+		return "", errors.New("invalid merge request")
+	}
+	if len(fields) == 0 {
+		return "", nil
+	}
+	var revision string
+	if err := json.Unmarshal(fields["head_revision"], &revision); err != nil || !fullMergeHash(revision, 64) {
+		return "", errors.New("head_revision must be the full 64-character Lore source revision")
+	}
+	return revision, nil
+}
+
 func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 	user, repo, pull, ok := s.pullForMerge(w, r)
 	if !ok {
 		return
 	}
+	var body io.Reader
 	if r.Body != nil {
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256))
-		var obj map[string]json.RawMessage
-		err := dec.Decode(&obj)
-		if !errors.Is(err, io.EOF) && (err != nil || obj == nil || len(obj) != 0 || !errors.Is(dec.Decode(new(any)), io.EOF)) {
-			fail(w, r, 400, "invalid merge request")
-			return
-		}
+		body = http.MaxBytesReader(w, r.Body, 256)
+	}
+	expected, err := decodeExpectedMergeHead(body)
+	if err != nil {
+		fail(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	if expected == "" && s.configuration != nil && s.configuration.Value(instanceconfig.RequireMergeHeadRevisionKey) == true {
+		fail(w, r, http.StatusPreconditionRequired, "this instance requires head_revision; reload the pull request and send its exact source revision")
+		return
 	}
 	isMirror, err := s.isMirrorResolution(r.Context(), pull.ID)
 	if err != nil {
@@ -301,6 +328,13 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 	}
 	if !found {
 		fail(w, r, 404, "pull request not found")
+		return
+	}
+	// Use the freshly read row: the source may have been refreshed since
+	// permission lookup or while this request waited for a merge slot. The
+	// existing reservation/publication fences bind this same immutable pin.
+	if expected != "" && !strings.EqualFold(expected, pull.HeadRevision) {
+		fail(w, r, http.StatusConflict, "the reviewed source revision changed; reload the pull request and review its current changes")
 		return
 	}
 	if s.mergeQueueWorker && !isMirror {
