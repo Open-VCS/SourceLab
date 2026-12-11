@@ -7,6 +7,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -243,6 +244,9 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 		}
 		if r.RowsAffected != 1 {
 			return errors.New("repository permissions or settings changed")
+		}
+		if err := pullversion.Start(tx, id, tip, candidate, now); err != nil {
+			return err
 		}
 		return tx.Create(&mirrorjob.ResolutionRecord{PullID: id, PeerRevision: conflict.Peer.Revision}).Error
 	})

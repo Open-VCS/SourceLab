@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"gorm.io/gorm"
 )
@@ -86,11 +87,12 @@ func (s *Server) refreshPullSource(w http.ResponseWriter, r *http.Request) {
 	}
 	sendWebhook := s.nativePullHooks(ctx, repo)
 	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		now := nowTimestamp()
 		result := tx.Exec(`UPDATE pull_requests SET head_revision=?, source_refreshed=TRUE, updated_at=?
 		WHERE id=? AND repository_id=? AND state='open' AND base_revision=? AND head_revision=?
 		AND source_branch_id=? AND target_branch_id=? AND COALESCE(merge_revision,'')=''
 		AND NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=pull_requests.id)
-		AND `+mergeRepoPermission, head, nowTimestamp(), pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision,
+		AND `+mergeRepoPermission, head, now, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision,
 			pull.SourceBranchID, pull.TargetBranchID, user)
 
 		if result.Error != nil {
@@ -98,6 +100,9 @@ func (s *Server) refreshPullSource(w http.ResponseWriter, r *http.Request) {
 		}
 		if result.RowsAffected != 1 {
 			return &apiError{http.StatusConflict, "pull request state, permission or pins changed before refresh"}
+		}
+		if err := pullversion.Advance(tx, pull.ID, pull.BaseRevision, pull.HeadRevision, head, pullversion.SourceUpdated, now); err != nil {
+			return err
 		}
 		if !sendWebhook {
 			return nil

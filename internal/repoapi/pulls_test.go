@@ -85,6 +85,24 @@ func TestPullBranchesAndCreate(t *testing.T) {
 	}
 }
 
+func TestPullCreationRollsBackIfComparisonVersionWriteFails(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	repo, _ := insertActiveRepository(t, db, seed, "private")
+	cli := &fakeCLI{run: func(context.Context, string, bool, []string) (string, error) { return pullFixtureEvents(), nil }}
+	mux := newTestMux(t, db, cli, t.TempDir())
+	if _, err := db.Exec(`CREATE TRIGGER reject_comparison BEFORE INSERT ON pull_comparison_versions BEGIN
+		SELECT RAISE(ABORT,'injected test failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	res := request(t, mux, http.MethodPost, "/api/v1/repos/"+repo+"/pulls", seed.OwnerID,
+		map[string]string{"title": "Atomic comparison", "source": pullFeature, "target": pullMain})
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM pull_requests WHERE repository_id=?", repo).Scan(&count); err != nil || res.Code != http.StatusInternalServerError || count != 0 {
+		t.Fatalf("partial PR committed: status %d count %d err %v", res.Code, count, err)
+	}
+}
+
 func TestCreateDraftPullPersistsOpenStateAndRepositoryListing(t *testing.T) {
 	db := newTestDB(t)
 	seed := seedBase(t, db)
