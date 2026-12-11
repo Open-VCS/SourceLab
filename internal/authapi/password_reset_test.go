@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 )
 
 func TestResetPasswordByUsernameCaseInsensitive(t *testing.T) {
@@ -18,7 +17,7 @@ func TestResetPasswordByUsernameCaseInsensitive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	if err := s.createSession(ctx, user.id, "session-token", "csrf-token", time.Now().UTC()); err != nil {
+	if _, _, err := s.startSession(ctx, user.id); err != nil {
 		t.Fatalf("create session: %v", err)
 	}
 

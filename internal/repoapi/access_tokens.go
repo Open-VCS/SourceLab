@@ -1,6 +1,8 @@
 package repoapi
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -64,7 +66,8 @@ func (s *Server) listRepositoryTokens(w http.ResponseWriter, r *http.Request) {
 		Tokens               []repositoryAccessTokenSummary `json:"tokens"`
 		CanCreate            bool                           `json:"can_create"`
 		CanCreateMirrorWrite bool                           `json:"can_create_mirror_write"`
-	}{tokens, s.canCreateRepositoryToken(repo), s.canCreateRepositoryToken(repo) && !repo.Archived})
+		MaxExpiryDays        int64                          `json:"max_expiry_days"`
+	}{tokens, s.canCreateRepositoryToken(repo), s.canCreateRepositoryToken(repo) && !repo.Archived, s.configuration.RepositoryTokenMaxDays()})
 }
 
 func (s *Server) canCreateRepositoryToken(repo *repository) bool {
@@ -101,9 +104,12 @@ func (s *Server) createRepositoryToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(request.Name)
-	if name == "" || utf8.RuneCountInString(name) > 100 || strings.ContainsFunc(name, unicode.IsControl) ||
-		request.ExpiresInDays < 1 || request.ExpiresInDays > 365 {
-		fail(w, r, http.StatusUnprocessableEntity, "provide a name of up to 100 characters and an expiry of 1–365 days")
+	if name == "" || utf8.RuneCountInString(name) > 100 || strings.ContainsFunc(name, unicode.IsControl) {
+		fail(w, r, http.StatusUnprocessableEntity, "provide a name of up to 100 characters")
+		return
+	}
+	if err := validateRepositoryTokenExpiry(request.ExpiresInDays, s.configuration.RepositoryTokenMaxDays()); err != nil {
+		fail(w, r, err.status, err.message)
 		return
 	}
 	username, err := s.usernameByID(r.Context(), caller)
@@ -127,16 +133,48 @@ func (s *Server) createRepositoryToken(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "could not issue repository access token")
 		return
 	}
-	if err := s.auditMutation(r.Context(), caller, repo.ID, "create_access_token", func(tx *Server) error {
-		return tx.orm.Create(&record).Error
-	}); err != nil {
-		fail(w, r, http.StatusInternalServerError, "could not issue repository access token")
+	// Read before starting the SQL transaction: the configuration writer may
+	// be waiting to record a settings change in the same database.
+	if err := validateRepositoryTokenExpiry(request.ExpiresInDays, s.configuration.RepositoryTokenMaxDays()); err != nil {
+		fail(w, r, err.status, err.message)
+		return
+	}
+	ctx := r.Context()
+	if err := s.auditRepositoryMutation(ctx, caller, repo.ID, "create_access_token",
+		func(tx *Server, current *repository) (bool, error) {
+			allowed, err := tx.canAdmin(ctx, current, caller)
+			if err != nil || !allowed {
+				return allowed, err
+			}
+			if !s.canCreateRepositoryToken(current) || *current.LoreRepositoryID != record.LoreID {
+				return false, &apiError{http.StatusConflict, "native repository access changed; reload and retry"}
+			}
+			if current.Archived && request.Mode == "mirror_write" {
+				return false, &apiError{http.StatusConflict, "cannot create a mirror write token for an archived repository"}
+			}
+			return true, nil
+		}, func(tx *Server) error { return tx.orm.Create(&record).Error },
+	); err != nil {
+		var reason *apiError
+		if errors.As(err, &reason) {
+			fail(w, r, reason.status, reason.message)
+		} else {
+			fail(w, r, http.StatusInternalServerError, "could not issue repository access token")
+		}
 		return
 	}
 	writeJSON(w, http.StatusCreated, struct {
 		repositoryAccessTokenSummary
 		Token string `json:"token"`
 	}{tokenSummary(record), secret})
+}
+
+func validateRepositoryTokenExpiry(days int, limit int64) *apiError {
+	if days < 1 || int64(days) > limit {
+		return &apiError{http.StatusUnprocessableEntity,
+			fmt.Sprintf("enter an expiry of 1 to %d days (instance maximum for new repository Lore tokens)", limit)}
+	}
+	return nil
 }
 
 func (s *Server) revokeRepositoryToken(w http.ResponseWriter, r *http.Request) {

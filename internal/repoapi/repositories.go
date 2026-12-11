@@ -311,6 +311,13 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		// repository. Only a verified native bind can make it visible again.
 		repo = *existing
 	}
+	if repo.Visibility == "public" {
+		if err := s.checkPublicVisibility(s.orm.WithContext(r.Context()), callerID); err != nil {
+			api := normalizeError(err)
+			fail(w, r, api.status, api.message)
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), repositoryCreationTimeout)
 	defer cancel()
 	initial, err := makeRepositoryInitialFiles(body.InitializeReadme, body.License, repo)
@@ -474,9 +481,20 @@ func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "no repository settings supplied")
 		return
 	}
-	if err := s.auditMutation(r.Context(), callerID, repoID, "update_settings", func(tx *Server) error {
-		return tx.updateRepositorySettings(r.Context(), repoID, updates)
-	}); err != nil {
+	ctx := r.Context()
+	if err := s.auditRepositoryMutation(ctx, callerID, repoID, "update_settings",
+		func(tx *Server, current *repository) (bool, error) {
+			allowed, err := tx.canAdmin(ctx, current, callerID)
+			if err != nil || !allowed {
+				return allowed, err
+			}
+			if updates["visibility"] == "public" && current.Visibility != "public" {
+				return true, s.checkPublicVisibility(tx.orm, callerID)
+			}
+			return true, nil
+		},
+		func(tx *Server) error { return tx.updateRepositorySettings(ctx, repoID, updates) },
+	); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
 		return

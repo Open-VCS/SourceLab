@@ -4,7 +4,9 @@ import { authState } from './auth.svelte';
 const fallback: InstanceInfo = {
   name: 'SourceLab',
   allow_public_registration: true,
+  allow_invitation_registration: false,
   allow_user_repository_creation: true,
+  allow_user_public_visibility: true,
   allow_user_team_creation: true,
   default_repository_visibility: 'private',
 };
@@ -21,11 +23,20 @@ export const instanceInfo = {
   get allowPublicRegistration(): boolean {
     return current.allow_public_registration;
   },
+  get allowInvitationRegistration(): boolean {
+    return current.allow_invitation_registration;
+  },
+  get canStartRegistration(): boolean {
+    return current.allow_public_registration || current.allow_invitation_registration;
+  },
   get canCreateRepository(): boolean {
     return current.allow_user_repository_creation || authState.isAdmin;
   },
   get canCreateTeam(): boolean {
     return current.allow_user_team_creation || authState.isAdmin;
+  },
+  get canMakeRepositoryPublic(): boolean {
+    return current.allow_user_public_visibility || authState.isAdmin;
   },
   get defaultRepositoryVisibility(): 'public' | 'private' {
     return current.default_repository_visibility;
