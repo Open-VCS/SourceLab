@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -56,6 +57,11 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 		}
 		if err := s.checkTeamCreation(tx, scope, repo.OwnerID, repo.Slug); err != nil {
 			return err
+		}
+		if repo.Visibility == "public" {
+			if err := s.checkPublicVisibility(tx, repo.OwnerID); err != nil {
+				return err
+			}
 		}
 		got, err := s.acquireRepositoryCreationLocked(ctx, tx, repo, legacy, initial, scope)
 		receipt = got
@@ -267,6 +273,27 @@ func (s *Server) publishRepositoryCreation(ctx context.Context, receipt reposito
 		if err := s.checkTeamCreation(tx, scope, repo.OwnerID, repo.Slug); err != nil {
 			return err
 		}
+		visibility := repo.Visibility
+		if legacy {
+			// Recovery does not change visibility. Check the live persisted
+			// value instead of the requested or initially read metadata.
+			var current repositoryRow
+			err := tx.Select("visibility").Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("id=? AND owner_id=? AND provisioning_state IN ?", repo.ID, repo.OwnerID,
+					[]string{"failed", "provisioning", "pending"}).Take(&current).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return &apiError{http.StatusConflict, "legacy repository changed during recovery"}
+			}
+			if err != nil {
+				return err
+			}
+			visibility = current.Visibility
+		}
+		if visibility == "public" {
+			if err := s.checkPublicVisibility(tx, repo.OwnerID); err != nil {
+				return err
+			}
+		}
 		removed := tx.Where("repository_id = ? AND lease_id = ? AND lease_until > ?",
 			receipt.RepositoryID, receipt.LeaseID, time.Now().Unix()).Delete(&repositoryCreation{})
 		if removed.Error != nil {
@@ -279,14 +306,17 @@ func (s *Server) publishRepositoryCreation(ctx context.Context, receipt reposito
 			if err := tx.Create(repositoryRowFor(repo)).Error; err != nil {
 				return err
 			}
+			if err := store.SeedRepositoryDefaultLabels(tx, repo.ID, repo.CreatedAt); err != nil {
+				return err
+			}
 			if scope.TeamID != "" {
 				return tx.Create(&teamcreation.Lineage{TeamID: scope.TeamID, OrganisationID: scope.OrganisationID, ProjectID: repo.ProjectID, RepositoryID: repo.ID}).Error
 			}
 			return nil
 		}
 		result := tx.Model(&repositoryRow{}).
-			Where("id = ? AND owner_id = ? AND project_id = ? AND storage_id = ? AND lore_remote_name = ? AND provisioning_state IN ?",
-				repo.ID, repo.OwnerID, repo.ProjectID, repo.StorageID, repo.LoreRemoteName, []string{"failed", "provisioning", "pending"}).
+			Where("id = ? AND owner_id = ? AND project_id = ? AND storage_id = ? AND lore_remote_name = ? AND visibility = ? AND provisioning_state IN ?",
+				repo.ID, repo.OwnerID, repo.ProjectID, repo.StorageID, repo.LoreRemoteName, visibility, []string{"failed", "provisioning", "pending"}).
 			Updates(map[string]any{"lore_repository_id": repo.LoreRepositoryID, "provisioning_state": "active"})
 		if result.Error != nil {
 			return result.Error

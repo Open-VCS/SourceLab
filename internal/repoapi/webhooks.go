@@ -111,28 +111,38 @@ func (s *Server) listWebhooks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"items": items, "events": s.hooks.AvailableEvents()})
 }
 
+type createWebhookInput struct {
+	URL    string   `json:"url"`
+	Secret string   `json:"secret"`
+	Events []string `json:"events"`
+}
+
+func readCreateWebhook(w http.ResponseWriter, r *http.Request) (createWebhookInput, bool) {
+	var input createWebhookInput
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&input) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) {
+		fail(w, r, 400, "invalid webhook configuration")
+		return input, false
+	}
+	if _, err := repositoryhook.ValidateURL(input.URL); err != nil {
+		fail(w, r, 422, repositoryhook.ErrEndpoint.Error())
+		return input, false
+	}
+	if !repositoryhook.ValidSecret(input.Secret) {
+		fail(w, r, 422, "supply a webhook signing secret of 32–256 bytes")
+		return input, false
+	}
+	return input, true
+}
+
 func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
 	actor, repo, ok := s.webhookAdmin(w, r)
 	if !ok {
 		return
 	}
-	var input struct {
-		URL    string   `json:"url"`
-		Secret string   `json:"secret"`
-		Events []string `json:"events"`
-	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&input) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) {
-		fail(w, r, 400, "invalid webhook configuration")
-		return
-	}
-	if _, err := repositoryhook.ValidateURL(input.URL); err != nil {
-		fail(w, r, 422, repositoryhook.ErrEndpoint.Error())
-		return
-	}
-	if !repositoryhook.ValidSecret(input.Secret) {
-		fail(w, r, 422, "supply a webhook signing secret of 32–256 bytes")
+	input, ok := readCreateWebhook(w, r)
+	if !ok {
 		return
 	}
 	events, validation := repositoryhook.NormalizeEvents(input.Events)

@@ -17,7 +17,9 @@
   let initializeReadme = $state(false);
   let license = $state<RepositoryLicense>('');
   let chosenVisibility = $state<'public' | 'private'>();
-  const visibility = $derived(chosenVisibility ?? instanceInfo.defaultRepositoryVisibility);
+  const visibility = $derived(
+    instanceInfo.canMakeRepositoryPublic ? (chosenVisibility ?? instanceInfo.defaultRepositoryVisibility) : 'private',
+  );
   let loading = $state(false);
   let error = $state<string | null>(null);
   let destinations = $state<RepositoryDestination[]>([]);
@@ -58,10 +60,11 @@
     projectName.toLowerCase().replace(/[^a-z0-9._-]/g, '-').replace(/-+/g, '-'),
   );
   const profileVisibility = $derived(slug === '.sourcelab' ? 'public' : slug === '.sourcelab-private' ? 'private' : undefined);
+  const publicProfileBlocked = $derived(profileVisibility === 'public' && !instanceInfo.canMakeRepositoryPublic);
   const isValid = $derived(slug.length > 0 && slug.length <= 255);
 
   const handleSubmit = async (): Promise<void> => {
-    if (!instanceInfo.canCreateRepository || loading || destinationState !== 'ready' || !projectId || !isValid) return;
+    if (!instanceInfo.canCreateRepository || loading || destinationState !== 'ready' || !projectId || !isValid || publicProfileBlocked) return;
     loading = true;
     error = null;
     try {
@@ -160,12 +163,16 @@
           <label class="config-row">
             <span class="config-label">
               <strong>Choose visibility *</strong>
-              <span>{profileVisibility ? `This reserved organisation README repository is always ${profileVisibility}.` : 'Choose who can see and commit to this repository.'}</span>
+              <span>{profileVisibility ? `This reserved organisation README repository is always ${profileVisibility}.` : 'Choose who can see this repository.'}</span>
+              {#if !instanceInfo.canMakeRepositoryPublic}
+                <span id="repository-public-policy">Only instance administrators can make repositories public on this instance.</span>
+              {/if}
             </span>
-            <select value={profileVisibility ?? visibility} disabled={Boolean(profileVisibility)} aria-label="Repository visibility" onchange={(event) => {
+            <select value={profileVisibility ?? visibility} disabled={Boolean(profileVisibility)} aria-label="Repository visibility"
+              aria-describedby={instanceInfo.canMakeRepositoryPublic ? undefined : 'repository-public-policy'} onchange={(event) => {
               chosenVisibility = event.currentTarget.value === 'public' ? 'public' : 'private';
             }}>
-              <option value="public">Public</option>
+              <option value="public" disabled={!instanceInfo.canMakeRepositoryPublic}>Public</option>
               <option value="private">Private</option>
             </select>
           </label>
@@ -202,7 +209,7 @@
 
       <div class="form-actions">
         <a class="button button--secondary" href="/dashboard">Cancel</a>
-        <button type="submit" class="button button--primary" disabled={loading || !isValid || destinationState !== 'ready' || !projectId}>
+        <button type="submit" class="button button--primary" disabled={loading || !isValid || publicProfileBlocked || destinationState !== 'ready' || !projectId}>
           {loading ? 'Creating…' : 'Create repository'}
         </button>
       </div>
