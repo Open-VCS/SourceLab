@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { resolve } from '$app/paths';
   import { tick } from 'svelte';
   import {
@@ -282,7 +283,8 @@
           <label for="user-create-email">Email</label>
           <input id="user-create-email" type="email" maxlength="255" bind:value={email} autocomplete="off" required disabled={busy} />
           <label for="user-create-password">Initial password</label>
-          <input id="user-create-password" type="password" bind:value={password} autocomplete="new-password" required disabled={busy} />
+          <input id="user-create-password" type="password" bind:value={password} autocomplete="new-password" minlength={instanceInfo.minimumPasswordLength} maxlength="1024" required disabled={busy} />
+          <p>Use at least {instanceInfo.minimumPasswordLength} characters.</p>
           <label class="check"><input type="checkbox" bind:checked={admin} disabled={busy} /> Grant full instance administrator access</label>
           <p class="muted">Creating an account does not send an invitation or email.</p>
         {/if}

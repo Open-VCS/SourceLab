@@ -396,13 +396,23 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	length, policyErr := authapi.ValidateNewPassword(body.Password, s.opts.Configuration.MinimumPasswordLength())
+	if policyErr != nil {
+		writeError(w, http.StatusUnprocessableEntity, policyErr.Error())
+		return
+	}
+
 	hash, err := authapi.HashPassword(body.Password)
 	if err != nil {
 		writeInternal(w, err)
 		return
 	}
-	user, err := s.insertUser(r.Context(), actorID, body.Username, body.Email, hash, body.IsAdmin)
+	user, err := s.insertUser(r.Context(), actorID, body.Username, body.Email, hash, body.IsAdmin, length)
 	if err != nil {
+		if errors.Is(err, authapi.ErrPasswordPolicy) {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
 		if errors.Is(err, errUserExists) {
 			writeError(w, http.StatusConflict, "user already exists")
 			return

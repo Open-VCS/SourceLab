@@ -99,10 +99,13 @@
           autocorrect="off"
           spellcheck="false"
           required
-          minlength={8}
+          minlength={instanceInfo.minimumPasswordLength}
+          maxlength="1024"
+          aria-describedby="register-password-help"
           bind:value={password}
           disabled={pending}
         />
+        <p id="register-password-help">Use at least {instanceInfo.minimumPasswordLength} characters.</p>
       </div>
 
       {#if instanceInfo.allowInvitationRegistration}

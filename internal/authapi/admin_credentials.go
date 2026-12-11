@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/clientip"
@@ -159,11 +158,14 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 			return newError(http.StatusConflict, "That username is reserved for this site.")
 		}
 	}
+	var passwordLength int
 	if in.NewPassword != nil {
 		actions++
 		action = "replace_password"
-		if len(*in.NewPassword) > 1024 || utf8.RuneCountInString(*in.NewPassword) < 12 || strings.ContainsRune(*in.NewPassword, 0) {
-			return errInvalidOperation("use at least 12 characters and at most 1024 UTF-8 bytes for the replacement password")
+		var policyErr error
+		passwordLength, policyErr = ValidateNewPassword(*in.NewPassword, s.instanceManager.MinimumPasswordLength())
+		if policyErr != nil {
+			return errInvalidOperation(policyErr.Error())
 		}
 	}
 	if in.DisableTOTP {
@@ -284,6 +286,9 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 				return err
 			}
 		default:
+			if err := ValidatePasswordLength(passwordLength, s.instanceManager.MinimumPasswordLength()); err != nil {
+				return errInvalidOperation(err.Error())
+			}
 			if err := tx.orm.Model(&userRow{}).Where("id=?", target.id).Update("password_hash", newHash).Error; err != nil {
 				return err
 			}

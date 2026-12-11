@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { onMount, tick } from 'svelte';
   import { AuthRequestError, fetchAccountCredentialStatus, updateAccountCredentials, type AccountCredentialStatus } from '$lib/api/auth';
   import { authState, updateSignedInUser } from '$lib/auth.svelte';
@@ -122,10 +123,10 @@
             <p>This address is used for local sign-in only. It isn’t verified, and SourceLab won’t send a confirmation or change your linked sign-in providers or invitations.</p>
           {:else}
             <label for="account-new-password">New password</label>
-            <input id="account-new-password" name="new_password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required disabled={pending} />
+            <input id="account-new-password" name="new_password" type="password" autocomplete="new-password" minlength={instanceInfo.minimumPasswordLength} maxlength="1024" required disabled={pending} />
             <label for="account-confirm-password">Confirm new password</label>
-            <input id="account-confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required disabled={pending} />
-            <p>Use at least 12 characters. Spaces are allowed.</p>
+            <input id="account-confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength={instanceInfo.minimumPasswordLength} maxlength="1024" required disabled={pending} />
+            <p>Use at least {instanceInfo.minimumPasswordLength} characters. Spaces are allowed.</p>
           {/if}
           <label for="account-current-password">Current password</label>
           <input id="account-current-password" type="password" name="current_password" autocomplete="current-password" required disabled={pending} />

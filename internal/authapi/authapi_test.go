@@ -140,7 +140,7 @@ func TestAuthFlow(t *testing.T) {
 	registerBody := map[string]string{
 		"username": "alice",
 		"email":    "alice@example.com",
-		"password": "securepassword123",
+		"password": "securepassword123-long",
 	}
 	rec := postJSON(t, mux, "/api/v1/auth/register", registerBody)
 	if rec.Code != http.StatusCreated {
@@ -189,13 +189,13 @@ func TestAuthFlow(t *testing.T) {
 		t.Fatalf("wrong password status = %d, want 401", rec.Code)
 	}
 	if rec := postJSON(t, mux, "/api/v1/auth/login", map[string]string{
-		"email": "nobody@example.com", "password": "securepassword123",
+		"email": "nobody@example.com", "password": "securepassword123-long",
 	}); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("unknown email status = %d, want 401", rec.Code)
 	}
 
 	login := postJSON(t, mux, "/api/v1/auth/login", map[string]string{
-		"email": "alice@example.com", "password": "securepassword123",
+		"email": "alice@example.com", "password": "securepassword123-long",
 	})
 	if login.Code != http.StatusOK {
 		t.Fatalf("login status = %d, want 200: %s", login.Code, login.Body.String())
@@ -211,7 +211,7 @@ func TestAuthFlow(t *testing.T) {
 		"  alice@example.com  ",
 	} {
 		rec := postJSON(t, mux, "/api/v1/auth/login", map[string]string{
-			"email": variant, "password": "securepassword123",
+			"email": variant, "password": "securepassword123-long",
 		})
 		if rec.Code != http.StatusOK {
 			t.Fatalf("login with %q status = %d, want 200: %s", variant, rec.Code, rec.Body.String())
@@ -222,7 +222,7 @@ func TestAuthFlow(t *testing.T) {
 	// sign-in identifier therefore accepts either value, case-insensitively.
 	for _, variant := range []string{"alice", "Alice", "  ALICE  "} {
 		rec := postJSON(t, mux, "/api/v1/auth/login", map[string]string{
-			"email": variant, "password": "securepassword123",
+			"email": variant, "password": "securepassword123-long",
 		})
 		if rec.Code != http.StatusOK {
 			t.Fatalf("username login with %q status = %d, want 200: %s", variant, rec.Code, rec.Body.String())
@@ -322,7 +322,7 @@ func TestMeRotatesStaleSession(t *testing.T) {
 	mux := newTestMux(s)
 
 	rec := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
-		"username": "rotator", "email": "rotator@example.com", "password": "password123",
+		"username": "rotator", "email": "rotator@example.com", "password": "password123-long",
 	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("register status = %d", rec.Code)
@@ -389,7 +389,7 @@ func TestUserID(t *testing.T) {
 	s := newTestServer(t)
 	mux := newTestMux(s)
 	rec := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
-		"username": "principal", "email": "principal@example.com", "password": "password123",
+		"username": "principal", "email": "principal@example.com", "password": "password123-long",
 	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("register status = %d", rec.Code)
