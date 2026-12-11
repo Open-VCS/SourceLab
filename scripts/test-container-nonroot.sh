@@ -3,6 +3,7 @@
 set -euo pipefail
 
 image=${1:?pass the local SourceLab image}
+helper=${2:?pass the local data access helper image}
 work=$(mktemp -d)
 container="sourcelab-nonroot-${RANDOM}-$$"
 cleanup() {
@@ -31,7 +32,7 @@ start() {
   wait_ready
   docker exec "$container" sh -ec '
     test "$(id -u):$(id -g)" = 10001:10001
-    test "$(stat -c "%u:%g" /data/sourcelab.toml)" = 10001:10001
+    test -r /data/sourcelab.toml
     test ! -w /usr/local/bin/sourcelab
     source_process=0
     lore_process=0
@@ -57,4 +58,34 @@ test "$(docker exec "$container" cat /data/persistence-probe)" = before-upgrade
 docker exec "$container" sh -ec 'printf retained >/data/restart-probe'
 docker rm -f "$container" >/dev/null
 start "$mount"
+test "$(docker exec "$container" cat /data/restart-probe)" = retained
+
+
+# Reproduce the previous release's root-owned data with private permissions.
+docker rm -f "$container" >/dev/null
+sudo chown -R 0:0 "$work/data"
+sudo chmod 0700 "$work/data"
+sudo chmod 0600 "$work/data/sourcelab.toml"
+config_identity=$(sudo stat -c '%u:%g:%i' "$work/data/sourcelab.toml")
+printf 'unrelated\n' >"$work/outside"
+sudo ln -s /outside "$work/data/outside-link"
+
+timeout 25 docker run --name "$container" --mount "$mount" "$image" >"$work/broken.log" 2>&1 && {
+  echo 'Expected the old root-owned bind mount to fail before migration.' >&2
+  exit 1
+}
+grep -q 'sourcelab.toml: permission denied' "$work/broken.log"
+docker rm "$container" >/dev/null
+
+migrate() {
+  docker run --rm --network none --read-only --cap-drop ALL \
+    --cap-add DAC_OVERRIDE --cap-add FOWNER --security-opt no-new-privileges \
+    --mount "$mount,bind-recursive=disabled" "$helper"
+}
+migrate
+migrate
+test "$(sudo stat -c '%u:%g:%i' "$work/data/sourcelab.toml")" = "$config_identity"
+test "$(sudo stat -c '%u:%g' "$work/data")" = 0:0
+start "$mount"
+test "$(docker exec "$container" cat /data/persistence-probe)" = before-upgrade
 test "$(docker exec "$container" cat /data/restart-probe)" = retained
