@@ -112,6 +112,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE issue_comments (
 			id TEXT PRIMARY KEY, issue_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			body TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE pull_comparison_versions (pull_id TEXT NOT NULL, version_number INTEGER NOT NULL, base_revision TEXT NOT NULL, head_revision TEXT NOT NULL, reason TEXT NOT NULL, recorded_at TEXT NOT NULL, PRIMARY KEY (pull_id,version_number))`,
 		`CREATE TABLE pull_requests (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, description TEXT NOT NULL, state TEXT NOT NULL,

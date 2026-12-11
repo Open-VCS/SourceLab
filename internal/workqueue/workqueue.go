@@ -89,6 +89,7 @@ func RegisterManaged(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) 
 	}
 	mux.HandleFunc("GET /api/v1/user/work/items", h.items)
 	mux.HandleFunc("GET /api/v1/user/work/pulls/{id}", h.pull)
+	mux.HandleFunc("GET /api/v1/user/work/pulls/{id}/comparison-versions", h.comparisonVersions)
 	mux.HandleFunc("PATCH /api/v1/user/work/pulls/{id}/state", h.changePullState)
 	mux.HandleFunc("PATCH /api/v1/user/work/pulls/{id}/draft", h.changePullDraft)
 	mux.HandleFunc("GET /api/v1/user/work/pulls/{id}/discussion", h.discussion)
