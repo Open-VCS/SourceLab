@@ -1,0 +1,152 @@
+package adminapi
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const configurationHistoryEndpoint = configurationEndpoint + "/history"
+
+type testConfigurationHistory struct {
+	Entries    []configurationHistoryEntry `json:"entries"`
+	NextBefore string                      `json:"next_before"`
+}
+
+func TestConfigurationHistoryRecordsChangesThroughBothAPIsWithoutValues(t *testing.T) {
+	env, path := configurationFixture(t, map[string]string{"SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY": "private"})
+	admin := env.register("alice", "alice@example.test", "password-alice")
+	member := env.register("bob", "bob@example.test", "password-bob")
+	assertError(t, env.request(http.MethodGet, configurationHistoryEndpoint, testClient{}, nil), http.StatusUnauthorized, "")
+	assertError(t, env.request(http.MethodGet, configurationHistoryEndpoint, member, nil), http.StatusForbidden, "")
+	assertError(t, env.request(http.MethodGet, configurationHistoryEndpoint+"?before=0", admin, nil), http.StatusBadRequest, "cursor")
+	first := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
+	const name = "configuration-value-not-for-history"
+	saved := configurationResponse(t, env.request(http.MethodPatch, configurationEndpoint, admin,
+		configurationPatch(first.Revision, map[string]any{"instance.name": name, "authentication.allow_public_registration": false})))
+	// A revision conflict, an unknown setting, an environment override and a
+	// no-op must not appear as new configuration writes.
+	assertError(t, env.request(http.MethodPatch, configurationEndpoint, admin, configurationPatch(first.Revision,
+		map[string]any{"instance.name": "stale value"})), http.StatusConflict, "")
+	assertError(t, env.request(http.MethodPatch, configurationEndpoint, admin, configurationPatch(saved.Revision,
+		map[string]any{"credential-in-untrusted-key": "untrusted value"})), http.StatusUnprocessableEntity, "")
+	assertError(t, env.request(http.MethodPatch, configurationEndpoint, admin, configurationPatch(saved.Revision,
+		map[string]any{"repositories.default_visibility": "public"})), http.StatusUnprocessableEntity, "")
+	configurationResponse(t, env.request(http.MethodPatch, configurationEndpoint, admin,
+		configurationPatch(saved.Revision, map[string]any{"instance.name": name})))
+	assertError(t, env.request(http.MethodPatch, "/api/v1/admin/settings", admin, map[string]any{"instance_name": "compatibility-value-not-for-history"}), http.StatusOK, "")
+	rec := env.request(http.MethodGet, configurationHistoryEndpoint, admin, nil)
+	assertError(t, rec, http.StatusOK, "")
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("audit history is cacheable: %v", rec.Header())
+	}
+	for _, hidden := range []string{name, "compatibility-value-not-for-history", "untrusted", "alice@example.test", path} {
+		if strings.Contains(rec.Body.String(), hidden) {
+			t.Fatalf("audit response leaked %q", hidden)
+		}
+	}
+	history := decodeJSONBody[testConfigurationHistory](t, rec)
+	if len(history.Entries) != 2 || history.NextBefore != "" {
+		t.Fatalf("history: %+v", history)
+	}
+	if latest := history.Entries[0]; latest.ActorID == "" || latest.ActorUsername != "alice" ||
+		latest.Source != "compatibility_api" || latest.Outcome != "saved" || latest.OccurredAt == "" ||
+		!reflect.DeepEqual(latest.SettingKeys, []string{"instance.name"}) {
+		t.Fatalf("latest entry: %+v", latest)
+	}
+	if first := history.Entries[1]; first.Source != "configuration_api" || first.Outcome != "saved" ||
+		!reflect.DeepEqual(first.SettingKeys, []string{"authentication.allow_public_registration", "instance.name"}) {
+		t.Fatalf("first entry: %+v", first)
+	}
+}
+
+func TestConfigurationAuditUnavailablePreventsTheTOMLWrite(t *testing.T) {
+	env, path := configurationFixture(t, nil)
+	admin := env.register("alice", "alice@example.test", "password-alice")
+	before := readConfigurationTestFile(t, path)
+	current := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
+	if _, err := env.db.Exec("DROP TABLE admin_configuration_audit"); err != nil {
+		t.Fatal(err)
+	}
+	assertError(t, env.request(http.MethodPatch, configurationEndpoint, admin, configurationPatch(current.Revision,
+		map[string]any{"instance.name": "Must not persist"})), http.StatusServiceUnavailable, "audit log is unavailable")
+	if !bytes.Equal(before, readConfigurationTestFile(t, path)) {
+		t.Fatal("configuration changed without an audit intent")
+	}
+}
+
+func TestConfigurationAuditSeparatesUnconfirmedWritesFromSaves(t *testing.T) {
+	env, path := configurationFixture(t, nil)
+	admin := env.register("alice", "alice@example.test", "password-alice")
+	current := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
+	// Same content and fingerprint, but the TOML writer refuses replacement
+	// when the final filesystem path is a symlink.
+	destination := filepath.Join(filepath.Dir(path), "original.toml")
+	if err := os.Rename(path, destination); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(destination, path); err != nil {
+		t.Skipf("platform cannot create a symlink: %v", err)
+	}
+	assertError(t, env.request(http.MethodPatch, configurationEndpoint, admin, configurationPatch(current.Revision,
+		map[string]any{"instance.name": "Must not replace symlink"})), http.StatusUnprocessableEntity, "")
+	rec := env.request(http.MethodGet, configurationHistoryEndpoint, admin, nil)
+	assertError(t, rec, http.StatusOK, "")
+	history := decodeJSONBody[testConfigurationHistory](t, rec)
+	if len(history.Entries) != 1 || history.Entries[0].Outcome != "unconfirmed" {
+		t.Fatalf("unconfirmed filesystem write: %+v", history)
+	}
+}
+
+func TestConfigurationHistoryUsesStablePagination(t *testing.T) {
+	env, _ := configurationFixture(t, nil)
+	admin := env.register("alice", "alice@example.test", "password-alice")
+	current := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
+	save := func(name string) {
+		current = configurationResponse(t, env.request(http.MethodPatch, configurationEndpoint, admin,
+			configurationPatch(current.Revision, map[string]any{"instance.name": name})))
+	}
+	for i := range configurationHistoryPageSize + 1 {
+		save(fmt.Sprintf("Forge %d", i))
+	}
+	rec := env.request(http.MethodGet, configurationHistoryEndpoint, admin, nil)
+	assertError(t, rec, http.StatusOK, "")
+	page := decodeJSONBody[testConfigurationHistory](t, rec)
+	if len(page.Entries) != configurationHistoryPageSize || page.NextBefore != page.Entries[len(page.Entries)-1].ID {
+		t.Fatalf("first page: %+v", page)
+	}
+	save("New concurrent record")
+	rec = env.request(http.MethodGet, configurationHistoryEndpoint+"?before="+page.NextBefore, admin, nil)
+	assertError(t, rec, http.StatusOK, "")
+	tail := decodeJSONBody[testConfigurationHistory](t, rec)
+	if len(tail.Entries) != 1 || tail.Entries[0].ID != "1" || tail.NextBefore != "" {
+		t.Fatalf("second page: %+v", tail)
+	}
+}
+
+func TestConfigurationAuditKeepsPendingIntentWhenOutcomeCannotBeRecorded(t *testing.T) {
+	env, path := configurationFixture(t, nil)
+	admin := env.register("alice", "alice@example.test", "password-alice")
+	current := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
+	if _, err := env.db.Exec(`CREATE TRIGGER fail_audit_outcome BEFORE UPDATE ON admin_configuration_audit
+		BEGIN SELECT RAISE(FAIL, 'simulated storage outage'); END`); err != nil {
+		t.Fatal(err)
+	}
+	const name = "Write survived audit outcome failure"
+	configurationResponse(t, env.request(http.MethodPatch, configurationEndpoint, admin, configurationPatch(current.Revision,
+		map[string]any{"instance.name": name})))
+	if !bytes.Contains(readConfigurationTestFile(t, path), []byte(name)) {
+		t.Fatal("confirmed TOML write did not persist")
+	}
+	rec := env.request(http.MethodGet, configurationHistoryEndpoint, admin, nil)
+	assertError(t, rec, http.StatusOK, "")
+	history := decodeJSONBody[testConfigurationHistory](t, rec)
+	if len(history.Entries) != 1 || history.Entries[0].Outcome != "pending" {
+		t.Fatalf("pending intent: %+v", history)
+	}
+}
