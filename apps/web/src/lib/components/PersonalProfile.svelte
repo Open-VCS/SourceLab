@@ -139,6 +139,10 @@
             <a class="settings" href={resolve('/@me/preferences')}>Account settings</a>
             {#if outcome}<span role="status">{outcome}</span>{/if}
           </div>
+        {:else if authState.isAuthenticated && authState.user?.username !== profile.username}
+          <div class="identity-actions">
+            <a class="settings" href={resolve('/users/[username]/profile/report', { username: profile.username })}>Report profile</a>
+          </div>
         {/if}
       </header>
 
