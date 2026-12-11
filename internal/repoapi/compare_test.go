@@ -2,10 +2,14 @@ package repoapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 )
 
 // diffFake serves revision comparisons and a one-entry history.
@@ -154,5 +158,72 @@ func TestReviewFileReusesComparisonIndexAndRechecksRepositoryAccess(t *testing.T
 	}
 	if got, err := server.VerifyReviewFile(t.Context(), seed.OutsiderID, repoID, base, head, "a.txt"); err == nil || got {
 		t.Fatal("cached private comparison accepted a new unauthorized caller")
+	}
+}
+
+func TestCompareDisplayLimitsApplyLiveAndKeepAccurateTotals(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	repoID, _ := insertActiveRepository(t, db, seed, "private")
+	dir := t.TempDir()
+	manager, err := instanceconfig.Open(filepath.Join(dir, "sourcelab.toml"), instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	server := RegisterWithOptions(mux, db, testUserID, &diffFake{}, Options{Root: dir, Configuration: manager})
+	old, latest := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	url := "/api/v1/repos/" + repoID + "/compare?base=" + old + "&head=" + latest + "&review_hunks=true"
+	read := func() compareResponse {
+		t.Helper()
+		res := request(t, mux, http.MethodGet, url, seed.OwnerID, nil)
+		if res.Code != http.StatusOK || res.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatal(res.Code, res.Body, res.Header())
+		}
+		return decode[compareResponse](t, res)
+	}
+	configure := func(patch, files, lines string) {
+		t.Helper()
+		result, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{
+			instanceconfig.DiffMaxPatchBytesKey: json.RawMessage(patch),
+			instanceconfig.DiffMaxFilesKey:      json.RawMessage(files),
+			instanceconfig.DiffMaxLinesKey:      json.RawMessage(lines),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, setting := range result.Settings {
+			if strings.HasPrefix(setting.Key, "repositories.diff_") && (setting.RestartRequired || setting.RestartPending) {
+				t.Fatalf("limit unexpectedly requires restart: %+v", setting)
+			}
+		}
+	}
+	full := read()
+	if full.FilesOmitted != 0 || full.Files[0].Patch == "" || len(full.Files[0].ReviewHunks) != 1 {
+		t.Fatalf("default comparison is unexpectedly limited: %+v", full)
+	}
+
+	configure("1", "1", "0")
+	small := read()
+	if small.FilesChanged != 2 || small.FilesOmitted != 1 || len(small.Files) != 1 || small.Additions != 1 || small.Deletions != 1 ||
+		small.Files[0].Patch != "" || len(small.Files[0].ReviewHunks) != 0 || small.Files[0].PatchOmitted != "file_bytes" ||
+		small.Files[0].Additions != 1 || small.Files[0].Deletions != 1 {
+		t.Fatalf("byte and file limits failed: %+v", small)
+	}
+	if ok, err := server.VerifyReviewFile(t.Context(), seed.OwnerID, repoID, old, latest, "blob.bin"); !ok || err != nil {
+		t.Fatalf("display limit changed review verification: %v %v", ok, err)
+	}
+
+	configure("0", "0", "5")
+	lineLimited := read()
+	if len(lineLimited.Files) != 2 || lineLimited.Files[0].PatchOmitted != "diff_lines" ||
+		lineLimited.Files[0].Patch != "" || len(lineLimited.Files[0].ReviewHunks) != 0 ||
+		!lineLimited.Files[1].Binary || lineLimited.Files[1].PatchOmitted != "" {
+		t.Fatalf("line limit should omit a whole text patch, not a binary file: %+v", lineLimited)
+	}
+	configure("0", "2", "6")
+	exact := read()
+	if len(exact.Files) != 2 || exact.Files[0].Patch != full.Files[0].Patch || exact.FilesOmitted != 0 {
+		t.Fatalf("exact limit or live reload lost data: %+v", exact)
 	}
 }
