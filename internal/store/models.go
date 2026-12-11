@@ -405,6 +405,7 @@ func (repositoryAuditEventModel) TableName() string { return "repository_audit_e
 func schemaModels() []any {
 	base := []any{
 		&appMetadataModel{},
+		&InstanceAnnouncement{},
 		&appSchemaVersionModel{},
 		&userModel{},
 		&UsernameAlias{},

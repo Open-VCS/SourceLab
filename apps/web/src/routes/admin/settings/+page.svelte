@@ -238,6 +238,10 @@
           <span class="summary-label">Activation</span>
           <p>{pendingCount > 0 ? `${pendingCount} pending restart` : 'No restart pending'}</p>
         </div>
+        <div>
+          <span class="summary-label">Website messages</span>
+          <p><a class="plain-link" href={resolve('/admin/announcements')}>Announcements</a></p>
+        </div>
       </div>
       {#if configuration.warnings?.length}
         <details class="warnings">
