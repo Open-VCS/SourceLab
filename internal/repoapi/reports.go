@@ -24,6 +24,7 @@ const reportTimeFormat = "2006-01-02T15:04:05.000000000Z"
 var errAlreadyReported = errors.New("open report already exists")
 var errReportRate = errors.New("report rate exceeded")
 var errReportAccount = errors.New("no active reporter")
+var errReportSelf = errors.New("cannot report own profile")
 
 func validReportCategory(category string) bool {
 	switch category {
@@ -51,6 +52,40 @@ func (s *Server) reportRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	owner, err := s.usernameByID(r.Context(), repo.OwnerID)
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not submit the report")
+		return
+	}
+	s.submitModerationReport(w, r, userID, func(_ *gorm.DB, report *store.RepositoryReport) (string, error) {
+		report.RepositoryID, report.RepositoryPath = repo.ID, owner+"/"+repo.Slug
+		// Preserve the existing digest format for open repository reports.
+		return repo.ID, nil
+	})
+}
+
+func (s *Server) reportProfile(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	actor, ok := s.caller(w, r, true)
+	if !ok {
+		return
+	}
+	s.submitModerationReport(w, r, actor, func(tx *gorm.DB, report *store.RepositoryReport) (string, error) {
+		var target struct{ ID, Username string }
+		err := publishedProfileAccount(activeProfileAccounts(tx), r.PathValue("username")).
+			Select("u.id, u.username").Take(&target).Error
+		if err != nil {
+			return "", err
+		}
+		if target.ID == actor {
+			return "", errReportSelf
+		}
+		report.ProfileUserID, report.ProfileUsername = &target.ID, &target.Username
+		return "profile:" + target.ID, nil
+	})
+}
+
+func (s *Server) submitModerationReport(w http.ResponseWriter, r *http.Request, userID string, prepareTarget func(*gorm.DB, *store.RepositoryReport) (string, error)) {
 	var input struct {
 		Category string `json:"category"`
 		Reason   string `json:"reason"`
@@ -67,23 +102,15 @@ func (s *Server) reportRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "choose a category and provide 10 to 2,000 characters of context")
 		return
 	}
-	owner, err := s.usernameByID(r.Context(), repo.OwnerID)
-	if err != nil {
-		fail(w, r, http.StatusInternalServerError, "could not submit the report")
-		return
-	}
-	hash := sha256.Sum256([]byte(repo.ID + ":" + userID))
-	key := hex.EncodeToString(hash[:])
 	now := time.Now().UTC()
 	report := store.RepositoryReport{
-		ID: uuid.NewString(), RepositoryID: repo.ID, RepositoryPath: owner + "/" + repo.Slug,
-		ReporterID: userID, PendingKey: &key, Category: input.Category, Reason: input.Reason,
+		ID: uuid.NewString(), ReporterID: userID, Category: input.Category, Reason: input.Reason,
 		Status: "open", CreatedAt: now.Format(reportTimeFormat),
 	}
 	// Serialize submissions by reporter, including across SourceLab workers.
 	// SQLite starts a write transaction with a no-op; SQL databases with row
 	// locking select the specific account FOR UPDATE.
-	err = s.orm.WithContext(r.Context()).Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {
+	err := s.orm.WithContext(r.Context()).Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {
 		if tx.Dialector.Name() == "sqlite" {
 			if err := tx.Exec("UPDATE users SET id = id WHERE id = ?", userID).Error; err != nil {
 				return err
@@ -100,6 +127,13 @@ func (s *Server) reportRepository(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		target, err := prepareTarget(tx, &report)
+		if err != nil {
+			return err
+		}
+		hash := sha256.Sum256([]byte(target + ":" + userID))
+		key := hex.EncodeToString(hash[:])
+		report.PendingKey = &key
 		var count int64
 		if err := tx.Model(&store.RepositoryReport{}).Where("pending_key = ?", key).Count(&count).Error; err != nil {
 			return err
@@ -117,7 +151,11 @@ func (s *Server) reportRepository(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case errors.Is(err, errAlreadyReported):
-		fail(w, r, http.StatusConflict, "you already have an open report for this repository")
+		fail(w, r, http.StatusConflict, "you already have an open report for this target")
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		fail(w, r, http.StatusNotFound, "profile not found")
+	case errors.Is(err, errReportSelf):
+		fail(w, r, http.StatusUnprocessableEntity, "you cannot report your own profile")
 	case errors.Is(err, errReportRate):
 		fail(w, r, http.StatusTooManyRequests, "you can submit up to five reports in 24 hours")
 	case errors.Is(err, errReportAccount):

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { tick } from 'svelte';
   import {
     type AdminAccount, type AdminAccountPage, createAdminUser, deleteAdminUser,
@@ -163,6 +164,7 @@
 
       <h1 id="users-title">Users</h1>
       <p>Manage accounts, sign-in access and instance administrator roles.</p>
+      {#if authState.isAdmin}<a href={resolve('/admin/invitations')}>Registration invitations</a>{/if}
     </div>
     {#if authState.isAdmin}
       <button type="button" class="primary" onclick={() => openDialog()}>Create user</button>

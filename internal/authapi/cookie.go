@@ -17,7 +17,8 @@ func sessionToken(r *http.Request) (string, bool) {
 func setAuthCookies(w http.ResponseWriter, cfg config, session, csrf string, expiresAt time.Time) {
 	maxAge := int(time.Until(expiresAt).Seconds())
 	if maxAge <= 0 {
-		maxAge = int(sessionDuration.Seconds())
+		clearAuthCookies(w, cfg)
+		return
 	}
 
 	http.SetCookie(w, &http.Cookie{
@@ -25,6 +26,7 @@ func setAuthCookies(w http.ResponseWriter, cfg config, session, csrf string, exp
 		Value:    session,
 		Path:     "/",
 		MaxAge:   maxAge,
+		Expires:  expiresAt.UTC(),
 		HttpOnly: true,
 		Secure:   cfg.secureCookies,
 		SameSite: http.SameSiteStrictMode,
@@ -34,6 +36,7 @@ func setAuthCookies(w http.ResponseWriter, cfg config, session, csrf string, exp
 		Value:    csrf,
 		Path:     "/",
 		MaxAge:   maxAge,
+		Expires:  expiresAt.UTC(),
 		HttpOnly: false,
 		Secure:   cfg.secureCookies,
 		SameSite: http.SameSiteStrictMode,
