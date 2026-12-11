@@ -145,6 +145,45 @@ Docker
 
 The database file and Lore data must live on persistent storage.
 
+### Non-root container and existing data
+
+The image starts SourceLab and its stock Lore child as UID/GID `10001:10001`.
+It does not start as root, change mounted ownership, or require a privileged
+container. SourceLab must be able to read and write `/data`, including existing
+database, Lore storage and TLS files; any separately mounted config, certificate
+or secret files must also be readable by this user. Do not make private keys or
+secrets world-readable.
+
+- **New Compose install with a host bind mount:** on standard Linux Docker,
+  prepare `./data` with `sudo install -d -m 0750 -o 10001 -g 10001 ./data`.
+  Compose binds this existing host directory directly; it does not use a
+  Docker-managed volume. Mount the same directory at `/data` when using
+  `docker run`. Data in an unmounted container does not survive replacement.
+- **Existing data from the old root image:** stop SourceLab, take a backup,
+  and change ownership of the existing SourceLab data directory. For example,
+  from the Compose directory on standard Linux Docker, after confirming
+  `./data` is the correct dedicated volume and contains no separate mounts:
+
+  ```sh
+  docker compose stop sourcelab
+  # Back up the stopped instance before changing ownership.
+  sudo chown -hR 10001:10001 ./data
+  docker compose up -d
+  ```
+
+  For an existing named volume, use the storage administrator's equivalent
+  ownership change on that **same** volume while SourceLab is stopped.
+  Never switch an existing deployment to a new empty volume to fix permissions.
+  With rootless Docker or user namespace remapping, use the host UID/GID that
+  maps to container UID/GID 10001, or a volume driver that handles ownership.
+
+SourceLab Runner is a separate package. Its Linux services run as dedicated
+unprivileged users, and its Docker and Kubernetes CI jobs run the configured
+job image as UID/GID `65532:65532`, even if the base image defaults to root.
+Use job images compatible with that user; do not rely on package installation
+or other root-only commands at job startup.
+
+
 ## PostgreSQL mode
 
 PostgreSQL is the recommended backend for hosted, larger, or multi-replica deployments.

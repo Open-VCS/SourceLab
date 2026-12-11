@@ -87,10 +87,12 @@ COPY --from=lore-bin /out/loreserver /usr/local/bin/loreserver
 # Override the public URLs and port mappings for a different hostname.
 # Enable the container defaults from the same schema that generates TOML.
 # Operator-supplied legacy environment variables remain true overrides.
-ENV SOURCELAB_CONTAINER_DEFAULTS=1
+ENV SOURCELAB_CONTAINER_DEFAULTS=1 HOME=/home/sourcelab
 
-RUN mkdir -p /data/repos /data/lore
-VOLUME ["/data"]
+RUN groupadd --gid 10001 sourcelab \
+    && useradd --uid 10001 --gid 10001 --create-home --no-log-init --shell /usr/sbin/nologin sourcelab \
+    && install -d -m 0750 -o sourcelab -g sourcelab /data /data/repos /data/lore
+USER 10001:10001
 
 EXPOSE 8080
 # Native Lore clients use 41337 for gRPC (TCP) and QUIC (UDP); publish both.
