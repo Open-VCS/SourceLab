@@ -42,11 +42,12 @@ type handler struct {
 }
 
 type deviceAuthorizationResponse struct {
-	UserCode  string   `json:"user_code"`
-	ClientID  string   `json:"client_id"`
-	Scopes    []string `json:"scopes"`
-	Status    string   `json:"status"`
-	ExpiresAt string   `json:"expires_at"`
+	UserCode              string   `json:"user_code"`
+	ClientID              string   `json:"client_id"`
+	Scopes                []string `json:"scopes"`
+	Status                string   `json:"status"`
+	ExpiresAt             string   `json:"expires_at"`
+	ApprovalBlockedReason string   `json:"approval_blocked_reason,omitempty"`
 }
 
 type deviceDecisionRequest struct {
@@ -100,12 +101,17 @@ func (h *handler) lookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var approvalBlockedReason string
+	if !h.configuration.LoreDeviceApprovalAllowed() {
+		approvalBlockedReason = loreauth.ErrDeviceApprovalDisabled.Error()
+	}
 	writeJSON(w, http.StatusOK, deviceAuthorizationResponse{
-		UserCode:  record.UserCode,
-		ClientID:  record.ClientID,
-		Scopes:    splitScopes(record.Scopes),
-		Status:    record.Status,
-		ExpiresAt: record.ExpiresAt.UTC().Format(time.RFC3339),
+		ApprovalBlockedReason: approvalBlockedReason,
+		UserCode:              record.UserCode,
+		ClientID:              record.ClientID,
+		Scopes:                splitScopes(record.Scopes),
+		Status:                record.Status,
+		ExpiresAt:             record.ExpiresAt.UTC().Format(time.RFC3339),
 	})
 }
 
@@ -159,6 +165,8 @@ func (h *handler) beginDecision(w http.ResponseWriter, r *http.Request) (userID,
 
 func writeDecisionError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, loreauth.ErrDeviceApprovalDisabled):
+		writeError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, loreauth.ErrDeviceCodeNotFound):
 		writeError(w, http.StatusNotFound, "device code not found")
 	case errors.Is(err, loreauth.ErrDeviceCodeExpired):
