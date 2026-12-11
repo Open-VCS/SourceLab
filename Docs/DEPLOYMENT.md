@@ -156,9 +156,9 @@ secrets world-readable.
 
 - **New Compose install with a host bind mount:** on standard Linux Docker,
   prepare `./data` with `sudo install -d -m 0750 -o 10001 -g 10001 ./data`.
-  The Compose file does not silently create an inaccessible mount. A freshly
-  created Docker named volume mounted at `/data` with the normal copy-up
-  behavior also works without manual ownership changes.
+  Compose binds this existing host directory directly; it does not use a
+  Docker-managed volume. Mount the same directory at `/data` when using
+  `docker run`. Data in an unmounted container does not survive replacement.
 - **Existing data from the old root image:** stop SourceLab, take a backup,
   and change ownership of the existing SourceLab data directory. For example,
   from the Compose directory on standard Linux Docker, after confirming

@@ -4,18 +4,20 @@ set -euo pipefail
 
 image=${1:?pass the local SourceLab image}
 work=$(mktemp -d)
-volume="sourcelab-nonroot-${RANDOM}-$$"
-container="$volume"
+container="sourcelab-nonroot-${RANDOM}-$$"
 cleanup() {
   if [[ ${1:-0} != 0 ]]; then docker logs "$container" >&2 || true; fi
   docker rm -f "$container" >/dev/null 2>&1 || true
-  docker volume rm "$volume" >/dev/null 2>&1 || true
   if [[ -d $work/data ]]; then sudo chown -R "$(id -u):$(id -g)" "$work/data"; fi
   rm -rf -- "$work"
 }
 trap 'cleanup "$?"' EXIT
 
 test "$(docker image inspect --format '{{.Config.User}}' "$image")" = "10001:10001"
+test "$(docker image inspect --format '{{len .Config.Volumes}}' "$image")" = 0
+docker compose config --format json |
+  jq -e --arg source "$PWD/data" '.services.sourcelab.volumes | length == 1 and
+    .[0].type == "bind" and .[0].source == $source and .[0].target == "/data"' >/dev/null
 wait_ready() {
   for _ in {1..60}; do
     if docker exec "$container" sourcelab healthcheck --ready; then return; fi
@@ -45,18 +47,14 @@ start() {
   '
 }
 
-docker volume create "$volume" >/dev/null
-start "type=volume,source=$volume,target=/data"
-docker exec "$container" sh -ec 'printf retained >/data/persistence-probe'
-docker rm -f "$container" >/dev/null
-start "type=volume,source=$volume,target=/data"
-test "$(docker exec "$container" cat /data/persistence-probe)" = retained
-docker rm -f "$container" >/dev/null
-
-# Model a pre-existing host bind mount after the documented one-time host change.
-# The application still runs as its image user rather than repairing ownership.
+# Use a host directory, just as the shipped Compose file does.
 mkdir "$work/data"
 printf 'before-upgrade\n' >"$work/data/persistence-probe"
 sudo chown -R 10001:10001 "$work/data"
-start "type=bind,source=$work/data,target=/data"
+mount="type=bind,source=$work/data,target=/data"
+start "$mount"
 test "$(docker exec "$container" cat /data/persistence-probe)" = before-upgrade
+docker exec "$container" sh -ec 'printf retained >/data/restart-probe'
+docker rm -f "$container" >/dev/null
+start "$mount"
+test "$(docker exec "$container" cat /data/restart-probe)" = retained
