@@ -7,19 +7,21 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 )
 
 // maxCompareOutputBytes bounds the CLI output accepted for a revision
 // comparison. A comparison lists every changed file in the repository, so the
 // 1 MiB default used by single-file reads is too small.
-const maxCompareOutputBytes = 16 << 20
+const maxCompareOutputBytes = instanceconfig.MaxDiffDisplayLimit
 
 type compareFileResponse struct {
 	PreviousPath string           `json:"previous_path,omitempty"`
 	Path         string           `json:"path"`
 	Action       string           `json:"action"`
 	Patch        string           `json:"patch"`
+	PatchOmitted string           `json:"patch_omitted,omitempty"`
 	Binary       bool             `json:"binary"`
 	Additions    int              `json:"additions"`
 	Deletions    int              `json:"deletions"`
@@ -32,6 +34,7 @@ type compareResponse struct {
 	Head         string                `json:"head"`
 	Files        []compareFileResponse `json:"files"`
 	FilesChanged int                   `json:"files_changed"`
+	FilesOmitted int                   `json:"files_omitted,omitempty"`
 	Additions    int                   `json:"additions"`
 	Deletions    int                   `json:"deletions"`
 }
@@ -50,6 +53,7 @@ type limitedRunner interface {
 }
 
 func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	callerID, ok := s.caller(w, r, false)
 	if !ok {
 		return
@@ -116,17 +120,10 @@ func (s *Server) comparison(ctx context.Context, workspace, callerID, repoID, ba
 	files := make([]compareFileResponse, 0)
 	totalAdditions, totalDeletions := 0, 0
 	review := callerID != "" && includeReviewHunks
+	limits := s.configuration.DiffDisplayLimits()
+	filesChanged, shownLines := 0, 0
 	var previousPaths map[string]string
-	for _, event := range events {
-		if event.TagName != "fileDiff" {
-			continue
-		}
-		var change loreFileDiff
-		if json.Unmarshal(event.Data, &change) == nil && change.Action == "move" {
-			previousPaths = s.comparisonMovePaths(ctx, workspace, callerID, base, head)
-			break
-		}
-	}
+	movesLoaded := false
 	var reviewPaths []string
 	for _, event := range events {
 		if event.TagName != "fileDiff" {
@@ -136,15 +133,24 @@ func (s *Server) comparison(ctx context.Context, workspace, callerID, repoID, ba
 		if err := json.Unmarshal(event.Data, &diff); err != nil || diff.Path == "" {
 			continue
 		}
+		filesChanged++
 		additions, deletions := patchStats(diff.Patch)
-		var hunks []reviewHunkView
-		if includeReviewHunks {
-			hunks = reviewHunkViews(diff.Patch)
-			if review && len(reviewPaths) <= reviewFilesCachePaths {
-				reviewPaths = append(reviewPaths, diff.Path)
-			}
+		totalAdditions += additions
+		totalDeletions += deletions
+		// Review-file verification is independent of display settings. Keep the
+		// existing full-file index (or its oversize sentinel), not a subset.
+		if review && len(reviewPaths) <= reviewFilesCachePaths {
+			reviewPaths = append(reviewPaths, diff.Path)
 		}
-		files = append(files, compareFileResponse{
+		if limits.Files > 0 && len(files) >= limits.Files {
+			continue
+		}
+
+		if diff.Action == "move" && !movesLoaded {
+			previousPaths = s.comparisonMovePaths(ctx, workspace, callerID, base, head)
+			movesLoaded = true
+		}
+		file := compareFileResponse{
 			PreviousPath: previousPaths[diff.Path],
 			Path:         diff.Path,
 			Action:       diff.Action,
@@ -152,10 +158,27 @@ func (s *Server) comparison(ctx context.Context, workspace, callerID, repoID, ba
 			Binary:       isBinaryPatch(diff.Patch),
 			Additions:    additions,
 			Deletions:    deletions,
-			ReviewHunks:  hunks,
-		})
-		totalAdditions += additions
-		totalDeletions += deletions
+		}
+		if !file.Binary {
+			lines := strings.Count(strings.TrimSuffix(file.Patch, "\n"), "\n")
+			if file.Patch != "" {
+				lines++
+			}
+			switch {
+			case limits.PatchBytes > 0 && len(file.Patch) > limits.PatchBytes:
+				file.PatchOmitted = "file_bytes"
+			case limits.Lines > 0 && lines > limits.Lines-shownLines:
+				file.PatchOmitted = "diff_lines"
+			default:
+				shownLines += lines
+			}
+			if file.PatchOmitted != "" {
+				file.Patch = "" // do not return incomplete hunks or review anchors
+			} else if includeReviewHunks {
+				file.ReviewHunks = reviewHunkViews(file.Patch)
+			}
+		}
+		files = append(files, file)
 	}
 
 	if review {
@@ -166,7 +189,8 @@ func (s *Server) comparison(ctx context.Context, workspace, callerID, repoID, ba
 		Base:         base,
 		Head:         head,
 		Files:        files,
-		FilesChanged: len(files),
+		FilesChanged: filesChanged,
+		FilesOmitted: filesChanged - len(files),
 		Additions:    totalAdditions,
 		Deletions:    totalDeletions,
 	}
@@ -253,7 +277,7 @@ func (s *Server) runLoreLimited(ctx context.Context, workspace, callerID string,
 }
 
 func patchStats(patch string) (additions, deletions int) {
-	for _, line := range strings.Split(patch, "\n") {
+	for line := range strings.SplitSeq(patch, "\n") {
 		if strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") {
 			continue
 		}
