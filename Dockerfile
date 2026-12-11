@@ -92,7 +92,6 @@ ENV SOURCELAB_CONTAINER_DEFAULTS=1 HOME=/home/sourcelab
 RUN groupadd --gid 10001 sourcelab \
     && useradd --uid 10001 --gid 10001 --create-home --no-log-init --shell /usr/sbin/nologin sourcelab \
     && install -d -m 0750 -o sourcelab -g sourcelab /data /data/repos /data/lore
-VOLUME ["/data"]
 USER 10001:10001
 
 EXPOSE 8080
