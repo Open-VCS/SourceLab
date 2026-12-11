@@ -19,11 +19,13 @@ case "$HOME" in
     /*) ;;
     *) home_error ;;
 esac
-resolved_home=$(CDPATH= cd -P -- "$HOME" 2>/dev/null && pwd -P) || home_error
+resolved_home=$(CDPATH='' cd -P -- "$HOME" 2>/dev/null && pwd -P) || home_error
 case "$resolved_home" in
     /tmp|/tmp/*) home_error ;;
 esac
-[ -r "$resolved_home" ] && [ -w "$resolved_home" ] && [ -x "$resolved_home" ] || home_error
+if [ ! -r "$resolved_home" ] || [ ! -w "$resolved_home" ] || [ ! -x "$resolved_home" ]; then
+    home_error
+fi
 HOME=$resolved_home
 export HOME
 
