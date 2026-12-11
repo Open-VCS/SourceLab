@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/persistfile"
 )
 
 const (
@@ -228,29 +230,8 @@ func writePrivateKey(path string, key crypto.Signer) error {
 // writeFileAtomic replaces path via a temporary file in the same directory so a
 // crash never leaves a partially written certificate or key behind.
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
-		return fmt.Errorf("internaltls: create temporary file for %s: %w", path, err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return fmt.Errorf("internaltls: write %s: %w", path, err)
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return fmt.Errorf("internaltls: set mode on %s: %w", path, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("internaltls: close %s: %w", path, err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := persistfile.Replace(path, data, mode); err != nil {
 		return fmt.Errorf("internaltls: replace %s: %w", path, err)
-	}
-	if err := os.Chmod(path, mode); err != nil {
-		return fmt.Errorf("internaltls: secure %s: %w", path, err)
 	}
 	return nil
 }

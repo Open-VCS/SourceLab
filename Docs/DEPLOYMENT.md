@@ -206,6 +206,28 @@ secrets world-readable.
   have the storage administrator grant the mapped identity access. A
   permission-denied error must not be treated as a fresh installation.
 
+#### Rootless engines and pre-existing access
+
+The startup process, SourceLab and the bundled Lore server always use a
+non-root identity. The image does not add capabilities to read host files.
+When a container runtime selects a different non-root UID/GID, startup gives
+subprocesses a private writable home if the default home is inaccessible.
+The same non-root identity must have read/write access to the bound data.
+A denied existing config is reported as an access error, not initialized again.
+
+For rootless Podman, its user namespace can map the unprivileged host account
+that already owns the bind directory to the image's UID/GID, preserving the
+same host files and their ownership. For example, use
+`--userns=keep-id:uid=10001,gid=10001` with the existing bind mount. This
+does not grant access to files owned by a different host account. Rootless
+Docker has a different mapping model; use the mapped identity configured by
+that engine rather than assuming container UID 10001 is host UID 10001.
+
+Files that the previous conventional Docker image created as host root with
+mode 0600 cannot be recovered by an unprivileged container process alone.
+The separately published, opt-in ACL helper remains available for this
+case. Nothing is migrated automatically on a running host.
+
 SourceLab Runner is a separate package. Its Linux services run as dedicated
 unprivileged users, and its Docker and Kubernetes CI jobs run the configured
 job image as UID/GID `65532:65532`, even if the base image defaults to root.
