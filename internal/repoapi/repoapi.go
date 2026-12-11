@@ -251,6 +251,7 @@ func RegisterWithOptions(
 		opts.SetWebhookWorker(server.hooks)
 	}
 	server.registerWebhooks(mux)
+	server.registerSystemHooks(mux)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/audit-log", server.repositoryAuditLog)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/packages", server.listPackages)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/packages", server.publishPackage)

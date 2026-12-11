@@ -4083,6 +4083,27 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/system-hooks": {
+      "get": { "tags": ["admin"], "operationId": "listSystemHooks", "summary": "List instance-wide webhook endpoints without secrets", "responses": { "200": { "description": "System hooks and the supported event list." }, "403": { "description": "Instance administrator required." }, "503": { "description": "Webhook service unavailable." } } },
+      "post": {
+        "tags": ["admin"], "operationId": "createSystemHook", "summary": "Subscribe an HTTPS endpoint to public repository releases",
+        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["url", "secret"], "properties": { "url": { "type": "string", "format": "uri" }, "secret": { "type": "string", "writeOnly": true }, "events": { "type": "array", "items": { "type": "string", "enum": ["release.published"] } } } } } } },
+        "responses": { "201": { "description": "Created endpoint, without the signing secret." }, "403": { "description": "Instance administrator and CSRF token required." }, "409": { "description": "Endpoint capacity reached." }, "422": { "description": "Invalid endpoint, secret or event configuration." } }
+      }
+    },
+    "/api/v1/admin/system-hooks/{hook}": {
+      "delete": { "tags": ["admin"], "operationId": "deleteSystemHook", "summary": "Delete a system hook and its delivery history", "parameters": [{ "name": "hook", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "$ref": "#/components/parameters/CSRFToken" }], "responses": { "204": { "description": "Removed." }, "404": { "description": "System hook not found." } } }
+    },
+    "/api/v1/admin/system-hooks/{hook}/deliveries": {
+      "get": { "tags": ["admin"], "operationId": "listSystemHookDeliveries", "summary": "List recent delivery outcomes without payloads", "parameters": [{ "name": "hook", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Recent delivery outcomes." }, "404": { "description": "System hook not found." } } }
+    },
+    "/api/v1/admin/system-hooks/{hook}/ping": {
+      "post": { "tags": ["admin"], "operationId": "pingSystemHook", "summary": "Queue a signed test delivery", "parameters": [{ "name": "hook", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "$ref": "#/components/parameters/CSRFToken" }], "responses": { "202": { "description": "Test delivery queued." }, "409": { "description": "Hook paused or queue full." } } }
+    },
+    "/api/v1/admin/system-hooks/{hook}/deliveries/{delivery}/retry": {
+      "post": { "tags": ["admin"], "operationId": "retrySystemHookDelivery", "summary": "Request one retry for an eligible system hook delivery", "parameters": [{ "name": "hook", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "delivery", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "$ref": "#/components/parameters/CSRFToken" }], "responses": { "202": { "description": "Retry queued." }, "409": { "description": "No eligible retry." } } }
+    },
     "/api/v1/admin/backups": {
       "get": {
         "tags": ["admin"],
