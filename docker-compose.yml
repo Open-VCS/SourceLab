@@ -13,7 +13,12 @@ services:
       - "41337:41337/udp"
       - "127.0.0.1:41339:41339/tcp"
     volumes:
-      - ./data:/data
+      # Prepare this directory as UID/GID 10001 before startup (see deployment guide).
+      - type: bind
+        source: ./data
+        target: /data
+        bind:
+          create_host_path: false
     # Set both public URLs for deployments accessed from other machines.
     environment:
       SOURCELAB_PUBLIC_URL: ${SOURCELAB_PUBLIC_URL:-}
