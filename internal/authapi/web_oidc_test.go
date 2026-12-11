@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/mfa"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	jose "github.com/go-jose/go-jose/v4"
@@ -322,6 +323,12 @@ func TestExternalWebOIDCLinkSignInLocalMFAAndUnlink(t *testing.T) {
 	success := hit("POST", WebOIDCCompletePath, oidcRequest{Action: oidcSignIn, Factor: codes[0]}, pending)
 	expect(success, 204)
 	ssoSession := localSession(success)
+	firstIdentity, err := s.findSessionByToken(t.Context(), ssoSession[0].Value)
+	if err != nil || firstIdentity.expiresAt.Sub(firstIdentity.createdAt) > time.Hour ||
+		firstIdentity.expiresAt.Sub(firstIdentity.createdAt) < time.Hour-10*time.Second {
+		t.Fatalf("external session should remain bounded by the provider's one-hour expiry: %v", err)
+	}
+	validateWebSessionCookies(t, success, firstIdentity.expiresAt)
 	expect(hit("GET", "/api/v1/auth/me", nil, ssoSession...), 200)
 	expect(hit("POST", WebOIDCCompletePath, oidcRequest{Action: oidcSignIn, Factor: codes[0]}, pending), http.StatusUnauthorized)
 	var externalID string
@@ -345,11 +352,32 @@ func TestExternalWebOIDCLinkSignInLocalMFAAndUnlink(t *testing.T) {
 
 	// The provider still advertises the original email. Its linked subject
 	// signs in as the same account without transferring the mailbox claim.
+	settings := map[string]string{
+		"SOURCELAB_PUBLIC_URL":                   oidcFixtureOrigin,
+		"SOURCELAB_WEB_OIDC_ENABLED":             "true",
+		"SOURCELAB_WEB_OIDC_ISSUER":              provider.URL,
+		"SOURCELAB_WEB_OIDC_CLIENT_ID":           oidcFixtureClient,
+		"SOURCELAB_WEB_OIDC_CLIENT_SECRET":       oidcFixtureSecret,
+		"SOURCELAB_WEB_SESSION_LIFETIME_MINUTES": "5",
+	}
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{
+		Getenv: func(key string) (string, bool) { value, found := settings[key]; return value, found },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.instanceManager = manager
 	providerSignIn, binder := tryStart(oidcSignIn)
 	pendingProvider := cookie(callback(providerSignIn, binder, "/sign-in?oidc=continue"), oidcPendingCookie)
 	providerSuccess := hit("POST", WebOIDCCompletePath, oidcRequest{Action: oidcSignIn, Factor: codes[2]}, pendingProvider)
 	expect(providerSuccess, 204)
-	providerMe := hit("GET", "/api/v1/auth/me", nil, localSession(providerSuccess)...)
+	proof := localSession(providerSuccess)
+	shortIdentity, err := s.findSessionByToken(t.Context(), proof[0].Value)
+	if err != nil || !shortIdentity.expiresAt.Equal(shortIdentity.createdAt.Add(5*time.Minute).Truncate(time.Second)) {
+		t.Fatalf("external login did not honor the configured absolute limit: %v", err)
+	}
+	validateWebSessionCookies(t, providerSuccess, shortIdentity.expiresAt)
+	providerMe := hit("GET", "/api/v1/auth/me", nil, proof...)
 	expect(providerMe, 200)
 	if user := decodeAuthUser(t, providerMe).User; user.ID != account || user.Email != changedEmail {
 		t.Fatal("linked sign-in changed account ownership or restored the provider email")

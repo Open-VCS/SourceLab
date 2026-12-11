@@ -225,10 +225,21 @@ system_ca_file = '/etc/ssl/certs/ca-certificates.crt'
 # Environment: SOURCELAB_ALLOW_PUBLIC_REGISTRATION.
 allow_public_registration = true
 
+# Allow administrators to issue single-use account invitations. Disable Public registration to require an invitation for every new self-service account. Existing accounts, external sign-in, and organisation invitations are unaffected.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_INVITATION_REGISTRATION.
+allow_invitation_registration = false
+
 # Require a session to browse the instance. Sign-in, registration, health and native Lore authentication endpoints stay reachable.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_REQUIRE_AUTHENTICATION.
 require_authentication = false
+
+# Absolute time after sign-in before a browser session expires. Applies to new sessions immediately. Existing sessions keep their recorded expiry; rotating credentials does not extend it. External OIDC sessions may end sooner. Native Lore credentials are unaffected.
+# Default: 43200. Restart required: no (live).
+# Supported: 5–43200 minutes (up to 30 days).
+# Environment: SOURCELAB_WEB_SESSION_LIFETIME_MINUTES.
+web_session_lifetime_minutes = 43200
 
 # Use forwarded client addresses for login throttling only when the direct connection comes from one of these trusted reverse proxies. Empty trusts only the connection address.
 # Default: []. Restart required: yes.
@@ -259,6 +270,12 @@ lore_auth_url = ''
 # Supported: An HTTP(S) URL or empty.
 # Environment: SOURCELAB_LORE_AUTH_JWKS_URL, SOURCELAB_LORE_JWKS_URL.
 lore_jwks_url = ''
+
+# Maximum lifetime in days for newly issued repository-scoped read and mirror-write Lore access tokens. Existing tokens and other credential types are unchanged.
+# Default: 365. Restart required: no (live).
+# Supported: 1–365 days.
+# Environment: SOURCELAB_REPOSITORY_TOKEN_MAX_DAYS.
+repository_token_max_days = 365
 
 # OIDC client identifier advertised in the SourceLab discovery document and managed Lore server.
 # Default: 'sourcelab'. Restart required: yes.
@@ -311,11 +328,22 @@ root = '/data/repos'
 # Environment: SOURCELAB_ALLOW_USER_REPOSITORY_CREATION.
 allow_user_creation = true
 
+# When disabled, only instance administrators can create a public repository or change a private repository to public. Existing public repositories are unchanged.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_USER_PUBLIC_VISIBILITY.
+allow_user_public_visibility = true
+
 # Initial visibility for newly created repositories; existing repositories are unchanged.
 # Default: 'private'. Restart required: no (live).
 # Supported: public or private.
 # Environment: SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY.
 default_visibility = 'private'
+
+# Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary organisation projects count; team-governed repositories and reserved organisation profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.
+# Default: 0. Restart required: no (live).
+# Supported: 0–100000 repositories per user; 0 is unlimited.
+# Environment: SOURCELAB_USER_OWNED_REPOSITORY_LIMIT.
+user_owned_limit = 0
 
 # Instance-wide floor for independent approvals on web and queued pull request merges. Organisations and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.
 # Default: 0. Restart required: no (live).
@@ -673,3 +701,46 @@ media = false
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_PREVIEW_GLB.
 glb = false
+
+[smtp]
+# Trusted SMTP submission relay. An empty address disables outbound test delivery. Configuring a relay does not enable automatic mail.
+# Default: ''. Restart required: no (live).
+# Supported: Host:port, or empty. Bracket IPv6 addresses.
+# Environment: SOURCELAB_SMTP_ADDRESS.
+address = ''
+
+# Require verified STARTTLS (usually port 587), or start with implicit TLS (usually port 465). Plaintext delivery is never allowed.
+# Default: 'starttls'. Restart required: no (live).
+# Environment: SOURCELAB_SMTP_TLS.
+tls = 'starttls'
+
+# Mailbox the relay permits SourceLab to send from.
+# Default: ''. Restart required: no (live).
+# Supported: A single bare ASCII email address, or empty when disabled.
+# Environment: SOURCELAB_SMTP_FROM.
+from = ''
+
+# Relay login when using SMTP AUTH PLAIN over verified TLS. Leave both username and password empty for an operator-trusted relay that does not require login.
+# Default: ''. Restart required: no (live).
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_SMTP_USERNAME.
+username = ''
+
+# Relay password. Use a read-only mounted secret in preference to inline TOML.
+# Default: ''. Restart required: no (live).
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: smtp.password_file.
+# Environment: SOURCELAB_SMTP_PASSWORD.
+password = ''
+
+# Optional file supplying the relay password. Reload configuration after secret rotation.
+# Default: ''. Restart required: no (live).
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_SMTP_SECRET_PATH.
+password_file = ''
+
+# Optional PEM trust bundle for the relay only, replacing system trust for SMTP. Empty uses the system's certificate authorities. SourceLab still checks the relay's hostname.
+# Default: ''. Restart required: no (live).
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_SMTP_CA_FILE.
+ca_file = ''

@@ -56,6 +56,10 @@ func (s *server) rowExists(ctx context.Context, predicate string, arg any) (bool
 }
 
 func (s *server) createUser(ctx context.Context, username, email, passwordHash string) (userRecord, error) {
+	return s.createUserAuthorized(ctx, username, email, passwordHash, nil)
+}
+
+func (s *server) createUserAuthorized(ctx context.Context, username, email, passwordHash string, authorize func(*gorm.DB, string) error) (userRecord, error) {
 	record := userRecord{
 		id:           uuid.NewString(),
 		username:     username,
@@ -74,12 +78,21 @@ func (s *server) createUser(ctx context.Context, username, email, passwordHash s
 		if err := store.LockAccountIdentifiers(tx); err != nil {
 			return err
 		}
+		if authorize != nil {
+			if err := authorize(tx, row.Email); err != nil {
+				return err
+			}
+		}
 		if err := store.CheckAccountIdentifierWrite(tx, "", row.Email, row.Username); err != nil {
 			return err
 		}
 		return tx.Create(&row).Error
 	})
 	if err != nil {
+		var precondition *Error
+		if errors.As(err, &precondition) {
+			return userRecord{}, precondition
+		}
 		if errors.Is(err, store.ErrAccountIdentifierTaken) || isUniqueViolation(err) {
 			return userRecord{}, errUserAlreadyExists()
 		}
@@ -144,10 +157,6 @@ func errSessionStore() *Error {
 	return newError(http.StatusInternalServerError, "could not access the web session")
 }
 
-func (s *server) createSession(ctx context.Context, userID, session, csrf string, now time.Time) error {
-	return s.createSessionUntil(ctx, userID, session, csrf, "", now, now.Add(sessionDuration))
-}
-
 func (s *server) createSessionUntil(ctx context.Context, userID, session, csrf, identityID string, now, expiry time.Time) error {
 	row := sessionRow{
 		ID:                 uuid.NewString(),
@@ -210,7 +219,6 @@ func (s *server) updateSessionTokens(ctx context.Context, id, session, csrf stri
 	err := s.sessionStore(ctx).Model(&sessionRow{}).Where("id = ?", id).Updates(map[string]any{
 		"session_token":   websession.IDDigest(session),
 		"csrf_token":      websession.CSRFDigest(csrf),
-		"expires_at":      formatDBTime(now.Add(sessionDuration)),
 		"last_rotated_at": formatDBTime(now),
 	}).Error
 	if err != nil {

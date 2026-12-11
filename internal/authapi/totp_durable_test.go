@@ -98,6 +98,16 @@ func TestDurableTOTPProofAcrossIndependentServers(t *testing.T) {
 		body, e := io.ReadAll(resp.Body)
 		return reply{resp.StatusCode, body, resp.Cookies(), e}
 	}
+	deadline := func(r reply) time.Time {
+		t.Helper()
+		for _, cookie := range r.cookies {
+			if cookie.Name == sessionCookieName && cookie.Value != "" && !cookie.Expires.IsZero() {
+				return cookie.Expires
+			}
+		}
+		t.Fatal("missing replacement session deadline")
+		return time.Time{}
+	}
 	require := func(r reply, want int) {
 		t.Helper()
 		if r.err != nil || r.status != want {
@@ -130,6 +140,9 @@ func TestDurableTOTPProofAcrossIndependentServers(t *testing.T) {
 	}
 	accepted := hit(b, "POST", confirm, totpInput{Password: password, Code: otp()}, raw.cookies, true)
 	require(accepted, 200)
+	if !deadline(accepted).Equal(deadline(raw)) {
+		t.Fatal("enabling MFA changed the session deadline")
+	}
 	var rec struct {
 		Codes []string `json:"recovery_codes"`
 	}
@@ -197,6 +210,9 @@ func TestDurableTOTPProofAcrossIndependentServers(t *testing.T) {
 	require(login(a, rec.Codes[3]), 401)
 	gone := hit(keyless, "POST", "/api/v1/auth/totp/disable", totpInput{Password: password, Code: rec.Codes[4]}, recovered.cookies, true)
 	require(gone, 204)
+	if !deadline(gone).Equal(deadline(recovered)) {
+		t.Fatal("disabling MFA changed the session deadline")
+	}
 	require(login(a, ""), 200)
 }
 func durableMFAFixture(t *testing.T) (string, string) {

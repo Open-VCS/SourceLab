@@ -51,14 +51,29 @@ func retryableRepositoryState(state string) bool {
 // restart safely reuse the immutable native identity.
 func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope) (repositoryCreation, error) {
 	var receipt repositoryCreation
+	limit := s.userOwnedRepositoryLimit()
+	counted := !legacy && countsUserOwnedRepository(repo.Slug, scope.TeamID)
 	err := s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := teamcreation.LockOrganisation(tx, scope.OrganisationID); err != nil {
 			return err
 		}
+		if counted {
+			if err := lockRepositoryQuotaOwner(tx, repo.OwnerID); err != nil {
+				return err
+			}
+		}
 		if err := s.checkTeamCreation(tx, scope, repo.OwnerID, repo.Slug); err != nil {
 			return err
 		}
+		if repo.Visibility == "public" {
+			if err := s.checkPublicVisibility(tx, repo.OwnerID); err != nil {
+				return err
+			}
+		}
 		got, err := s.acquireRepositoryCreationLocked(ctx, tx, repo, legacy, initial, scope)
+		if err == nil && counted {
+			err = checkRepositoryQuota(tx, repo.OwnerID, got.RepositoryID, limit)
+		}
 		receipt = got
 		return err
 	})
@@ -261,12 +276,40 @@ func (s *Server) createRepositorySafely(ctx context.Context, repo repository, le
 }
 
 func (s *Server) publishRepositoryCreation(ctx context.Context, receipt repositoryCreation, repo repository, legacy bool, scope teamcreation.Scope) error {
+	limit := s.userOwnedRepositoryLimit()
+	counted := !legacy && countsUserOwnedRepository(repo.Slug, scope.TeamID)
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := teamcreation.LockOrganisation(tx, scope.OrganisationID); err != nil {
 			return err
 		}
+		if counted {
+			if err := lockRepositoryQuotaOwner(tx, repo.OwnerID); err != nil {
+				return err
+			}
+		}
 		if err := s.checkTeamCreation(tx, scope, repo.OwnerID, repo.Slug); err != nil {
 			return err
+		}
+		visibility := repo.Visibility
+		if legacy {
+			// Recovery does not change visibility. Check the live persisted
+			// value instead of the requested or initially read metadata.
+			var current repositoryRow
+			err := tx.Select("visibility").Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("id=? AND owner_id=? AND provisioning_state IN ?", repo.ID, repo.OwnerID,
+					[]string{"failed", "provisioning", "pending"}).Take(&current).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return &apiError{http.StatusConflict, "legacy repository changed during recovery"}
+			}
+			if err != nil {
+				return err
+			}
+			visibility = current.Visibility
+		}
+		if visibility == "public" {
+			if err := s.checkPublicVisibility(tx, repo.OwnerID); err != nil {
+				return err
+			}
 		}
 		removed := tx.Where("repository_id = ? AND lease_id = ? AND lease_until > ?",
 			receipt.RepositoryID, receipt.LeaseID, time.Now().Unix()).Delete(&repositoryCreation{})
@@ -275,6 +318,11 @@ func (s *Server) publishRepositoryCreation(ctx context.Context, receipt reposito
 		}
 		if removed.RowsAffected != 1 {
 			return &apiError{status: http.StatusConflict, message: "repository creation reservation expired; retry the same name"}
+		}
+		if counted {
+			if err := checkRepositoryQuota(tx, repo.OwnerID, receipt.RepositoryID, limit); err != nil {
+				return err
+			}
 		}
 		if !legacy {
 			if err := tx.Create(repositoryRowFor(repo)).Error; err != nil {
@@ -289,8 +337,8 @@ func (s *Server) publishRepositoryCreation(ctx context.Context, receipt reposito
 			return nil
 		}
 		result := tx.Model(&repositoryRow{}).
-			Where("id = ? AND owner_id = ? AND project_id = ? AND storage_id = ? AND lore_remote_name = ? AND provisioning_state IN ?",
-				repo.ID, repo.OwnerID, repo.ProjectID, repo.StorageID, repo.LoreRemoteName, []string{"failed", "provisioning", "pending"}).
+			Where("id = ? AND owner_id = ? AND project_id = ? AND storage_id = ? AND lore_remote_name = ? AND visibility = ? AND provisioning_state IN ?",
+				repo.ID, repo.OwnerID, repo.ProjectID, repo.StorageID, repo.LoreRemoteName, visibility, []string{"failed", "provisioning", "pending"}).
 			Updates(map[string]any{"lore_repository_id": repo.LoreRepositoryID, "provisioning_state": "active"})
 		if result.Error != nil {
 			return result.Error
