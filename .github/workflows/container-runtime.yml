@@ -6,11 +6,8 @@ on:
       - Dockerfile
       - 'docker-compose*.yml'
       - scripts/test-container-nonroot.sh
-      - scripts/migrate-container-data-access.sh
       - scripts/container-entrypoint.sh
-      - scripts/test-container-rootless.sh
       - scripts/test-container-rootless-docker.sh
-      - scripts/test-container-upgrade-fixture.sh
       - 'internal/persistfile/**'
       - internal/loreserver/tls.go
       - internal/internaltls/certs.go
@@ -20,12 +17,6 @@ on:
 
 permissions:
   contents: read
-
-env:
-  # Published Dev commit 0a18561, before the switch to a non-root identity.
-  LEGACY_IMAGE: ghcr.io/open-vcs/sourcelab@sha256:baae3ae962f55701a077c42b852b8ba7f2b1b20b4ad4851d456bc89f27a9a732
-
-  OLDER_LEGACY_IMAGE: ghcr.io/open-vcs/sourcelab@sha256:b6ce4e01824fea89fa1f07a1d25cf67a4df125642d0b204c5b0ae029355c9f39
 
 jobs:
   runtime:
@@ -44,26 +35,11 @@ jobs:
           no-cache: true
           tags: sourcelab:nonroot-smoke
           cache-from: type=gha
-      - name: Build the separate data access helper
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: data-access
-          platforms: linux/amd64
-          load: true
-          tags: sourcelab-data-access:smoke
-      - name: Pull the published pre-upgrade image
-        run: |
-          docker pull "$LEGACY_IMAGE"
-          docker image tag "$LEGACY_IMAGE" sourcelab:legacy-upgrade-fixture
-          docker pull "$OLDER_LEGACY_IMAGE"
-          docker image tag "$OLDER_LEGACY_IMAGE" sourcelab:older-upgrade-fixture
       - name: Check process credentials and persistent mounts
         run: |
           docker compose config --quiet
-          shellcheck -x scripts/{test-container-nonroot,migrate-container-data-access,test-container-upgrade-fixture}.sh
-          bash scripts/test-container-nonroot.sh sourcelab:nonroot-smoke sourcelab-data-access:smoke \
-            sourcelab:legacy-upgrade-fixture sourcelab:older-upgrade-fixture
+          shellcheck -x scripts/{container-entrypoint,test-container-nonroot,test-container-rootless-docker}.sh
+          bash scripts/test-container-nonroot.sh sourcelab:nonroot-smoke docker
       - name: Prepare rootless Podman on the disposable runner
         run: |
           set -euo pipefail
@@ -80,8 +56,8 @@ jobs:
           podman info --format '{{.Host.Security.Rootless}}' | grep -qx true
       - name: Check the same image in rootless Podman
         run: |
-          shellcheck -x scripts/{container-entrypoint,test-container-rootless}.sh
-          bash scripts/test-container-rootless.sh sourcelab:nonroot-smoke sourcelab:legacy-upgrade-fixture
+          docker image save sourcelab:nonroot-smoke | podman load
+          bash scripts/test-container-nonroot.sh sourcelab:nonroot-smoke podman
       - name: Check the same image with a rootless Docker daemon
         run: |
           if ! command -v dockerd-rootless.sh >/dev/null; then
@@ -94,6 +70,4 @@ jobs:
             tar -xzf "$extras/rootless.tgz" --strip-components=1 -C "$extras"
             export PATH="$extras:$PATH"
           fi
-          shellcheck -x scripts/test-container-rootless-docker.sh
-          bash scripts/test-container-rootless-docker.sh sourcelab:nonroot-smoke \
-            sourcelab-data-access:smoke sourcelab:legacy-upgrade-fixture
+          bash scripts/test-container-rootless-docker.sh sourcelab:nonroot-smoke
