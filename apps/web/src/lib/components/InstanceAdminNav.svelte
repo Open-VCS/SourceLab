@@ -15,19 +15,28 @@
     },
     {
       label: 'CI/CD',
-      links: [{ route: '/admin/runners', label: 'Instance runners' }],
+      links: [
+        { route: '/admin/runners', label: 'Instance runners' },
+        { route: '/admin/background-jobs', label: 'Jobs' },
+      ],
     },
     {
       label: 'Monitoring',
       links: [
         { route: '/admin/stats', label: 'Stats and usage' },
-        { route: '/admin/repository-reports', label: 'Repository reports' },
+        { route: '/admin/repository-reports', label: 'Abuse reports' },
       ],
     },
     {
       label: 'Settings',
       links: [
         { route: '/admin/settings', label: 'Server settings' },
+        { route: '/admin/settings', section: 'authentication', label: 'Account and access' },
+        { route: '/admin/settings', section: 'repositories', label: 'Repository policies' },
+        { route: '/admin/settings', section: 'lore', label: 'Network and Lore' },
+        { route: '/admin/settings', section: 'backups', label: 'Backups and recovery' },
+        { route: '/admin/settings', section: 'metrics', label: 'Metrics and logging' },
+        { route: '/admin/settings', section: 'labs', label: 'Experiments' },
         { route: '/admin/plugins', label: 'Preview plugins' },
       ],
     },
@@ -36,15 +45,19 @@
   let mobileOpen = $state(false);
   afterNavigate(() => { mobileOpen = false; });
 
-  const activePage = $derived(groups.flatMap((group) => [...group.links])
-    .find((link) => link.route === page.route.id)?.label);
+  const currentSection = $derived(page.url.searchParams.get('section'));
+  const activeLink = $derived.by(() => {
+    const candidates = groups.flatMap((group) => [...group.links]).filter((link) => link.route === page.route.id);
+    return candidates.find((link) => 'section' in link && link.section === currentSection)
+      ?? candidates.find((link) => !('section' in link));
+  });
 </script>
 
 <nav aria-label="Instance management">
   <p class="nav-title">Admin area</p>
   <button class="mobile-toggle" type="button" aria-expanded={mobileOpen} aria-controls="admin-sections" onclick={() => { mobileOpen = !mobileOpen; }}>
     <span>Admin navigation</span>
-    <span class="active-page">{activePage}</span>
+    <span class="active-page">{activeLink?.label}</span>
     <span class="chevron" aria-hidden="true"></span>
   </button>
   <div id="admin-sections" class:mobile-open={mobileOpen}>
@@ -57,9 +70,10 @@
         <span class="chevron" aria-hidden="true"></span>
       </button>
       <ul id={`admin-group-${index}`} hidden={!expanded}>
-        {#each links as { route, label: linkLabel } (route)}
-          <li><a href={resolve(route)} aria-current={page.route.id === route ? 'page' : undefined}
-            onclick={() => { if (page.route.id === route) mobileOpen = false; }}>{linkLabel}</a></li>
+        {#each links as link (link.label)}
+          {@const href = 'section' in link ? `${resolve(link.route)}?section=${link.section}` : resolve(link.route)}
+          <li><a {href} aria-current={activeLink === link ? 'page' : undefined}
+            onclick={() => { if (activeLink === link) mobileOpen = false; }}>{link.label}</a></li>
         {/each}
       </ul>
     {/each}

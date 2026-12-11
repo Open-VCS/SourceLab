@@ -102,7 +102,7 @@ type repositoryModel struct {
 	ID          string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
 	ProjectID   string `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repositories_project_slug,priority:1"`
 	StorageID   string `gorm:"column:storage_id;type:varchar(36);not null;uniqueIndex:idx_repositories_storage_id"`
-	OwnerID     string `gorm:"column:owner_id;type:varchar(36);not null"`
+	OwnerID     string `gorm:"column:owner_id;type:varchar(36);not null;index:idx_repositories_owner_id"`
 	Slug        string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repositories_project_slug,priority:2"`
 	Description string `gorm:"column:description;type:varchar(350);not null;default:''"`
 	Website     string `gorm:"column:website;type:varchar(2048);not null;default:''"`
@@ -161,12 +161,12 @@ type repositoryCreationModel struct {
 	RepositoryID    string  `gorm:"column:repository_id;type:varchar(36);primaryKey"`
 	ProjectID       string  `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repo_creations_project_slug,priority:1"`
 	Slug            string  `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repo_creations_project_slug,priority:2"`
-	OwnerID         string  `gorm:"column:owner_id;type:varchar(36);not null"`
+	OwnerID         string  `gorm:"column:owner_id;type:varchar(36);not null;index:idx_repo_creation_owner_lease,priority:1"`
 	StorageID       string  `gorm:"column:storage_id;type:varchar(36);not null"`
 	LoreID          string  `gorm:"column:lore_id;type:varchar(32);not null"`
 	RemoteName      string  `gorm:"column:remote_name;type:varchar(255);not null;uniqueIndex:idx_repo_creations_remote_name"`
 	LeaseID         string  `gorm:"column:lease_id;type:varchar(36);not null"`
-	LeaseUntil      int64   `gorm:"column:lease_until;not null"`
+	LeaseUntil      int64   `gorm:"column:lease_until;not null;index:idx_repo_creation_owner_lease,priority:2"`
 	InitialFiles    *string `gorm:"column:initial_files;type:varchar(64)"`
 	InitialRevision *string `gorm:"column:initial_revision;type:varchar(64)"`
 }
@@ -405,6 +405,7 @@ func (repositoryAuditEventModel) TableName() string { return "repository_audit_e
 func schemaModels() []any {
 	base := []any{
 		&appMetadataModel{},
+		&InstanceAnnouncement{},
 		&appSchemaVersionModel{},
 		&userModel{},
 		&UsernameAlias{},
@@ -424,6 +425,7 @@ func schemaModels() []any {
 		&projectModel{},
 		&repositoryModel{},
 		&RepositoryReport{},
+		&RegistrationInvite{},
 		&repositoryAuditEventModel{},
 		revisionStatusCredentialModel(),
 		repositoryMetadataCredentialModel(),
@@ -451,6 +453,7 @@ func schemaModels() []any {
 		&IssueBoardCard{},
 		&issueCommentModel{},
 		&labelModel{},
+		&DefaultLabel{},
 		&milestoneModel{},
 		&issueLabelModel{},
 		&issueMilestoneModel{},
@@ -462,6 +465,7 @@ func schemaModels() []any {
 		&repositoryhook.Endpoint{},
 		&repositoryhook.BranchSubscription{},
 		&mergejob.Job{},
+		&usageTrendSample{},
 		&repositoryhook.Delivery{},
 		&repositoryPackageModel{},
 		&repositoryPackageBlobModel{},

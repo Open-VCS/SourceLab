@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { chromium, expect as baseExpect } from '@playwright/test';
+
+const [origin, rawWidth, colorScheme] = process.argv.slice(2);
+const expect = baseExpect.configure({ timeout: 12_000 });
+const browser = await chromium.launch({
+  args: ['--no-sandbox'],
+  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+});
+const device = { viewport: { width: Number(rawWidth), height: 850 }, colorScheme };
+const password = 'disposable-account-invitation-password';
+const invitePath = '/api/v1/admin/registration-invitations';
+const registerPath = '/api/v1/auth/register';
+const settingsPath = '/api/v1/admin/configuration';
+
+async function register(page, username) {
+  const reply = await page.request.post(origin + registerPath, {
+    headers: { Origin: origin },
+    data: { username, email: `${username}@example.test`, password },
+  });
+  assert.equal(reply.status(), 201, await reply.text());
+  return (await reply.json()).user;
+}
+
+try {
+  const admin = await browser.newPage(device);
+  const member = await browser.newPage(device);
+  const invitee = await browser.newPage(device);
+  assert.equal((await register(admin, 'operator')).is_admin, true);
+  assert.equal((await register(member, 'member')).is_admin, false);
+  const csrf = (await admin.context().cookies()).find((cookie) => cookie.name === 'sourcelab_csrf');
+  assert.ok(csrf);
+  const configuration = await admin.request.get(origin + settingsPath);
+  const revision = (await configuration.json()).revision;
+  const activation = await admin.request.patch(origin + settingsPath, {
+    headers: { Origin: origin, 'X-CSRF-Token': csrf.value },
+    data: { revision, changes: {
+      'authentication.allow_public_registration': false,
+      'authentication.allow_invitation_registration': true,
+    } },
+  });
+  assert.equal(activation.status(), 200, await activation.text());
+  await member.goto(`${origin}/admin/invitations`);
+  await expect(member.getByRole('alert')).toContainText('Only instance administrators');
+  assert.equal((await member.request.get(origin + invitePath)).status(), 403);
+  await admin.goto(`${origin}/admin/users`);
+  await admin.getByRole('link', { name: 'Registration invitations', exact: true }).click();
+  await expect(admin.getByRole('heading', { name: 'Registration invitations' })).toBeVisible();
+  await admin.getByLabel('Invitee’s email').fill('joining@example.test');
+  await admin.getByRole('button', { name: 'Create invitation' }).click();
+  await expect(admin.getByRole('heading', { name: 'Invitation created' })).toBeVisible();
+  const code = await admin.getByLabel('Invitation code').inputValue();
+  assert.match(code, /^[A-Za-z0-9_-]{43}$/);
+  await admin.getByRole('button', { name: 'I’ve saved the code' }).click();
+  await expect(admin.getByLabel('Invitation code')).toHaveCount(0);
+  const listing = await admin.request.get(origin + invitePath);
+  const metadata = await listing.text();
+  assert.equal(listing.status(), 200);
+  assert.ok(!metadata.includes(code) && !metadata.includes('digest'));
+  assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await invitee.goto(`${origin}/sign-in`);
+  await invitee.getByRole('link', { name: 'Create one', exact: true }).click();
+  await expect(invitee.getByLabel('Invitation code')).toBeVisible();
+  await invitee.getByLabel('Username', { exact: true }).fill('joining');
+  await invitee.getByLabel('Email', { exact: true }).fill('wrong@example.test');
+  await invitee.getByLabel('Password', { exact: true }).fill(password);
+  await invitee.getByLabel('Invitation code').fill(code);
+  await invitee.getByRole('button', { name: 'Create account', exact: true }).click();
+  await expect(invitee.getByRole('alert')).toContainText('a valid unused invitation');
+  assert.ok(!(await invitee.getByRole('alert').textContent()).includes(code));
+  await invitee.getByLabel('Email', { exact: true }).fill('joining@example.test');
+  const response = invitee.waitForResponse((res) => res.url() === origin + registerPath);
+  await invitee.getByRole('button', { name: 'Create account', exact: true }).click();
+  const created = await response;
+  assert.equal(created.status(), 201);
+  assert.equal((await created.json()).user.is_admin, false);
+  await expect(invitee).toHaveURL(`${origin}/`);
+  assert.ok(!invitee.url().includes(code));
+  await admin.getByRole('button', { name: 'Refresh invitations' }).click();
+  await expect(admin.getByRole('list', { name: 'Registration invitations' }).getByText('used', { exact: true })).toBeVisible();
+  console.log(`SourceLab invite-only registration passed end to end at ${rawWidth}px ${colorScheme}.`);
+} finally {
+  await browser.close();
+}

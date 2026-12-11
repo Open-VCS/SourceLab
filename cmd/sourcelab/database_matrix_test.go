@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/store"
@@ -106,6 +107,14 @@ func TestDatabaseMatrix(t *testing.T) {
 	admin := register("matrix-admin", true)
 	member := register("matrix-member", false)
 	databaseMatrixCreatePrivateRepository(t, db)
+	trendStore, err := store.OpenGORMFromDB(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sampled := time.Now().UTC().Add(-time.Hour)
+	if err := store.CaptureUsageTrend(ctx, trendStore, sampled); err != nil {
+		t.Fatalf("record instance usage on %s: %v", engine, err)
+	}
 	if err := db.Close(); err != nil {
 		t.Fatalf("close original pool: %v", err)
 	}
@@ -114,6 +123,15 @@ func TestDatabaseMatrix(t *testing.T) {
 	request(http.MethodGet, "/api/v1/admin/settings", "", member, http.StatusForbidden)
 	request(http.MethodGet, "/api/v1/admin/settings", "", nil, http.StatusUnauthorized)
 	request(http.MethodGet, "/api/v1/admin/settings", "", admin, http.StatusOK)
+	const trendsPath = "/api/v1/admin/usage-trends"
+	request(http.MethodGet, trendsPath, "", member, http.StatusForbidden)
+	trends := request(http.MethodGet, trendsPath, "", admin, http.StatusOK)
+	var history struct{ Samples []store.UsageTrendPoint }
+	if err := json.Unmarshal(trends.Body.Bytes(), &history); err != nil || len(history.Samples) != 1 ||
+		!history.Samples[0].SampledAt.Equal(sampled.Truncate(time.Millisecond)) ||
+		history.Samples[0].Users != 2 || history.Samples[0].Repositories != 1 || history.Samples[0].Teams != 0 {
+		t.Fatalf("durable usage history on %s: %+v: %v", engine, history, err)
+	}
 	privatePath := "/api/v1/repos/by-path/matrix-admin/private-repo"
 	request(http.MethodGet, privatePath, "", admin, http.StatusOK)
 	request(http.MethodGet, privatePath, "", member, http.StatusNotFound)

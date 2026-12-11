@@ -1,7 +1,8 @@
 <script lang="ts">
   import BackupStatusPanel from './BackupStatusPanel.svelte';
+  import SMTPTestPanel from './SMTPTestPanel.svelte';
   import ConfigurationHistoryPanel from './ConfigurationHistoryPanel.svelte';
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import {
     fetchInstanceConfiguration,
@@ -13,6 +14,8 @@
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { refreshPreviewPlugins } from '$lib/preview-plugins.svelte';
   import { instanceInfo, refreshInstanceInfo } from '$lib/instance-info.svelte';
+  import { groupInstanceSections } from '$lib/instance-setting-sections';
+  import { page } from '$app/state';
 
   initialiseAuth();
 
@@ -22,7 +25,6 @@
   let busy = $state(false);
   let error = $state('');
   let notice = $state('');
-  let selectedSection = $state('');
   let filter = $state('');
 
   const iconKey = 'instance.icon';
@@ -71,6 +73,7 @@
 
   function title(text: string): string {
     if (text === 'preview_plugins') return 'Plugins';
+    if (text === 'smtp') return 'SMTP';
     return text.split(/[_-]/g)
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
       .join(' ');
@@ -86,7 +89,21 @@
   const sections = $derived([
     ...new Set(configuration?.settings.map((setting) => setting.section) ?? []),
   ]);
-  const activeSection = $derived(selectedSection || sections[0] || '');
+  const sectionGroups = $derived(groupInstanceSections(sections));
+  const requestedSection = $derived(page.url.searchParams.get('section') ?? '');
+  afterNavigate(({ from, to }) => {
+    if (from?.route.id === '/admin/settings' && to?.route.id === '/admin/settings' &&
+      from.url.searchParams.get('section') !== to.url.searchParams.get('section')) filter = '';
+  });
+  const activeSection = $derived(sections.includes(requestedSection) ? requestedSection : sections[0] || '');
+
+  function selectSection(section: string): void {
+    filter = '';
+    if (!sections.includes(section) || requestedSection === section) return;
+    const url = new URL(page.url);
+    url.searchParams.set('section', section);
+    void goto(url, { noScroll: true, keepFocus: true });
+  }
   const visibleSections = $derived(filter.trim() ? sections : [activeSection]);
   const pendingCount = $derived(
     configuration?.settings.filter((setting) => setting.restart_pending).length ?? 0,
@@ -112,7 +129,6 @@
   function applyResponse(response: InstanceConfiguration): void {
     clearIconUpload();
     configuration = response;
-    if (!response.settings.some((setting) => setting.section === selectedSection)) selectedSection = '';
     drafts = Object.fromEntries(
       response.settings.filter(canEdit)
         .map((setting) => [setting.key, asDraft(setting.value)]),
@@ -132,8 +148,11 @@
       if (frequency !== dayKey) return false;
     }
     const query = filter.trim().toLowerCase();
-    return !query || [setting.label, setting.key, setting.description, setting.environment ?? '']
-      .some((candidate) => candidate.toLowerCase().includes(query));
+    if (!query) return true;
+    const group = sectionGroups.find((entry) => entry.sections.includes(setting.section));
+    const searchable = [setting.label, setting.key, setting.description, setting.environment ?? '',
+      title(setting.section), group?.label ?? ''].join(' ').toLowerCase();
+    return query.split(/\s+/).every((term) => searchable.includes(term));
   }
 
   async function loadConfiguration(): Promise<void> {
@@ -210,7 +229,10 @@
     <h1 id="instance-title">Server settings</h1>
     <p class="intro">Manage the settings for this SourceLab instance. Saved changes go to the server’s TOML file.</p>
     {#if authState.isAdmin}
-      <a class="plain-link" href={resolve('/admin/stats')}>Stats and usage</a>
+      <div class="section-links">
+        <a class="plain-link" href={resolve('/admin/stats')}>Stats and usage</a>
+        <a class="plain-link" href={resolve('/admin/system-hooks')}>System hooks</a>
+      </div>
     {/if}
   </header>
 
@@ -238,6 +260,10 @@
           <span class="summary-label">Activation</span>
           <p>{pendingCount > 0 ? `${pendingCount} pending restart` : 'No restart pending'}</p>
         </div>
+        <div>
+          <span class="summary-label">Website messages</span>
+          <p><a class="plain-link" href={resolve('/admin/announcements')}>Announcements</a></p>
+        </div>
       </div>
       {#if configuration.warnings?.length}
         <details class="warnings">
@@ -254,30 +280,41 @@
           </div>
           <div class="section-select">
             <label class="filter-label" for="configuration-section">Configuration section</label>
-            <select id="configuration-section" value={activeSection} onchange={(event) => {
-              selectedSection = event.currentTarget.value;
-              filter = '';
-            }}>
-              {#each sections as section (section)}<option value={section}>{title(section)}</option>{/each}
+            <select id="configuration-section" value={activeSection} onchange={(event) => selectSection(event.currentTarget.value)}>
+              {#each sectionGroups as group (group.id)}
+                <optgroup label={group.label}>
+                  {#each group.sections as section (section)}<option value={section}>{title(section)}</option>{/each}
+                </optgroup>
+              {/each}
             </select>
           </div>
-          <ul class="section-list">
-            {#each sections as section (section)}
-              <li>
-                <button type="button" aria-current={section === activeSection && !filter.trim() ? 'true' : undefined}
-                  onclick={() => { selectedSection = section; filter = ''; }}>
-                  {title(section)}
-                  <span>{configuration.settings.filter((setting) => setting.section === section).length}</span>
-                </button>
-              </li>
+          <div class="section-directory">
+            {#each sectionGroups as group (group.id)}
+              <section aria-labelledby={`category-${group.id}`}>
+                <h2 id={`category-${group.id}`}>{group.label}</h2>
+                <ul class="section-list">
+                  {#each group.sections as section (section)}
+                    <li>
+                      <button type="button" aria-current={section === activeSection && !filter.trim() ? 'true' : undefined}
+                        onclick={() => selectSection(section)}>
+                        {title(section)}
+                        <span>{configuration.settings.filter((setting) => setting.section === section).length}</span>
+                      </button>
+                    </li>
+                  {/each}
+                </ul>
+              </section>
             {/each}
-          </ul>
+          </div>
         </aside>
         <form class="configuration-form" onsubmit={saveConfiguration} aria-busy={busy}>
           {#if activeSection === 'backups' && !filter.trim()}
             <BackupStatusPanel revision={configuration.revision} />
           {:else if activeSection === 'database_backups' && !filter.trim()}
             <BackupStatusPanel revision={configuration.revision} schedule="database" />
+          {:else if activeSection === 'smtp' && !filter.trim()}
+            <SMTPTestPanel email={authState.user?.email ?? ''}
+              configured={Boolean(configuration.settings.find((item) => item.key === 'smtp.address')?.value)} />
           {/if}
           {#each visibleSections as section (section)}
             {@const settings = configuration.settings.filter((setting) => setting.section === section && matches(setting))}
@@ -383,7 +420,7 @@
             {/if}
           {/each}
           {#if filter.trim() && !configuration.settings.some(matches)}
-            <p class="status-message" role="status">No settings found. Try a name, key, or environment variable.</p>
+            <p class="status-message" role="status">No settings found. Try a category, name, key, or environment variable.</p>
           {/if}
           <div class="actions" class:actions--pinned={changed.length > 0 || Boolean(error) || Boolean(notice)}>
             {#if error}<p class="status-message status-message--error" role="alert">{error}</p>{/if}
@@ -413,6 +450,7 @@
 
   button { min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }
   .instance-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-10) auto var(--space-16); }
+  .section-links { display: flex; flex-wrap: wrap; gap: var(--space-3); }
   .page-heading { margin: 0 0 var(--space-6); }
   .eyebrow { color: var(--color-signal-1); font: var(--type-overline) var(--font-mono); text-transform: uppercase; letter-spacing: .12em; }
   h1 { margin: var(--space-2) 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); letter-spacing: -.035em; }
@@ -472,4 +510,7 @@
     .section-list { display: none; }
     .section-select { display: grid; min-width: 0; gap: var(--space-1); }
   }
+  .section-directory { display: grid; gap: var(--space-4); }
+  .section-directory h2 { margin: 0 0 var(--space-2); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); font-weight: 650; }
+  @media (max-width: 700px) { .section-directory { display: none; } }
 </style>

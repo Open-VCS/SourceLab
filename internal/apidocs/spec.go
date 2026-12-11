@@ -260,10 +260,9 @@ const openAPISpecJSON = `{
       },
       "RepositoryModerationReport": {
         "type": "object",
+        "oneOf": [{"required": ["repository_id", "repository_path"]}, {"required": ["profile_username"]}],
         "required": [
           "id",
-          "repository_id",
-          "repository_path",
           "category",
           "reason",
           "status",
@@ -271,6 +270,7 @@ const openAPISpecJSON = `{
           "resolved_at"
         ],
         "properties": {
+          "profile_username": {"type": "string", "description": "Public username at report time, only for profile reports; repository fields are absent in this case."},
           "id": {
             "type": "string",
             "format": "uuid"
@@ -352,7 +352,8 @@ const openAPISpecJSON = `{
         "properties": {
           "username": { "type": "string" },
           "email": { "type": "string", "format": "email" },
-          "password": { "type": "string", "format": "password" }
+          "password": { "type": "string", "format": "password" },
+          "invite_code": { "type": "string", "minLength": 43, "maxLength": 43, "writeOnly": true, "description": "Email-bound registration invitation." }
         }
       },
       "LoginRequest": {
@@ -517,7 +518,7 @@ const openAPISpecJSON = `{
         "required": ["slug"],
         "properties": {
           "slug": { "type": "string", "minLength": 1, "maxLength": 255 },
-          "visibility": { "type": "string", "enum": ["public", "private"], "description": "Defaults to the instance's default_repository_visibility when omitted." },
+          "visibility": { "type": "string", "enum": ["public", "private"], "description": "Defaults to the instance's default_repository_visibility when omitted. Creating a public repository may require instance administrator access." },
           "description": { "type": "string", "maxLength": 350 },
           "initialize_readme": { "type": "boolean", "default": false, "description": "Commit a README.md on the initial Lore branch." },
           "license": { "type": "string", "enum": ["", "MIT", "Apache-2.0", "GPL-3.0-only"], "default": "", "description": "Write the selected SPDX license to LICENSE in the initial commit. Empty omits it." }
@@ -1152,10 +1153,12 @@ const openAPISpecJSON = `{
       },
       "InstanceProfile": {
         "type": "object",
-        "required": ["name", "allow_public_registration", "allow_user_repository_creation", "allow_user_team_creation", "default_repository_visibility"],
+        "required": ["name", "allow_public_registration", "allow_invitation_registration", "allow_user_repository_creation", "allow_user_team_creation", "allow_user_public_visibility", "default_repository_visibility"],
         "properties": {
           "name": { "type": "string", "description": "Public name of this SourceLab instance." },
           "allow_public_registration": { "type": "boolean" },
+          "allow_invitation_registration": { "type": "boolean" },
+          "allow_user_public_visibility": { "type": "boolean", "description": "Whether non-instance-administrators may create a public repository or change a private repository to public, subject to existing project and repository permissions." },
           "allow_user_repository_creation": { "type": "boolean", "description": "Whether the instance permits eligible non-administrators to create repositories." },
           "allow_user_team_creation": { "type": "boolean", "description": "Whether the instance permits eligible non-administrator organisation owners to create teams." },
           "default_repository_visibility": { "type": "string", "enum": ["public", "private"] },
@@ -1259,7 +1262,7 @@ const openAPISpecJSON = `{
         "required": ["instance_name", "allow_public_registration", "require_authentication", "default_repository_visibility"],
         "properties": {
           "instance_name": { "type": "string" },
-          "allow_public_registration": { "type": "boolean", "description": "When false, /api/v1/auth/register returns 403." },
+          "allow_public_registration": { "type": "boolean", "description": "When false, self-service registration requires an enabled, valid invitation, or is refused." },
           "require_authentication": { "type": "boolean", "description": "When true, SourceLab requires authentication for anonymous browsing." },
           "default_repository_visibility": { "type": "string", "enum": ["public", "private"], "description": "Visibility applied when a repository is created without an explicit value." }
         }
@@ -1937,8 +1940,10 @@ const openAPISpecJSON = `{
     },
     "/api/v1/admin/repository-reports": {
       "get": {
-        "summary": "List repository reports without exposing reporter identity.",
+        "summary": "List abuse reports without exposing reporter identity.",
+        "description": "Defaults to repository reports for compatibility. Set target to all or profile to include reports about public user profiles.",
         "parameters": [
+          {"name": "target", "in": "query", "schema": {"type": "string", "enum": ["all", "repository", "profile"], "default": "repository"}},
           {
             "name": "status",
             "in": "query",
@@ -2030,7 +2035,7 @@ const openAPISpecJSON = `{
     },
     "/api/v1/admin/repository-reports/{report_id}": {
       "patch": {
-        "summary": "Resolve or dismiss a repository report.",
+        "summary": "Resolve or dismiss an abuse report.",
         "parameters": [
           {
             "name": "report_id",
@@ -2249,7 +2254,7 @@ const openAPISpecJSON = `{
           },
           "400": { "description": "Malformed body or missing fields.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Invalid credentials.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "Origin not allowed, or public registration is disabled by an administrator.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed, registration disabled, or valid invitation needed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Username or email already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -3046,7 +3051,7 @@ const openAPISpecJSON = `{
         "description": "Requires repository administration. The bearer credential is never included.",
         "operationId": "listRepositoryAccessTokens",
         "responses": {
-          "200": { "description": "Token metadata and whether native token creation is available." },
+          "200": { "description": "Token metadata, whether native token creation is available, and max_expiry_days (the current instance maximum)." },
           "401": { "description": "Authentication required." },
           "403": { "description": "Repository administration permission required." },
           "404": { "description": "Repository not found." }
@@ -3054,7 +3059,7 @@ const openAPISpecJSON = `{
       },
       "post": {
         "tags": ["repositories"],
-        "summary": "Create a read-only native Lore access token",
+        "summary": "Create a repository-scoped native Lore access token",
         "description": "Requires repository administration. Returns a signed bearer only this once; it is restricted to the repository and cannot authenticate to this web API.",
         "operationId": "createRepositoryAccessToken",
         "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
@@ -3067,7 +3072,8 @@ const openAPISpecJSON = `{
                 "required": ["name", "expires_in_days"],
                 "properties": {
                   "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-                  "expires_in_days": { "type": "integer", "minimum": 1, "maximum": 365 }
+                  "expires_in_days": { "type": "integer", "minimum": 1, "maximum": 365, "description": "Must not exceed the current max_expiry_days from GET." },
+                  "mode": { "type": "string", "enum": ["read", "mirror_write"], "default": "read" }
                 }
               }
             }
@@ -3389,6 +3395,15 @@ const openAPISpecJSON = `{
       }
     },
     "/api/v1/user/profile": {"get": {"tags": ["repositories"], "operationId": "getMyProfile", "summary": "Get your private profile and owned repositories", "responses": {"200": {"description": "Owner view, including personal private repositories.", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": true, "properties": {"display_name": {"type": "string", "maxLength": 80}, "bio": {"type": "string", "maxLength": 320}, "readme": {"type": "string", "description": "Markdown, maximum 16 KiB"}, "published": {"type": "boolean", "default": false}, "username": {"type": "string"}, "repositories": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "slug": {"type": "string"}, "description": {"type": "string"}, "visibility": {"type": "string"}, "archived": {"type": "boolean"}, "icon_version": {"type": "string"}}}}, "joined": {"type": "string", "format": "date-time"}}}}}}, "401": {"description": "Authentication required."}}}, "put": {"tags": ["repositories"], "operationId": "updateMyProfile", "summary": "Replace your personal profile and publishing preference", "responses": {"200": {"description": "Profile content saved.", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"display_name": {"type": "string", "maxLength": 80}, "bio": {"type": "string", "maxLength": 320}, "readme": {"type": "string", "description": "Markdown, maximum 16 KiB"}, "published": {"type": "boolean", "default": false}}}}}}, "400": {"description": "Invalid body."}, "401": {"description": "Authentication required."}, "403": {"description": "CSRF or origin validation failed."}, "422": {"description": "Invalid name, bio or README."}}, "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"display_name": {"type": "string", "maxLength": 80}, "bio": {"type": "string", "maxLength": 320}, "readme": {"type": "string", "description": "Markdown, maximum 16 KiB"}, "published": {"type": "boolean", "default": false}}}}}}}},
+    "/api/v1/users/{username}/profile/report": {
+      "post": {
+        "summary": "Privately report a public profile",
+        "description": "Requires a signed-in active account. Unpublished, suspended and nonexistent targets return the same 404. Shares the repository report quota and review queue; does not notify or modify the target.",
+        "parameters": [{"name": "username", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["category", "reason"], "properties": {"category": {"type": "string", "enum": ["spam", "abuse", "malware", "other"]}, "reason": {"type": "string", "minLength": 10, "maxLength": 2000}}}}}},
+        "responses": {"204": {"description": "Report recorded."}, "400": {"description": "Invalid body."}, "401": {"description": "Sign-in required."}, "403": {"description": "Active account and CSRF required."}, "404": {"description": "Profile unavailable."}, "409": {"description": "An open report already exists for this account and target."}, "422": {"description": "Self report or invalid category/context."}, "429": {"description": "Submission quota reached."}}
+      }
+    },
     "/api/v1/users/{username}/profile": {"get": {"tags": ["repositories"], "operationId": "getPublicProfile", "summary": "Get an opted-in named profile and public repositories", "responses": {"200": {"description": "Published profile, without email, account dates or private repositories.", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": true, "properties": {"display_name": {"type": "string", "maxLength": 80}, "bio": {"type": "string", "maxLength": 320}, "readme": {"type": "string", "description": "Markdown, maximum 16 KiB"}, "published": {"type": "boolean", "default": false}, "username": {"type": "string"}, "repositories": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "slug": {"type": "string"}, "description": {"type": "string"}, "visibility": {"type": "string"}, "archived": {"type": "boolean"}, "icon_version": {"type": "string"}}}}}}}}}, "404": {"description": "Profile unavailable."}, "401": {"description": "Instance requires authentication."}}, "parameters": [{"name": "username", "in": "path", "required": true, "schema": {"type": "string"}}]}},
     "/api/v1/users/search": {
       "get": {
@@ -4129,6 +4144,27 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/system-hooks": {
+      "get": { "tags": ["admin"], "operationId": "listSystemHooks", "summary": "List instance-wide webhook endpoints without secrets", "responses": { "200": { "description": "System hooks and the supported event list." }, "403": { "description": "Instance administrator required." }, "503": { "description": "Webhook service unavailable." } } },
+      "post": {
+        "tags": ["admin"], "operationId": "createSystemHook", "summary": "Subscribe an HTTPS endpoint to public repository releases",
+        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["url", "secret"], "properties": { "url": { "type": "string", "format": "uri" }, "secret": { "type": "string", "writeOnly": true }, "events": { "type": "array", "items": { "type": "string", "enum": ["release.published"] } } } } } } },
+        "responses": { "201": { "description": "Created endpoint, without the signing secret." }, "403": { "description": "Instance administrator and CSRF token required." }, "409": { "description": "Endpoint capacity reached." }, "422": { "description": "Invalid endpoint, secret or event configuration." } }
+      }
+    },
+    "/api/v1/admin/system-hooks/{hook}": {
+      "delete": { "tags": ["admin"], "operationId": "deleteSystemHook", "summary": "Delete a system hook and its delivery history", "parameters": [{ "name": "hook", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "$ref": "#/components/parameters/CSRFToken" }], "responses": { "204": { "description": "Removed." }, "404": { "description": "System hook not found." } } }
+    },
+    "/api/v1/admin/system-hooks/{hook}/deliveries": {
+      "get": { "tags": ["admin"], "operationId": "listSystemHookDeliveries", "summary": "List recent delivery outcomes without payloads", "parameters": [{ "name": "hook", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }], "responses": { "200": { "description": "Recent delivery outcomes." }, "404": { "description": "System hook not found." } } }
+    },
+    "/api/v1/admin/system-hooks/{hook}/ping": {
+      "post": { "tags": ["admin"], "operationId": "pingSystemHook", "summary": "Queue a signed test delivery", "parameters": [{ "name": "hook", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "$ref": "#/components/parameters/CSRFToken" }], "responses": { "202": { "description": "Test delivery queued." }, "409": { "description": "Hook paused or queue full." } } }
+    },
+    "/api/v1/admin/system-hooks/{hook}/deliveries/{delivery}/retry": {
+      "post": { "tags": ["admin"], "operationId": "retrySystemHookDelivery", "summary": "Request one retry for an eligible system hook delivery", "parameters": [{ "name": "hook", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "name": "delivery", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }, { "$ref": "#/components/parameters/CSRFToken" }], "responses": { "202": { "description": "Retry queued." }, "409": { "description": "No eligible retry." } } }
+    },
     "/api/v1/admin/backups": {
       "get": {
         "tags": ["admin"],
@@ -4188,6 +4224,13 @@ const openAPISpecJSON = `{
           "422": { "description": "Invalid setting value or environment-managed setting.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
+    },
+    "/api/v1/admin/registration-invitations": {
+      "get": {"tags": ["admin"], "summary": "List account invitations without codes or digests", "operationId": "listRegistrationInvitations", "parameters": [{"name": "before", "in": "query", "schema": {"type": "string", "format": "uuid"}}], "responses": {"200": {"description": "Paginated invitation metadata and current policy flags."}, "401": {"description": "Sign-in required."}, "403": {"description": "Administrator access required."}}},
+      "post": {"tags": ["admin"], "summary": "Issue an email-bound 24-hour registration invitation", "operationId": "createRegistrationInvitation", "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["email"], "additionalProperties": false, "properties": {"email": {"type": "string", "format": "email"}}}}}}, "responses": {"201": {"description": "Issued a single-use invitation. The raw code appears only in this response. No mail is sent."}, "409": {"description": "Invitation registration disabled."}, "422": {"description": "Invalid sign-in email."}}}
+    },
+    "/api/v1/admin/registration-invitations/{invite_id}": {
+      "delete": {"tags": ["admin"], "summary": "Revoke an active account registration invitation", "operationId": "revokeRegistrationInvitation", "parameters": [{"name": "invite_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/CSRFToken"}], "responses": {"204": {"description": "Revoked without changing any existing account."}, "409": {"description": "Invitation not active."}}}
     },
     "/api/v1/admin/users": {
       "get": {
@@ -4315,6 +4358,27 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/smtp/test": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "Send one explicitly confirmed SMTP test to the current administrator",
+        "description": "The recipient must exactly match the authenticated administrator's account email. The operator-managed relay and sender are used; this command does not enable notifications or verify an account.",
+        "operationId": "sendAdminSmtpTest",
+        "parameters": [{"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["confirm_email"], "additionalProperties": false, "properties": {"confirm_email": {"type": "string", "format": "email"}}}}}},
+        "responses": {
+          "204": {"description": "The SMTP relay accepted the message; inbox delivery is not guaranteed."},
+          "400": {"description": "Malformed confirmation request."},
+          "401": {"description": "Sign-in required."},
+          "403": {"description": "Instance administrator and valid CSRF proof required."},
+          "409": {"description": "Delivery is not configured or the confirmation no longer matches the account."},
+          "422": {"description": "A single valid email must be confirmed."},
+          "429": {"description": "The instance attempts at most one test per minute."},
+          "502": {"description": "The SMTP relay could not be reached or did not accept the message. Private transport details are not returned."},
+          "503": {"description": "The configuration or cooldown store is unavailable."}
+        }
+      }
+    },
     "/api/v1/admin/stats": {
       "get": {
         "tags": ["admin"],
@@ -4324,6 +4388,36 @@ const openAPISpecJSON = `{
           "200": { "description": "Instance account, content, package storage, system, and resource statistics. Administrator-only; responses are not cached.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdminStats" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/admin/usage-trends": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Read daily instance usage samples",
+        "description": "Uncached administrator-only observations of recorded users, repositories, and teams. Counts are not reconstructed for days with no sample.",
+        "operationId": "getAdminUsageTrends",
+        "responses": {
+          "200": {
+            "description": "Up to 365 UTC daily samples, oldest first. An empty array means no samples have been collected.",
+            "content": {"application/json": {"schema": {
+              "type": "object", "required": ["samples", "retention_days"],
+              "properties": {
+                "retention_days": {"type": "integer", "minimum": 1, "maximum": 365},
+                "samples": {"type": "array", "maxItems": 365, "items": {
+                  "type": "object", "required": ["sampled_at", "users", "repositories", "teams"],
+                  "properties": {
+                    "sampled_at": {"type": "string", "format": "date-time"},
+                    "users": {"type": "integer", "format": "int64", "minimum": 0},
+                    "repositories": {"type": "integer", "format": "int64", "minimum": 0},
+                    "teams": {"type": "integer", "format": "int64", "minimum": 0}
+                  }
+                }}
+              }
+            }}}
+          },
+          "401": {"description": "Authentication required."},
+          "403": {"description": "Administrator access required."}
         }
       }
     },

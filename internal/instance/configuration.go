@@ -37,6 +37,7 @@ func Policy(ctx context.Context, orm *gorm.DB, manager *instanceconfig.Manager) 
 	}
 	values := manager.Values()
 	name, nameOK := values[ConfigInstanceName].(string)
+	invites, _ := values[instanceconfig.AllowInvitationRegistrationKey].(bool)
 	registration, regOK := values[ConfigPublicRegistration].(bool)
 	requireAuth, authOK := values[ConfigAuthenticationRequired].(bool)
 	visibility, visibilityOK := values[ConfigRepositoryVisibility].(string)
@@ -46,6 +47,7 @@ func Policy(ctx context.Context, orm *gorm.DB, manager *instanceconfig.Manager) 
 	return Settings{
 		InstanceName:                name,
 		AllowPublicRegistration:     registration,
+		AllowInvitationRegistration: invites,
 		RequireAuthentication:       requireAuth,
 		DefaultRepositoryVisibility: visibility,
 	}, nil

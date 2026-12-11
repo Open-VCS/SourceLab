@@ -11,9 +11,16 @@ const delivery = z.object({
 
 export type Webhook = z.infer<typeof endpoint>;
 export type WebhookDelivery = z.infer<typeof delivery>;
-export type WebhookScope = { kind: 'repository' | 'organisation'; id: string };
-const route = (scope: WebhookScope, hook = '') =>
-  `/api/v1/${scope.kind === 'repository' ? 'repos' : 'organisations'}/${encodeURIComponent(scope.id)}/webhooks${hook ? `/${encodeURIComponent(hook)}` : ''}`;
+export type WebhookScope =
+  | { kind: 'repository' | 'organisation'; id: string }
+  | { kind: 'system' };
+const route = (scope: WebhookScope, hook = '') => {
+  const group = scope.kind === 'repository' ? 'repos' : 'organisations';
+  const base = scope.kind === 'system'
+    ? '/api/v1/admin/system-hooks'
+    : `/api/v1/${group}/${encodeURIComponent(scope.id)}/webhooks`;
+  return `${base}${hook ? `/${encodeURIComponent(hook)}` : ''}`;
+};
 
 export async function listWebhooks(scope: WebhookScope) {
   return z.object({ items: z.array(endpoint), events: z.array(z.string()) }).parse(await requestJson(route(scope), { cache: 'no-store' }));
