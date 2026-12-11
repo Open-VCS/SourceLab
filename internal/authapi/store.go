@@ -144,10 +144,6 @@ func errSessionStore() *Error {
 	return newError(http.StatusInternalServerError, "could not access the web session")
 }
 
-func (s *server) createSession(ctx context.Context, userID, session, csrf string, now time.Time) error {
-	return s.createSessionUntil(ctx, userID, session, csrf, "", now, now.Add(sessionDuration))
-}
-
 func (s *server) createSessionUntil(ctx context.Context, userID, session, csrf, identityID string, now, expiry time.Time) error {
 	row := sessionRow{
 		ID:                 uuid.NewString(),
@@ -210,7 +206,6 @@ func (s *server) updateSessionTokens(ctx context.Context, id, session, csrf stri
 	err := s.sessionStore(ctx).Model(&sessionRow{}).Where("id = ?", id).Updates(map[string]any{
 		"session_token":   websession.IDDigest(session),
 		"csrf_token":      websession.CSRFDigest(csrf),
-		"expires_at":      formatDBTime(now.Add(sessionDuration)),
 		"last_rotated_at": formatDBTime(now),
 	}).Error
 	if err != nil {
