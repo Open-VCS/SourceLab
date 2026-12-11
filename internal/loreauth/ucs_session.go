@@ -53,6 +53,9 @@ func (s *Service) handleStartAuthSession(ctx context.Context, r *http.Request, m
 	record, code, err := s.createDeviceCode(ctx, ucsDeviceClient, ScopeReadWrite, ScopeReadWrite, ucsSessionLifetime, func(code string) string {
 		return ucsSessionVerifier(code, state)
 	})
+	if errors.Is(err, ErrDeviceApprovalDisabled) {
+		return nil, rpcErrorf(grpcPermissionDenied, "%s", ErrDeviceApprovalDisabled.Error())
+	}
 	if err != nil {
 		return nil, rpcErrorf(grpcInternal, "could not start device approval")
 	}
@@ -71,6 +74,9 @@ func (s *Service) handleGetAuthSession(ctx context.Context, message []byte) ([]b
 	code, state := protoString(fields, 1), protoString(fields, 2)
 	if len(code) != base64.RawURLEncoding.EncodedLen(32) || !validUCSClientState(state) {
 		return nil, rpcErrorf(grpcInvalidArgument, "invalid session credentials")
+	}
+	if !s.allowsDeviceApproval() {
+		return nil, rpcErrorf(grpcPermissionDenied, "%s", ErrDeviceApprovalDisabled.Error())
 	}
 	hash := ucsSessionVerifier(code, state)
 	record, found, err := s.devices.FindDeviceCodeByHash(ctx, hash)
@@ -97,6 +103,9 @@ func (s *Service) handleGetAuthSession(ctx context.Context, message []byte) ([]b
 		return nil, nil
 	case DeviceStatusApproved:
 		token, err := s.redeemDeviceCode(ctx, record, now, "Lore Desktop / CLI sign-in")
+		if errors.Is(err, ErrDeviceApprovalDisabled) {
+			return nil, rpcErrorf(grpcPermissionDenied, "%s", ErrDeviceApprovalDisabled.Error())
+		}
 		if errors.Is(err, ErrDeviceCodeDecided) || errors.Is(err, ErrDeviceCodeNotFound) {
 			return nil, rpcErrorf(grpcFailedPrecondition, "device approval cannot be redeemed")
 		}

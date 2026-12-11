@@ -59,6 +59,8 @@ const (
 )
 
 var (
+	// ErrDeviceApprovalDisabled reports an instance policy, not a credential error.
+	ErrDeviceApprovalDisabled = errors.New("new Lore device sign-ins are disabled by an instance administrator")
 	// ErrDeviceCodeNotFound means the user code is unknown.
 	ErrDeviceCodeNotFound = errors.New("loreauth: device code not found")
 	// ErrDeviceCodeExpired means the authorization window has closed.
@@ -156,6 +158,10 @@ func (s *Service) ServeDeviceAuthorization(w http.ResponseWriter, r *http.Reques
 	}
 
 	created, deviceCode, err := s.createDeviceCode(r.Context(), clientID, requested, scopes, DeviceAuthorizationLifetime, hashDeviceCode)
+	if errors.Is(err, ErrDeviceApprovalDisabled) {
+		writeOAuthError(w, http.StatusForbidden, "access_denied", ErrDeviceApprovalDisabled.Error())
+		return
+	}
 	if err != nil {
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not create device authorization")
 		return
@@ -207,6 +213,10 @@ func (s *Service) ServeDeviceToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.allowsDeviceApproval() {
+		writeOAuthError(w, http.StatusBadRequest, "access_denied", ErrDeviceApprovalDisabled.Error())
+		return
+	}
 	codeHash := hashDeviceCode(deviceCode)
 	record, found, err := s.devices.FindDeviceCodeByHash(r.Context(), codeHash)
 	if err != nil {
@@ -264,6 +274,9 @@ func (s *Service) ServeDeviceToken(w http.ResponseWriter, r *http.Request) {
 
 	token, err := s.redeemDeviceCode(r.Context(), record, now, "Device authorization")
 	switch {
+	case errors.Is(err, ErrDeviceApprovalDisabled):
+		writeOAuthError(w, http.StatusBadRequest, "access_denied", ErrDeviceApprovalDisabled.Error())
+		return
 	case errors.Is(err, ErrDeviceCodeDecided), errors.Is(err, ErrDeviceCodeNotFound):
 		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "this device authorization cannot be redeemed")
 		return
@@ -280,6 +293,10 @@ func (s *Service) ServeDeviceToken(w http.ResponseWriter, r *http.Request) {
 		ExpiresIn:   int(DeviceTokenLifetime.Seconds()),
 		Scope:       token.scopes,
 	})
+}
+
+func (s *Service) allowsDeviceApproval() bool {
+	return s.deviceApprovalAllowed == nil || s.deviceApprovalAllowed()
 }
 
 // createDeviceCode persists only the verifier derived by the respective
@@ -306,6 +323,9 @@ func (s *Service) createDeviceCode(ctx context.Context, clientID, requested, sco
 			ExpiresAt:       now.Add(lifetime),
 			IntervalSeconds: DeviceDefaultInterval,
 		}
+		if !s.allowsDeviceApproval() {
+			return DeviceAuthorization{}, "", ErrDeviceApprovalDisabled
+		}
 		if err := s.devices.CreateDeviceCode(ctx, record); err == nil {
 			return record, raw, nil
 		}
@@ -328,6 +348,9 @@ func (s *Service) redeemDeviceCode(ctx context.Context, record DeviceAuthorizati
 	if err != nil {
 		return redeemedDeviceToken{}, err
 	}
+	if !s.allowsDeviceApproval() {
+		return redeemedDeviceToken{}, ErrDeviceApprovalDisabled
+	}
 	jti := uuid.NewString()
 	consumed, err := s.devices.ConsumeDeviceCode(ctx, record.DeviceCodeHash, jti, now)
 	if err != nil {
@@ -338,9 +361,15 @@ func (s *Service) redeemDeviceCode(ctx context.Context, record DeviceAuthorizati
 	}
 	expiresAt := now.Add(DeviceTokenLifetime)
 	username := s.displayName(ctx, "", record.UserID)
+	if !s.allowsDeviceApproval() {
+		return redeemedDeviceToken{}, ErrDeviceApprovalDisabled
+	}
 	token, err := s.IssueForUser(record.UserID, username, jti, scopes, expiresAt)
 	if err != nil {
 		return redeemedDeviceToken{}, err
+	}
+	if !s.allowsDeviceApproval() {
+		return redeemedDeviceToken{}, ErrDeviceApprovalDisabled
 	}
 	if err := s.devices.RecordLoreToken(ctx, PersistedToken{
 		UserID: record.UserID, JTI: jti, Scopes: scopes, ExpiresAt: expiresAt,
@@ -407,12 +436,18 @@ func (s *Service) DeviceAuthorizationByUserCode(ctx context.Context, userCode st
 // for the web approval lane; the handler that authenticates the browser user
 // lives in the application API, not on the internal auth listener.
 func (s *Service) ApproveDevice(ctx context.Context, userID, userCode string) error {
+	if !s.allowsDeviceApproval() {
+		return ErrDeviceApprovalDisabled
+	}
 	if strings.TrimSpace(userID) == "" {
 		return errors.New("loreauth: device approval requires a user")
 	}
 	record, err := s.pendingDevice(ctx, userCode)
 	if err != nil {
 		return err
+	}
+	if !s.allowsDeviceApproval() {
+		return ErrDeviceApprovalDisabled
 	}
 	approved, err := s.devices.ApproveDeviceCode(ctx, record.UserCode, userID, s.now().UTC())
 	if err != nil {

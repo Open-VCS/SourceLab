@@ -407,7 +407,8 @@ const openAPISpecJSON = `{
           "client_id": { "type": "string", "example": "sourcelab" },
           "scopes": { "type": "array", "items": { "type": "string", "enum": ["lore:read", "lore:write"] } },
           "status": { "type": "string", "enum": ["pending", "approved", "denied", "consumed", "expired"] },
-          "expires_at": { "type": "string", "format": "date-time" }
+          "expires_at": { "type": "string", "format": "date-time" },
+          "approval_blocked_reason": { "type": "string", "description": "Instance policy reason when present; the request cannot be approved or redeemed while disabled." }
         }
       },
       "DeviceDecisionRequest": {
@@ -2429,7 +2430,7 @@ const openAPISpecJSON = `{
           },
           "400": { "description": "Malformed body or missing user_code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "Origin not allowed or CSRF validation failed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Device approval disabled by instance policy, Origin not allowed, or CSRF validation failed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Unknown device code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Device code was already approved or denied.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "410": { "description": "Device code expired.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }

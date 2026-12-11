@@ -78,6 +78,9 @@ type Options struct {
 	// Devices persists RFC 8628 device authorizations. It is required for the
 	// device login endpoints; the gRPC and JWKS surfaces work without it.
 	Devices DeviceStore
+	// DeviceApprovalAllowed applies only to the shared new native device flow.
+	// An absent policy keeps device authorization behavior unchanged.
+	DeviceApprovalAllowed func() bool
 	// OIDCClientID is the public client identifier Lore advertises and native
 	// clients send to the device and token endpoints. Empty disables them.
 	OIDCClientID string
@@ -104,18 +107,19 @@ type Options struct {
 // and OIDC discovery documents. It is an http.Handler so the daemon can mount
 // it directly on an unencrypted HTTP/2 listener.
 type Service struct {
-	signer              *Signer
-	tokens              *TokenAuthenticator
-	users               UserDirectory
-	repos               RepositoryAccess
-	canCreateRepository func(context.Context, string) (bool, error)
-	devices             DeviceStore
-	oidcClientID        string
-	issuer              string
-	audience            []string
-	now                 func() time.Time
-	publicURL           string
-	discoveryIssuer     string
+	signer                *Signer
+	tokens                *TokenAuthenticator
+	users                 UserDirectory
+	repos                 RepositoryAccess
+	canCreateRepository   func(context.Context, string) (bool, error)
+	devices               DeviceStore
+	deviceApprovalAllowed func() bool
+	oidcClientID          string
+	issuer                string
+	audience              []string
+	now                   func() time.Time
+	publicURL             string
+	discoveryIssuer       string
 }
 
 // New builds the Lore auth service.
@@ -157,18 +161,19 @@ func New(opts Options) (*Service, error) {
 		configuredRootDomains(opts),
 	)
 	return &Service{
-		signer:              signer,
-		tokens:              authenticator,
-		users:               opts.Users,
-		repos:               opts.Repositories,
-		canCreateRepository: opts.CanCreateRepository,
-		devices:             opts.Devices,
-		oidcClientID:        strings.TrimSpace(opts.OIDCClientID),
-		issuer:              opts.Issuer,
-		audience:            append([]string(nil), opts.Audience...),
-		now:                 opts.Now,
-		publicURL:           opts.PublicURL,
-		discoveryIssuer:     opts.DiscoveryIssuer,
+		signer:                signer,
+		tokens:                authenticator,
+		users:                 opts.Users,
+		repos:                 opts.Repositories,
+		canCreateRepository:   opts.CanCreateRepository,
+		devices:               opts.Devices,
+		deviceApprovalAllowed: opts.DeviceApprovalAllowed,
+		oidcClientID:          strings.TrimSpace(opts.OIDCClientID),
+		issuer:                opts.Issuer,
+		audience:              append([]string(nil), opts.Audience...),
+		now:                   opts.Now,
+		publicURL:             opts.PublicURL,
+		discoveryIssuer:       opts.DiscoveryIssuer,
 	}, nil
 }
 
