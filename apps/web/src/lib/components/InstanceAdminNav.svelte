@@ -21,7 +21,7 @@
       label: 'Monitoring',
       links: [
         { route: '/admin/stats', label: 'Stats and usage' },
-        { route: '/admin/repository-reports', label: 'Repository reports' },
+        { route: '/admin/repository-reports', label: 'Abuse reports' },
       ],
     },
     {
