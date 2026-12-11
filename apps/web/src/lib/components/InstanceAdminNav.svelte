@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { afterNavigate } from '$app/navigation';
+  import { afterNavigate, pushState } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import { currentInstanceSection, instanceSettingGroup, instanceSettingGroups } from '$lib/instance-setting-sections';
 
   const groups = [
     {
@@ -30,13 +31,11 @@
     {
       label: 'Settings',
       links: [
-        { route: '/admin/settings', label: 'Server settings' },
-        { route: '/admin/settings', section: 'authentication', label: 'Account and access' },
-        { route: '/admin/settings', section: 'repositories', label: 'Repository policies' },
-        { route: '/admin/settings', section: 'lore', label: 'Network and Lore' },
-        { route: '/admin/settings', section: 'backups', label: 'Backups and recovery' },
-        { route: '/admin/settings', section: 'metrics', label: 'Metrics and logging' },
-        { route: '/admin/settings', section: 'labs', label: 'Experiments' },
+        ...instanceSettingGroups.map((group) => ({
+          route: '/admin/settings' as const,
+          section: group.id === 'general' ? null : group.sections[0],
+          label: group.label,
+        })),
         { route: '/admin/plugins', label: 'Preview plugins' },
       ],
     },
@@ -45,12 +44,29 @@
   let mobileOpen = $state(false);
   afterNavigate(() => { mobileOpen = false; });
 
-  const currentSection = $derived(page.url.searchParams.get('section'));
+  const currentSection = $derived(currentInstanceSection(page.state, page.url));
   const activeLink = $derived.by(() => {
     const candidates = groups.flatMap((group) => [...group.links]).filter((link) => link.route === page.route.id);
-    return candidates.find((link) => 'section' in link && link.section === currentSection)
-      ?? candidates.find((link) => !('section' in link));
+    const settingsGroup = instanceSettingGroup(currentSection);
+    return page.route.id === '/admin/settings'
+      ? candidates.find((link) => link.label === settingsGroup.label)
+      : candidates[0];
   });
+
+  function navigateSettings(event: MouseEvent, section: string | null): void {
+    if (page.route.id !== '/admin/settings' || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    mobileOpen = false;
+    if (section === currentSection) return;
+    const url = new URL(window.location.href);
+    if (section) url.searchParams.set('section', section);
+    else url.searchParams.delete('section');
+    // The category only changes presentation of the same loaded configuration.
+    // Bypass the route loader, which can reload the page in the static image.
+    pushState(url, { ...page.state, instanceSettingsSection: section });
+  }
+
 </script>
 
 <nav aria-label="Instance management">
@@ -71,9 +87,12 @@
       </button>
       <ul id={`admin-group-${index}`} hidden={!expanded}>
         {#each links as link (link.label)}
-          {@const href = 'section' in link ? `${resolve(link.route)}?section=${link.section}` : resolve(link.route)}
+          {@const href = 'section' in link && link.section ? `${resolve(link.route)}?section=${link.section}` : resolve(link.route)}
           <li><a {href} aria-current={activeLink === link ? 'page' : undefined}
-            onclick={() => { if (activeLink === link) mobileOpen = false; }}>{link.label}</a></li>
+            onclick={(event) => {
+              if ('section' in link) navigateSettings(event, link.section);
+              else if (activeLink === link) mobileOpen = false;
+            }}>{link.label}</a></li>
         {/each}
       </ul>
     {/each}
