@@ -76,7 +76,7 @@ func TestSharedPoolSelectsEligibleTaggedWorkAndFencesOldConsent(t *testing.T) {
 		var got cijob.PoolRun
 		if e := db.Transaction(func(tx *gorm.DB) error {
 			var e error
-			got, e = s.claimSharedRun(t.Context(), tx, worker, now)
+			got, e = s.claimSharedRun(t.Context(), tx, worker, now, 0)
 			return e
 		}); e != nil {
 			t.Fatal(e)
