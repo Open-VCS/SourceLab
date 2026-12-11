@@ -210,9 +210,13 @@ secrets world-readable.
 
 The startup process, SourceLab and the bundled Lore server always use a
 non-root identity. The image does not add capabilities to read host files.
-When a container runtime selects a different non-root UID/GID, startup gives
-subprocesses a private writable home if the default home is inaccessible.
-The same non-root identity must have read/write access to the bound data.
+The default HOME is `/home/sourcelab`, owned by UID/GID `10001:10001`
+with mode `0700`. When selecting a different non-root identity, set `HOME`
+to an absolute path that identity can already read, write, and enter. For
+example, set `HOME=/home/custom` and bind a private directory there that the
+engine's mapped UID/GID can access. SourceLab does not create a temporary home
+or change ownership. An invalid, inaccessible, or `/tmp` home stops startup
+before opening the database or starting Lore. The same non-root identity must have read/write access to the bound data.
 A denied existing config is reported as an access error, not initialized again.
 
 For rootless Podman, its user namespace can map the unprivileged host account

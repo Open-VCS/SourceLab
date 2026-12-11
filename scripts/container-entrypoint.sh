@@ -8,12 +8,23 @@ if [ "$(id -u)" -eq 0 ]; then
     exit 1
 fi
 
-# When an operator maps a different UID, the image's /home/sourcelab is
-# intentionally not writable by it. Give subprocesses a private home rather
-# than using root-owned image paths or the application data directory.
-if [ -z "${HOME:-}" ] || [ ! -d "$HOME" ] || [ ! -w "$HOME" ] || [ ! -x "$HOME" ]; then
-    HOME=$(mktemp -d /tmp/sourcelab-home.XXXXXXXX)
-    export HOME
-fi
+# Keep HOME stable for SourceLab and stock Lore. A different runtime identity
+# must be given a directory it can already access; startup never repairs it.
+HOME=${HOME:-/home/sourcelab}
+home_error() {
+    printf 'SourceLab container: HOME (%s) must be an absolute, readable and writable directory outside /tmp. Set HOME to a private directory your non-root UID/GID can access, and mount it if needed.\n' "$HOME" >&2
+    exit 1
+}
+case "$HOME" in
+    /*) ;;
+    *) home_error ;;
+esac
+resolved_home=$(CDPATH= cd -P -- "$HOME" 2>/dev/null && pwd -P) || home_error
+case "$resolved_home" in
+    /tmp|/tmp/*) home_error ;;
+esac
+[ -r "$resolved_home" ] && [ -w "$resolved_home" ] && [ -x "$resolved_home" ] || home_error
+HOME=$resolved_home
+export HOME
 
 exec "$@"

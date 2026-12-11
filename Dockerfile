@@ -99,6 +99,7 @@ ENV SOURCELAB_CONTAINER_DEFAULTS=1 HOME=/home/sourcelab
 
 RUN groupadd --gid 10001 sourcelab \
     && useradd --uid 10001 --gid 10001 --create-home --no-log-init --shell /usr/sbin/nologin sourcelab \
+    && chmod 0700 /home/sourcelab \
     && install -d -m 0750 -o sourcelab -g sourcelab /data /data/repos /data/lore
 COPY --chmod=0555 scripts/container-entrypoint.sh /usr/local/bin/sourcelab-entrypoint
 USER 10001:10001
