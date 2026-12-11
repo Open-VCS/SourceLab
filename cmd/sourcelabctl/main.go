@@ -37,7 +37,8 @@ read twice from an interactive terminal without echo; it is never accepted as
 an argument or environment variable. Existing sessions for the account are
 invalidated.
 
-The database is selected by SOURCELAB_DATABASE_URL (default %s).
+Uses the selected instance TOML and environment overrides for the database
+and the minimum local password length. Default database URL: %s.
 
 Read one repository’s metadata over HTTPS with a repository metadata token.
 Supply the token via stdin or enter it without echo at the terminal prompt.
@@ -103,13 +104,17 @@ func cmdPasswd(ctx context.Context, args []string, stdin *os.File, stdout, stder
 		return errors.New("passwords do not match")
 	}
 
-	db, err := openDatabase(ctx)
+	manager, err := instanceconfig.Open(instanceconfig.PathFromEnv(), instanceconfig.Options{ReadOnly: true, Validate: instanceconfig.ValidateRuntime})
+	if err != nil {
+		return fmt.Errorf("instance configuration: %w", err)
+	}
+	db, err := openDatabase(ctx, manager)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer func() { _ = db.Close() }()
 
-	target, err := authapi.ResetPassword(ctx, db, identifier, password)
+	target, err := authapi.ResetPassword(ctx, db, identifier, password, manager)
 	switch {
 	case errors.Is(err, authapi.ErrPasswordResetUserNotFound):
 		return fmt.Errorf("no account matched %q", identifier)
@@ -125,11 +130,7 @@ func cmdPasswd(ctx context.Context, args []string, stdin *os.File, stdout, stder
 	return nil
 }
 
-func openDatabase(ctx context.Context) (*sql.DB, error) {
-	manager, err := instanceconfig.Open(instanceconfig.PathFromEnv(), instanceconfig.Options{ReadOnly: true, Validate: instanceconfig.ValidateRuntime})
-	if err != nil {
-		return nil, fmt.Errorf("instance configuration: %w", err)
-	}
+func openDatabase(ctx context.Context, manager *instanceconfig.Manager) (*sql.DB, error) {
 	url := manager.Value("database.url").(string)
 	// Opening SQLite with mode=rwc would silently create an empty database at
 	// a mistyped path. Refuse a missing file instead.

@@ -323,7 +323,7 @@ func TestSettingsControlRegistrationAndDoNotBreakSignIn(t *testing.T) {
 
 	// Duplicate accounts are conflicts.
 	if rec := env.request(http.MethodPost, "/api/v1/admin/users", alice, map[string]any{
-		"username": "carol2", "email": "carol@example.com", "password": "password",
+		"username": "carol2", "email": "carol@example.com", "password": "duplicate-password",
 	}); rec.Code != http.StatusConflict {
 		t.Fatalf("duplicate admin create user = %d, want 409", rec.Code)
 	}
@@ -680,7 +680,7 @@ func TestConcurrentRegistrationsCreateExactlyOneAdmin(t *testing.T) {
 			body, _ := json.Marshal(map[string]string{
 				"username": fmt.Sprintf("user%d", i),
 				"email":    fmt.Sprintf("user%d@example.com", i),
-				"password": fmt.Sprintf("password-%d", i),
+				"password": fmt.Sprintf("account-password-%d", i),
 			})
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", bytes.NewReader(body))
 			req.Header.Set("Origin", testOrigin)

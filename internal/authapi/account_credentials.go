@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/clientip"
@@ -113,9 +112,12 @@ func (s *server) changeAccountCredentials(w http.ResponseWriter, r *http.Request
 			return errInvalidOperation("enter a different login email")
 		}
 	}
+	var passwordLength int
 	if input.Password != nil {
-		if len(*input.Password) > 1024 || utf8.RuneCountInString(*input.Password) < 12 || strings.ContainsRune(*input.Password, 0) {
-			return errInvalidOperation("use at least 12 characters and at most 1024 UTF-8 bytes for your new password")
+		var policyErr error
+		passwordLength, policyErr = ValidateNewPassword(*input.Password, s.instanceManager.MinimumPasswordLength())
+		if policyErr != nil {
+			return errInvalidOperation(policyErr.Error())
 		}
 		if *input.Password == input.CurrentPassword {
 			return errInvalidOperation("enter a different password")
@@ -168,6 +170,11 @@ func (s *server) changeAccountCredentials(w http.ResponseWriter, r *http.Request
 		// Use the same under-lock actor check as security-sensitive OIDC links.
 		if err := tx.currentOIDCActor(r, actor); err != nil {
 			return err
+		}
+		if hash != "" {
+			if err := ValidatePasswordLength(passwordLength, s.instanceManager.MinimumPasswordLength()); err != nil {
+				return errInvalidOperation(err.Error())
+			}
 		}
 		factor, err := tx.state(ctx, account.id)
 		if err != nil {

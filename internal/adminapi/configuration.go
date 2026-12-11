@@ -93,6 +93,7 @@ func (s *server) getPublicInstance(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Name                         string `json:"name"`
+		MinimumPasswordLength        int64  `json:"minimum_password_length"`
 		AllowPublicRegistration      bool   `json:"allow_public_registration"`
 		AllowInvitationRegistration  bool   `json:"allow_invitation_registration"`
 		DefaultRepositoryVisibility  string `json:"default_repository_visibility"`
@@ -101,7 +102,7 @@ func (s *server) getPublicInstance(w http.ResponseWriter, r *http.Request) {
 		AllowUserRepositoryCreation  bool   `json:"allow_user_repository_creation"`
 		AllowUserAccessGroupCreation bool   `json:"allow_user_access_group_creation"`
 		AllowUserTeamCreation        bool   `json:"allow_user_team_creation"`
-	}{settings.InstanceName, settings.AllowPublicRegistration, settings.AllowInvitationRegistration,
+	}{settings.InstanceName, s.opts.Configuration.MinimumPasswordLength(), settings.AllowPublicRegistration, settings.AllowInvitationRegistration,
 		settings.DefaultRepositoryVisibility, iconURL(s.configuredIcon()),
 		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserPublicVisibilityKey),
 		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserRepositoryCreationKey),
