@@ -144,7 +144,7 @@
       {:else if authState.status === 'anonymous'}
         <div class="nav-auth">
           <a class="auth-link" href={resolve('/sign-in')} onclick={() => closeMenu()}>Sign in</a>
-          {#if instanceInfo.allowPublicRegistration}
+          {#if instanceInfo.canStartRegistration}
             <a class="auth-link auth-link--primary" href={resolve('/register')} onclick={() => closeMenu()}>Register</a>
           {/if}
         </div>
@@ -222,7 +222,7 @@
         <UserMenu onopen={() => { closeMenu(); closeSearch(); showCreateMenu = false; }} />
       {:else if authState.status === 'anonymous'}
         <a class="auth-link auth-link--desktop" href={resolve('/sign-in')}>Sign in</a>
-        {#if instanceInfo.allowPublicRegistration}
+        {#if instanceInfo.canStartRegistration}
           <a class="auth-link auth-link--primary auth-link--desktop" href={resolve('/register')}>Register</a>
         {/if}
       {/if}

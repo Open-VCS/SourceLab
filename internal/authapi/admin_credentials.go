@@ -144,7 +144,7 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 		actions++
 		action = "change_login_email"
 		email = normalizedIdentity(*in.Email)
-		if !validLoginAddress(email) || email == normalizedIdentity(target.email) {
+		if !accountnamespace.ValidLoginEmail(email) || email == normalizedIdentity(target.email) {
 			return errInvalidOperation("enter a different valid login email")
 		}
 	}

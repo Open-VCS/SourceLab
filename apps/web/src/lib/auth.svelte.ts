@@ -102,10 +102,11 @@ export const registerUser = async (
   username: string,
   email: string,
   password: string,
+  inviteCode?: string,
 ): Promise<boolean> => {
   _error = null;
   try {
-    const { user } = await apiRegister(username, email, password);
+    const { user } = await (inviteCode ? apiRegister(username, email, password, inviteCode) : apiRegister(username, email, password));
     _user = user;
     _status = 'authenticated';
     _sessionCheckTimedOut = false;

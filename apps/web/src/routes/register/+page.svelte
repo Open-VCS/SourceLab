@@ -8,6 +8,7 @@
   let email = $state('');
   let password = $state('');
   let pending = $state(false);
+  const inviteOnly = $derived(!instanceInfo.allowPublicRegistration && instanceInfo.allowInvitationRegistration);
 
   const handleSubmit = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault();
@@ -25,7 +26,10 @@
     password = submittedPassword;
     pending = true;
 
-    const ok = await registerUser(submittedUsername, submittedEmail, submittedPassword);
+    const inviteCode = instanceInfo.allowInvitationRegistration ? String(data?.get('invite_code') ?? '').trim() : '';
+    const ok = await (inviteCode
+      ? registerUser(submittedUsername, submittedEmail, submittedPassword, inviteCode)
+      : registerUser(submittedUsername, submittedEmail, submittedPassword));
     if (ok) {
       void goto(resolve('/'), { replaceState: true });
     } else {
@@ -48,7 +52,8 @@
       </div>
     {/if}
 
-    {#if instanceInfo.allowPublicRegistration}
+    {#if instanceInfo.canStartRegistration}
+    {#if inviteOnly}<p>Registration requires an invitation from an instance administrator.</p>{/if}
     <form onsubmit={handleSubmit} novalidate>
       <div class="auth-field">
         <label for="register-username">Username</label>
@@ -100,6 +105,13 @@
         />
       </div>
 
+      {#if instanceInfo.allowInvitationRegistration}
+        <div class="auth-field">
+          <label for="register-invite">Invitation code</label>
+          <input id="register-invite" type="password" name="invite_code" autocomplete="off"
+            autocapitalize="none" spellcheck="false" maxlength="43" required={inviteOnly} disabled={pending} />
+        </div>
+      {/if}
       <button type="submit" class="auth-submit" disabled={pending}>
         {pending ? 'Creating account…' : 'Create account'}
       </button>

@@ -41,6 +41,7 @@ const maxInstanceNameLength = 120
 type Settings struct {
 	InstanceName                string
 	AllowPublicRegistration     bool
+	AllowInvitationRegistration bool
 	RequireAuthentication       bool
 	DefaultRepositoryVisibility string
 }

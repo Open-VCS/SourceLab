@@ -6,6 +6,7 @@ const instanceInfoSchema = z.object({
   name: z.string().min(1),
   icon_url: z.string().regex(/^\/api\/v1\/instance\/icon\?v=[a-f0-9]{64}$/).optional(),
   allow_public_registration: z.boolean(),
+  allow_invitation_registration: z.boolean().default(false),
   allow_user_repository_creation: z.boolean().default(true),
   allow_user_team_creation: z.boolean().default(true),
   default_repository_visibility: z.enum(['public', 'private']),

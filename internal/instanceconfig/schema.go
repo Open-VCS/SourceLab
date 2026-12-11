@@ -26,6 +26,8 @@ const (
 	DefaultRepositoryRoot = ".data/go-lore/repos"
 )
 
+const AllowInvitationRegistrationKey = "authentication.allow_invitation_registration"
+
 const MirrorCommitReplayKey = "labs.mirror_commit_replay"
 
 const (
@@ -83,6 +85,7 @@ var Schema = append(append(append(append(append([]Setting{
 	{Key: "security.system_ca_file", Label: "System CA bundle", Description: "System trust bundle combined with the internal TLS trust anchor for the supervised Lore process.", Default: "/etc/ssl/certs/ca-certificates.crt", Env: []string{"SSL_CERT_FILE"}, Restart: true, DeploymentReason: "This file supplies the supervised Lore process’s system trust roots. Manage it alongside the host or container’s certificates.", Validate: validateNotEmpty},
 
 	{Key: "authentication.allow_public_registration", Label: "Public registration", Description: "Allow self-service accounts to register. Keep enabled until the first administrator account is created.", Default: true, Env: []string{"SOURCELAB_ALLOW_PUBLIC_REGISTRATION"}, Editable: true},
+	{Key: AllowInvitationRegistrationKey, Label: "Registration invitations", Description: "Allow administrators to issue single-use account invitations. Disable Public registration to require an invitation for every new self-service account. Existing accounts, external sign-in, and organisation invitations are unaffected.", Default: false, Env: []string{"SOURCELAB_ALLOW_INVITATION_REGISTRATION"}, Editable: true},
 	{Key: "authentication.require_authentication", Label: "Require authentication", Description: "Require a session to browse the instance. Sign-in, registration, health and native Lore authentication endpoints stay reachable.", Default: false, Env: []string{"SOURCELAB_REQUIRE_AUTHENTICATION"}, Editable: true},
 	{Key: "authentication.login_trusted_proxies", Label: "Trusted login proxies", Description: "Use forwarded client addresses for login throttling only when the direct connection comes from one of these trusted reverse proxies. Empty trusts only the connection address.", Constraints: "Up to 16 literal proxy IP addresses; no hostnames, ports, or CIDR ranges.", Default: []string{}, Env: []string{"SOURCELAB_LOGIN_TRUSTED_PROXIES"}, Restart: true, DeploymentReason: "A trusted proxy can set the client address used for login rate limiting. Only configure proxies you control that replace or safely append the forwarding header.", Validate: func(v any) error { _, err := clientip.TrustedProxies(v.([]string)); return err }},
 	{Key: "authentication.lore_discovery_issuer", Label: "Lore discovery issuer", Description: "Reachable URL for native OIDC discovery. Empty uses the public web URL.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER"}, Restart: true, DeploymentReason: "The advertised issuer must match your native clients and identity setup. A mismatch can break Lore sign-in.", Validate: validateHTTPURL},

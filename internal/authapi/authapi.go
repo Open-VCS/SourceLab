@@ -29,12 +29,14 @@ import (
 	"log"
 	"net/http"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/clientip"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/mfa"
+	"github.com/Open-VCS/SourceLab/internal/store"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -52,9 +54,10 @@ type server struct {
 }
 
 type registerRequest struct {
-	Username string `json:"username"`
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Username   string `json:"username"`
+	Email      string `json:"email"`
+	Password   string `json:"password"`
+	InviteCode string `json:"invite_code,omitempty"`
 }
 
 type loginRequest struct {
@@ -210,13 +213,15 @@ func (s *server) authenticatedSession(r *http.Request) (sessionRecord, error) {
 }
 
 func (s *server) register(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if err := validateOrigin(r, s.cfg.allowedOrigins); err != nil {
 		WriteError(w, err)
 		return
 	}
 
 	var req registerRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	if err := decoder.Decode(&req); err != nil || !errors.Is(decoder.Decode(new(json.RawMessage)), io.EOF) {
 		WriteError(w, newError(http.StatusBadRequest, "invalid request body"))
 		return
 	}
@@ -231,9 +236,16 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, errInternal(err))
 		return
 	}
-	if !settings.AllowPublicRegistration {
-		WriteError(w, errRegistrationDisabled())
+	invited := strings.TrimSpace(req.InviteCode) != ""
+	if authErr := checkRegistrationPolicy(settings, invited); authErr != nil {
+		WriteError(w, authErr)
 		return
+	}
+	if invited {
+		if err := store.CheckRegistrationInvite(s.sessionStore(ctx), req.InviteCode, normalizedIdentity(req.Email), time.Now()); err != nil {
+			WriteError(w, registrationInviteError(err))
+			return
+		}
 	}
 
 	exists, err := s.emailExists(ctx, req.Email)
@@ -260,7 +272,21 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, errInternal(err))
 		return
 	}
-	user, err := s.createUser(ctx, req.Username, req.Email, hash)
+	user, err := s.createUserAuthorized(ctx, req.Username, req.Email, hash, func(tx *gorm.DB, email string) error {
+		current, err := instance.Policy(ctx, tx, s.instanceManager)
+		if err != nil {
+			return errInternal(err)
+		}
+		if authErr := checkRegistrationPolicy(current, invited); authErr != nil {
+			return authErr
+		}
+		if invited {
+			if err := store.ConsumeRegistrationInvite(tx, req.InviteCode, email, time.Now()); err != nil {
+				return registrationInviteError(err)
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		WriteError(w, err)
 		return
@@ -287,6 +313,22 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	}
 	setAuthCookies(w, s.cfg, session.token, csrf, session.expiresAt)
 	writeJSON(w, http.StatusCreated, authResponse{User: userResponseFrom(user)})
+}
+
+func checkRegistrationPolicy(settings instance.Settings, invited bool) *Error {
+	if invited && settings.AllowInvitationRegistration || !invited && settings.AllowPublicRegistration {
+		return nil
+	}
+	if settings.AllowInvitationRegistration {
+		return registrationInviteError(store.ErrRegistrationInviteInvalid)
+	}
+	return errRegistrationDisabled()
+}
+func registrationInviteError(err error) *Error {
+	if errors.Is(err, store.ErrRegistrationInviteInvalid) {
+		return newError(http.StatusForbidden, "a valid unused invitation for this email address is required")
+	}
+	return newError(http.StatusInternalServerError, "could not validate registration invitation")
 }
 
 func (s *server) login(w http.ResponseWriter, r *http.Request) {
