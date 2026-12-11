@@ -2,7 +2,7 @@
   import BackupStatusPanel from './BackupStatusPanel.svelte';
   import SMTPTestPanel from './SMTPTestPanel.svelte';
   import ConfigurationHistoryPanel from './ConfigurationHistoryPanel.svelte';
-  import { afterNavigate, goto } from '$app/navigation';
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import {
     fetchInstanceConfiguration,
@@ -14,8 +14,9 @@
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { refreshPreviewPlugins } from '$lib/preview-plugins.svelte';
   import { instanceInfo, refreshInstanceInfo } from '$lib/instance-info.svelte';
-  import { groupInstanceSections } from '$lib/instance-setting-sections';
+  import { currentInstanceSection, describeInstanceSection, instanceSettingGroup } from '$lib/instance-setting-sections';
   import { page } from '$app/state';
+  import { untrack } from 'svelte';
 
   initialiseAuth();
 
@@ -90,22 +91,23 @@
   const sections = $derived([
     ...new Set(configuration?.settings.map((setting) => setting.section) ?? []),
   ]);
-  const sectionGroups = $derived(groupInstanceSections(sections));
-  const requestedSection = $derived(page.url.searchParams.get('section') ?? '');
-  afterNavigate(({ from, to }) => {
-    if (from?.route.id === '/admin/settings' && to?.route.id === '/admin/settings' &&
-      from.url.searchParams.get('section') !== to.url.searchParams.get('section')) filter = '';
-  });
-  const activeSection = $derived(sections.includes(requestedSection) ? requestedSection : sections[0] || '');
-
-  function selectSection(section: string): void {
+  const requestedSection = $derived(currentInstanceSection(page.state, page.url));
+  const activeGroup = $derived(instanceSettingGroup(requestedSection));
+  let expandedSections = $state<Record<string, boolean>>({});
+  $effect(() => {
+    const next = requestedSection || 'instance';
+    // Respond to outer navigation and Back/Forward, not to accordion toggles.
     filter = '';
-    if (!sections.includes(section) || requestedSection === section) return;
-    const url = new URL(page.url);
-    url.searchParams.set('section', section);
-    void goto(url, { noScroll: true, keepFocus: true });
+    expandedSections = { ...untrack(() => expandedSections), [next]: true };
+  });
+  const visibleSections = $derived(filter.trim()
+    ? sections
+    : sections.filter((section) => instanceSettingGroup(section).id === activeGroup.id));
+
+  function toggleSection(section: string, expanded: boolean): void {
+    expandedSections = { ...expandedSections, [section]: !expanded };
   }
-  const visibleSections = $derived(filter.trim() ? sections : [activeSection]);
+
   const pendingCount = $derived(
     configuration?.settings.filter((setting) => setting.restart_pending).length ?? 0,
   );
@@ -150,9 +152,9 @@
     }
     const query = filter.trim().toLowerCase();
     if (!query) return true;
-    const group = sectionGroups.find((entry) => entry.sections.includes(setting.section));
+    const group = instanceSettingGroup(setting.section);
     const searchable = [setting.label, setting.key, setting.description, setting.environment ?? '',
-      title(setting.section), group?.label ?? ''].join(' ').toLowerCase();
+      title(setting.section), describeInstanceSection(setting.section), group.label, group.id].join(' ').toLowerCase();
     return query.split(/\s+/).every((term) => searchable.includes(term));
   }
 
@@ -184,6 +186,10 @@
           return;
         }
         changes[setting.key] = Number(raw);
+      } else if ((setting.key === 'backups.daily_utc' || setting.key === 'database_backups.daily_utc') &&
+        (typeof raw !== 'string' || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(raw))) {
+        error = `${setting.label} must be a valid UTC time (HH:MM).`;
+        return;
       } else if (setting.type === 'list' && typeof raw === 'string') {
         changes[setting.key] = raw.split('\n').filter((line) => line !== '');
       } else {
@@ -273,58 +279,41 @@
         </details>
       {/if}
       <ConfigurationHistoryPanel revision={configuration.revision} />
-      <div class="configuration-layout">
-        <aside class="navigation" aria-label="Configuration sections">
-          <div class="setting-filter">
-            <label class="filter-label" for="configuration-filter">Find a setting</label>
-            <input id="configuration-filter" class="filter" type="search" placeholder="Search settings" bind:value={filter} />
-          </div>
-          <div class="section-select">
-            <label class="filter-label" for="configuration-section">Configuration section</label>
-            <select id="configuration-section" value={activeSection} onchange={(event) => selectSection(event.currentTarget.value)}>
-              {#each sectionGroups as group (group.id)}
-                <optgroup label={group.label}>
-                  {#each group.sections as section (section)}<option value={section}>{title(section)}</option>{/each}
-                </optgroup>
-              {/each}
-            </select>
-          </div>
-          <div class="section-directory">
-            {#each sectionGroups as group (group.id)}
-              <section aria-labelledby={`category-${group.id}`}>
-                <h2 id={`category-${group.id}`}>{group.label}</h2>
-                <ul class="section-list">
-                  {#each group.sections as section (section)}
-                    <li>
-                      <button type="button" aria-current={section === activeSection && !filter.trim() ? 'true' : undefined}
-                        onclick={() => selectSection(section)}>
-                        {title(section)}
-                        <span>{configuration.settings.filter((setting) => setting.section === section).length}</span>
-                      </button>
-                    </li>
-                  {/each}
-                </ul>
-              </section>
-            {/each}
-          </div>
-        </aside>
-        <form class="configuration-form" onsubmit={saveConfiguration} aria-busy={busy}>
-          {#if activeSection === 'backups' && !filter.trim()}
-            <BackupStatusPanel revision={configuration.revision} />
-          {:else if activeSection === 'database_backups' && !filter.trim()}
-            <BackupStatusPanel revision={configuration.revision} schedule="database" />
-          {:else if activeSection === 'smtp' && !filter.trim()}
-            <SMTPTestPanel email={authState.user?.email ?? ''}
-              configured={Boolean(configuration.settings.find((item) => item.key === 'smtp.address')?.value)} />
-          {/if}
+      <div class="setting-filter">
+        <label class="filter-label" for="configuration-filter">Find a setting</label>
+        <input id="configuration-filter" type="search" placeholder="Search all instance settings" bind:value={filter}
+          disabled={busy} />
+      </div>
+      <form class="configuration-form" onsubmit={saveConfiguration} aria-busy={busy} novalidate>
           {#each visibleSections as section (section)}
             {@const settings = configuration.settings.filter((setting) => setting.section === section && matches(setting))}
             {#if settings.length}
-              <section class="settings-panel" aria-labelledby={`heading-${section}`}>
-                <div class="panel-heading">
-                  <h2 id={`heading-${section}`}>{title(section)}</h2>
-                  <span>{settings.length} {settings.length === 1 ? 'setting' : 'settings'}</span>
-                </div>
+              {@const searching = Boolean(filter.trim())}
+              {@const expanded = searching || (expandedSections[section] ?? section === (requestedSection || 'instance'))}
+              {@const unsaved = changed.filter((setting) => setting.section === section).length}
+              <section class="settings-panel" aria-labelledby={`title-${section}`}>
+                <h2 class="panel-heading" id={`heading-${section}`}>
+                  <button type="button" class="section-toggle" aria-expanded={expanded}
+                    aria-controls={`section-${section}`} aria-labelledby={`title-${section}`}
+                    aria-describedby={`description-${section}`} aria-disabled={searching || undefined}
+                    onclick={() => { if (!searching) toggleSection(section, expanded); }}>
+                    <span class="section-chevron" aria-hidden="true"></span>
+                    <span class="section-copy"><span id={`title-${section}`}>{title(section)}</span>
+                      <span id={`description-${section}`} class="description">{describeInstanceSection(section)}</span>
+                    </span>
+                    {#if unsaved}<span class="badge badge--pending">{unsaved} unsaved</span>{/if}
+                  </button>
+                </h2>
+                <div class="section-body" id={`section-${section}`} hidden={!expanded}>
+                {#if expanded}
+                {#if !searching && section === 'backups'}
+                  <BackupStatusPanel revision={configuration.revision} />
+                {:else if !searching && section === 'database_backups'}
+                  <BackupStatusPanel revision={configuration.revision} schedule="database" />
+                {:else if !searching && section === 'smtp'}
+                  <SMTPTestPanel email={authState.user?.email ?? ''}
+                    configured={Boolean(configuration.settings.find((item) => item.key === 'smtp.address')?.value)} />
+                {/if}
                 {#if section === 'preview_plugins'}
                   <div class="setting">
                     <a class="plain-link" href={resolve('/admin/plugins')}>Browse signed preview packages</a>
@@ -401,7 +390,7 @@
                         {/each}
                       </select>
                     {:else if setting.key === 'backups.daily_utc' || setting.key === 'database_backups.daily_utc'}
-                      <input id={inputId} type="time" aria-describedby={helpIds} required
+                      <input id={inputId} type="time" aria-describedby={helpIds}
                         value={String(drafts[setting.key] ?? '')}
                         oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy} />
                     {:else}
@@ -417,6 +406,8 @@
                     {/if}
                   </div>
                 {/each}
+                {/if}
+                </div>
               </section>
             {/if}
           {/each}
@@ -434,8 +425,7 @@
               <button type="submit" class="primary" disabled={busy || iconPending || changed.length === 0}>{busy ? 'Working…' : 'Save changes'}</button>
             </div>
           </div>
-        </form>
-      </div>
+      </form>
     {:else if error}
       <p class="status-message status-message--error" role="alert">{error}</p>
       <button class="secondary" type="button" disabled={busy} onclick={loadConfiguration}>Try again</button>
@@ -450,7 +440,7 @@
   .icon-setting img { width: 40px; height: 40px; object-fit: contain; }
 
   button { min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }
-  .instance-page { width: min(var(--layout-forge), calc(100% - var(--space-6) * 2)); margin: var(--space-10) auto var(--space-16); }
+  .instance-page { width: calc(100% - var(--space-6) * 2); margin: var(--space-10) auto var(--space-16); }
   .section-links { display: flex; flex-wrap: wrap; gap: var(--space-3); }
   .page-heading { margin: 0 0 var(--space-6); }
   .eyebrow { color: var(--color-signal-1); font: var(--type-overline) var(--font-mono); text-transform: uppercase; letter-spacing: .12em; }
@@ -463,19 +453,20 @@
   .summary-label, .filter-label { color: var(--color-ink-2); font: 600 var(--type-caption) var(--font-ui); }
   .warnings { margin: var(--space-4) 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-status-attention); border-radius: var(--radius-panel); color: var(--color-status-attention); font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
   .warnings summary { cursor: pointer; }
-  .configuration-layout { display: grid; grid-template-columns: minmax(175px, 224px) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
-  .navigation { display: grid; min-width: 0; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
-  .section-select { display: none; }
-  .setting-filter { display: grid; min-width: 0; gap: var(--space-1); }
-  .section-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
-  .section-list button { display: flex; width: 100%; min-height: 40px; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2); border: 1px solid transparent; color: var(--color-ink-2); background: transparent; text-align: start; overflow-wrap: anywhere; }
-  .section-list button:hover, .section-list button[aria-current='true'] { border-color: var(--color-line-1); background: var(--color-surface-selected); color: var(--color-signal-1); }
-  .section-list span { font: var(--type-caption) var(--font-mono); }
+  .setting-filter { display: grid; min-width: 0; gap: var(--space-1); margin: var(--space-5) 0; }
   .configuration-form { display: grid; min-width: 0; gap: var(--space-4); }
   .settings-panel { min-width: 0; border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
-  .panel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
   h2 { margin: 0; color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
-  .panel-heading span { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  .section-toggle { display: flex; width: 100%; gap: var(--space-3); align-items: center; text-align: start;
+    background: transparent; border: 0; padding: var(--space-4); color: var(--color-ink-1);
+    font: inherit; border-radius: var(--radius-panel); }
+  .section-toggle:not([aria-disabled='true']):hover { background: var(--color-surface-2); }
+  .section-toggle[aria-disabled='true'] { cursor: default; }
+  .section-copy { display: grid; min-width: 0; gap: var(--space-1); flex: 1; }
+  .section-chevron { width: .5rem; height: .5rem; margin-inline: .2rem; flex: none;
+    border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(-45deg); }
+  .section-toggle[aria-expanded='true'] .section-chevron { transform: rotate(45deg); }
+  .section-body { border-top: 1px solid var(--color-line-1); }
   .setting { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-2); padding: var(--space-4); }
   .setting + .setting { border-top: 1px solid var(--color-line-1); }
   .setting-header, .setting-meta, .limits, .badges { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
@@ -506,12 +497,5 @@
   @media (max-width: 700px) {
     .instance-page { width: calc(100% - var(--space-3) * 2); margin-top: var(--space-5); }
     .summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
-    .configuration-layout { grid-template-columns: minmax(0, 1fr); }
-    .navigation { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    .section-list { display: none; }
-    .section-select { display: grid; min-width: 0; gap: var(--space-1); }
   }
-  .section-directory { display: grid; gap: var(--space-4); }
-  .section-directory h2 { margin: 0 0 var(--space-2); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); font-weight: 650; }
-  @media (max-width: 700px) { .section-directory { display: none; } }
 </style>

@@ -8,6 +8,19 @@ import type {
 
 const endpoint = '**/api/v1/admin/configuration';
 
+async function openSection(page: Page, category: string, section: string) {
+  const nav = page.getByRole('navigation', { name: 'Instance management' });
+  const mobile = nav.getByRole('button', { name: /^Admin navigation/ });
+  const link = nav.getByRole('link', { name: category, exact: true, includeHidden: true });
+  if (await link.getAttribute('aria-current') !== 'page') {
+    if (await mobile.isVisible() && await mobile.getAttribute('aria-expanded') === 'false') await mobile.click();
+    await link.click();
+  }
+  const panel = page.getByRole('button', { name: section, exact: true });
+  await expect(panel).toBeVisible();
+  if (await panel.getAttribute('aria-expanded') === 'false') await panel.click();
+}
+
 const base = {
   source: 'toml',
   editable: true,
@@ -326,20 +339,17 @@ for (const colorScheme of ['dark', 'light'] as const) {
         await expect(
           page.getByRole('link', { name: 'Northstar Forge home' }),
         ).toBeVisible();
-        await expect(page.getByLabel('Instance name')).toHaveValue(
+        await expect(page.getByRole('textbox', { name: 'Instance name', exact: true })).toHaveValue(
           'Northstar Forge',
         );
         await expect(page.getByText('Applies immediately')).toBeVisible();
-        if (width === 360) {
-          await page
-            .getByRole('combobox', {
-              name: 'Configuration section',
-              exact: true,
-            })
-            .selectOption('server');
-        } else {
-          await page.getByRole('button', { name: /^server\b/i }).click();
-        }
+        await expect(page.getByRole('complementary')).toHaveCount(1);
+        await expect(page.getByRole('combobox', { name: 'Configuration section' })).toHaveCount(0);
+        await openSection(page, 'Network and Lore', 'Server');
+        const searchBounds = await page.getByRole('searchbox', { name: 'Find a setting' }).boundingBox();
+        const accordionBounds = await page.getByRole('region', { name: 'Server', exact: true }).boundingBox();
+        expect(accordionBounds?.x).toBe(searchBounds?.x);
+        expect(accordionBounds?.width).toBe(searchBounds?.width);
         await expect(
           page.getByText('Environment override', { exact: true }),
         ).toBeVisible();
@@ -399,8 +409,8 @@ test('production surface submits live and restart changes, safely handles confli
     name: 'Instance restart required',
   });
   await expect(restartBanner).toHaveCount(0);
-  await page.getByLabel('Instance name').fill('New forge name');
-  await page.getByRole('button', { name: /^server\b/i }).click();
+  await page.getByRole('textbox', { name: 'Instance name', exact: true }).fill('New forge name');
+  await openSection(page, 'Network and Lore', 'Server');
   await page
     .getByLabel('Public web URL', { exact: true })
     .fill('https://new.example.test');
@@ -427,7 +437,7 @@ test('production surface submits live and restart changes, safely handles confli
   await expect(restartBanner).toBeVisible();
   await page.reload();
   await expect(restartBanner).toBeVisible();
-  await page.getByRole('button', { name: /^server\b/i }).click();
+  await openSection(page, 'Network and Lore', 'Server');
   await page.getByRole('button', { name: 'Reload', exact: true }).click();
   await expect(page.getByLabel('Public web URL', { exact: true })).toHaveValue(
     'https://new.example.test',
@@ -476,9 +486,7 @@ test('production surface saves a restart-only setting on mobile and clears the b
     name: 'Instance restart required',
   });
   const save = page.getByRole('button', { name: 'Save changes' });
-  await page
-    .getByRole('combobox', { name: 'Configuration section' })
-    .selectOption('lore');
+  await openSection(page, 'Network and Lore', 'Lore');
   const port = page.getByRole('textbox', { name: 'Lore native port' });
   await expect(port).toBeEditable();
   await port.fill('41340');
@@ -553,10 +561,10 @@ test('production surface respects public instance branding, registration policy,
 test('production surface explains locked security settings without revealing secrets', async ({ page }) => {
   await mockSignedInInstance(page);
   await page.goto('/admin/settings');
-  await page.getByRole('button', { name: /^security\b/i }).click();
+  await openSection(page, 'Account and access', 'Security');
   await expect(page.getByText('A wrong list can block sign-in and saves.', { exact: false })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Allowed web origins' })).toHaveCount(0);
-  await page.getByRole('button', { name: /^database\b/i }).click();
+  await openSection(page, 'Backups and recovery', 'Database');
   await expect(page.getByText('SourceLab keeps its value out of the browser', { exact: false })).toBeVisible();
   await expect(page.getByText('Hidden', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Database URL' })).toHaveCount(0);
@@ -574,8 +582,7 @@ test('default repository visibility uses a dropdown, saves, and survives reloadi
   ]);
   await page.setViewportSize({ width: 360, height: 844 });
   await page.goto('/admin/settings');
-  const sections = page.getByRole('combobox', { name: 'Configuration section' });
-  await sections.selectOption('repositories');
+  await openSection(page, 'Repository policies', 'Repositories');
   const visibility = page.getByRole('combobox', { name: 'Default repository visibility' });
   await expect(visibility).toHaveValue('private');
   await expect(visibility.getByRole('option')).toHaveText(['Private', 'Public']);
@@ -585,14 +592,14 @@ test('default repository visibility uses a dropdown, saves, and survives reloadi
   await expect(page.getByText('Configuration saved and applied.')).toBeVisible();
   expect(instance.patches[0]?.changes).toEqual({ 'repositories.default_visibility': 'public' });
   await page.reload();
-  await sections.selectOption('repositories');
+  await openSection(page, 'Repository policies', 'Repositories');
   await expect(visibility).toHaveValue('public');
 });
 
 test('environment-controlled repository visibility has no editable dropdown', async ({ page }) => {
   const instance = await mockSignedInInstance(page, true, true);
   await page.goto('/admin/settings');
-  await page.getByRole('button', { name: /^repositories\b/i }).click();
+  await openSection(page, 'Repository policies', 'Repositories');
   await expect(page.getByRole('combobox', { name: 'Default repository visibility' })).toHaveCount(0);
   await expect(page.getByText('SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY', { exact: true })).toBeVisible();
   await expect(page.getByText('Read-only', { exact: true })).toBeVisible();
@@ -610,10 +617,10 @@ test('the instance Mirroring section saves and clears a live catalogue selection
   ]);
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto('/admin/settings');
-  await page.getByLabel('Configuration section', { exact: true }).selectOption('mirroring');
+  await openSection(page, 'Repository policies', 'Mirroring');
   const field = page.getByRole('textbox', { name: 'Repository mirror peer manifest' });
   await expect(field).toBeEditable();
-  await expect(page.getByText('Applies immediately', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Mirroring', exact: true }).getByText('Applies immediately', { exact: true })).toBeVisible();
   const save = page.getByRole('button', { name: 'Save changes' });
 
   await field.fill('approved.toml');
@@ -644,7 +651,7 @@ test('production surface: only a successful preview settings save refreshes the 
   await page.goto('/admin/settings');
   const save = page.getByRole('button', { name: 'Save changes' });
   const saved = page.getByText('Configuration saved and applied.', { exact: true });
-  await page.getByLabel('Instance name').fill('Another Forge');
+  await page.getByRole('textbox', { name: 'Instance name', exact: true }).fill('Another Forge');
   await save.click();
   await expect(saved).toBeVisible();
   expect(requests).toBe(0);
@@ -670,8 +677,15 @@ test('settings links restore the active section and keep edits when switching se
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/admin/settings?section=authentication');
   await expect(page.getByRole('heading', { name: 'Authentication', exact: true })).toBeVisible();
-  await page.getByRole('checkbox', { name: 'Public registration' }).check();
-  await page.getByRole('button', { name: /^server\b/i }).click();
+  const registration = page.getByRole('checkbox', { name: 'Public registration' });
+  await registration.check();
+  const section = page.getByRole('button', { name: 'Authentication', exact: true });
+  await section.click();
+  await expect(section).toHaveAttribute('aria-expanded', 'false');
+  await expect(registration).toHaveCount(0);
+  await section.click();
+  await expect(registration).toBeChecked();
+  await openSection(page, 'Network and Lore', 'Server');
   await expect(page).toHaveURL(/section=server/);
   await expect(page.getByText('1 unsaved change', { exact: true })).toBeVisible();
   await page.goBack();

@@ -36,12 +36,7 @@ try {
     data: { confirm_email: 'member@example.test' },
   });
   assert.equal(denial.status(), 403);
-  await admin.goto(`${origin}/admin/settings`);
-  if (device.viewport.width < 600) {
-    await admin.getByLabel('Configuration section', { exact: true }).selectOption('smtp');
-  } else {
-    await admin.getByRole('button', { name: /^SMTP\s+\d/ }).click();
-  }
+  await admin.goto(`${origin}/admin/settings?section=smtp`);
   const send = admin.getByRole('button', { name: 'Send test email' });
   await expect(send).toBeVisible();
   const settings = await admin.request.get(`${origin}/api/v1/admin/configuration`);
