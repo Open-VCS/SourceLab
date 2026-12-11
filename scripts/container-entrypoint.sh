@@ -1,13 +1,7 @@
 #!/bin/sh
-# The image USER is non-root. Honor other non-root UID/GID mappings without
-# pretending they can access an unrelated host user's bind-mounted files.
+# The image supplies the default identity; never switch identities or modify
+# mounted ownership here. Explicit non-root UID/GID overrides are supported.
 set -eu
-
-# This exact subcommand selects the administrative tool, never the server.
-if [ "${1:-}" = migrate-data ]; then
-    shift
-    exec /usr/local/bin/sourcelab-data-access "$@"
-fi
 
 if [ "$(id -u)" -eq 0 ]; then
     echo 'SourceLab container: run as a non-root UID; this image does not repair host ownership.' >&2
