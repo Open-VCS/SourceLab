@@ -119,3 +119,31 @@ test('settings category links use real sections and only one current link', asyn
   await expect(nav.getByRole('link', { name: 'Repository policies', includeHidden: true })).toHaveAttribute('aria-current', 'page');
   await expect(nav.getByRole('button', { name: /Admin navigation/ })).toHaveAttribute('aria-expanded', 'false');
 });
+
+for (const [width, height] of [[1440, 1200], [390, 920]] as const) {
+  test(`production surface: admin workspace reaches the viewport edge at ${width}×${height} without changing the public footer`, async ({ page }) => {
+    await fixture(page, true);
+    await page.setViewportSize({ width, height });
+    await page.goto('/admin/background-jobs');
+    const main = page.getByRole('main');
+    const nav = page.getByRole('navigation', { name: 'Instance management' });
+    await expect(main.getByRole('heading', { level: 1, name: 'Background jobs' })).toBeVisible();
+    await expect(nav).toHaveCount(1);
+    await expect(page.getByRole('contentinfo')).toHaveCount(0);
+    const bottom = (selector: string) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().bottom);
+    expect(await bottom('.admin-workspace')).toBeCloseTo(height, 0);
+    if (width > 760) expect(await bottom('.admin-layout > aside')).toBeCloseTo(height, 0);
+
+    await page.setViewportSize({ width, height: 400 });
+    await page.goto('/admin/stats');
+    const system = main.getByRole('heading', { name: 'System', exact: true });
+    await expect(system).toBeVisible();
+    await system.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+    await expect(system).toBeInViewport();
+    await expect(page.getByRole('contentinfo')).toHaveCount(0);
+
+    await page.goto('/explore');
+    await expect(page.getByRole('contentinfo')).toContainText('Native + self-managed by design');
+  });
+}
