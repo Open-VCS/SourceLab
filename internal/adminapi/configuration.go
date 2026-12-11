@@ -58,7 +58,7 @@ func (s *server) updateConfiguration(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, err := s.opts.Configuration.Update(body.Revision, body.Changes)
+	result, err := s.updateConfigurationAudited(r.Context(), actor, body.Revision, body.Changes, "configuration_api")
 	if err != nil {
 		writeConfigurationError(w, err)
 		return
@@ -69,6 +69,8 @@ func (s *server) updateConfiguration(w http.ResponseWriter, r *http.Request) {
 
 func writeConfigurationError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errConfigurationAuditUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "configuration was not saved because the audit log is unavailable; check database health and retry")
 	case errors.Is(err, instanceconfig.ErrConflict):
 		writeError(w, http.StatusConflict, "configuration changed; reload the settings page or reload SourceLab's configuration before retrying")
 	case errors.Is(err, instanceconfig.ErrInvalid):

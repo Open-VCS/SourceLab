@@ -26,6 +26,31 @@ SourceLab icon. SourceLab accepts images up to 64 KiB decoded and 512 pixels
 on each side; URLs, SVGs, and other formats are not accepted. A nonempty
 `SOURCELAB_INSTANCE_ICON` overrides the TOML value.
 
+## Configuration change history
+
+In **Server settings**, expand **Configuration change history** to see which
+administrator attempted a validated change through the web settings or
+compatibility API, when, which setting names changed, and whether the TOML
+write was confirmed. The administrator-only
+`GET /api/v1/admin/configuration/history` API returns 25 entries per page
+with an optional `next_before` cursor for the next page. The actor ID is
+durable; the displayed username reflects the account's current name when it
+still exists.
+
+History begins after upgrading and requires no separate configuration. It
+is stored in the instance database, not in the TOML file. Values, credentials,
+request bodies and file paths are not recorded. No-op changes and requests
+rejected during validation do not create an entry. Direct environment or TOML
+edits, startup migrations, and reloads are not part of this history.
+
+The server records the intent in the database before writing TOML. If this
+initial record cannot be written, the settings change is rejected. An entry
+marked **Not confirmed** or **Write unconfirmed** is not proof of an applied
+setting; check the effective settings and on-disk TOML. The two resources
+cannot be committed in a single transaction, so a crash or database outage
+after recording the intent can leave its outcome unconfirmed. History is read-only
+through the UI/API and follows the instance database's backup lifecycle.
+
 ## Precedence and defaults
 
 An explicit process environment setting wins over TOML, and TOML wins over
