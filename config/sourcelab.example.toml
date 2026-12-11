@@ -317,6 +317,12 @@ allow_user_creation = true
 # Environment: SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY.
 default_visibility = 'private'
 
+# Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary organisation projects count; team-governed repositories and reserved organisation profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.
+# Default: 0. Restart required: no (live).
+# Supported: 0–100000 repositories per user; 0 is unlimited.
+# Environment: SOURCELAB_USER_OWNED_REPOSITORY_LIMIT.
+user_owned_limit = 0
+
 # Instance-wide floor for independent approvals on web and queued pull request merges. Organisations and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.
 # Default: 0. Restart required: no (live).
 # Supported: 0–20 approvals; 0 sets no instance-wide floor.
