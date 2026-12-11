@@ -53,40 +53,45 @@ func (s *Server) refreshMirrorResolution(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	head, err := s.mirrorBranchTip(ctx, workspace, token, pull.SourceBranchID)
-	if err != nil || head == pull.HeadRevision || head == target {
+	if err != nil || head == target {
 		fail(w, r, http.StatusConflict, "publish a new native commit to the resolution branch before refreshing")
 		return
 	}
-	// The native branch is not expected to be force-reset. Require a
-	// continuous first-parent line from the earlier reviewed pin so this
-	// cannot relabel an unrelated branch history as a mirror resolution.
-	events, err := s.runMirrorLore(ctx, workspace, token, false, "--remote", "history", "--revision", pull.SourceBranchID+"@"+head, "--only-branch", "100")
-	if err != nil || !mirrorDescends(events, head, pull.HeadRevision) {
-		fail(w, r, http.StatusConflict, "the resolution must preserve the original temporary branch history")
-		return
-	}
-	errChanged := errors.New("mirror resolution changed before it could be refreshed")
-	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		now := nowTimestamp()
-		result := tx.Exec(`UPDATE pull_requests SET head_revision=?, updated_at=? WHERE id=? AND repository_id=?
-			AND state='open' AND base_revision=? AND head_revision=? AND COALESCE(merge_revision,'')=''
-			AND EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=pull_requests.id)
-			AND `+mergeRepoPermission, head, now, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, user)
-		if result.Error != nil {
-			return result.Error
+	if head != pull.HeadRevision {
+		// The native branch is not expected to be force-reset. Require a
+		// continuous first-parent line from the earlier reviewed pin so this
+		// cannot relabel an unrelated branch history as a mirror resolution.
+		events, err := s.runMirrorLore(ctx, workspace, token, false, "--remote", "history", "--revision", pull.SourceBranchID+"@"+head, "--only-branch", "100")
+		if err != nil || !mirrorDescends(events, head, pull.HeadRevision) {
+			fail(w, r, http.StatusConflict, "the resolution must preserve the original temporary branch history")
+			return
 		}
-		if result.RowsAffected != 1 {
-			return errChanged
+		errChanged := errors.New("mirror resolution changed before it could be refreshed")
+		err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			now := nowTimestamp()
+			result := tx.Exec(`UPDATE pull_requests SET head_revision=?, updated_at=? WHERE id=? AND repository_id=?
+				AND state='open' AND base_revision=? AND head_revision=? AND COALESCE(merge_revision,'')=''
+				AND EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=pull_requests.id)
+				AND `+mergeRepoPermission, head, now, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, user)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return errChanged
+			}
+			return pullversion.Advance(tx, pull.ID, pull.BaseRevision, pull.HeadRevision, head, pullversion.MirrorUpdated, now, s.configuration.PullMaxComparisonVersions())
+		})
+		if err != nil {
+			var limit *pullversion.LimitError
+			if errors.As(err, &limit) {
+				fail(w, r, http.StatusConflict, limit.Error())
+			} else if errors.Is(err, errChanged) {
+				fail(w, r, http.StatusConflict, errChanged.Error())
+			} else {
+				fail(w, r, http.StatusInternalServerError, "could not refresh mirror resolution comparison")
+			}
+			return
 		}
-		return pullversion.Advance(tx, pull.ID, pull.BaseRevision, pull.HeadRevision, head, pullversion.MirrorUpdated, now)
-	})
-	if err != nil {
-		if errors.Is(err, errChanged) {
-			fail(w, r, http.StatusConflict, errChanged.Error())
-		} else {
-			fail(w, r, http.StatusInternalServerError, "could not refresh mirror resolution comparison")
-		}
-		return
 	}
 	pull.HeadRevision = head
 	check, err := s.inspectPullMerge(ctx, user, repo, pull)

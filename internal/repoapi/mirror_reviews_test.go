@@ -823,6 +823,27 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		}
 	}
 	approve(oldPin, http.StatusCreated)
+	setVersionCap := func(limit string) {
+		t.Helper()
+		if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{
+			instanceconfig.PullMaxComparisonVersionsKey: json.RawMessage(limit),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setVersionCap("1")
+	if blocked := request(t, mux, http.MethodPost, pullPath+"/refresh-mirror", local.actor, nil); blocked.Code != http.StatusConflict ||
+		!strings.Contains(blocked.Body.String(), "instance limit of 1 diff version") {
+		t.Fatalf("mirror cap rejection: %d %s", blocked.Code, blocked.Body)
+	}
+	var unchanged string
+	if err := sqlDB.QueryRow("SELECT head_revision FROM pull_requests WHERE id=?", pending.ReviewID).Scan(&unchanged); err != nil || unchanged != oldPin {
+		t.Fatalf("mirror cap changed current pin: %q %v", unchanged, err)
+	}
+	if retry := run("awaiting_resolution"); retry.ReviewID != pending.ReviewID || retry.CommonLocalRevision != pending.CommonLocalRevision {
+		t.Fatalf("scheduled job bypassed the capped resolution: %+v", retry)
+	}
+	setVersionCap("2")
 	refresh := request(t, mux, http.MethodPost, pullPath+"/refresh-mirror", local.actor, nil)
 	if refresh.Code != http.StatusOK {
 		t.Fatalf("refresh failed: %d %s", refresh.Code, refresh.Body)
@@ -830,6 +851,10 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	status := decode[pullMergeResponse](t, refresh)
 	if status.HeadRevision == "" || status.Reason != "Independent approvals required: 0 of 1 received." {
 		t.Fatal(status)
+	}
+	if noOp := request(t, mux, http.MethodPost, pullPath+"/refresh-mirror", local.actor, nil); noOp.Code != http.StatusOK ||
+		decode[pullMergeResponse](t, noOp).HeadRevision != status.HeadRevision {
+		t.Fatalf("same-pin mirror refresh should no-op at cap: %d %s", noOp.Code, noOp.Body)
 	}
 	approve(oldPin, http.StatusConflict)
 	approve(status.HeadRevision, http.StatusCreated)
