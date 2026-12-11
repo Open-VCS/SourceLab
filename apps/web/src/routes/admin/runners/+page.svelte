@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { resolve } from '$app/paths';
   import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import SharedRunnerRegistry from '$lib/ci/SharedRunnerRegistry.svelte';
+  import { resolve } from '$app/paths';
 
   initialiseAuth();
 </script>
@@ -14,13 +14,15 @@
 
     <h1 id="instance-runners-heading">Instance runners</h1>
     <p>Manage runners that repositories across this SourceLab instance can opt in to.</p>
+    {#if authState.isAdmin}
+      <a class="jobs-link" href={resolve('/admin/background-jobs')}>Background jobs</a>
+    {/if}
   </header>
 
   {#if authState.status === 'loading'}
     <p role="status">Checking your session…</p>
   {:else if authState.isAdmin}
     <InstanceAdminNav />
-    <a class="jobs-link" href={resolve('/admin/background-jobs')}>Background jobs</a>
     <SharedRunnerRegistry registrationScope={{ kind: 'instance' }} />
   {:else}
     <p role="alert">Only an instance administrator can manage instance runners.</p>
