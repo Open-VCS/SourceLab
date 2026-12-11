@@ -41,7 +41,7 @@ var operationalLogFormats = []string{"text", "json"}
 // this schema, and are generated, reconciled, validated, and surfaced to
 // administrators by the manager. Defaults specific to the official container
 // are still built-in defaults, not environment overrides.
-var Schema = append(append(append(append(append([]Setting{
+var Schema = append(append(append(append(append(append([]Setting{
 	{Key: "instance.name", Label: "Instance name", Description: "Display name for the SourceLab instance.", Constraints: "1–120 UTF-8 bytes", Default: "SourceLab", Env: []string{"SOURCELAB_INSTANCE_NAME"}, Editable: true, Validate: validateInstanceName},
 	{Key: IconKey, Label: "Instance icon", Description: "Custom icon for the site, browser tab, and installed web app. Empty restores the SourceLab icon.", Constraints: "PNG or JPEG base64 data URI; at most 64 KiB and 512 × 512 pixels.", Default: "", Env: []string{"SOURCELAB_INSTANCE_ICON"}, Editable: true, Validate: validateIcon},
 	{Key: "server.bind_address", Label: "HTTP listen address", Description: "IP address or hostname and TCP port for SourceLab's web and API server.", Constraints: "Host and port; use [address]:port for IPv6. Port 0 selects an available port.", Default: DefaultBindAddress, ContainerDefault: "0.0.0.0:8080", Env: []string{"SOURCELAB_GO_ADDR", "SOURCELAB_API_BIND"}, Restart: true, Editable: true, Validate: validateBind},
@@ -145,7 +145,7 @@ var Schema = append(append(append(append(append([]Setting{
 	{Key: "logging.format", Label: "Operational log format", Description: "Output SourceLab lifecycle, backup, and mirror worker events as human-readable text or structured JSON. Lore and other command output are unchanged.", Constraints: "text or json.", Default: "text", Env: []string{"SOURCELAB_LOG_FORMAT"}, Editable: true, Choices: operationalLogFormats, Validate: oneOf(operationalLogFormats...)},
 	{Key: "logging.lore_otlp_queue_size", Label: "Lore telemetry queue size", Description: "Number of records allowed in the Lore telemetry export queue.", Constraints: "1–2147483647 records.", Default: int64(2048), Env: []string{"SOURCELAB_LORE_OTLP_QUEUE_SIZE"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
 	{Key: "logging.lore_otlp_timeout_millis", Label: "Lore telemetry timeout", Description: "Maximum wait for a single telemetry export attempt.", Constraints: "1–2147483647 milliseconds.", Default: int64(10000), Env: []string{"SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
-}, backupSettings...), databaseBackupSettings...), packageSettings...), previewPluginSettings()...), webOIDCSettings()...)
+}, backupSettings...), databaseBackupSettings...), packageSettings...), previewPluginSettings()...), webOIDCSettings()...), smtpSettings()...)
 
 var dnsHost = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
@@ -339,6 +339,9 @@ func validateSigningPEM(v any) error {
 // or opening certificate files. Startup components still check that the paths
 // and external addresses really work when bringing up the service.
 func ValidateRuntime(values map[string]any) error {
+	if err := validateSMTP(values); err != nil {
+		return err
+	}
 	if err := validateWebOIDC(values); err != nil {
 		return err
 	}

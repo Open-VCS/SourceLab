@@ -4345,6 +4345,27 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/smtp/test": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "Send one explicitly confirmed SMTP test to the current administrator",
+        "description": "The recipient must exactly match the authenticated administrator's account email. The operator-managed relay and sender are used; this command does not enable notifications or verify an account.",
+        "operationId": "sendAdminSmtpTest",
+        "parameters": [{"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["confirm_email"], "additionalProperties": false, "properties": {"confirm_email": {"type": "string", "format": "email"}}}}}},
+        "responses": {
+          "204": {"description": "The SMTP relay accepted the message; inbox delivery is not guaranteed."},
+          "400": {"description": "Malformed confirmation request."},
+          "401": {"description": "Sign-in required."},
+          "403": {"description": "Instance administrator and valid CSRF proof required."},
+          "409": {"description": "Delivery is not configured or the confirmation no longer matches the account."},
+          "422": {"description": "A single valid email must be confirmed."},
+          "429": {"description": "The instance attempts at most one test per minute."},
+          "502": {"description": "The SMTP relay could not be reached or did not accept the message. Private transport details are not returned."},
+          "503": {"description": "The configuration or cooldown store is unavailable."}
+        }
+      }
+    },
     "/api/v1/admin/stats": {
       "get": {
         "tags": ["admin"],
