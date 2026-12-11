@@ -15,7 +15,10 @@
     },
     {
       label: 'CI/CD',
-      links: [{ route: '/admin/runners', label: 'Instance runners' }],
+      links: [
+        { route: '/admin/runners', label: 'Instance runners' },
+        { route: '/admin/background-jobs', label: 'Jobs' },
+      ],
     },
     {
       label: 'Monitoring',
