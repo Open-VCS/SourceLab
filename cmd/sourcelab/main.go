@@ -730,6 +730,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	events.loreReady(supervisor.TLSEnabled())
 	defer func() { events.stopped(retErr) }()
 
+	stopConfigAuditCleanup := startConfigurationAuditCleanup(ctx, policyDB, cfg.configuration, opts.stderr)
+	defer stopConfigAuditCleanup()
+
 	stopPackageCleanup := startPackageCleanup(ctx, cleanPackages, opts.stderr)
 	defer stopPackageCleanup()
 	stopBackupScheduler := startScheduledBackups(ctx, cfg, opts.stderr)

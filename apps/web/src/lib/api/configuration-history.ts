@@ -21,10 +21,18 @@ const configurationHistorySchema = z.object({
 
 export type ConfigurationHistory = z.infer<typeof configurationHistorySchema>;
 
+export type HistoryFilters = { outcome: string; from: string; through: string };
+
 export async function fetchConfigurationHistory(
+  filters: HistoryFilters,
   before?: string,
 ): Promise<ConfigurationHistory> {
-  const query = before ? `?${new URLSearchParams({ before })}` : '';
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) params.set(key, value);
+  }
+  if (before) params.set('before', before);
+  const query = params.size ? `?${params}` : '';
   return configurationHistorySchema.parse(
     await requestJson(`/api/v1/admin/configuration/history${query}`, {
       cache: 'no-store',
