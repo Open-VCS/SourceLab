@@ -255,14 +255,16 @@ func TestDatabaseMatrix(t *testing.T) {
 
 	// The new owner can offer a team grant to the former owner. Receiving an
 	// invitation changes neither the membership role nor team access before acceptance.
-	var teamIndex struct{ Teams []teamFixtureResponse }
+	var teamIndex struct {
+		AccessGroups []teamFixtureResponse `json:"access_groups"`
+	}
 	teamList := request(http.MethodGet, teamsPath, "", member, http.StatusOK)
-	if err := json.Unmarshal(teamList.Body.Bytes(), &teamIndex); err != nil || len(teamIndex.Teams) != 1 {
+	if err := json.Unmarshal(teamList.Body.Bytes(), &teamIndex); err != nil || len(teamIndex.AccessGroups) != 1 {
 		t.Fatalf("team fixture after ownership transfer: %s (%v)", teamList.Body, err)
 	}
 	invitePath := orgPath + "/invitations"
 	inboxPath := "/api/v1/user/team-invitations"
-	offered := fmt.Sprintf(`{"username":"matrix-admin","role":"maintainer","access_group_id":%q,"access_group_revision":%q}`, team.ID, teamIndex.Teams[0].Revision)
+	offered := fmt.Sprintf(`{"username":"matrix-admin","role":"maintainer","access_group_id":%q,"access_group_revision":%q}`, team.ID, teamIndex.AccessGroups[0].Revision)
 	request(http.MethodPost, invitePath, offered, member, http.StatusNoContent)
 	var inbox []struct{ ID string }
 	pending := request(http.MethodGet, inboxPath, "", admin, http.StatusOK)
