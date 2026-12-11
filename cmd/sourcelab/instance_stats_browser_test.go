@@ -15,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/instanceusage"
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/mergejob"
 	"github.com/Open-VCS/SourceLab/internal/repoapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
@@ -55,6 +57,20 @@ func TestInstanceStatsBrowser(t *testing.T) {
 	server.Start()
 	defer server.Close()
 	seedStatsBrowserRows(t, db, server.URL)
+	orm, err := store.OpenGORMFromDB(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var repo string
+	if err := db.QueryRow("SELECT id FROM repositories WHERE slug = 'ranked-10'").Scan(&repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := orm.Create(&cijob.PoolRun{ID: "fixture-pipeline", RepositoryID: repo, State: "queued", Created: time.Now().Unix(), Lease: "private-fixture-lease"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := orm.Create(&mergejob.Job{ID: "fixture-merge", PullID: "fixture-pull", RepositoryID: repo, State: "publishing", RequestedAt: time.Now().Unix()}).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	cmd := exec.CommandContext(ctx, "node", script, server.URL)
 	output, err := cmd.CombinedOutput()
