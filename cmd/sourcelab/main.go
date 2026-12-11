@@ -47,6 +47,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/markdownembed"
 	"github.com/Open-VCS/SourceLab/internal/metrics"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
@@ -149,6 +150,7 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 			http.NotFound(w, r)
 			return
 		}
+		w.Header().Set("Content-Security-Policy", markdownembed.FramePolicy)
 		if name == "isolated-glb.html" {
 			w.Header().Set("Cache-Control", "private, no-store")
 			if len(managers) == 0 || !instanceconfig.PreviewPluginEnabled(managers[0], previewplugins.ForSurface(previewplugins.GLBGeometry)) {
@@ -1041,6 +1043,7 @@ func applicationWithRepoOptions(
 	}
 	issues := http.NewServeMux()
 	issueapi.Register(issues, db, userID)
+	markdownembed.Register(mux, manager)
 	repositories := repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
 	workqueue.RegisterReviewThreads(mux, db, userID, repositories.VerifyReviewAnchor, authapi.WriteError)
 	workqueue.RegisterReviewedFiles(mux, db, userID, repositories.VerifyReviewFile, authapi.WriteError)
