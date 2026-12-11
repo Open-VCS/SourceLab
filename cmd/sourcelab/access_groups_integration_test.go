@@ -33,7 +33,7 @@ func TestOfficialAccessGroupStockLoreAndLifecycle(t *testing.T) {
 	d.seed(t, b, "base.txt", []byte("other"))
 	member := newSessionClient(t, d.webURL)
 	memberID := member.register(t, "teams-member", "teams-member@example.test", "disposable-strong-password")
-	teamsPath := "/api/v1/teams/" + mirrorTeamNamespaceID + "/teams"
+	teamsPath := "/api/v1/teams/" + mirrorTeamNamespaceID + "/access-groups"
 	memberPath := "/api/v1/teams/" + mirrorTeamNamespaceID + "/members"
 	req := func(client *sessionClient, method, endpoint string, input any, expect int) []byte {
 		t.Helper()
