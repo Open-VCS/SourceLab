@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestDefaultRepositoryVisibilityChoicesPersistAndRespectEnvironment(t *testing.T) {
@@ -62,4 +63,46 @@ func TestDefaultRepositoryVisibilityChoicesPersistAndRespectEnvironment(t *testi
 	if got := m.Configured(key); got != "public" {
 		t.Fatalf("override replaced the saved TOML value: %v", got)
 	}
+}
+
+func TestLivePolicyReadDoesNotWaitForConfigurationWriter(t *testing.T) {
+	m := open(t, filepath.Join(t.TempDir(), "instance.toml"), Options{})
+	m.mu.Lock()
+	read := make(chan any, 1)
+	go func() { read <- m.Value(AllowUserPublicVisibilityKey) }()
+	select {
+	case actual := <-read:
+		m.mu.Unlock()
+		if actual != true {
+			t.Fatalf("live default = %v", actual)
+		}
+	case <-time.After(time.Second):
+		m.mu.Unlock()
+		t.Fatal("live policy read blocked on the configuration writer lock")
+	}
+	if _, err := m.Update(m.Snapshot().Revision, map[string]json.RawMessage{AllowUserPublicVisibilityKey: jsonValue("false")}); err != nil {
+		t.Fatal(err)
+	}
+	if actual := m.Value(AllowUserPublicVisibilityKey); actual != false {
+		t.Fatalf("live policy after update = %v", actual)
+	}
+}
+
+func TestPublicVisibilityPolicyUsesAuthoritativeEnvironmentOverride(t *testing.T) {
+	const env = "SOURCELAB_ALLOW_USER_PUBLIC_VISIBILITY"
+	m := open(t, filepath.Join(t.TempDir(), "instance.toml"), Options{Getenv: func(key string) (string, bool) {
+		return "false", key == env
+	}})
+	if configured, live := m.Configured(AllowUserPublicVisibilityKey), m.Value(AllowUserPublicVisibilityKey); configured != true || live != false {
+		t.Fatalf("configured %v, live %v", configured, live)
+	}
+	for _, item := range m.Snapshot().Settings {
+		if item.Key == AllowUserPublicVisibilityKey {
+			if item.Editable || item.RestartRequired || item.Environment != env || item.Value != false {
+				t.Fatalf("override metadata did not preserve source and live behavior: %+v", item)
+			}
+			return
+		}
+	}
+	t.Fatal("missing public visibility policy in instance configuration schema")
 }

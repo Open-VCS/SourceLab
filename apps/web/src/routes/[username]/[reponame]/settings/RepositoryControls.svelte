@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import SettingsSave from './SettingsSave.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import { createSettingsSave, type RepositorySettingsSession } from './settings-session.svelte';
@@ -9,10 +10,11 @@
 
   let visibility = $state(untrack(() => settings.repository.visibility));
   let issuesEnabled = $state(untrack(() => settings.repository.issues_enabled));
+  const publicBlocked = $derived(settings.repository.visibility !== 'public' && !instanceInfo.canMakeRepositoryPublic);
   const dirty = $derived(visibility !== settings.repository.visibility || issuesEnabled !== settings.repository.issues_enabled);
 
   const save = createSettingsSave(async () => {
-    if (!dirty) return;
+    if (!dirty || (publicBlocked && visibility === 'public')) return;
     const current = settings.repository;
     const draft = { visibility, issuesEnabled };
     const updated = await session.update({
@@ -28,10 +30,13 @@
   <form class="settings-form" onsubmit={(event) => { event.preventDefault(); void save.submit(); }}>
     <label class="field">
       <span id="repository-visibility-label">Visibility</span>
-      <select aria-labelledby="repository-visibility-label" bind:value={visibility}>
-        <option value="public">Public — visible to everyone</option>
+      <select aria-labelledby="repository-visibility-label" aria-describedby={publicBlocked ? 'repository-visibility-policy' : undefined} bind:value={visibility}>
+        <option value="public" disabled={publicBlocked}>Public — visible to everyone</option>
         <option value="private">Private — visible to authorised users</option>
       </select>
+      {#if publicBlocked}
+        <small id="repository-visibility-policy">Only instance administrators can make repositories public on this instance.</small>
+      {/if}
     </label>
 
     <fieldset class="field field--checks">
@@ -39,7 +44,7 @@
       <label class="check"><input type="checkbox" bind:checked={issuesEnabled} /> Issues enabled</label>
     </fieldset>
 
-    <SettingsSave {save} disabled={!dirty} label="Save visibility and features" />
+    <SettingsSave {save} disabled={!dirty || (publicBlocked && visibility === 'public')} label="Save visibility and features" />
   </form>
 </SettingsSection>
 

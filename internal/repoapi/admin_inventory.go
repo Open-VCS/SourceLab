@@ -47,7 +47,7 @@ func (s *Server) canAdministerRepositoryInventory(ctx context.Context, actor str
 	return err == nil && count == 1, err
 }
 
-func (s *Server) repositoryInventoryCaller(w http.ResponseWriter, r *http.Request) (string, bool) {
+func (s *Server) instanceAdminCaller(w http.ResponseWriter, r *http.Request) (string, bool) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	actor, authErr := s.userID(r)
 	if authErr != nil || actor == "" {
@@ -72,7 +72,7 @@ func (s *Server) repositoryInventoryCaller(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) listRepositoryInventory(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.repositoryInventoryCaller(w, r); !ok {
+	if _, ok := s.instanceAdminCaller(w, r); !ok {
 		return
 	}
 	args := r.URL.Query()
@@ -133,7 +133,7 @@ func (s *Server) listRepositoryInventory(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) setRepositoryInventoryArchived(w http.ResponseWriter, r *http.Request) {
-	actor, ok := s.repositoryInventoryCaller(w, r)
+	actor, ok := s.instanceAdminCaller(w, r)
 	if !ok {
 		return
 	}
