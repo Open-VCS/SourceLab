@@ -159,23 +159,52 @@ secrets world-readable.
   Compose binds this existing host directory directly; it does not use a
   Docker-managed volume. Mount the same directory at `/data` when using
   `docker run`. Data in an unmounted container does not survive replacement.
-- **Existing data from the old root image:** stop SourceLab, take a backup,
-  and change ownership of the existing SourceLab data directory. For example,
-  from the Compose directory on standard Linux Docker, after confirming
-  `./data` is the correct dedicated volume and contains no separate mounts:
+- **Existing data from the old root image:** stop SourceLab and take a backup
+  of its existing bind-mounted data directory. Run the one-time helper on that
+  same directory, then start the unchanged SourceLab container:
 
   ```sh
-  docker compose stop sourcelab
-  # Back up the stopped instance before changing ownership.
-  sudo chown -hR 10001:10001 ./data
-  docker compose up -d
+  docker run --rm --network none --read-only --cap-drop ALL \
+    --cap-add DAC_OVERRIDE --cap-add FOWNER --security-opt no-new-privileges \
+    --mount 'type=bind,src=/absolute/path/to/existing/data,dst=/data,bind-recursive=disabled' \
+    ghcr.io/open-vcs/sourcelab:data-access
   ```
 
-  For an existing named volume, use the storage administrator's equivalent
-  ownership change on that **same** volume while SourceLab is stopped.
-  Never switch an existing deployment to a new empty volume to fix permissions.
-  With rootless Docker or user namespace remapping, use the host UID/GID that
-  maps to container UID/GID 10001, or a volume driver that handles ownership.
+  Use the actual host path in the existing container's `/data` mount. The
+  helper is a separate, short-lived administrative container. It sets a
+  filesystem ACL for UID 10001 without changing ownership, exposing ports,
+  touching other mounts, or starting SourceLab as root. It refuses missing
+  instance configs, nested mounts and unrelated custom access ACLs instead
+  of guessing at the administrator's access policy. Keep the original
+  `./data:/data` mapping and don't add the helper to normal startup.
+
+  In Portainer, the equivalent is a temporary stack (separate from the server
+  stack). Stop SourceLab and back up its data first. Substitute the exact host
+  path from the existing container's mount details:
+
+  ```yaml
+  services:
+    data-access:
+      image: ghcr.io/open-vcs/sourcelab:data-access
+      restart: "no"
+      network_mode: none
+      read_only: true
+      cap_drop: [ALL]
+      cap_add: [DAC_OVERRIDE, FOWNER]
+      security_opt: [no-new-privileges:true]
+      volumes:
+        - /absolute/path/to/existing/data:/data
+  ```
+
+  Wait for exit code 0, then remove the temporary stack and start the original
+  SourceLab stack on the updated image. No change to the original stack's
+  configuration is needed. SourceLab can re-secure an inherited generated
+  TLS key in place without changing its bytes or rotating the trusted CA.
+
+  This is for a standard Linux Docker host with POSIX ACL support. For
+  rootless Docker, UID remapping or storage with a different ACL model,
+  have the storage administrator grant the mapped identity access. A
+  permission-denied error must not be treated as a fresh installation.
 
 SourceLab Runner is a separate package. Its Linux services run as dedicated
 unprivileged users, and its Docker and Kubernetes CI jobs run the configured

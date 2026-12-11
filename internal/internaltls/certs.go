@@ -170,7 +170,15 @@ func loadKeyPair(certPath, keyPath string) (*x509.Certificate, crypto.Signer, er
 	// Private keys are always re-secured on load so permissions survive a
 	// restart even if the files were copied in with a lax umask.
 	if err := os.Chmod(keyPath, 0o600); err != nil {
-		return nil, nil, fmt.Errorf("secure private key %s: %w", keyPath, err)
+		// During a non-root upgrade the old generated key may be readable
+		// through its ACL, but chmod still requires ownership. Secure the
+		// same key atomically so the CA and its clients keep their trust.
+		if !errors.Is(err, os.ErrPermission) {
+			return nil, nil, fmt.Errorf("secure private key %s: %w", keyPath, err)
+		}
+		if err := writeFileAtomic(keyPath, keyData, 0o600); err != nil {
+			return nil, nil, fmt.Errorf("secure inherited private key %s: %w", keyPath, err)
+		}
 	}
 	return cert, key, nil
 }
