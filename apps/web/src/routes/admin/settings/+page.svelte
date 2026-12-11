@@ -211,7 +211,6 @@
     <p class="intro">Manage the settings for this SourceLab instance. Saved changes go to the server’s TOML file.</p>
     {#if authState.isAdmin}
       <a class="plain-link" href={resolve('/admin/stats')}>Stats and usage</a>
-      <a class="plain-link" href={resolve('/admin/announcements')}>Announcements</a>
     {/if}
   </header>
 
@@ -239,6 +238,10 @@
         <div>
           <span class="summary-label">Activation</span>
           <p>{pendingCount > 0 ? `${pendingCount} pending restart` : 'No restart pending'}</p>
+        </div>
+        <div>
+          <span class="summary-label">Website messages</span>
+          <p><a class="plain-link" href={resolve('/admin/announcements')}>Announcements</a></p>
         </div>
       </div>
       {#if configuration.warnings?.length}
