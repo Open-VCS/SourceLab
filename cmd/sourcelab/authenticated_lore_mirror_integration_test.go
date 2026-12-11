@@ -46,6 +46,11 @@ func startMirrorInstance(t *testing.T, binary, server string) mirrorInstance {
 
 func startMirrorInstanceWithAuth(t *testing.T, binary, server string, httpsAuth bool) mirrorInstance {
 	t.Helper()
+	return startMirrorInstanceWithAuthAndWeb(t, binary, server, httpsAuth, "")
+}
+
+func startMirrorInstanceWithAuthAndWeb(t *testing.T, binary, server string, httpsAuth bool, web string) mirrorInstance {
+	t.Helper()
 	root := t.TempDir()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -67,6 +72,7 @@ func startMirrorInstanceWithAuth(t *testing.T, binary, server string, httpsAuth 
 	fixture := fmt.Sprintf(`[server]
 bind_address = %q
 public_url = %q
+web_directory = %q
 [database]
 url = %q
 [repositories]
@@ -84,7 +90,7 @@ signing_key_directory = %q
 signing_key_file = %q
 [database_backups]
 enabled = false
-`, listener.Addr().String(), d.webURL, "sqlite://"+d.dbPath, d.workspaces,
+`, listener.Addr().String(), d.webURL, web, "sqlite://"+d.dbPath, d.workspaces,
 		binary, server, filepath.Join(root, "lore"), d.loreURL, port, health, root, filepath.Join(root, "lore-signing-key.pem"))
 	d.authURL = d.webURL
 	if httpsAuth {

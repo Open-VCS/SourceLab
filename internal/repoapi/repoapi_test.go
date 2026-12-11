@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
@@ -143,7 +144,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := orm.AutoMigrate(&store.DefaultLabel{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}); err != nil {
+	if err := orm.AutoMigrate(&store.DefaultLabel{}, &civariable.Record{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}); err != nil {
 		t.Fatal(err)
 	}
 

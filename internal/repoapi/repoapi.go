@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/Open-VCS/SourceLab/internal/codesearch"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
@@ -118,6 +119,7 @@ type Server struct {
 	mirrorManifest           func() *mirrorconfig.Config
 	mirrorWorkspace          string
 	mirrorKey                []byte
+	ciVariableVault          *civariable.Vault
 	mirrorWake               chan struct{}
 	mirrors                  *mirrorconfig.Config
 	mirrorBinary             string
@@ -186,6 +188,7 @@ func RegisterWithOptions(
 		mirrorManifest:  opts.MirrorManifest,
 		mirrorWorkspace: opts.MirrorWorkspace,
 		mirrorKey:       deriveMirrorKey(opts.MirrorSecretKey),
+		ciVariableVault: civariable.NewVault(opts.MirrorSecretKey),
 		mirrors:         opts.Mirrors, mirrorBinary: opts.MirrorBinary,
 		userID:                   userID,
 		lore:                     cli,
