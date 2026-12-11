@@ -6,6 +6,10 @@ export const overviewSize = 5;
 export const detailBatchSize = 16;
 const staleAge = 90 * 24 * 60 * 60 * 1000;
 
+export function newBranchPullHref(repositoryHref: string, source: string, target: string): string {
+  return `${repositoryHref}/pulls/new?${new URLSearchParams({ source, target })}`;
+}
+
 export function branchName(branch: RepositoryBranch): string {
   return branch.category ? `${branch.category}/${branch.name}` : branch.name;
 }

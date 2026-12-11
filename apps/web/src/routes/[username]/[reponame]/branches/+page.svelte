@@ -10,7 +10,7 @@
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import Icon from '$lib/components/Icon.svelte';
 
-  import { branchActivity, branchAge, branchName, branchViews, detailBatchSize, filterBranches, overviewSize, type BranchView } from '$lib/repositories/branches';
+  import { branchActivity, branchAge, branchName, newBranchPullHref, branchViews, detailBatchSize, filterBranches, overviewSize, type BranchView } from '$lib/repositories/branches';
 
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
@@ -70,10 +70,10 @@
     return `${repoHref}?${new URLSearchParams({ branch: branch.id, revision: branch.revision })}`;
   }
   function pullHref(branch: RepositoryBranch, target: RepositoryBranch): string {
-    return `${repoHref}/pulls/new?${new URLSearchParams({ source: branch.id, target: target.id })}`;
+    return newBranchPullHref(repoHref, branch.id, target.id);
   }
   function compareHref(branch: RepositoryBranch, target: RepositoryBranch): string {
-    return `${repoHref}/compare?${new URLSearchParams({ base: target.revision, head: branch.revision, pinned: '1' })}`;
+    return `${repoHref}/compare?${new URLSearchParams({ mode: 'branches', base: target.id, head: branch.id })}`;
   }
 
   async function loadTips(id: string, rows: RepositoryBranch[]) {
