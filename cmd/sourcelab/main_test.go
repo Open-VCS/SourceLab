@@ -702,14 +702,61 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 	}
 }
 
+// Keep previously issued ports distinct within this test process, even after
+// closing the probes so that the real subprocesses can bind them.
+var integrationPorts = struct {
+	sync.Mutex
+	used map[int]struct{}
+}{used: make(map[int]struct{})}
+
 func freePort(t *testing.T) int {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	integrationPorts.Lock()
+	defer integrationPorts.Unlock()
+	for attempt := 0; attempt < 64; attempt++ {
+		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := listener.Addr().(*net.TCPAddr)
+		if _, used := integrationPorts.used[addr.Port]; !used {
+			// Official Lore binds both gRPC (TCP) and QUIC (UDP) on the
+			// public port. Probe UDP while the TCP port is still held.
+			packet, err := net.ListenUDP("udp4", &net.UDPAddr{IP: addr.IP, Port: addr.Port})
+			if err == nil {
+				integrationPorts.used[addr.Port] = struct{}{}
+				_ = packet.Close()
+				_ = listener.Close()
+				return addr.Port
+			}
+		}
+		_ = listener.Close()
 	}
-	defer func() { _ = listener.Close() }()
-	return listener.Addr().(*net.TCPAddr).Port
+	t.Fatal("could not find a unique loopback port available for TCP and UDP")
+	return 0
+}
+
+func TestIntegrationPortsAreDistinctAndReleased(t *testing.T) {
+	const assigned = 32
+	seen := make(map[int]bool, assigned)
+	for range assigned {
+		port := freePort(t)
+		if seen[port] {
+			t.Fatalf("port %d was returned twice", port)
+		}
+		seen[port] = true
+		loopback := net.IPv4(127, 0, 0, 1)
+		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: loopback, Port: port})
+		if err != nil {
+			t.Fatalf("TCP port %d not released: %v", port, err)
+		}
+		packet, err := net.ListenUDP("udp4", &net.UDPAddr{IP: loopback, Port: port})
+		_ = listener.Close()
+		if err != nil {
+			t.Fatalf("UDP port %d not released: %v", port, err)
+		}
+		_ = packet.Close()
+	}
 }
 
 func TestOfficialServeUnexpectedChildExit(t *testing.T) {
