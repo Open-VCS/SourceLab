@@ -1,5 +1,6 @@
 <script lang="ts">
   import BackupStatusPanel from './BackupStatusPanel.svelte';
+  import SMTPTestPanel from './SMTPTestPanel.svelte';
   import ConfigurationHistoryPanel from './ConfigurationHistoryPanel.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -71,6 +72,7 @@
 
   function title(text: string): string {
     if (text === 'preview_plugins') return 'Plugins';
+    if (text === 'smtp') return 'SMTP';
     return text.split(/[_-]/g)
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
       .join(' ');
@@ -278,6 +280,9 @@
             <BackupStatusPanel revision={configuration.revision} />
           {:else if activeSection === 'database_backups' && !filter.trim()}
             <BackupStatusPanel revision={configuration.revision} schedule="database" />
+          {:else if activeSection === 'smtp' && !filter.trim()}
+            <SMTPTestPanel email={authState.user?.email ?? ''}
+              configured={Boolean(configuration.settings.find((item) => item.key === 'smtp.address')?.value)} />
           {/if}
           {#each visibleSections as section (section)}
             {@const settings = configuration.settings.filter((setting) => setting.section === section && matches(setting))}

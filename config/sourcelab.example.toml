@@ -668,3 +668,46 @@ media = false
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_PREVIEW_GLB.
 glb = false
+
+[smtp]
+# Trusted SMTP submission relay. An empty address disables outbound test delivery. Configuring a relay does not enable automatic mail.
+# Default: ''. Restart required: no (live).
+# Supported: Host:port, or empty. Bracket IPv6 addresses.
+# Environment: SOURCELAB_SMTP_ADDRESS.
+address = ''
+
+# Require verified STARTTLS (usually port 587), or start with implicit TLS (usually port 465). Plaintext delivery is never allowed.
+# Default: 'starttls'. Restart required: no (live).
+# Environment: SOURCELAB_SMTP_TLS.
+tls = 'starttls'
+
+# Mailbox the relay permits SourceLab to send from.
+# Default: ''. Restart required: no (live).
+# Supported: A single bare ASCII email address, or empty when disabled.
+# Environment: SOURCELAB_SMTP_FROM.
+from = ''
+
+# Relay login when using SMTP AUTH PLAIN over verified TLS. Leave both username and password empty for an operator-trusted relay that does not require login.
+# Default: ''. Restart required: no (live).
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_SMTP_USERNAME.
+username = ''
+
+# Relay password. Use a read-only mounted secret in preference to inline TOML.
+# Default: ''. Restart required: no (live).
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: smtp.password_file.
+# Environment: SOURCELAB_SMTP_PASSWORD.
+password = ''
+
+# Optional file supplying the relay password. Reload configuration after secret rotation.
+# Default: ''. Restart required: no (live).
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_SMTP_SECRET_PATH.
+password_file = ''
+
+# Optional PEM trust bundle for the relay only, replacing system trust for SMTP. Empty uses the system's certificate authorities. SourceLab still checks the relay's hostname.
+# Default: ''. Restart required: no (live).
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_SMTP_CA_FILE.
+ca_file = ''

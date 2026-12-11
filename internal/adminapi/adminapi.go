@@ -98,6 +98,7 @@ func Register(
 }
 
 func (s *server) routes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/admin/smtp/test", s.testSMTP)
 	mux.HandleFunc("GET /api/v1/instance", s.getPublicInstance)
 	mux.HandleFunc("GET /api/v1/instance/icon", s.getInstanceIcon)
 	mux.HandleFunc("GET /manifest.webmanifest", s.getInstanceManifest)
