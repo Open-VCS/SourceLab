@@ -18,6 +18,8 @@ SourceLab is a self-hosted development platform for software and games. The auth
 
 The Forgejo gap audit is a historical snapshot, not the current implementation plan.
 
+The [instance administration and governance milestone](INSTANCE_GOVERNANCE.md) tracks the audited baseline, scoped enforcement and remaining work.
+
 ## P0: Foundational work and cutover safety
 
 | Deliverable | Depends on | Acceptance evidence |

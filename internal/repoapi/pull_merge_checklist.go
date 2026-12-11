@@ -59,6 +59,7 @@ func (s *Server) inspectMergeChecklist(ctx context.Context, user string, repo *r
 		"AND COALESCE(head_revision,'') = ? AND COALESCE(merge_revision,'') = ?",
 		pull.ID, repo.ID, pull.State, pull.BaseRevision, pull.HeadRevision, pull.MergeRevision).Scan(&policy)
 	known := recorded.Error == nil && recorded.RowsAffected == 1
+	policy.Required = max(policy.Required, s.instanceApprovalFloor())
 
 	switch {
 	case pull.State == "merged":

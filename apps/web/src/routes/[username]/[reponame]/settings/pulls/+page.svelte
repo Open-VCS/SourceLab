@@ -4,6 +4,7 @@
   import {
     fetchPullSettings,
     type PullSettings,
+    type PullSettingsChanges,
     savePullSettings,
   } from '$lib/api/pull-settings';
   import type { Repository } from '$lib/api/repos';
@@ -74,7 +75,7 @@
     saved = false;
     saveError = '';
     try {
-      const changes: Partial<PullSettings> = {};
+      const changes: PullSettingsChanges = {};
       if (pullsEnabled !== previous.pulls_enabled) changes.pulls_enabled = pullsEnabled;
       if (minimumApprovals !== previous.minimum_approvals) changes.minimum_approvals = minimumApprovals;
       if (invalidateApprovals !== previous.invalidate_approvals_on_source_refresh) changes.invalidate_approvals_on_source_refresh = invalidateApprovals;
@@ -130,9 +131,14 @@
         <div class="panel">
           <h2>Merge checks</h2>
           <p>These checks apply to web merges in SourceLab. They do not restrict direct pushes from native Lore clients.</p>
-          <label for="minimum-approvals">Minimum independent approvals</label>
+          <label for="minimum-approvals">Repository approval minimum</label>
           <input id="minimum-approvals" type="number" min="0" max="20" step="1" required aria-describedby="approval-help" bind:value={minimumApprovals} oninput={() => { saved = false; }} />
-          <p id="approval-help">Only the latest verdict from each current repository participant counts. The pull request author cannot count toward the minimum. Use 0 to require no approvals; outstanding change requests still block merges.</p>
+          <p id="approval-help">Only the latest verdict from each current repository participant counts. The pull request author cannot count toward the minimum. Use 0 to inherit. Outstanding change requests still block merges.</p>
+          {#if original?.approval_policy}
+            <p>Inherited minimums: instance {original.approval_policy.instance}, organisation {original.approval_policy.organisation}.
+              The strictest rule wins. <strong>Effective minimum: {original.approval_policy.effective}.</strong></p>
+            <button type="button" disabled={minimumApprovals === 0} onclick={() => { minimumApprovals = 0; saved = false; }}>Use inherited minimum</button>
+          {/if}
           <label class="toggle">
             <input type="checkbox" bind:checked={invalidateApprovals} aria-describedby="approval-refresh-help" onchange={() => { saved = false; }} />
             Require fresh approvals when the source revision is refreshed

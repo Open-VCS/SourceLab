@@ -26,6 +26,7 @@ func newPullSettingsDB(t *testing.T) *sql.DB {
 }
 
 func samePullSettings(got, want pullSettings) bool {
+	got.ApprovalPolicy = nil
 	if len(got.RequiredCheckContexts) == 0 {
 		got.RequiredCheckContexts = nil
 	}
@@ -152,7 +153,7 @@ func TestReviewPolicyUsesOnlyLatestReviewFromUniqueEligibleParticipants(t *testi
 		VALUES (?, ?, ?, 'Test', '', 'open', 'feature', 'main', ?, ?)`, id, repoID, seed.OwnerID, nowTimestamp(), nowTimestamp())
 	check := func(want int64) {
 		t.Helper()
-		res := exec("UPDATE pull_requests SET updated_at = ? WHERE id = ? AND "+mergeReviewPolicy, nowTimestamp(), id)
+		res := exec("UPDATE pull_requests SET updated_at = ? WHERE id = ? AND "+mergeReviewPolicy, nowTimestamp(), id, 0)
 		got, err := res.RowsAffected()
 		if err != nil || got != want {
 			t.Fatalf("atomic authorization = %d want %d (%v)", got, want, err)
