@@ -18,6 +18,7 @@
       label: 'CI/CD',
       links: [
         { route: '/admin/runners', label: 'Instance runners' },
+        { route: '/admin/service-accounts', label: 'Service accounts' },
         { route: '/admin/background-jobs', label: 'Jobs' },
       ],
     },
