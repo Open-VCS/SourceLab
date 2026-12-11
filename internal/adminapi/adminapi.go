@@ -98,6 +98,7 @@ func Register(
 }
 
 func (s *server) routes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/admin/smtp/test", s.testSMTP)
 	mux.HandleFunc("GET /api/v1/instance", s.getPublicInstance)
 	mux.HandleFunc("GET /api/v1/instance/icon", s.getInstanceIcon)
 	mux.HandleFunc("GET /manifest.webmanifest", s.getInstanceManifest)
@@ -109,11 +110,15 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/backups/database", s.getDatabaseBackupStatus)
 	mux.HandleFunc("PATCH /api/v1/admin/settings", s.updateSettings)
 	mux.HandleFunc("GET /api/v1/admin/users", s.listUsers)
+	mux.HandleFunc("GET /api/v1/admin/registration-invitations", s.listRegistrationInvites)
+	mux.HandleFunc("POST /api/v1/admin/registration-invitations", s.createRegistrationInvite)
+	mux.HandleFunc("DELETE /api/v1/admin/registration-invitations/{invite_id}", s.revokeRegistrationInvite)
 	mux.HandleFunc("POST /api/v1/admin/users", s.createUser)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}", s.updateUser)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/display-name", s.updateUserDisplayName)
 	mux.HandleFunc("DELETE /api/v1/admin/users/{user_id}", s.deleteUser)
 	mux.HandleFunc("GET /api/v1/admin/stats", s.getStats)
+	mux.HandleFunc("GET /api/v1/admin/usage-trends", s.getUsageTrends)
 	mux.HandleFunc("GET /api/v1/admin/background-jobs", s.getBackgroundJobs)
 	mux.HandleFunc("GET /api/v1/admin/repository-reports", s.listRepositoryReports)
 	mux.HandleFunc("PATCH /api/v1/admin/repository-reports/{report_id}", s.resolveRepositoryReport)

@@ -61,6 +61,7 @@
       if (signal.aborted) return;
       repoId = repository.id;
       listing = result;
+      expiry = Math.min(30, result.max_expiry_days);
     } catch (cause: unknown) {
       if (!signal.aborted) error = cause instanceof Error ? cause.message : 'Could not load access tokens.';
     } finally {
@@ -70,7 +71,7 @@
 
   async function create(event: SubmitEvent) {
     event.preventDefault();
-    if (busy || !listing?.can_create || !expiry || !name.trim()) return;
+    if (busy || !listing?.can_create || expiry === undefined || !Number.isInteger(expiry) || expiry < 1 || expiry > listing.max_expiry_days || !name.trim()) return;
     const snapshot = context;
     busy = true;
     error = '';
@@ -153,8 +154,8 @@
             <input required maxlength="100" placeholder="Build mirror" bind:value={name} class="input" />
           </label>
           <label class="field">
-            Expires in days (1–365)
-            <input type="number" required min="1" max="365" bind:value={expiry} class="input" />
+            Expires in days (maximum {listing.max_expiry_days})
+            <input type="number" required min="1" max={listing.max_expiry_days} bind:value={expiry} class="input" aria-describedby="repository-token-expiry-policy" />
           </label>
           <div class="field">
             <label for="repository-token-access-mode">Access</label>
@@ -164,6 +165,7 @@
             </select>
           </div>
         </div>
+        <p id="repository-token-expiry-policy" class="muted">The instance maximum applies to new Lore tokens only. Existing tokens keep their expiry.</p>
         {#if mode === 'mirror_write'}
           <p class="muted">Allows reading and publishing to unprotected branches in this repository. It cannot bypass branch protection or change repository settings.</p>
         {/if}

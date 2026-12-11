@@ -51,9 +51,16 @@ func retryableRepositoryState(state string) bool {
 // restart safely reuse the immutable native identity.
 func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope) (repositoryCreation, error) {
 	var receipt repositoryCreation
+	limit := s.userOwnedRepositoryLimit()
+	counted := !legacy && countsUserOwnedRepository(repo.Slug, scope.TeamID)
 	err := s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := teamcreation.LockOrganisation(tx, scope.OrganisationID); err != nil {
 			return err
+		}
+		if counted {
+			if err := lockRepositoryQuotaOwner(tx, repo.OwnerID); err != nil {
+				return err
+			}
 		}
 		if err := s.checkTeamCreation(tx, scope, repo.OwnerID, repo.Slug); err != nil {
 			return err
@@ -64,6 +71,9 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 			}
 		}
 		got, err := s.acquireRepositoryCreationLocked(ctx, tx, repo, legacy, initial, scope)
+		if err == nil && counted {
+			err = checkRepositoryQuota(tx, repo.OwnerID, got.RepositoryID, limit)
+		}
 		receipt = got
 		return err
 	})
@@ -266,9 +276,16 @@ func (s *Server) createRepositorySafely(ctx context.Context, repo repository, le
 }
 
 func (s *Server) publishRepositoryCreation(ctx context.Context, receipt repositoryCreation, repo repository, legacy bool, scope teamcreation.Scope) error {
+	limit := s.userOwnedRepositoryLimit()
+	counted := !legacy && countsUserOwnedRepository(repo.Slug, scope.TeamID)
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := teamcreation.LockOrganisation(tx, scope.OrganisationID); err != nil {
 			return err
+		}
+		if counted {
+			if err := lockRepositoryQuotaOwner(tx, repo.OwnerID); err != nil {
+				return err
+			}
 		}
 		if err := s.checkTeamCreation(tx, scope, repo.OwnerID, repo.Slug); err != nil {
 			return err
@@ -301,6 +318,11 @@ func (s *Server) publishRepositoryCreation(ctx context.Context, receipt reposito
 		}
 		if removed.RowsAffected != 1 {
 			return &apiError{status: http.StatusConflict, message: "repository creation reservation expired; retry the same name"}
+		}
+		if counted {
+			if err := checkRepositoryQuota(tx, repo.OwnerID, receipt.RepositoryID, limit); err != nil {
+				return err
+			}
 		}
 		if !legacy {
 			if err := tx.Create(repositoryRowFor(repo)).Error; err != nil {
