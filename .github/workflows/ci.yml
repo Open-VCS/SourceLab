@@ -104,6 +104,13 @@ jobs:
           export SOURCELAB_TEST_PASSKEYS_BROWSER="$PWD/apps/web/scripts/native-passkeys-browser.mjs"
           go test -count=1 -v -run '^TestPasskeysBrowser$' ./cmd/sourcelab
 
+      - name: Real SourceLab terms and privacy browser tests
+        working-directory: .
+        run: |
+          export SOURCELAB_TEST_POLICY_WEB="$PWD/apps/web/build"
+          export SOURCELAB_TEST_POLICY_BROWSER="$PWD/apps/web/scripts/native-web-policy-browser.mjs"
+          go test -count=1 -v -run '^TestWebPolicyBrowser$' ./cmd/sourcelab
+
   lore-integration:
     name: Official Lore integration
     runs-on: ubuntu-24.04

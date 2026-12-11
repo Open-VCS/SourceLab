@@ -251,6 +251,7 @@ func (s *server) removeUserLocked(tx *gorm.DB, id, confirmation string) error {
 	statements := []string{
 		"DELETE FROM sessions WHERE user_id = ?",
 		"DELETE FROM web_totp WHERE user_id = ?",
+		"DELETE FROM web_policy_acceptances WHERE user_id = ?",
 		"DELETE FROM web_passkeys WHERE user_id = ?",
 		"DELETE FROM web_oidc_identities WHERE user_id = ?",
 		"DELETE FROM web_oidc_flows WHERE user_id = ?",
