@@ -14,9 +14,7 @@ try {
     const identity = await admin.request.get(`${origin}/api/v1/auth/me`);
     assert.equal(identity.status(), 200, 'the disposable test session must authenticate');
     assert.equal((await identity.json()).user.is_admin, true);
-    await admin.goto(`${origin}/admin/settings`);
-    if (width < 850) await admin.getByLabel('Configuration section', { exact: true }).selectOption('preview_plugins');
-    else await admin.getByRole('button', { name: /^Plugins/ }).click();
+    await admin.goto(`${origin}/admin/settings?section=preview_plugins`);
     await admin.getByRole('link', { name: 'Browse signed preview packages' }).click();
     await expect(admin.getByRole('heading', { name: 'Preview package catalog' })).toBeVisible();
     await admin.getByLabel('Signed package JSON').fill(envelope);

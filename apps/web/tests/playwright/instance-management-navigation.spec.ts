@@ -120,7 +120,7 @@ test('settings category links use real sections and only one current link', asyn
   await expect(nav.getByRole('button', { name: /Admin navigation/ })).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('team settings use the current label without changing the persisted key', async ({ page }) => {
+test('team settings expose the canonical Teams section', async ({ page }) => {
   await fixture(page, true);
   await page.route('**/api/v1/admin/configuration', (route) => route.fulfill({ json: {
     revision: 'fixture',
@@ -132,8 +132,9 @@ test('team settings use the current label without changing the persisted key', a
     }],
   } }));
   await page.goto('/admin/settings');
-  await expect(page.getByRole('heading', { name: 'Teams', exact: true })).toBeVisible();
-  await expect(page.getByText('Allow users to create access groups', { exact: true })).toBeVisible();
+  const teamSettings = page.getByRole('button', { name: 'Teams', exact: true });
+  if (await teamSettings.getAttribute('aria-expanded') === 'false') await teamSettings.click();
+  await expect(page.getByRole('checkbox', { name: 'Allow users to create access groups', exact: true })).toBeVisible();
 });
 for (const [width, height] of [[1440, 1200], [390, 920]] as const) {
   test(`production surface: admin workspace reaches the viewport edge at ${width}×${height} without changing the public footer`, async ({ page }) => {
