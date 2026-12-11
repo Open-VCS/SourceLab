@@ -4,12 +4,20 @@ set -euo pipefail
 
 image=${1:?pass the local SourceLab image}
 helper=${2:?pass the local data access helper image}
+legacy=${3:?pass the pinned pre-upgrade SourceLab image}
 work=$(mktemp -d)
+engine=docker
+origin=https://localhost
+# shellcheck source=scripts/test-container-upgrade-fixture.sh
+source "$(dirname "${BASH_SOURCE[0]}")/test-container-upgrade-fixture.sh"
 container="sourcelab-nonroot-${RANDOM}-$$"
 cleanup() {
   if [[ ${1:-0} != 0 ]]; then docker logs "$container" >&2 || true; fi
   docker rm -f "$container" >/dev/null 2>&1 || true
-  if [[ -d $work/data ]]; then sudo chown -R "$(id -u):$(id -g)" "$work/data"; fi
+  local dir
+  for dir in "$work/fresh" "$work/data"; do
+    if [[ -d $dir ]]; then sudo chown -R "$(id -u):$(id -g)" "$dir"; fi
+  done
   rm -rf -- "$work"
 }
 trap 'cleanup "$?"' EXIT
@@ -28,7 +36,7 @@ wait_ready() {
   return 1
 }
 start() {
-  docker run -d --name "$container" --env SOURCELAB_PUBLIC_URL=https://localhost --mount "$1" "$image"
+  docker run -d --name "$container" --env "SOURCELAB_PUBLIC_URL=$origin" --mount "$1" "$image"
   wait_ready
   docker exec "$container" sh -ec '
     test "$(id -u):$(id -g)" = 10001:10001
@@ -61,18 +69,26 @@ start "$mount"
 test "$(docker exec "$container" cat /data/restart-probe)" = retained
 
 
-# Reproduce the previous release's root-owned data with private permissions.
+# Seed a different bind directory with the actual previously published image.
 docker rm -f "$container" >/dev/null
-sudo chown -R 0:0 "$work/data"
+mv "$work/data" "$work/fresh"
+mkdir "$work/data"
+sudo chown 0:0 "$work/data"
 sudo chmod 0700 "$work/data"
-sudo chmod 0600 "$work/data/sourcelab.toml"
+docker run -d --name "$container" --env "SOURCELAB_PUBLIC_URL=$origin" --mount "$mount" "$legacy"
+wait_ready
+test "$(docker exec "$container" id -u)" = 0
+fixture_seed
+docker stop --time 20 "$container" >/dev/null
+docker rm "$container" >/dev/null
 ca_key="$work/data/lore/internal-tls/ca.key"
 ca_digest=$(sudo sha256sum "$ca_key")
+native_ca_digest=$(sudo sha256sum "$work/data/lore/tls/ca.crt")
 config_identity=$(sudo stat -c '%u:%g:%i' "$work/data/sourcelab.toml")
 printf 'unrelated\n' >"$work/outside"
 sudo ln -s /outside "$work/data/outside-link"
 
-timeout 25 docker run --name "$container" --env SOURCELAB_PUBLIC_URL=https://localhost --mount "$mount" "$image" >"$work/broken.log" 2>&1 && {
+timeout 25 docker run --name "$container" --env "SOURCELAB_PUBLIC_URL=$origin" --mount "$mount" "$image" >"$work/broken.log" 2>&1 && {
   echo 'Expected the old root-owned bind mount to fail before migration.' >&2
   exit 1
 }
@@ -89,7 +105,7 @@ migrate
 test "$(sudo stat -c '%u:%g:%i' "$work/data/sourcelab.toml")" = "$config_identity"
 test "$(sudo stat -c '%u:%g' "$work/data")" = 0:0
 start "$mount"
-test "$(docker exec "$container" cat /data/persistence-probe)" = before-upgrade
-test "$(docker exec "$container" cat /data/restart-probe)" = retained
+fixture_verify
+test "$(sudo sha256sum "$work/data/lore/tls/ca.crt")" = "$native_ca_digest"
 test "$(sudo sha256sum "$ca_key")" = "$ca_digest"
 test "$(sudo stat -c '%u:%g %a' "$ca_key")" = '10001:10001 600'
