@@ -124,6 +124,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
 	mux.HandleFunc("GET /api/v1/auth/me", s.me)
 	s.registerTOTP(mux)
+	s.registerPasskeys(mux)
 	s.registerAccountCredentials(mux)
 	s.registerAdminCredentials(mux)
 	s.registerOIDC(mux)

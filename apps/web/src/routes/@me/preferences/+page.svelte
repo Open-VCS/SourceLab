@@ -1,6 +1,7 @@
 <script lang="ts">
   import NotificationPreferences from '$lib/components/NotificationPreferences.svelte';
   import AuthenticatorSettings from './AuthenticatorSettings.svelte';
+  import PasskeySettings from './PasskeySettings.svelte';
   import AccountCredentialsSettings from './AccountCredentialsSettings.svelte';
   import ExternalIdentitySettings from './ExternalIdentitySettings.svelte';
   import { goto } from '$app/navigation';
@@ -155,6 +156,7 @@ let loaded = $state(false);
 
     <AccountCredentialsSettings />
     <AuthenticatorSettings />
+    <PasskeySettings />
     <ExternalIdentitySettings />
 
     <section class="token-panel" aria-labelledby="token-title">

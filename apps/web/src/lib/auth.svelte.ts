@@ -74,6 +74,16 @@ const probe = async (): Promise<void> => {
   }
 };
 
+/** Accept the validated user returned by a successful same-origin sign-in. */
+export function acceptAuthenticatedUser(user: UserProfile): void {
+  _started = true;
+  _user = user;
+  _status = 'authenticated';
+  _needsFactor = false;
+  _error = null;
+  _sessionCheckTimedOut = false;
+}
+
 export const authenticate = async (
   email: string,
   password: string,
@@ -82,10 +92,7 @@ export const authenticate = async (
   _error = null;
   try {
     const { user } = await (proof ? apiLogin(email, password, proof) : apiLogin(email, password));
-    _user = user;
-    _status = 'authenticated';
-    _needsFactor = false;
-    _sessionCheckTimedOut = false;
+    acceptAuthenticatedUser(user);
     return true;
   } catch (err: unknown) {
     if (err instanceof AuthRequestError && (err.code === 'mfa_required' || err.code === 'mfa_invalid')) {
