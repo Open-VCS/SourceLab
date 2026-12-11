@@ -150,10 +150,11 @@ export const register = async (
   username: string,
   email: string,
   password: string,
+  inviteCode?: string,
 ): Promise<AuthResponse> => {
   const payload = await requestJson('/api/v1/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ username, email, password }),
+    body: JSON.stringify({ username, email, password, ...(inviteCode ? { invite_code: inviteCode } : {}) }),
   });
   return parseAuthResponse(payload);
 };
