@@ -351,6 +351,16 @@ registration_email_block_domains = []
 # Environment: SOURCELAB_REGISTRATION_EMAIL_PATTERN.
 registration_email_pattern = ''
 
+# Require every browser user to explicitly accept the current document before using SourceLab. Native Lore and scoped machine credentials are unchanged.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_REQUIRE_WEB_POLICY_ACCEPTANCE.
+require_web_policy_acceptance = false
+
+# Public Markdown document supplied by the operator. Saving a different document requires users to accept it again when enforcement is enabled.
+# Default: ''. Restart required: no (live).
+# Supported: Up to 16 KiB of valid UTF-8 Markdown. Required when enforcement is enabled.
+web_policy_markdown = ''
+
 [repositories]
 # Persistent root for SourceLab-managed repository content. Pointing it elsewhere does not move existing repositories.
 # Default: '/data/repos'. Restart required: yes.

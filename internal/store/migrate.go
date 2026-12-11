@@ -20,6 +20,7 @@ var applicationTables = []string{
 	"users",
 	"sessions",
 	"web_totp",
+	"web_policy_acceptances",
 	"web_passkeys",
 	"web_passkey_challenges",
 	"web_oidc_identities",

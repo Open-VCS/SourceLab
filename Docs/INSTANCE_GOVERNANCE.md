@@ -43,6 +43,13 @@ include `minimum_approvals`, `instance_minimum_approvals` and
 existing `minimum_approvals` field and add `approval_policy` with the
 instance, team and effective values.
 
+## Terms of Service and Privacy Policy
+
+Instance administrators can publish a versioned Markdown policy and require
+explicit acceptance before browser users continue. See
+[Instance web policy](INSTANCE_WEB_POLICY.md) for configuration, recovery,
+and the boundary between browser access and native Lore or machine credentials.
+
 ## Milestone audit and remaining work
 
 | Area | Reuse from Dev | Next deliverable and acceptance |

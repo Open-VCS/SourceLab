@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { afterNavigate } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { authState } from '$lib/auth.svelte';
+  import { readWebPolicy } from '$lib/api/web-policy';
   import { page } from '$app/state';
   import { refreshPreviewPlugins } from '$lib/preview-plugins.svelte';
   import { onMount, type Snippet } from 'svelte';
@@ -9,6 +12,19 @@
   import InstanceAnnouncements from '$lib/components/InstanceAnnouncements.svelte';
 
   import { instanceInfo } from '$lib/instance-info.svelte';
+
+  function requirePolicy() {
+    if (!/^\/terms\/?$/.test(window.location.pathname)) void goto(resolve('/terms'), { replaceState: true });
+  }
+  $effect(() => {
+    const current = page.url.pathname;
+    if (!instanceInfo.webPolicyRequired || !authState.isAuthenticated || /^\/terms\/?$/.test(current)) return;
+    const request = new AbortController();
+    void readWebPolicy(true, request.signal).then((policy) => {
+      if (!request.signal.aborted && policy.required && policy.signed_in && !policy.accepted) requirePolicy();
+    }).catch(() => { /* The server gate remains authoritative. */ });
+    return () => request.abort();
+  });
 
   const isAdminWorkspace = $derived(
     page.route.id === '/admin' || (page.route.id?.startsWith('/admin/') ?? false),
@@ -47,7 +63,11 @@
       if (document.visibilityState === 'visible') refreshViewerRoute(true);
     }
     document.addEventListener('visibilitychange', refreshOnReturn);
-    return () => document.removeEventListener('visibilitychange', refreshOnReturn);
+    window.addEventListener('sourcelab:web-policy-required', requirePolicy);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshOnReturn);
+      window.removeEventListener('sourcelab:web-policy-required', requirePolicy);
+    };
   });
 
   $effect(() => {

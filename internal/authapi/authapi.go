@@ -128,6 +128,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	s.registerAccountCredentials(mux)
 	s.registerAdminCredentials(mux)
 	s.registerOIDC(mux)
+	s.registerWebPolicy(mux)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/auth/lore-tokens", s.listLoreTokens)
 	mux.HandleFunc("POST /api/v1/auth/lore-tokens", s.createLoreToken)
