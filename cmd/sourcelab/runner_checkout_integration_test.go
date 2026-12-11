@@ -145,7 +145,7 @@ func TestOfficialSourceLabRunnerCheckoutCredential(t *testing.T) {
 	// Queue the selected repo again at its original authenticated pin. The
 	// owner advanced the tip above, and the other repo is not opted in.
 	selectedRun := post(path+"/ci-pipelines", map[string]any{"branch_id": branch, "revision": pin})
-	orgTeams := "/api/v1/teams/" + mirrorTeamNamespaceID + "/teams"
+	orgTeams := "/api/v1/teams/" + mirrorTeamNamespaceID + "/access-groups"
 	team := post(orgTeams, map[string]any{"name": "Lore-runner-team",
 		"membership_ids": []string{}, "repositories": []map[string]any{{"id": selected.ID, "generation": 0}}})
 	if team["id"] == "" || team["owner_membership_id"] == "" {
@@ -155,7 +155,7 @@ func TestOfficialSourceLabRunnerCheckoutCredential(t *testing.T) {
 		name, endpoint, scopeID string
 	}{
 		{"instance", "/api/v1/admin/ci-shared-runners", ""},
-		{"team", orgTeams + "/" + team["id"] + "/ci-shared-runners", team["id"]},
+		{"access_group", orgTeams + "/" + team["id"] + "/ci-shared-runners", team["id"]},
 	} {
 		worker := makeRunner(scope.endpoint, scope.name+"-scope")
 		machine(worker, claim, 204)
