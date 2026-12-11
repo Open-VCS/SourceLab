@@ -352,7 +352,8 @@ const openAPISpecJSON = `{
         "properties": {
           "username": { "type": "string" },
           "email": { "type": "string", "format": "email" },
-          "password": { "type": "string", "format": "password" }
+          "password": { "type": "string", "format": "password" },
+          "invite_code": { "type": "string", "minLength": 43, "maxLength": 43, "writeOnly": true, "description": "Email-bound registration invitation." }
         }
       },
       "LoginRequest": {
@@ -1152,10 +1153,11 @@ const openAPISpecJSON = `{
       },
       "InstanceProfile": {
         "type": "object",
-        "required": ["name", "allow_public_registration", "allow_user_repository_creation", "allow_user_team_creation", "default_repository_visibility"],
+        "required": ["name", "allow_public_registration", "allow_invitation_registration", "allow_user_repository_creation", "allow_user_team_creation", "default_repository_visibility"],
         "properties": {
           "name": { "type": "string", "description": "Public name of this SourceLab instance." },
           "allow_public_registration": { "type": "boolean" },
+          "allow_invitation_registration": { "type": "boolean" },
           "allow_user_repository_creation": { "type": "boolean", "description": "Whether the instance permits eligible non-administrators to create repositories." },
           "allow_user_team_creation": { "type": "boolean", "description": "Whether the instance permits eligible non-administrator organisation owners to create teams." },
           "default_repository_visibility": { "type": "string", "enum": ["public", "private"] },
@@ -1259,7 +1261,7 @@ const openAPISpecJSON = `{
         "required": ["instance_name", "allow_public_registration", "require_authentication", "default_repository_visibility"],
         "properties": {
           "instance_name": { "type": "string" },
-          "allow_public_registration": { "type": "boolean", "description": "When false, /api/v1/auth/register returns 403." },
+          "allow_public_registration": { "type": "boolean", "description": "When false, self-service registration requires an enabled, valid invitation, or is refused." },
           "require_authentication": { "type": "boolean", "description": "When true, SourceLab requires authentication for anonymous browsing." },
           "default_repository_visibility": { "type": "string", "enum": ["public", "private"], "description": "Visibility applied when a repository is created without an explicit value." }
         }
@@ -2249,7 +2251,7 @@ const openAPISpecJSON = `{
           },
           "400": { "description": "Malformed body or missing fields.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Invalid credentials.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "Origin not allowed, or public registration is disabled by an administrator.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Origin not allowed, registration disabled, or valid invitation needed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Username or email already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -4185,6 +4187,13 @@ const openAPISpecJSON = `{
           "422": { "description": "Invalid setting value or environment-managed setting.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
+    },
+    "/api/v1/admin/registration-invitations": {
+      "get": {"tags": ["admin"], "summary": "List account invitations without codes or digests", "operationId": "listRegistrationInvitations", "parameters": [{"name": "before", "in": "query", "schema": {"type": "string", "format": "uuid"}}], "responses": {"200": {"description": "Paginated invitation metadata and current policy flags."}, "401": {"description": "Sign-in required."}, "403": {"description": "Administrator access required."}}},
+      "post": {"tags": ["admin"], "summary": "Issue an email-bound 24-hour registration invitation", "operationId": "createRegistrationInvitation", "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["email"], "additionalProperties": false, "properties": {"email": {"type": "string", "format": "email"}}}}}}, "responses": {"201": {"description": "Issued a single-use invitation. The raw code appears only in this response. No mail is sent."}, "409": {"description": "Invitation registration disabled."}, "422": {"description": "Invalid sign-in email."}}}
+    },
+    "/api/v1/admin/registration-invitations/{invite_id}": {
+      "delete": {"tags": ["admin"], "summary": "Revoke an active account registration invitation", "operationId": "revokeRegistrationInvitation", "parameters": [{"name": "invite_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/CSRFToken"}], "responses": {"204": {"description": "Revoked without changing any existing account."}, "409": {"description": "Invitation not active."}}}
     },
     "/api/v1/admin/users": {
       "get": {

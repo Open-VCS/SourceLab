@@ -112,7 +112,7 @@
     <ExternalSignIn />
 
     <p class="auth-alt">
-      {#if instanceInfo.allowPublicRegistration}
+      {#if instanceInfo.canStartRegistration}
         Don't have an account? <a href={resolve('/register')}>Create one</a>
       {:else}
         Registration is disabled on this instance.

@@ -225,6 +225,11 @@ system_ca_file = '/etc/ssl/certs/ca-certificates.crt'
 # Environment: SOURCELAB_ALLOW_PUBLIC_REGISTRATION.
 allow_public_registration = true
 
+# Allow administrators to issue single-use account invitations. Disable Public registration to require an invitation for every new self-service account. Existing accounts, external sign-in, and organisation invitations are unaffected.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_INVITATION_REGISTRATION.
+allow_invitation_registration = false
+
 # Require a session to browse the instance. Sign-in, registration, health and native Lore authentication endpoints stay reachable.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_REQUIRE_AUTHENTICATION.

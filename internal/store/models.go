@@ -424,6 +424,7 @@ func schemaModels() []any {
 		&projectModel{},
 		&repositoryModel{},
 		&RepositoryReport{},
+		&RegistrationInvite{},
 		&repositoryAuditEventModel{},
 		revisionStatusCredentialModel(),
 		repositoryMetadataCredentialModel(),
