@@ -82,6 +82,12 @@ func (s *Server) refreshPullSource(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusConflict, "could not verify continuous history from the previous source revision")
 		return
 	}
+	commitCount, err := s.verifyPullCommitPolicy(ctx, workspace, token, repo, pull.BaseRevision, head)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
 	// Verify both tips once more immediately before the SQL compare-and-set.
 	// A native push after this observation can make these pins stale again;
 	// the existing merge fencing will independently refuse stale pins.
@@ -93,6 +99,9 @@ func (s *Server) refreshPullSource(w http.ResponseWriter, r *http.Request) {
 	}
 	sendWebhook := s.nativePullHooks(ctx, repo)
 	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := commitCount.permit(s.configuration.PullMaxCommits()); err != nil {
+			return err
+		}
 		now := nowTimestamp()
 		result := tx.Exec(`UPDATE pull_requests SET head_revision=?, source_refreshed=TRUE, updated_at=?
 		WHERE id=? AND repository_id=? AND state='open' AND base_revision=? AND head_revision=?

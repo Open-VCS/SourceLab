@@ -173,6 +173,7 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 	}
 	targetLabel := (pullBranch{Name: target.Name, Category: target.Category}).label()
 	var candidate string
+	var commitCount verifiedPullCommitCount
 	for _, row := range pullBranches(events) {
 		label := row.label()
 		if (row.ID == branchID) != (label == name) {
@@ -201,6 +202,10 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 		if err != nil || digest != conflict.Peer.Snapshot {
 			return mirrorjob.Review{}, errors.New("existing resolution branch has unexpected changes")
 		}
+		commitCount, err = m.server.verifyPullCommitPolicy(ctx, dir, token, repo, tip, candidate)
+		if err != nil {
+			return mirrorjob.Review{}, errors.Join(mirrorjob.ErrReviewCommitPolicy, err)
+		}
 	} else {
 		dir, clean, err := m.pinnedClone(ctx, repo, token, m.branch, ancestor)
 		if err != nil {
@@ -219,6 +224,10 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 			return mirrorjob.Review{}, errors.New("cannot prepare mirror resolution snapshot")
 		}
 		candidate = result.Revision
+		commitCount, err = m.server.verifyPullCommitPolicy(ctx, dir, token, repo, tip, candidate)
+		if err != nil {
+			return mirrorjob.Review{}, errors.Join(mirrorjob.ErrReviewCommitPolicy, err)
+		}
 		if err := m.server.runMirrorTransfer(ctx, dir, token, "push", branchID); err != nil {
 			return mirrorjob.Review{}, errors.New("cannot publish mirror resolution branch")
 		}
@@ -233,6 +242,9 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 	}
 	now := nowTimestamp()
 	err = m.server.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := commitCount.permit(m.server.configuration.PullMaxCommits()); err != nil {
+			return err
+		}
 		r := tx.Exec(`INSERT INTO pull_requests
 			(id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id)
 			SELECT ?,r.id,?,'Resolve mirror sync conflict',?,'open',?,?,?,?,?,?,?,? FROM repositories r
@@ -254,6 +266,10 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 		// In the unlikely event a concurrent retry won, reuse its committed PR.
 		if existing, findErr := m.Find(ctx, conflict.Key); findErr == nil && existing.ID != "" {
 			return existing, nil
+		}
+		var policy *apiError
+		if errors.As(err, &policy) {
+			return mirrorjob.Review{}, errors.Join(mirrorjob.ErrReviewCommitPolicy, policy)
 		}
 		return mirrorjob.Review{}, errors.New("cannot save mirror resolution PR")
 	}

@@ -167,6 +167,27 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var source, target pullBranch
+	for _, branch := range branches {
+		if branch.ID == request.Source {
+			source = branch
+		}
+		if branch.ID == request.Target {
+			target = branch
+		}
+	}
+	var commitCount verifiedPullCommitCount
+	var preflightErr error
+	if source.ID == "" || target.ID == "" || strings.EqualFold(source.Latest, target.Latest) {
+		preflightErr = &apiError{http.StatusUnprocessableEntity, "pick two available Lore branches with different revisions"}
+	} else {
+		commitCount, preflightErr = s.verifyNewPullCommits(r.Context(), repo, id, target.Latest, source.Latest)
+	}
+	if preflightErr != nil && request.RequestID == "" {
+		api := normalizeError(preflightErr)
+		fail(w, r, api.status, api.message)
+		return
+	}
 	sendWebhook := s.nativePullHooks(r.Context(), repo)
 	created := false
 	err := s.orm.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
@@ -185,17 +206,11 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 		}
-		var source, target pullBranch
-		for _, branch := range branches {
-			if branch.ID == request.Source {
-				source = branch
-			}
-			if branch.ID == request.Target {
-				target = branch
-			}
+		if preflightErr != nil {
+			return preflightErr
 		}
-		if source.ID == "" || target.ID == "" || strings.EqualFold(source.Latest, target.Latest) {
-			return &apiError{http.StatusUnprocessableEntity, "pick two available Lore branches with different revisions"}
+		if err := commitCount.permit(s.configuration.PullMaxCommits()); err != nil {
+			return err
 		}
 		// Recheck permission after native verification; observations do not
 		// authorize writes after archive, deletion, or collaborator revocation.

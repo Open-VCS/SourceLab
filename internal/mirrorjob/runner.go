@@ -14,6 +14,7 @@ import (
 )
 
 var (
+	ErrReviewCommitPolicy  = errors.New("mirror resolution pull request blocked by instance commit policy")
 	ErrLocalTipUnavailable = errors.New("SourceLab mirror branch tip unavailable")
 	ErrLocalCheckoutFailed = errors.New("SourceLab mirror checkout could not be opened")
 	ErrLocalManifestFailed = errors.New("SourceLab mirror could not verify pinned tree metadata")
@@ -151,6 +152,8 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		state.status = "mirror_setup_failed"
 	}
 	switch {
+	case errors.Is(runErr, ErrReviewCommitPolicy):
+		state.status = "resolution_commit_policy"
 	case errors.Is(runErr, ErrReplayDisabled):
 		state.status = "replay_unavailable"
 	case errors.Is(runErr, mirrorbridge.ErrLoreReplayEmpty):
