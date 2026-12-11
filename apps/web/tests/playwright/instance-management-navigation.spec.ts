@@ -8,7 +8,7 @@ const destinations = [
   ['Instance overview', 'Repositories', '/admin/repositories', 'Repositories'],
   ['CI/CD', 'Instance runners', '/admin/runners', 'Instance runners'],
   ['Monitoring', 'Stats and usage', '/admin/stats', 'Stats and usage'],
-  ['Monitoring', 'Repository reports', '/admin/repository-reports', 'Repository reports'],
+  ['Monitoring', 'Abuse reports', '/admin/repository-reports', 'Abuse reports'],
   ['Settings', 'Preview plugins', '/admin/plugins', 'Preview package catalog'],
 ] as const;
 

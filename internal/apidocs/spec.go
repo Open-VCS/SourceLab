@@ -260,10 +260,9 @@ const openAPISpecJSON = `{
       },
       "RepositoryModerationReport": {
         "type": "object",
+        "oneOf": [{"required": ["repository_id", "repository_path"]}, {"required": ["profile_username"]}],
         "required": [
           "id",
-          "repository_id",
-          "repository_path",
           "category",
           "reason",
           "status",
@@ -271,6 +270,7 @@ const openAPISpecJSON = `{
           "resolved_at"
         ],
         "properties": {
+          "profile_username": {"type": "string", "description": "Public username at report time, only for profile reports; repository fields are absent in this case."},
           "id": {
             "type": "string",
             "format": "uuid"
@@ -1937,8 +1937,10 @@ const openAPISpecJSON = `{
     },
     "/api/v1/admin/repository-reports": {
       "get": {
-        "summary": "List repository reports without exposing reporter identity.",
+        "summary": "List abuse reports without exposing reporter identity.",
+        "description": "Defaults to repository reports for compatibility. Set target to all or profile to include reports about public user profiles.",
         "parameters": [
+          {"name": "target", "in": "query", "schema": {"type": "string", "enum": ["all", "repository", "profile"], "default": "repository"}},
           {
             "name": "status",
             "in": "query",
@@ -2030,7 +2032,7 @@ const openAPISpecJSON = `{
     },
     "/api/v1/admin/repository-reports/{report_id}": {
       "patch": {
-        "summary": "Resolve or dismiss a repository report.",
+        "summary": "Resolve or dismiss an abuse report.",
         "parameters": [
           {
             "name": "report_id",
@@ -3389,6 +3391,15 @@ const openAPISpecJSON = `{
       }
     },
     "/api/v1/user/profile": {"get": {"tags": ["repositories"], "operationId": "getMyProfile", "summary": "Get your private profile and owned repositories", "responses": {"200": {"description": "Owner view, including personal private repositories.", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": true, "properties": {"display_name": {"type": "string", "maxLength": 80}, "bio": {"type": "string", "maxLength": 320}, "readme": {"type": "string", "description": "Markdown, maximum 16 KiB"}, "published": {"type": "boolean", "default": false}, "username": {"type": "string"}, "repositories": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "slug": {"type": "string"}, "description": {"type": "string"}, "visibility": {"type": "string"}, "archived": {"type": "boolean"}, "icon_version": {"type": "string"}}}}, "joined": {"type": "string", "format": "date-time"}}}}}}, "401": {"description": "Authentication required."}}}, "put": {"tags": ["repositories"], "operationId": "updateMyProfile", "summary": "Replace your personal profile and publishing preference", "responses": {"200": {"description": "Profile content saved.", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"display_name": {"type": "string", "maxLength": 80}, "bio": {"type": "string", "maxLength": 320}, "readme": {"type": "string", "description": "Markdown, maximum 16 KiB"}, "published": {"type": "boolean", "default": false}}}}}}, "400": {"description": "Invalid body."}, "401": {"description": "Authentication required."}, "403": {"description": "CSRF or origin validation failed."}, "422": {"description": "Invalid name, bio or README."}}, "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"display_name": {"type": "string", "maxLength": 80}, "bio": {"type": "string", "maxLength": 320}, "readme": {"type": "string", "description": "Markdown, maximum 16 KiB"}, "published": {"type": "boolean", "default": false}}}}}}}},
+    "/api/v1/users/{username}/profile/report": {
+      "post": {
+        "summary": "Privately report a public profile",
+        "description": "Requires a signed-in active account. Unpublished, suspended and nonexistent targets return the same 404. Shares the repository report quota and review queue; does not notify or modify the target.",
+        "parameters": [{"name": "username", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["category", "reason"], "properties": {"category": {"type": "string", "enum": ["spam", "abuse", "malware", "other"]}, "reason": {"type": "string", "minLength": 10, "maxLength": 2000}}}}}},
+        "responses": {"204": {"description": "Report recorded."}, "400": {"description": "Invalid body."}, "401": {"description": "Sign-in required."}, "403": {"description": "Active account and CSRF required."}, "404": {"description": "Profile unavailable."}, "409": {"description": "An open report already exists for this account and target."}, "422": {"description": "Self report or invalid category/context."}, "429": {"description": "Submission quota reached."}}
+      }
+    },
     "/api/v1/users/{username}/profile": {"get": {"tags": ["repositories"], "operationId": "getPublicProfile", "summary": "Get an opted-in named profile and public repositories", "responses": {"200": {"description": "Published profile, without email, account dates or private repositories.", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": true, "properties": {"display_name": {"type": "string", "maxLength": 80}, "bio": {"type": "string", "maxLength": 320}, "readme": {"type": "string", "description": "Markdown, maximum 16 KiB"}, "published": {"type": "boolean", "default": false}, "username": {"type": "string"}, "repositories": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "slug": {"type": "string"}, "description": {"type": "string"}, "visibility": {"type": "string"}, "archived": {"type": "boolean"}, "icon_version": {"type": "string"}}}}}}}}}, "404": {"description": "Profile unavailable."}, "401": {"description": "Instance requires authentication."}}, "parameters": [{"name": "username", "in": "path", "required": true, "schema": {"type": "string"}}]}},
     "/api/v1/users/search": {
       "get": {
