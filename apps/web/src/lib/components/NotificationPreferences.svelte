@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SettingsPanel from '$lib/components/SettingsPanel.svelte';
   import { resolve } from '$app/paths';
   import {
     readNotificationPreferences, saveNotificationPreference, type NotificationCategory,
@@ -49,11 +50,8 @@
   }
 </script>
 
-<section id="notification-preferences" class="notifications-panel" aria-labelledby={heading}>
-  <header>
-    <h2 id={heading}>Notifications</h2>
-    <p>Choose what appears in your <a href={resolve('/dashboard/notifications')}>in-app inbox</a> from repositories you watch.</p>
-  </header>
+<SettingsPanel id="notification-preferences" {heading} title="Notifications">
+  <p>Choose what appears in your <a href={resolve('/dashboard/notifications')}>in-app inbox</a> from repositories you watch.</p>
   {#if enabled}
     <div class="options">
       {#each categories as category (category.key)}
@@ -78,17 +76,12 @@
   {:else}
     <p role="status">Loading notification preferences…</p>
   {/if}
-</section>
+</SettingsPanel>
 
 <style>
-  .notifications-panel { display: grid; min-width: 0; gap: var(--space-3); margin-block-start: var(--space-8); padding: var(--space-5); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
-  h2, p { margin: 0; overflow-wrap: anywhere; }
-  h2 { color: var(--color-ink-1); font: 650 var(--type-subheading) var(--font-ui); }
-  p { color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
-  header, .options { display: grid; gap: var(--space-2); }
+  .options { display: grid; gap: var(--space-2); }
   .option { display: grid; gap: var(--space-1); padding-block: var(--space-2); border-block-start: 1px solid var(--color-line-1); }
   label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; width: fit-content; min-height: 32px; color: var(--color-ink-1); font: 650 var(--type-body) var(--font-ui); }
   label input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--color-signal-1); }
   a { color: var(--color-signal-1); }
-  button { justify-self: start; min-height: 36px; padding: var(--space-1) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: inherit; }
 </style>

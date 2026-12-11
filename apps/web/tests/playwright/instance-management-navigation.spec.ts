@@ -44,6 +44,7 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 850 });
     await page.goto('/');
     await page.getByRole('button', { name: 'Account menu for operator' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Server settings', exact: true })).toHaveCount(0);
     await page.getByRole('menuitem', { name: 'Administration', exact: true }).click();
     const navigation = page.getByRole('navigation', { name: 'Instance management' });
     await expect(page.getByRole('link', { name: 'View instance statistics', exact: true })).toHaveAttribute('href', '/admin/stats');

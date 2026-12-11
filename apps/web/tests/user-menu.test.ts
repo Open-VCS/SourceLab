@@ -123,14 +123,11 @@ describe('UserMenu', () => {
     expect(document.activeElement).toBe(profile);
   });
 
-  it('shows Administration and Server settings only for instance administrators', async () => {
+  it('shows one Administration entry and leaves server settings in its sidebar', async () => {
     const admin = await renderUserMenu(true);
     await openMenu(admin.view);
-    const serverSettings = admin.view.getByRole('menuitem', {
-      name: 'Server settings',
-    });
-    expect(serverSettings.getAttribute('href')).toBe('/admin/settings');
     expect(admin.view.getByRole('menuitem', { name: 'Administration' }).getAttribute('href')).toBe('/admin');
+    expect(admin.view.queryByRole('menuitem', { name: 'Server settings' })).toBeNull();
     cleanup();
 
     const member = await renderUserMenu(false);
