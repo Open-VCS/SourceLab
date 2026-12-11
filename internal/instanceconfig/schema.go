@@ -39,6 +39,8 @@ const (
 	AllowUserTeamCreationKey        = "teams.allow_user_team_creation"
 )
 
+const RequireMergeHeadRevisionKey = "repositories.require_merge_head_revision"
+
 const ConfigurationAuditRetentionDaysKey = "logging.configuration_audit_retention_days"
 
 var repositoryVisibilityChoices = []string{"private", "public"}
@@ -116,6 +118,7 @@ var Schema = append(append(append(append(append(append([]Setting{
 	{Key: UserOwnedRepositoryLimitKey, Label: "User-owned managed repository limit", Description: "Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary Team projects count; team-governed repositories and reserved Team profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.", Default: int64(0), Constraints: "0–100000 repositories per user; 0 is unlimited.", Env: []string{"SOURCELAB_USER_OWNED_REPOSITORY_LIMIT"}, Editable: true, Validate: integerRange(0, MaxUserOwnedRepositoryLimit)},
 
 	{Key: MinimumWebMergeApprovalsKey, Label: "Minimum approvals for SourceLab merges", Description: "Instance-wide floor for independent approvals on web and queued pull request merges. Teams and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.", Constraints: "0–20 approvals; 0 sets no instance-wide floor.", Default: int64(0), Env: []string{"SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS"}, Editable: true, Validate: integerRange(0, MaxWebMergeApprovals)},
+	{Key: RequireMergeHeadRevisionKey, Label: "Require expected source revision for pull request merges", Description: "Require direct pull request merge requests to send the exact reviewed Lore source revision. Stale revisions are always rejected when supplied. The browser and background merge queue already send revision pins. Native Lore operations are unchanged.", Default: false, Editable: true, Env: []string{"SOURCELAB_REQUIRE_MERGE_HEAD_REVISION"}},
 
 	{Key: SnapshotMaxBytesKey, Label: "ZIP snapshot tracked bytes", Description: "Maximum tracked file bytes in a pinned branch or release ZIP. Raising this does not change repository storage or native downloads.", Constraints: "1–68719476736 bytes (64 GiB).", Default: DefaultSnapshotMaxBytes, Env: []string{"SOURCELAB_SNAPSHOT_MAX_BYTES"}, Editable: true, Validate: integerRange(1, 64<<30)},
 	{Key: SnapshotMaxPathsKey, Label: "ZIP snapshot paths", Description: "Maximum file and directory paths in a pinned branch or release ZIP, including implicit directories.", Constraints: "1–262144 paths.", Default: DefaultSnapshotMaxPaths, Env: []string{"SOURCELAB_SNAPSHOT_MAX_PATHS"}, Editable: true, Validate: integerRange(1, 256<<10)},

@@ -3,6 +3,7 @@ package repoapi
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -386,6 +387,28 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		t.Fatalf("restore policy: %d %s", rec.Code, rec.Body)
 	}
 
+	// The old reviewed pin is rejected even with the policy off. Switching
+	// it on live also rejects pinless callers, including an otherwise valid
+	// retry of the already prepared candidate.
+	if got := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, body); got.Code != http.StatusConflict ||
+		!strings.Contains(got.Body.String(), "reviewed source revision changed") {
+		t.Fatalf("stale source was accepted: %d %s", got.Code, got.Body)
+	}
+	if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequireMergeHeadRevisionKey: json.RawMessage("true")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []any{nil, map[string]string{}} {
+		if got := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, input); got.Code != http.StatusPreconditionRequired ||
+			!strings.Contains(got.Body.String(), "requires head_revision") {
+			t.Fatalf("missing source was accepted: %d %s", got.Code, got.Body)
+		}
+	}
+	if got := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, map[string]string{"head_revision": "abc"}); got.Code != http.StatusBadRequest {
+		t.Fatalf("malformed source accepted: %d %s", got.Code, got.Body)
+	}
+	if got := f.get(workspace, "main", true).Latest; got != target.Latest {
+		t.Fatal("rejected requests changed the native target")
+	}
 	for _, test := range []struct {
 		method, user string
 		code         int
@@ -393,7 +416,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		{http.MethodGet, "", http.StatusUnauthorized},
 		{http.MethodGet, seed.OwnerID, http.StatusOK}, {http.MethodPost, seed.OwnerID, http.StatusOK},
 	} {
-		rec := request(t, mux, test.method, endpoint, test.user, nil)
+		rec := request(t, mux, test.method, endpoint, test.user, map[string]string{"head_revision": source.Latest})
 		if rec.Code != test.code {
 			t.Fatalf("%s merge = %d %s", test.method, rec.Code, rec.Body)
 		}
@@ -406,7 +429,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		t.Fatalf("stored pull state, revision = %q %q", state, revision)
 	}
 	for range 2 {
-		rec := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, nil)
+		rec := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, map[string]string{"head_revision": source.Latest})
 		if rec.Code != http.StatusOK || decode[pullMergeResponse](t, rec).Revision != revision {
 			t.Fatalf("retry = %d %s", rec.Code, rec.Body)
 		}
@@ -436,7 +459,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	}
 	f.commit(clone, "later.txt", "native work after merge")
 	later := f.get(clone, "main", false)
-	rec := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, nil)
+	rec := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, map[string]string{"head_revision": source.Latest})
 	if rec.Code != http.StatusOK || decode[pullMergeResponse](t, rec).Revision != revision {
 		t.Fatalf("reconcile accepted native merge after advance = %d %s", rec.Code, rec.Body)
 	}
@@ -466,7 +489,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		conflictID, repoID, seed.OwnerID, nowTimestamp(), nowTimestamp(), conflictSource.ID, conflictTarget.ID, conflictTarget.Latest, conflictSource.Latest); err != nil {
 		t.Fatal(err)
 	}
-	conflict := request(t, mux, http.MethodPost, "/api/v1/repos/"+repoID+"/pulls/"+conflictID+"/merge", seed.OwnerID, nil)
+	conflict := request(t, mux, http.MethodPost, "/api/v1/repos/"+repoID+"/pulls/"+conflictID+"/merge", seed.OwnerID, map[string]string{"head_revision": conflictSource.Latest})
 	if conflict.Code != http.StatusConflict || decode[pullMergeResponse](t, conflict).State != "blocked" {
 		t.Fatalf("conflict merge = %d %s", conflict.Code, conflict.Body)
 	}
