@@ -5,12 +5,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/mail"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/clientip"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
@@ -25,25 +24,6 @@ type accountCredentialChange struct {
 	Factor          string  `json:"code"`
 	Email           *string `json:"email,omitempty"`
 	Password        *string `json:"new_password,omitempty"`
-}
-
-// SourceLab's login is case-insensitive. Accept an address only (not display
-// names, comments, quoted local parts or internationalized mailbox syntax).
-// Keep this equivalent to the browser account schema's email grammar.
-var loginAddress = regexp.MustCompile(`^[a-z0-9_'+-]+(?:[.][a-z0-9_'+-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?[.])+[a-z]{2,63}$`)
-
-func validLoginAddress(value string) bool {
-	local, domain, found := strings.Cut(value, "@")
-	if !found || strings.HasSuffix(local, "'") || len(local) > 64 || len(value) > 254 || !loginAddress.MatchString(value) {
-		return false
-	}
-	for _, label := range strings.Split(domain, ".") {
-		if len(label) > 63 {
-			return false
-		}
-	}
-	address, err := mail.ParseAddress(value)
-	return err == nil && address.Address == value && address.Name == ""
 }
 
 func hasLocalPassword(account userRecord) bool {
@@ -126,7 +106,7 @@ func (s *server) changeAccountCredentials(w http.ResponseWriter, r *http.Request
 	var updatedEmail string
 	if input.Email != nil {
 		updatedEmail = normalizedIdentity(*input.Email)
-		if !validLoginAddress(updatedEmail) {
+		if !accountnamespace.ValidLoginEmail(updatedEmail) {
 			return errInvalidOperation("enter a valid email address")
 		}
 		if updatedEmail == normalizedIdentity(account.email) {

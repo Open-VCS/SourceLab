@@ -31,6 +31,7 @@ var applicationTables = []string{
 	"projects",
 	"repositories",
 	"repository_reports",
+	"instance_registration_invites",
 	"repository_audit_events",
 	"revision_status_credentials",
 	"repository_metadata_tokens",
