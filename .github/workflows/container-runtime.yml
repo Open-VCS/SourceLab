@@ -85,8 +85,14 @@ jobs:
       - name: Check the same image with a rootless Docker daemon
         run: |
           if ! command -v dockerd-rootless.sh >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends docker-ce-rootless-extras
+            version=$(docker version --format "{{.Server.Version}}")
+            [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            extras=$(mktemp -d)
+            curl --fail --silent --show-error --location --retry 3 \
+              "https://download.docker.com/linux/static/stable/x86_64/docker-rootless-extras-$version.tgz" \
+              --output "$extras/rootless.tgz"
+            tar -xzf "$extras/rootless.tgz" --strip-components=1 -C "$extras"
+            export PATH="$extras:$PATH"
           fi
           shellcheck -x scripts/test-container-rootless-docker.sh
           bash scripts/test-container-rootless-docker.sh sourcelab:nonroot-smoke \
