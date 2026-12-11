@@ -328,3 +328,20 @@ scripts/test-go-lore.sh /absolute/path/to/lore
 ```
 
 Set `SOURCELAB_TEST_LORESERVER` and `SOURCELAB_TEST_LORE` to exercise authentication, clone, push, and denied operations against the real binaries. Mocks are useful for unit tests but do not prove the Lore integration works.
+
+### Instance policy for new device sign-ins
+
+In **Server settings → Authentication**, **Allow Lore device sign-in** is on
+by default. Turn it off to block starting, browser approval, and redemption
+of native device sign-in requests through OIDC/RFC 8628 or the Lore Desktop/CLI
+gRPC session flow. This setting takes effect without a restart. Its TOML key
+is `authentication.allow_lore_device_approval`; an environment override
+(`SOURCELAB_ALLOW_LORE_DEVICE_APPROVAL`) takes precedence.
+
+An already approved but unredeemed request cannot issue a credential while
+disabled. Already issued credentials, standard web sessions, and existing
+token exchange and revocation are unaffected. Denial of pending requests
+remains available. To resume interactive sign-in, enable the setting and
+start a fresh device flow. Existing codes otherwise retain their usual
+expiry; a client that received a policy denial may already have stopped
+polling.

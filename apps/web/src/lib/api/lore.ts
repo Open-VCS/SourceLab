@@ -259,6 +259,7 @@ export const deviceAuthorizationSchema = z.object({
   scopes: z.array(deviceScopeSchema),
   status: deviceAuthorizationStatusSchema,
   expires_at: z.string().min(1),
+  approval_blocked_reason: z.string().min(1).optional(),
 });
 
 export const deviceDecisionSchema = z.object({

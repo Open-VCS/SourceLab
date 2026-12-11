@@ -271,6 +271,11 @@ lore_auth_url = ''
 # Environment: SOURCELAB_LORE_AUTH_JWKS_URL, SOURCELAB_LORE_JWKS_URL.
 lore_jwks_url = ''
 
+# Allow new native Lore browser-approved sign-ins, including starting, approving, and redeeming requests. Already-issued credentials are not revoked when disabled.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_LORE_DEVICE_APPROVAL.
+allow_lore_device_approval = true
+
 # Maximum lifetime in days for newly issued repository-scoped read and mirror-write Lore access tokens. Existing tokens and other credential types are unchanged.
 # Default: 365. Restart required: no (live).
 # Supported: 1–365 days.

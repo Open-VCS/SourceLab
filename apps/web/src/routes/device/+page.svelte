@@ -44,7 +44,8 @@
   };
 
   const decide = async (choice: Decision): Promise<void> => {
-    if (authorization?.status !== 'pending' || submitting || decision) return;
+    if (authorization?.status !== 'pending' || submitting || decision ||
+      (choice === 'approved' && authorization.approval_blocked_reason)) return;
     submitting = choice;
     error = null;
     try {
@@ -164,10 +165,15 @@
         <div class="device-error" role="alert" aria-live="assertive">{error}</div>
       {/if}
 
+      {#if authorization.approval_blocked_reason && (!settledStatus || settledStatus === 'approved')}
+        <div class="device-error" role="status">{authorization.approval_blocked_reason}.</div>
+      {/if}
       {#if settledStatus}
         <div class="device-settled" role="status" aria-live="polite">
           <strong>{settledStatus === 'approved' ? 'Device approved' : 'Request closed'}</strong>
-          <p>{settledMessage(settledStatus)}</p>
+          <p>{settledStatus === 'approved' && authorization.approval_blocked_reason
+            ? 'This device cannot finish signing in while new device sign-ins are disabled.'
+            : settledMessage(settledStatus)}</p>
         </div>
       {:else}
         <p class="device-warning">
@@ -178,7 +184,7 @@
             type="button"
             class="device-approve"
             onclick={() => void decide('approved')}
-            disabled={submitting !== null}
+            disabled={submitting !== null || !!authorization.approval_blocked_reason}
           >
             {submitting === 'approved' ? 'Approving…' : 'Approve device'}
           </button>
