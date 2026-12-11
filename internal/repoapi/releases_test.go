@@ -172,6 +172,16 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 		t.Fatalf("configure organisation release webhook: %d %s", orgHookResponse.Code, orgHookResponse.Body)
 	}
 	orgHook := decode[repositoryhook.Endpoint](t, orgHookResponse)
+	if _, err := db.Exec("UPDATE users SET is_admin=TRUE WHERE id=?", seed.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	systemHookResponse := request(t, mux, http.MethodPost, "/api/v1/admin/system-hooks", seed.OwnerID, map[string]string{
+		"url": "https://ci.example.test/system-events", "secret": strings.Repeat("system-fixture-key", 4),
+	})
+	if systemHookResponse.Code != http.StatusCreated {
+		t.Fatalf("configure system release hook: %d %s", systemHookResponse.Code, systemHookResponse.Body)
+	}
+	systemHook := decode[repositoryhook.Endpoint](t, systemHookResponse)
 	f.commit(workspace, "version.txt", "original release")
 	head := f.get(workspace, "main", true)
 	path := "/api/v1/repos/" + repoID + "/releases"
@@ -226,5 +236,25 @@ func TestOfficialReleaseRetainsPinAsBranchAdvances(t *testing.T) {
 	}
 	if denied := request(t, mux, http.MethodGet, release.DownloadURL, "", nil); denied.Code != http.StatusNotFound {
 		t.Fatalf("private release ZIP visible: %d", denied.Code)
+	}
+	var systemCount int
+	if err := db.QueryRow("SELECT COUNT(*) FROM repository_webhook_deliveries WHERE endpoint_id=?", systemHook.ID).Scan(&systemCount); err != nil || systemCount != 0 {
+		t.Fatalf("private release reached the system outbox: %d %v", systemCount, err)
+	}
+	if _, err := db.Exec("UPDATE repositories SET visibility='public' WHERE id=?", repoID); err != nil {
+		t.Fatal(err)
+	}
+	latest := f.get(workspace, "main", true)
+	if rec := request(t, mux, http.MethodPost, path, seed.OwnerID, releaseInput("v2.0", latest.ID, latest.Latest)); rec.Code != http.StatusCreated {
+		t.Fatalf("publish the current public Lore pin: %d %s", rec.Code, rec.Body)
+	}
+	if err := db.QueryRow("SELECT payload FROM repository_webhook_deliveries WHERE event='release.published' AND endpoint_id=?", systemHook.ID).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	var systemEvent repositoryhook.Payload
+	if err := json.Unmarshal([]byte(queued), &systemEvent); err != nil || systemEvent.OrganisationID != "" ||
+		systemEvent.RepositoryID != repoID || systemEvent.Release == nil || systemEvent.Release.Revision != latest.Latest ||
+		systemEvent.Release.BranchID != latest.ID || systemEvent.Release.Version != "v2.0" {
+		t.Fatalf("incorrect system delivery: %+v (%v)", systemEvent, err)
 	}
 }
