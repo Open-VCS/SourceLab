@@ -107,6 +107,10 @@ func (s *Server) createManagedMirrorPeer(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	if !s.requireMirrorPolicy(w, r) {
+		return
+	}
+
 	if !s.canManageMirrorPeers() {
 		fail(w, r, http.StatusServiceUnavailable, "browser-managed mirror destinations are unavailable")
 		return

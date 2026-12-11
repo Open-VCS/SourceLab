@@ -387,6 +387,11 @@ allow_user_team_creation = true
 mirror_commit_replay = false
 
 [mirroring]
+# Allow SourceLab to schedule and run managed Git and Lore mirrors in either direction. Turning this off pauses schedules without deleting mappings, credentials or pending work. Native pushes and external mirror services are unaffected.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_MANAGED_MIRRORS_ENABLED.
+enabled = true
+
 # Optional catalogue of approved Git and Lore peers. Save a TOML filename from the mirror-manifests folder next to the instance configuration to switch catalogues without restarting. Leave blank if you only use destinations set up under Repository settings → Mirrors.
 # Default: ''. Restart required: no (live).
 # Supported: In the browser: a .toml filename or blank. Absolute paths can only be set on the host.

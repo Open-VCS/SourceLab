@@ -107,6 +107,7 @@
   const statusFor = (mirror: Mirror) => {
     if (mirror.running) return 'Sync running';
     if (!mirror.enabled) return 'Disabled';
+    if (listing?.instance_paused) return 'Paused by instance policy';
     return statuses[mirror.status] ?? 'Status unavailable';
   };
   const reason = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
@@ -232,7 +233,8 @@
     canAddLorePeer={listing.can_add_lore_peer}
     referenced={listing.mirrors.map(({ peer_ref }) => peer_ref)}
     changed={() => scope ? refresh(repositoryId, scope) : Promise.resolve()}
-    canMap={Boolean(!busy && unmappedBranches.length)}
+    canAdd={!listing.instance_paused}
+    canMap={Boolean(!listing.instance_paused && !busy && unmappedBranches.length)}
     addMapping={(destination) => edit(undefined, destination)}
   />
 {/if}
@@ -249,7 +251,9 @@
         <button type="button" class="button button--primary" disabled={busy} onclick={() => edit()}>Add branch mapping</button>
       {/if}
     </div>
-    {#if archived}
+    {#if listing?.instance_paused}
+      <p class="section-intro">An instance administrator paused managed mirroring. No new transfers will start. Existing destinations, mappings and queued work are kept; you can still disable or remove them.</p>
+    {:else if archived}
       <p class="section-intro">This repository is archived. You can view or remove mirror configurations, but cannot create or run mirrors.</p>
     {:else if listing?.can_manage_peers && availablePeers.length === 0}
       <p class="section-intro">{listing.peers.length ? 'Add another destination above or restore trust for an existing destination.' : 'Add a mirror destination above to set up this repository’s first sync.'}</p>
@@ -267,7 +271,7 @@
       <p class="section-intro">All local branches are mapped. A local branch can have one mirror.</p>
     {/if}
 
-    {#if listing && formOpen && !archived}
+    {#if listing && !listing.instance_paused && formOpen && !archived}
       <form class="settings-form edit-panel mirror-form" onsubmit={save}>
         <h3>{editing ? 'Edit mirror' : 'Add branch mapping'}</h3>
         {#if !editing}
@@ -361,7 +365,7 @@
               <span class="mirror-status">{statusFor(mirror)}</span>
             </div>
             <p class="help">{remote?.label ?? mirror.peer_ref} · {directionLabels[mirror.direction]} · Every {mirror.interval_minutes} min{mirror.overwrite ? ' · Overwrite enabled' : ''}{mirror.replay ? ' · Experimental replay' : ''}</p>
-            <p class="help">Last run: {date(mirror.last_run)} · Next run: {mirror.enabled ? date(mirror.next_due) : '—'}</p>
+            <p class="help">Last run: {date(mirror.last_run)} · Next run: {mirror.enabled && !listing.instance_paused ? date(mirror.next_due) : '—'}</p>
             {#if mirror.review_id}
               <a class="text-link review-link" href={resolve('/dashboard/pulls/[id]', { id: mirror.review_id })}>Review sync conflict</a>
             {/if}
@@ -373,11 +377,13 @@
               </div>
             {:else}
               <div class="row-actions">
-                {#if !archived && mirror.enabled && remote}
+                {#if !archived && !listing.instance_paused && mirror.enabled && remote}
                   <button type="button" class="button" disabled={busy || mirror.running} onclick={() => perform(() => scheduleMirror(repositoryId, mirror.id), 'Sync requested.')}>Sync now</button>
                 {/if}
-                {#if !archived}
+                {#if !archived && !listing.instance_paused}
                   <button type="button" class="button" disabled={busy || mirror.running} onclick={() => edit(mirror)}>Edit</button>
+                {:else if !archived && mirror.enabled}
+                  <button type="button" class="button" disabled={busy || mirror.running} onclick={() => perform(() => updateMirror(repositoryId, mirror.id, { enabled: false }), 'Mirror disabled.')}>Disable schedule</button>
                 {/if}
                 <button type="button" class="button" disabled={busy || mirror.running} onclick={() => { deleting = mirror.id; formOpen = false; }}>Remove</button>
               </div>

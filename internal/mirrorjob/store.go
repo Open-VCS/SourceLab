@@ -116,6 +116,20 @@ func renewLease(ctx context.Context, db *gorm.DB, job Job, now time.Time) error 
 	return nil
 }
 
+// Release only this lease. If a worker already saved a recovery intent,
+// leaving the row untouched preserves its proof for the next permitted run.
+func releasePausedLease(ctx context.Context, db *gorm.DB, job Job) error {
+	result := db.WithContext(ctx).Model(&Job{}).Where("id=? AND lease_token=?", job.ID, job.LeaseToken).
+		Updates(map[string]any{"lease_token": "", "lease_until": 0})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrLeaseLost
+	}
+	return nil
+}
+
 func finish(ctx context.Context, db *gorm.DB, job Job, state checkpoint, now time.Time, failed bool) error {
 	next := now.Add(time.Duration(job.IntervalSeconds) * time.Second)
 	failures := 0

@@ -26,6 +26,7 @@ const (
 	DefaultRepositoryRoot = ".data/go-lore/repos"
 )
 
+const ManagedMirrorsEnabledKey = "mirroring.enabled"
 const AllowInvitationRegistrationKey = "authentication.allow_invitation_registration"
 
 const MirrorCommitReplayKey = "labs.mirror_commit_replay"
@@ -120,6 +121,7 @@ var Schema = append(append(append(append(append(append([]Setting{
 		Description: "Experimental. Allow repository admins to replay up to 64 pending linear commits on one-way Git mappings. Replay is slower and uses more network, CPU and temporary disk than snapshot sync. Start with matching files in Git and Lore; Lore-to-Git can also start from an empty Git branch.",
 		Default:     false, Editable: true, Env: []string{"SOURCELAB_LABS_MIRROR_COMMIT_REPLAY"}},
 
+	{Key: ManagedMirrorsEnabledKey, Label: "Allow managed repository mirroring", Description: "Allow SourceLab to schedule and run managed Git and Lore mirrors in either direction. Turning this off pauses schedules without deleting mappings, credentials or pending work. Native pushes and external mirror services are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_MANAGED_MIRRORS_ENABLED"}},
 	{Key: "mirroring.peer_manifest", Label: "Repository mirror peer manifest",
 		Description: "Optional catalogue of approved Git and Lore peers. Save a TOML filename from the mirror-manifests folder next to the instance configuration to switch catalogues without restarting. Leave blank if you only use destinations set up under Repository settings → Mirrors.",
 		Constraints: "In the browser: a .toml filename or blank. Absolute paths can only be set on the host.",
