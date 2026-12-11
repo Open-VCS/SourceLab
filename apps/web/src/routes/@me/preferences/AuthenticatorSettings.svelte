@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SettingsPanel from '$lib/components/SettingsPanel.svelte';
   import { onMount, tick } from 'svelte';
   import { beginTOTP, confirmTOTP, disableTOTP, loadTOTP, type FactorSetup, type FactorStatus } from '$lib/api/auth';
 
@@ -48,16 +49,15 @@
   };
 </script>
 
-<section class="factor-panel" aria-labelledby="factor-heading">
-  <h2 id="factor-heading">Two-factor authentication</h2>
-  <p>Add an authenticator app for browser sign-in. Existing native Lore tokens are managed separately.</p>
-  {#if error}<p role="alert" class="error">{error}</p>{/if}
+<SettingsPanel heading="factor-heading" title="Two-factor authentication"
+  description="Add an authenticator app for browser sign-in. Existing native Lore tokens are managed separately.">
+  {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
   {#if codes.length}
     <h3 tabindex="-1" bind:this={recoveryTitle}>Save your recovery codes</h3>
     <p>Each works once. They are shown only now. Keep them somewhere safe, separate from your password.</p>
     <ul>{#each codes as item (item)}<li><code>{item}</code></li>{/each}</ul>
-    <div class="buttons">
+    <div class="settings-actions">
       <button type="button" onclick={copy}>Copy recovery codes</button>
       <button type="button" onclick={() => { codes = []; }}>I’ve saved the codes</button>
     </div>
@@ -80,7 +80,7 @@
         <input id="factor-proof" name="code" autocomplete="one-time-code" inputmode={turningOff ? 'text' : 'numeric'}
           maxlength={turningOff ? 35 : 6} required disabled={pending} bind:value={code} />
       {/if}
-      <div class="buttons">
+      <div class="settings-actions">
         <button type="submit" disabled={pending}>{pending ? 'Working…' : turningOff ? 'Confirm turn off' : setup ? 'Confirm authenticator' : 'Set up authenticator'}</button>
         {#if setup || turningOff}
           <button type="button" disabled={pending} onclick={() => { setup = undefined; turningOff = false; password = ''; code = ''; }}>
@@ -92,19 +92,10 @@
   {:else if status}
     <p>New enrollment is not configured. Ask your instance administrator to configure the encryption key.</p>
   {:else if !error}<p role="status">Loading authenticator settings…</p>{/if}
-</section>
+</SettingsPanel>
 
 <style>
-  .factor-panel { padding: var(--space-6); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); min-width: 0; }
-  h2, h3 { margin: 0 0 var(--space-2); }
-  p { color: var(--color-ink-2); margin-bottom: var(--space-4); }
-  .error { color: var(--color-status-error); }
-  form { display: grid; gap: var(--space-2); max-width: 36rem; }
-  input, button { padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); min-height: 40px; }
-  input { width: 100%; min-width: 0; }
-  button { cursor: pointer; }
-  button:disabled { opacity: .65; cursor: wait; }
-  .buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  h3 { margin: 0; }
   ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,20rem),1fr)); gap: var(--space-2); }
   code { overflow-wrap: anywhere; }
   .setup-key { user-select: all; }

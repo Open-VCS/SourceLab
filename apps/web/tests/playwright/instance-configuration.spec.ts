@@ -333,8 +333,8 @@ for (const colorScheme of ['dark', 'light'] as const) {
         });
         await userMenu.click();
         await expect(
-          page.getByRole('menuitem', { name: 'Server settings' }),
-        ).toHaveAttribute('href', '/admin/settings');
+          page.getByRole('menuitem', { name: 'Administration', exact: true }),
+        ).toHaveAttribute('href', '/admin');
         await page.keyboard.press('Escape');
         await expect(
           page.getByRole('link', { name: 'Northstar Forge home' }),
@@ -514,7 +514,7 @@ test('production surface does not request server configuration for a normal memb
   expect(instance.requests()).toBe(0);
   await page.getByRole('button', { name: 'Account menu for member' }).click();
   await expect(
-    page.getByRole('menuitem', { name: 'Server settings' }),
+    page.getByRole('menuitem', { name: 'Administration', exact: true }),
   ).toHaveCount(0);
 });
 

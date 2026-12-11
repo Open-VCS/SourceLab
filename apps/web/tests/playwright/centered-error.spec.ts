@@ -49,7 +49,7 @@ test('real server: an authenticated session keeps its account navigation on a mi
   const identity = await context.request.get('/api/v1/auth/me');
   const { user } = await identity.json() as { user: { is_admin: boolean } };
   await account.click();
-  const serverSettings = page.getByRole('menuitem', { name: 'Server settings', exact: true });
-  if (user.is_admin) await expect(serverSettings).toHaveAttribute('href', '/admin/settings');
-  else await expect(serverSettings).toHaveCount(0);
+  const administration = page.getByRole('menuitem', { name: 'Administration', exact: true });
+  if (user.is_admin) await expect(administration).toHaveAttribute('href', '/admin');
+  else await expect(administration).toHaveCount(0);
 });
