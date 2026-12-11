@@ -92,18 +92,20 @@ func (s *server) getPublicInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Name                        string `json:"name"`
-		AllowPublicRegistration     bool   `json:"allow_public_registration"`
-		AllowInvitationRegistration bool   `json:"allow_invitation_registration"`
-		DefaultRepositoryVisibility string `json:"default_repository_visibility"`
-		IconURL                     string `json:"icon_url,omitempty"`
-		AllowUserPublicVisibility   bool   `json:"allow_user_public_visibility"`
-		AllowUserRepositoryCreation bool   `json:"allow_user_repository_creation"`
-		AllowUserTeamCreation       bool   `json:"allow_user_team_creation"`
+		Name                         string `json:"name"`
+		AllowPublicRegistration      bool   `json:"allow_public_registration"`
+		AllowInvitationRegistration  bool   `json:"allow_invitation_registration"`
+		DefaultRepositoryVisibility  string `json:"default_repository_visibility"`
+		IconURL                      string `json:"icon_url,omitempty"`
+		AllowUserPublicVisibility    bool   `json:"allow_user_public_visibility"`
+		AllowUserRepositoryCreation  bool   `json:"allow_user_repository_creation"`
+		AllowUserAccessGroupCreation bool   `json:"allow_user_access_group_creation"`
+		AllowUserTeamCreation        bool   `json:"allow_user_team_creation"`
 	}{settings.InstanceName, settings.AllowPublicRegistration, settings.AllowInvitationRegistration,
 		settings.DefaultRepositoryVisibility, iconURL(s.configuredIcon()),
 		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserPublicVisibilityKey),
 		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserRepositoryCreationKey),
+		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserAccessGroupCreationKey),
 		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserTeamCreationKey)})
 }
 

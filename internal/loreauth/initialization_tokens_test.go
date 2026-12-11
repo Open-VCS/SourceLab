@@ -19,8 +19,8 @@ func TestInitializationTokenGrantsOnlyLiveUnpublishedReservation(t *testing.T) {
 		repository_id TEXT, project_id TEXT, owner_id TEXT, lore_id TEXT, lease_id TEXT,
 		lease_until INTEGER, initial_files TEXT)`)
 	exec(`INSERT INTO users (id, username) VALUES ('alice','alice'), ('bob','bob')`)
-	exec(`INSERT INTO projects (id, organisation_id) VALUES ('project', 'org')`)
-	exec(`INSERT INTO memberships (id, organisation_id, user_id, role, created_at)
+	exec(`INSERT INTO projects (id, team_id) VALUES ('project', 'org')`)
+	exec(`INSERT INTO memberships (id, team_id, user_id, role, created_at)
 		VALUES ('member','org','alice','maintainer','2026-01-01T00:00:00Z')`)
 	id := strings.Repeat("a", 32)
 	resource := "urc-" + id

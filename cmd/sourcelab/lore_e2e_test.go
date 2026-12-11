@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,10 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/pquerna/otp/totp"
@@ -103,6 +106,11 @@ func TestOfficialLoreTLSDiscoveryPATClonePushAndScope(t *testing.T) {
 	configPath := filepath.Join(root, "sourcelab.toml")
 	t.Setenv("SOURCELAB_CONFIG_FILE", configPath)
 	fixture := fmt.Sprintf(`# Existing test installation
+config_version = 1
+
+[organisations] # Existing access group policy
+allow_user_team_creation = false
+
 [server]
 bind_address = %q
 public_url = %q
@@ -156,10 +164,28 @@ signing_key_directory = %q
 	e2eWaitReady(t, publicURL+"/ready", serveDone, &serveErr, &serveLog)
 
 	reconciled, err := os.ReadFile(configPath)
-	if err != nil || !strings.Contains(string(reconciled), "config_version = 1") ||
+	if err != nil || !strings.Contains(string(reconciled), "config_version = "+strconv.FormatInt(instanceconfig.CurrentVersion, 10)) ||
 		!strings.Contains(string(reconciled), "# Existing test installation") ||
+		!strings.Contains(string(reconciled), "# Existing access group policy") ||
+		strings.Contains(string(reconciled), "[organisations]") ||
 		strings.Contains(string(reconciled), legacySecret) {
 		t.Fatalf("startup did not safely reconcile the existing configuration: %v", err)
+	}
+
+	backups, err := filepath.Glob(configPath + ".bak-*")
+	if err != nil || len(backups) != 1 {
+		t.Fatalf("expected one startup migration backup: %v %v", backups, err)
+	}
+	backup, err := os.ReadFile(backups[0])
+	if err != nil || !bytes.Equal(backup, []byte(fixture)) {
+		t.Fatalf("startup migration backup did not preserve the legacy file: %v", err)
+	}
+	upgraded, err := instanceconfig.Open(configPath, instanceconfig.Options{
+		ReadOnly: true, Getenv: func(string) (string, bool) { return "", false },
+	})
+	if err != nil || upgraded.Value(instanceconfig.AllowUserAccessGroupCreationKey) != false ||
+		upgraded.Value(instanceconfig.AllowUserTeamCreationKey) != true {
+		t.Fatalf("startup did not preserve old policy separately from the new top-level policy: %v", err)
 	}
 
 	// The supervisor must have generated transport TLS before any remote write.

@@ -28,18 +28,18 @@ func TestCITeamRunnerScope(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("ALTER TABLE organisation_team_repositories ADD COLUMN assignment_epoch TEXT NOT NULL DEFAULT ''")
+	exec("ALTER TABLE access_group_repositories ADD COLUMN assignment_epoch TEXT NOT NULL DEFAULT ''")
 	exec("UPDATE repositories SET lore_repository_id=? WHERE id=?", nativeID, repoID)
 	exec("UPDATE repositories SET lore_repository_id=? WHERE id=?", siblingNativeID, siblingID)
-	exec("INSERT INTO organisation_teams (id,organisation_id) VALUES (?,?)", teamID, seed.OrgID)
-	exec("INSERT INTO organisation_team_repositories (team_id,repository_id,generation) VALUES (?,?,0)", teamID, repoID)
+	exec("INSERT INTO access_groups (id,team_id) VALUES (?,?)", teamID, seed.TeamNamespaceID)
+	exec("INSERT INTO access_group_repositories (access_group_id,repository_id,generation) VALUES (?,?,0)", teamID, repoID)
 
 	server := Server{remote: "lore://example.test", lore: &fakeCLI{},
 		tokens: TokenProviderFunc(func(context.Context, string) (string, error) {
 			return "", errors.New("scope checks must not request a Lore token")
 		})}
-	authority := ciTeamRunnerAuthority{ActorID: seed.OwnerID, OrganisationID: seed.OrgID, TeamID: teamID}
-	consent := ciTeamRepoConsent{TeamID: teamID, RepositoryID: repoID}
+	authority := ciTeamRunnerAuthority{ActorID: seed.OwnerID, TeamID: seed.TeamNamespaceID, AccessGroupID: teamID}
+	consent := ciTeamRepoConsent{AccessGroupID: teamID, RepositoryID: repoID}
 	expectDeny := func(err error) {
 		t.Helper()
 		if !errors.Is(err, errStatusScope) {
@@ -58,16 +58,16 @@ func TestCITeamRunnerScope(t *testing.T) {
 	expectDeny(server.ciTeamRunnerScope(ctx, orm, authority, repoID, nativeID, nil, false))
 	expectDeny(server.ciTeamRunnerScope(ctx, orm, authority, repoID, "different", &consent, false))
 	expectDeny(server.ciTeamRunnerScope(ctx, orm, authority, siblingID, siblingNativeID, &consent, false))
-	siblingConsent := ciTeamRepoConsent{TeamID: teamID, RepositoryID: siblingID}
+	siblingConsent := ciTeamRepoConsent{AccessGroupID: teamID, RepositoryID: siblingID}
 	expectDeny(server.ciTeamRunnerScope(ctx, orm, authority, siblingID, siblingNativeID, &siblingConsent, false))
-	exec("INSERT INTO organisation_team_repositories (team_id,repository_id,generation) VALUES (?,?,0)", teamID, siblingID)
+	exec("INSERT INTO access_group_repositories (access_group_id,repository_id,generation) VALUES (?,?,0)", teamID, siblingID)
 	expectDeny(server.ciTeamRunnerScope(ctx, orm, authority, siblingID, siblingNativeID, nil, false))
 	if err := server.ciTeamRunnerScope(ctx, orm, authority, siblingID, siblingNativeID, &siblingConsent, false); err != nil {
 		t.Fatal(err)
 	}
-	wrongTeamConsent := ciTeamRepoConsent{TeamID: uuid.NewString(), RepositoryID: repoID}
+	wrongTeamConsent := ciTeamRepoConsent{AccessGroupID: uuid.NewString(), RepositoryID: repoID}
 	expectDeny(server.ciTeamRunnerScope(ctx, orm, authority, repoID, nativeID, &wrongTeamConsent, false))
-	wrongOrgAuthority := ciTeamRunnerAuthority{ActorID: seed.OwnerID, OrganisationID: uuid.NewString(), TeamID: teamID}
+	wrongOrgAuthority := ciTeamRunnerAuthority{ActorID: seed.OwnerID, TeamID: uuid.NewString(), AccessGroupID: teamID}
 	expectDeny(ciTeamRunnerOwner(ctx, orm, wrongOrgAuthority, false))
 	expectDeny(server.ciTeamRunnerScope(ctx, orm, wrongOrgAuthority, repoID, nativeID, &consent, false))
 
@@ -87,33 +87,33 @@ func TestCITeamRunnerScope(t *testing.T) {
 	expectDeny(check())
 	exec("UPDATE repositories SET provisioning_state='active', lore_repository_id=NULL WHERE id=?", repoID)
 	expectDeny(check())
-	exec("UPDATE repositories SET lore_repository_id=?,team_grant_generation=1 WHERE id=?", nativeID, repoID)
+	exec("UPDATE repositories SET lore_repository_id=?,access_group_grant_generation=1 WHERE id=?", nativeID, repoID)
 	expectDeny(check())
-	exec("UPDATE organisation_team_repositories SET generation=1 WHERE repository_id=?", repoID)
+	exec("UPDATE access_group_repositories SET generation=1 WHERE repository_id=?", repoID)
 	expectDeny(check()) // A fresh assignment cannot revive prior-generation consent.
 	consent.Generation = 1
 	if err := check(); err != nil {
 		t.Fatal(err)
 	}
 
-	exec("UPDATE organisation_team_repositories SET assignment_epoch='relinked' WHERE repository_id=?", repoID)
+	exec("UPDATE access_group_repositories SET assignment_epoch='relinked' WHERE repository_id=?", repoID)
 	expectDeny(check())
 	consent.AssignmentEpoch = "relinked"
 	if err := check(); err != nil {
 		t.Fatal(err)
 	}
 
-	otherOrgID := uuid.NewString()
-	exec("INSERT INTO organisations (id,slug,name,created_at) VALUES (?, 'other', 'Other', '')", otherOrgID)
-	exec("UPDATE projects SET organisation_id=? WHERE id=?", otherOrgID, seed.ProjectID)
+	otherTeamNamespaceID := uuid.NewString()
+	exec("INSERT INTO teams (id,slug,name,created_at) VALUES (?, 'other', 'Other', '')", otherTeamNamespaceID)
+	exec("UPDATE projects SET team_id=? WHERE id=?", otherTeamNamespaceID, seed.ProjectID)
 	expectDeny(check()) // Stale or malformed cross-org links are not sufficient.
-	exec("UPDATE projects SET organisation_id=? WHERE id=?", seed.OrgID, seed.ProjectID)
-	exec("DELETE FROM organisation_team_repositories WHERE team_id=?", teamID)
+	exec("UPDATE projects SET team_id=? WHERE id=?", seed.TeamNamespaceID, seed.ProjectID)
+	exec("DELETE FROM access_group_repositories WHERE access_group_id=?", teamID)
 	expectDeny(check())
 	if err := ciTeamRunnerOwner(ctx, orm, authority, false); err != nil {
 		t.Fatal(err) // An owner can still manage the runner without assignments.
 	}
-	exec("DELETE FROM organisation_teams WHERE id=?", teamID)
+	exec("DELETE FROM access_groups WHERE id=?", teamID)
 	expectDeny(ciTeamRunnerOwner(ctx, orm, authority, false))
 	expectDeny(check())
 }

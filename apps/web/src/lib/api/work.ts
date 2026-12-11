@@ -273,7 +273,7 @@ const directoryPage = z.object({
   ...pagination,
 });
 export type WorkDirectoryEntry = z.infer<typeof directoryEntry>;
-export type WorkDirectory = 'organisations' | 'organisation' | 'milestones' | 'milestone_repositories';
+export type WorkDirectory = 'teams' | 'team' | 'milestones' | 'milestone_repositories';
 export type WorkMilestoneState = 'open' | 'closed' | 'all';
 
 export async function fetchWorkDirectory(view: WorkDirectory, id = '', offset = 0, options?: { state?: WorkMilestoneState; q?: string }) {

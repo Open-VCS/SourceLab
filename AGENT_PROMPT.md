@@ -8,7 +8,7 @@ Build a functional initial prototype. Delegate bounded work where useful, but re
 
 SourceLab is the hosted and self-managed web platform for Lore repositories.
 
-Lore owns repository format, revisions, history, comparisons, integrity, and source-control protocol semantics. SourceLab owns accounts, organisations, projects, permissions, repository presentation, issues, administration, and operations.
+Lore owns repository format, revisions, history, comparisons, integrity, and source-control protocol semantics. SourceLab owns accounts, teams, projects, permissions, repository presentation, issues, administration, and operations.
 
 SourceLab supports Lore only.
 
@@ -58,7 +58,7 @@ The production SourceLab application remains one binary and one application proc
 - the compiled web UI;
 - the Actix Web API;
 - authentication and permissions;
-- organisations, projects, issues, and administration;
+- teams, projects, issues, and administration;
 - background jobs;
 - Lore transport endpoints;
 - the SeaORM persistence layer;
@@ -181,7 +181,7 @@ One SourceLab application
 ├── compiled SvelteKit UI
 ├── Actix Web API
 ├── authentication and permissions
-├── organisations and projects
+├── teams and projects
 ├── issues and comments
 ├── background jobs
 ├── Lore transport endpoints
@@ -202,7 +202,7 @@ Deliver a vertical slice in which a user can:
 
 1. start SourceLab natively with one command and no Docker;
 2. register and log in;
-3. create an organisation or personal project;
+3. create a Team or personal project;
 4. create a real Lore repository;
 5. browse directories and files;
 6. view history and a revision;
@@ -251,7 +251,7 @@ These are source boundaries, not deployable services.
 
 ### Identity and permissions
 
-Implement users, Argon2id password credentials, secure sessions, organisations, membership, projects, repository visibility, and reusable backend permission policies.
+Implement users, Argon2id password credentials, secure sessions, teams, membership, projects, repository visibility, and reusable backend permission policies.
 
 Use Guest, Reporter, Developer, Maintainer, and Owner roles.
 
@@ -269,7 +269,7 @@ Integration tests must use real Lore repositories.
 
 ### API and frontend
 
-Create functional endpoints and pages for registration, login, organisations, projects, repository creation, repository browsing, history, revision details, comparisons, settings, issues, comments, health, and readiness.
+Create functional endpoints and pages for registration, login, teams, projects, repository creation, repository browsing, history, revision details, comparisons, settings, issues, comments, health, and readiness.
 
 Never expose physical repository paths.
 
@@ -289,7 +289,7 @@ Provide portable migrations, persistent repository storage, health checks, backg
 6. Add MariaDB compatibility only after its dedicated suite passes.
 7. Build the production frontend and serve it from Actix Web.
 8. Define the SourceLab domain and typed Lore integration boundary.
-9. Implement authentication, organisations, projects, repository metadata, storage allocation, and permissions.
+9. Implement authentication, teams, projects, repository metadata, storage allocation, and permissions.
 10. Implement real Lore operations and supported transport endpoints in the SourceLab process.
 11. Build repository and issue APIs and frontend pages.
 12. Complete persistence, backup, restore, and optional Docker packaging.

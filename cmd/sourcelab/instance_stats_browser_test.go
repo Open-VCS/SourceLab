@@ -107,9 +107,9 @@ func seedStatsBrowserRows(t *testing.T, db *sql.DB, base string) {
 		}
 	}
 	now := time.Now().UTC()
-	organisation, project := uuid.NewString(), uuid.NewString()
-	execSQL("INSERT INTO organisations (id, slug, name, created_at) VALUES (?, 'stats-org', 'Stats Org', ?)", organisation, now.Format(time.RFC3339Nano))
-	execSQL("INSERT INTO projects (id, organisation_id, slug, name, created_at) VALUES (?, ?, 'test', 'Test', ?)", project, organisation, now.Format(time.RFC3339Nano))
+	teamNamespace, project := uuid.NewString(), uuid.NewString()
+	execSQL("INSERT INTO teams (id, slug, name, created_at) VALUES (?, 'stats-org', 'Stats Org', ?)", teamNamespace, now.Format(time.RFC3339Nano))
+	execSQL("INSERT INTO projects (id, team_id, slug, name, created_at) VALUES (?, ?, 'test', 'Test', ?)", project, teamNamespace, now.Format(time.RFC3339Nano))
 	var owner string
 	if err := db.QueryRow("SELECT id FROM users WHERE username = 'stats-member'").Scan(&owner); err != nil {
 		t.Fatal(err)

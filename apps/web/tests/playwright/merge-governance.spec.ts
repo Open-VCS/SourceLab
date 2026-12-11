@@ -29,17 +29,17 @@ for (const [name, width, colorScheme] of [
         expect(result.status(), `${path}: ${await result.text()}`).toBe(201);
         return await result.json() as { id: string };
       }
-      const org = await create('/api/v1/organisations', { name: 'Governance Lab', slug: `lab-${tag}` });
-      const orgPath = `/api/v1/organisations/${org.id}`;
+      const org = await create('/api/v1/teams', { name: 'Governance Lab', slug: `lab-${tag}` });
+      const orgPath = `/api/v1/teams/${org.id}`;
       const project = await create(`${orgPath}/projects`, { name: 'Build tooling', slug: 'build' });
       await create(`/api/v1/projects/${project.id}/repos`, { slug: 'build-tools', visibility: 'private' });
       const page = await owner.newPage();
-      await page.goto(`/dashboard/directory?view=organisation&id=${org.id}`);
+      await page.goto(`/dashboard/directory?view=team&id=${org.id}`);
       await page.getByRole('button', { name: 'Merge policies' }).click();
-      await page.getByLabel('Organisation approval minimum').fill('2');
+      await page.getByLabel('Team approval minimum').fill('2');
       await expect(page.getByText('Unsaved changes')).toBeVisible();
       await page.getByRole('button', { name: 'Save policy' }).click();
-      await expect(page.getByText('Effective organisation minimum: 2.')).toBeVisible();
+      await expect(page.getByText('Effective team minimum: 2.')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       const denied = await outsider.request.put(`${orgPath}/merge-governance`, { headers: outsiderHeaders, data: { minimum_approvals: 0 } });
       expect(denied.status()).toBe(403);

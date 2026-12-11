@@ -15,7 +15,7 @@ import (
 func TestInstanceTeamManagementAndOrdinaryOwnerSeparation(t *testing.T) {
 	env := newTestEnv(t)
 	admin := env.register("operator", "operator@example.test", "disposable-password")
-	owner := env.register("organisation-owner", "owner@example.test", "disposable-password")
+	owner := env.register("team-owner", "owner@example.test", "disposable-password")
 	member := env.register("teammate", "teammate@example.test", "disposable-password")
 	outsider := env.register("outsider", "outsider@example.test", "disposable-password")
 	projectapi.Register(env.mux, env.db, func(r *http.Request) (string, error) { return authapi.UserID(r, env.db) })
@@ -26,13 +26,13 @@ func TestInstanceTeamManagementAndOrdinaryOwnerSeparation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("INSERT INTO organisations(id,name,slug,created_at) VALUES (?,'Sound Studio','sound',?)", org, "2026-12-10T00:00:00Z")
+	exec("INSERT INTO teams(id,name,slug,created_at) VALUES (?,'Sound Studio','sound',?)", org, "2026-12-10T00:00:00Z")
 	for _, m := range []struct{ ID, User, Role string }{{origin, owner.UserID, "owner"}, {next, member.UserID, "developer"}, {other, outsider.UserID, "developer"}} {
-		exec("INSERT INTO memberships(id,organisation_id,user_id,role,created_at) VALUES (?,?,?,?,?)", m.ID, org, m.User, m.Role, "2026-12-10T00:00:00Z")
+		exec("INSERT INTO memberships(id,team_id,user_id,role,created_at) VALUES (?,?,?,?,?)", m.ID, org, m.User, m.Role, "2026-12-10T00:00:00Z")
 	}
-	exec("INSERT INTO organisation_teams(id,organisation_id,name,name_key,owner_membership_id,revision) VALUES (?,?,'Audio','audio',?,?)", team, org, origin, rev)
+	exec("INSERT INTO access_groups(id,team_id,name,name_key,owner_membership_id,revision) VALUES (?,?,'Audio','audio',?,?)", team, org, origin, rev)
 	for _, m := range []string{origin, next} {
-		exec("INSERT INTO organisation_team_members(team_id,membership_id) VALUES (?,?)", team, m)
+		exec("INSERT INTO access_group_members(access_group_id,membership_id) VALUES (?,?)", team, m)
 	}
 	path := adminTeamsPath + "/" + team
 	expect := func(method, path string, client testClient, body any, want int) []byte {
@@ -79,28 +79,28 @@ func TestInstanceTeamManagementAndOrdinaryOwnerSeparation(t *testing.T) {
 	expect("PATCH", path, admin, map[string]string{"revision": result.Revision, "owner_membership_id": next}, 409)
 	exec("UPDATE users SET suspended=FALSE WHERE id=?", member.UserID)
 	// Fail the audit insert and require rollback of the actual team update.
-	exec("CREATE TRIGGER reject_admin_team_audit BEFORE INSERT ON admin_team_audit BEGIN SELECT RAISE(ABORT,'fixture'); END")
+	exec("CREATE TRIGGER reject_admin_access_group_audit BEFORE INSERT ON admin_access_group_audit BEGIN SELECT RAISE(ABORT,'fixture'); END")
 	expect("PATCH", path, admin, map[string]string{"revision": result.Revision, "owner_membership_id": next}, 500)
-	exec("DROP TRIGGER reject_admin_team_audit")
+	exec("DROP TRIGGER reject_admin_access_group_audit")
 	raw = expect("PATCH", path, admin, map[string]string{"revision": result.Revision, "owner_membership_id": next}, 200)
 	if json.Unmarshal(raw, &result) != nil || result.OwnerMembershipID == nil || *result.OwnerMembershipID != next || result.MemberCount != 2 {
 		t.Fatalf("wrong ownership or changed grants: %s", raw)
 	}
-	if env.count("SELECT COUNT(*) FROM admin_team_audit WHERE actor_id=? AND team_id=?", admin.UserID, team) != 2 ||
-		env.count("SELECT COUNT(*) FROM admin_team_audit WHERE action='transfer_owner' AND previous_owner=? AND next_owner=?", origin, next) != 1 {
+	if env.count("SELECT COUNT(*) FROM admin_access_group_audit WHERE actor_id=? AND access_group_id=?", admin.UserID, team) != 2 ||
+		env.count("SELECT COUNT(*) FROM admin_access_group_audit WHERE action='transfer_owner' AND previous_owner=? AND next_owner=?", origin, next) != 1 {
 		t.Fatal("audit missing")
 	}
-	normal := "/api/v1/organisations/" + org + "/teams/" + team + "/name"
+	normal := "/api/v1/teams/" + org + "/access-groups/" + team + "/name"
 	expect("PATCH", normal, owner, map[string]string{"revision": result.Revision, "name": "NoLongerOwner"}, 403)
 	expect("PATCH", normal, member, map[string]string{"revision": result.Revision, "name": "OwnedTeam"}, 200)
 	// A legacy NULL owner is visible, never fabricated, and can be repaired
 	// only to a member already assigned to the same team.
 	legacy := uuid.NewString()
-	exec("INSERT INTO organisation_teams(id,organisation_id,name,name_key,revision) VALUES (?,?,'Legacy','legacy',?)", legacy, org, rev)
-	exec("INSERT INTO organisation_team_members(team_id,membership_id) VALUES (?,?)", legacy, next)
+	exec("INSERT INTO access_groups(id,team_id,name,name_key,revision) VALUES (?,?,'Legacy','legacy',?)", legacy, org, rev)
+	exec("INSERT INTO access_group_members(access_group_id,membership_id) VALUES (?,?)", legacy, next)
 	expect("PATCH", adminTeamsPath+"/"+legacy, admin, map[string]string{"revision": rev, "owner_membership_id": origin}, 409)
 	expect("PATCH", adminTeamsPath+"/"+legacy, admin, map[string]string{"revision": rev, "owner_membership_id": next}, 200)
-	if env.count("SELECT COUNT(*) FROM admin_team_audit WHERE action='repair_owner' AND team_id=?", legacy) != 1 {
+	if env.count("SELECT COUNT(*) FROM admin_access_group_audit WHERE action='repair_owner' AND access_group_id=?", legacy) != 1 {
 		t.Fatal("repair not audited")
 	}
 }
@@ -109,12 +109,12 @@ func TestInstanceTeamsStablePagination(t *testing.T) {
 	env := newTestEnv(t)
 	admin := env.register("team-admin", "teams@example.test", "disposable-password")
 	org := uuid.NewString()
-	if _, err := env.db.Exec("INSERT INTO organisations(id,name,slug,created_at) VALUES (?,'Studio','studio',?)", org, "2026-12-10T00:00:00Z"); err != nil {
+	if _, err := env.db.Exec("INSERT INTO teams(id,name,slug,created_at) VALUES (?,'Studio','studio',?)", org, "2026-12-10T00:00:00Z"); err != nil {
 		t.Fatal(err)
 	}
 	for i := range adminTeamPage + 2 {
 		name := fmt.Sprintf("Audio-%02d", i)
-		if _, err := env.db.Exec("INSERT INTO organisation_teams(id,organisation_id,name,name_key,revision) VALUES (?,?,?,?,?)", uuid.NewString(), org, name, strings.ToLower(name), uuid.NewString()); err != nil {
+		if _, err := env.db.Exec("INSERT INTO access_groups(id,team_id,name,name_key,revision) VALUES (?,?,?,?,?)", uuid.NewString(), org, name, strings.ToLower(name), uuid.NewString()); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -1,6 +1,6 @@
 # SourceLab instance configuration. Environment overrides do not change this file.
 # Configuration format version; managed by SourceLab.
-config_version = 1
+config_version = 2
 
 [instance]
 # Display name for the SourceLab instance.
@@ -225,7 +225,7 @@ system_ca_file = '/etc/ssl/certs/ca-certificates.crt'
 # Environment: SOURCELAB_ALLOW_PUBLIC_REGISTRATION.
 allow_public_registration = true
 
-# Allow administrators to issue single-use account invitations. Disable Public registration to require an invitation for every new self-service account. Existing accounts, external sign-in, and organisation invitations are unaffected.
+# Allow administrators to issue single-use account invitations. Disable Public registration to require an invitation for every new self-service account. Existing accounts, external sign-in, and Team invitations are unaffected.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_ALLOW_INVITATION_REGISTRATION.
 allow_invitation_registration = false
@@ -349,13 +349,13 @@ allow_user_public_visibility = true
 # Environment: SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY.
 default_visibility = 'private'
 
-# Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary organisation projects count; team-governed repositories and reserved organisation profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.
+# Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary Team projects count; team-governed repositories and reserved Team profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.
 # Default: 0. Restart required: no (live).
 # Supported: 0–100000 repositories per user; 0 is unlimited.
 # Environment: SOURCELAB_USER_OWNED_REPOSITORY_LIMIT.
 user_owned_limit = 0
 
-# Instance-wide floor for independent approvals on web and queued pull request merges. Organisations and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.
+# Instance-wide floor for independent approvals on web and queued pull request merges. Teams and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.
 # Default: 0. Restart required: no (live).
 # Supported: 0–20 approvals; 0 sets no instance-wide floor.
 # Environment: SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS.
@@ -379,10 +379,15 @@ snapshot_max_paths = 32768
 # Environment: SOURCELAB_SNAPSHOT_TIMEOUT_SECONDS.
 snapshot_timeout_seconds = 600
 
-[organisations]
-# Allow eligible organisation owners to create teams. When disabled, only instance administrators who also own the organisation can create teams. Existing teams and their management are unaffected.
+[teams]
+# Allow eligible team owners to create access groups inside their teams. When disabled, only instance administrators who also own the team can create access groups. Existing access groups and their management are unaffected.
 # Default: true. Restart required: no (live).
-# Environment: SOURCELAB_ALLOW_USER_TEAM_CREATION.
+# Environment: SOURCELAB_ALLOW_USER_ACCESS_GROUP_CREATION, SOURCELAB_ALLOW_USER_TEAM_CREATION.
+allow_user_access_group_creation = true
+
+# Allow users to create top-level teams. When disabled, only instance administrators can create teams. Existing teams, personal workspaces and creation of access groups inside teams are unaffected.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_USER_TOP_LEVEL_TEAM_CREATION.
 allow_user_team_creation = true
 
 [labs]

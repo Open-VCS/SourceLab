@@ -92,7 +92,7 @@ func TestOfficialLoreWebAndNativeRepositoryACLTransitions(t *testing.T) {
 		}
 	}
 	web(http.StatusNotFound, false, false)
-	apply("INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?,?,?,?,?)", uuid.NewString(), mirrorOrgID, user, "reporter", time.Now().UTC().Format(time.RFC3339Nano))
+	apply("INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?,?,?,?,?)", uuid.NewString(), mirrorTeamNamespaceID, user, "reporter", time.Now().UTC().Format(time.RFC3339Nano))
 	web(http.StatusOK, false, true)
 	mirrorLogin(t, binary, root, home, d.ca, d.webURL, remote, token)
 	clone := filepath.Join(root, "clone")
@@ -104,10 +104,10 @@ func TestOfficialLoreWebAndNativeRepositoryACLTransitions(t *testing.T) {
 
 	// The existing PAT gains no fixed snapshot of the project role. A
 	// fresh CLI command checks the same current role as the web request.
-	apply("UPDATE memberships SET role='developer' WHERE organisation_id=? AND user_id=?", mirrorOrgID, user)
+	apply("UPDATE memberships SET role='developer' WHERE team_id=? AND user_id=?", mirrorTeamNamespaceID, user)
 	web(http.StatusOK, true, true)
 	mirrorCLI(t, binary, clone, home, d.ca, "push")
-	apply("DELETE FROM memberships WHERE organisation_id=? AND user_id=?", mirrorOrgID, user)
+	apply("DELETE FROM memberships WHERE team_id=? AND user_id=?", mirrorTeamNamespaceID, user)
 	web(http.StatusNotFound, false, false)
 	denyNative(root, "clone", remote, filepath.Join(root, "revoked-org"))
 

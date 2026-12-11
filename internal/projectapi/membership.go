@@ -15,9 +15,9 @@ func (s *server) listMemberships(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orgID := r.PathValue("org_id")
+	orgID := r.PathValue("team_id")
 	if !validUUID(orgID) {
-		writeError(w, errInvalidOperation("invalid organisation ID"))
+		writeError(w, errInvalidOperation("invalid team ID"))
 		return
 	}
 	m, ok := s.callerMembership(w, r, orgID, callerID)
@@ -28,7 +28,7 @@ func (s *server) listMemberships(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errPermissionDenied("insufficient permissions"))
 		return
 	}
-	members, err := s.store.ListMembershipsForOrganisation(r.Context(), orgID)
+	members, err := s.store.ListMembershipsForTeamNamespace(r.Context(), orgID)
 	if err != nil {
 		writeInternal(w, err)
 		return
@@ -45,14 +45,14 @@ func (s *server) addMembership(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orgID := r.PathValue("org_id")
+	orgID := r.PathValue("team_id")
 	var body addMembershipRequest
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, err)
 		return
 	}
 	if !validUUID(orgID) {
-		writeError(w, errInvalidOperation("invalid organisation ID"))
+		writeError(w, errInvalidOperation("invalid team ID"))
 		return
 	}
 	username := strings.TrimSpace(body.Username)
@@ -72,7 +72,7 @@ func (s *server) addMembership(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	var created membership
-	err := s.organisationWrite(ctx, orgID, callerID, permissionManageMemberships, "insufficient permissions to manage memberships", func(tx dataStore, _ *membership) error {
+	err := s.teamNamespaceWrite(ctx, orgID, callerID, permissionManageMemberships, "insufficient permissions to manage memberships", func(tx dataStore, _ *membership) error {
 		userID, username, err := tx.FindActiveAccount(ctx, body.UserID, username)
 		if errors.Is(err, errStoreNotFound) {
 			return errNotFound("active account")
@@ -81,18 +81,18 @@ func (s *server) addMembership(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if _, err := tx.FindMembershipByOrgAndUser(ctx, orgID, userID); err == nil {
-			return errInvalidOperation("user is already a member of this organisation")
+			return errInvalidOperation("user is already a member of this team")
 		} else if !errors.Is(err, errStoreNotFound) {
 			return err
 		}
-		created = membership{ID: newUUID(), OrganisationID: orgID, UserID: userID, Username: username, Role: newRole, CreatedAt: nowUTC()}
+		created = membership{ID: newUUID(), TeamID: orgID, UserID: userID, Username: username, Role: newRole, CreatedAt: nowUTC()}
 		err = tx.CreateMembership(ctx, created)
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return errConflict("user is already a member of this organisation")
+			return errConflict("user is already a member of this team")
 		}
 		return err
 	})
-	if writeOrganisationError(w, err) {
+	if writeTeamNamespaceError(w, err) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, created.response())
@@ -103,7 +103,7 @@ func (s *server) updateMembershipRole(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orgID, membershipID := r.PathValue("org_id"), r.PathValue("membership_id")
+	orgID, membershipID := r.PathValue("team_id"), r.PathValue("membership_id")
 	var body updateMembershipRequest
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, err)
@@ -121,7 +121,7 @@ func (s *server) updateMembershipRole(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	var updated *membership
-	err := s.organisationWrite(ctx, orgID, callerID, permissionManageMemberships, "insufficient permissions to manage memberships", func(tx dataStore, _ *membership) error {
+	err := s.teamNamespaceWrite(ctx, orgID, callerID, permissionManageMemberships, "insufficient permissions to manage memberships", func(tx dataStore, _ *membership) error {
 		if err := editableMembership(ctx, tx, orgID, membershipID, "demote"); err != nil {
 			return err
 		}
@@ -129,7 +129,7 @@ func (s *server) updateMembershipRole(w http.ResponseWriter, r *http.Request) {
 		updated, err = tx.UpdateMembershipRole(ctx, membershipID, newRole)
 		return err
 	})
-	if writeOrganisationError(w, err) {
+	if writeTeamNamespaceError(w, err) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated.response())
@@ -140,19 +140,19 @@ func (s *server) removeMembership(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	orgID, membershipID := r.PathValue("org_id"), r.PathValue("membership_id")
+	orgID, membershipID := r.PathValue("team_id"), r.PathValue("membership_id")
 	if !validUUID(orgID) || !validUUID(membershipID) {
 		writeError(w, errInvalidOperation("invalid membership ID"))
 		return
 	}
 	ctx := r.Context()
-	err := s.organisationWrite(ctx, orgID, callerID, permissionManageMemberships, "insufficient permissions to manage memberships", func(tx dataStore, _ *membership) error {
+	err := s.teamNamespaceWrite(ctx, orgID, callerID, permissionManageMemberships, "insufficient permissions to manage memberships", func(tx dataStore, _ *membership) error {
 		if err := editableMembership(ctx, tx, orgID, membershipID, "remove"); err != nil {
 			return err
 		}
 		return tx.DeleteMembership(ctx, membershipID)
 	})
-	if writeOrganisationError(w, err) {
+	if writeTeamNamespaceError(w, err) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -160,13 +160,13 @@ func (s *server) removeMembership(w http.ResponseWriter, r *http.Request) {
 
 func editableMembership(ctx context.Context, tx dataStore, orgID, membershipID, operation string) error {
 	target, err := tx.FindMembershipByID(ctx, membershipID)
-	if errors.Is(err, errStoreNotFound) || err == nil && target.OrganisationID != orgID {
+	if errors.Is(err, errStoreNotFound) || err == nil && target.TeamID != orgID {
 		return errNotFound("membership")
 	}
 	if err != nil || target.Role != roleOwner {
 		return err
 	}
-	members, err := tx.ListMembershipsForOrganisation(ctx, orgID)
+	members, err := tx.ListMembershipsForTeamNamespace(ctx, orgID)
 	if err != nil {
 		return err
 	}
@@ -179,5 +179,5 @@ func editableMembership(ctx context.Context, tx dataStore, orgID, membershipID, 
 			}
 		}
 	}
-	return errInvalidOperation("cannot " + operation + " the last active owner of an organisation")
+	return errInvalidOperation("cannot " + operation + " the last active owner of a team")
 }

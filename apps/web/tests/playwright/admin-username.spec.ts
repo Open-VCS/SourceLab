@@ -25,8 +25,8 @@ test('real server: sole admin rename preserves historic private links and native
   }
   const account = await create<{ user: { id: string; is_admin: boolean } }>('/api/v1/auth/register', { username: oldName, email, password: pass });
   test.skip(!account.user.is_admin, 'Run independently against a fresh fixture so the account is sole administrator.');
-  const org = await create<{ id: string }>('/api/v1/organisations', { slug: `fixture-${tag}`, name: 'Rename fixture' });
-  const project = await create<{ id: string }>(`/api/v1/organisations/${org.id}/projects`, { slug: 'renderer', name: 'Renderer' });
+  const org = await create<{ id: string }>('/api/v1/teams', { slug: `fixture-${tag}`, name: 'Rename fixture' });
+  const project = await create<{ id: string }>(`/api/v1/teams/${org.id}/projects`, { slug: 'renderer', name: 'Renderer' });
   const installed = await create<{ id: string; lore_remote_name: string; lore_remote_url: string }>(`/api/v1/projects/${project.id}/repos`, { slug, visibility: 'private', initialize_readme: true });
   expect(installed.lore_remote_name).toBe(`${oldName}/${slug}`);
   const token = await create<{ token: string }>('/api/v1/auth/lore-tokens', { name: 'Rename fixture token', scopes: 'lore:read', expires_in_days: 30 });

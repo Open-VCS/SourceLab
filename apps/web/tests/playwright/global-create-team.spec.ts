@@ -3,7 +3,7 @@ import { expect, test, type BrowserContext } from '@playwright/test';
 for (const [device, width, colorScheme] of [
   ['desktop', 1280, 'light'], ['mobile', 390, 'dark'],
 ] as const) {
-  test(`real server: global Create team shortcut on ${device}`, async ({ browser, baseURL }, info) => {
+  test(`real server: global Create access group shortcut on ${device}`, async ({ browser, baseURL }, info) => {
     test.skip(info.project.name !== 'api', 'Requires a disposable SourceLab server with compiled frontend and stock Lore.');
     if (!baseURL) throw new Error('SourceLab URL is required');
     const origin = baseURL;
@@ -26,10 +26,10 @@ for (const [device, width, colorScheme] of [
       const guestName = `shortcut-guest-${tag}`;
       await register(guest, guestName);
       async function create(name: string, slug: string) {
-        const result = await owner.request.post('/api/v1/organisations', { headers, data: { name, slug: `${slug}-${tag}` } });
+        const result = await owner.request.post('/api/v1/teams', { headers, data: { name, slug: `${slug}-${tag}` } });
         expect(result.status()).toBe(201);
         const { id } = await result.json() as { id: string };
-        expect((await owner.request.post(`/api/v1/organisations/${id}/members`, {
+        expect((await owner.request.post(`/api/v1/teams/${id}/members`, {
           headers, data: { username: guestName, role: 'maintainer' },
         })).status()).toBe(201);
         return id;
@@ -37,10 +37,10 @@ for (const [device, width, colorScheme] of [
       const first = await create('Single Studio', 'single');
       const page = await owner.newPage();
       const menu = page.getByRole('button', { name: 'Create', exact: true });
-      const teamItem = page.getByRole('menuitem', { name: 'New team', exact: true });
-      const input = page.getByRole('textbox', { name: 'Team name', exact: true });
-      const dialog = page.getByRole('dialog', { name: 'Choose an organisation' });
-      const options = dialog.getByRole('combobox', { name: 'Organisation' });
+      const teamItem = page.getByRole('menuitem', { name: 'New access group', exact: true });
+      const input = page.getByRole('textbox', { name: 'Access group name', exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Choose a team' });
+      const options = dialog.getByRole('combobox', { name: 'Team' });
       async function shortcut() {
         await menu.click();
         await teamItem.click();
@@ -54,9 +54,9 @@ for (const [device, width, colorScheme] of [
       await expect(page.getByRole('heading', { name: 'Single Studio', exact: true })).toBeVisible();
       await expect(input).toBeFocused();
       await expect(dialog).toHaveCount(0);
-      await expect(page).not.toHaveURL(/team=new/);
+      await expect(page).not.toHaveURL(/access-group=new/);
       await input.fill('Global-Tools');
-      await page.getByRole('button', { name: 'Create team', exact: true }).click();
+      await page.getByRole('button', { name: 'Create access group', exact: true }).click();
       await expect(page.getByText('Created Global-Tools.')).toBeVisible();
 
       const second = await create('Second Studio', 'second');
@@ -72,7 +72,7 @@ for (const [device, width, colorScheme] of [
       await select(second);
       await expect(page.getByRole('heading', { name: 'Second Studio', exact: true })).toBeVisible();
       await expect(input).toBeFocused();
-      await expect(page).not.toHaveURL(/team=new/);
+      await expect(page).not.toHaveURL(/access-group=new/);
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(input).toHaveCount(0);
       await shortcut();
@@ -80,20 +80,20 @@ for (const [device, width, colorScheme] of [
       await expect(input).toBeFocused();
 
       await shortcut();
-      expect((await owner.request.delete(`/api/v1/organisations/${first}`, { headers })).status()).toBe(204);
+      expect((await owner.request.delete(`/api/v1/teams/${first}`, { headers })).status()).toBe(204);
       await select(first);
-      await expect(page.getByRole('alert').filter({ hasText: /organisation/i })).toBeVisible();
+      await expect(page.getByRole('alert').filter({ hasText: /team/i })).toBeVisible();
       await expect(input).toHaveCount(0);
 
       const guestPage = await guest.newPage();
       await guestPage.goto('/dashboard');
-      const filtered = guestPage.waitForResponse((response) => response.url().endsWith('/api/v1/organisations?ownership=owned'));
+      const filtered = guestPage.waitForResponse((response) => response.url().endsWith('/api/v1/teams?ownership=owned'));
       await guestPage.getByRole('button', { name: 'Create', exact: true }).click();
       expect(await (await filtered).json()).toEqual([]);
-      await expect(guestPage.getByRole('menuitem', { name: 'New team' })).toHaveCount(0);
-      await guestPage.goto(`/dashboard/directory?view=organisation&id=${second}&team=new`);
-      await expect(guestPage.getByRole('alert').filter({ hasText: 'Only current organisation owners' })).toBeVisible();
-      await expect(guestPage.getByRole('textbox', { name: 'Team name' })).toHaveCount(0);
+      await expect(guestPage.getByRole('menuitem', { name: 'New access group' })).toHaveCount(0);
+      await guestPage.goto(`/dashboard/directory?view=team&id=${second}&access-group=new`);
+      await expect(guestPage.getByRole('alert').filter({ hasText: 'Only current team owners' })).toBeVisible();
+      await expect(guestPage.getByRole('textbox', { name: 'Access group name' })).toHaveCount(0);
       const anonymousPage = await anonymous.newPage();
       await anonymousPage.goto('/');
       await expect(anonymousPage.getByRole('button', { name: 'Create', exact: true })).toHaveCount(0);

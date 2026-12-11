@@ -19,8 +19,8 @@ const openAPISpecJSON = `{
   ],
   "tags": [
     { "name": "auth", "description": "Registration, login, session, and managed Lore tokens." },
-    { "name": "organisations", "description": "Organisations, memberships, and teams." },
-    { "name": "projects", "description": "Projects inside organisations." },
+    { "name": "teams", "description": "Teams, memberships, and access groups." },
+    { "name": "projects", "description": "Projects inside teams." },
     { "name": "repositories", "description": "Repository metadata and collaborators." },
     { "name": "work", "description": "Authenticated dashboard, personal queues, and Lore pull request collaboration." },
     { "name": "issues", "description": "Issues, comments, and pull requests." },
@@ -53,8 +53,8 @@ const openAPISpecJSON = `{
         "description": "CSRF token matching the sourcelab_csrf cookie.",
         "schema": { "type": "string" }
       },
-      "OrgID": {
-        "name": "org_id",
+      "TeamNamespaceID": {
+        "name": "team_id",
         "in": "path",
         "required": true,
         "schema": { "type": "string", "format": "uuid" }
@@ -202,9 +202,9 @@ const openAPISpecJSON = `{
       }
     },
     "schemas": {
-      "OrganisationTeam": {"type": "object", "required": ["id", "name", "revision", "membership_ids", "repository_ids"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string", "minLength": 1, "maxLength": 80, "description": "A trimmed name of up to 80 UTF-8 bytes."}, "revision": {"type": "string", "format": "uuid"}, "membership_ids": {"type": "array", "uniqueItems": true, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "repository_ids": {"type": "array", "uniqueItems": true, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}}},
-      "OrganisationTeamRepository": {"type": "object", "required": ["id", "project", "slug", "generation"], "properties": {"id": {"type": "string", "format": "uuid"}, "project": {"type": "string"}, "slug": {"type": "string"}, "generation": {"type": "integer", "format": "int64", "minimum": 0}}},
-      "OrganisationTeamWrite": {"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 80, "description": "A trimmed name of up to 80 UTF-8 bytes."}, "revision": {"type": "string", "format": "uuid", "description": "Required on replacement, omitted on creation."}, "membership_ids": {"type": "array", "uniqueItems": true, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "repositories": {"type": "array", "maxItems": 500, "items": {"type": "object", "required": ["id", "generation"], "properties": {"id": {"type": "string", "format": "uuid"}, "generation": {"type": "integer", "format": "int64", "minimum": 0}}}}}},
+      "AccessGroup": {"type": "object", "required": ["id", "name", "revision", "membership_ids", "repository_ids"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string", "minLength": 1, "maxLength": 80, "description": "A trimmed name of up to 80 UTF-8 bytes."}, "revision": {"type": "string", "format": "uuid"}, "membership_ids": {"type": "array", "uniqueItems": true, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "repository_ids": {"type": "array", "uniqueItems": true, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}}},
+      "AccessGroupRepository": {"type": "object", "required": ["id", "project", "slug", "generation"], "properties": {"id": {"type": "string", "format": "uuid"}, "project": {"type": "string"}, "slug": {"type": "string"}, "generation": {"type": "integer", "format": "int64", "minimum": 0}}},
+      "AccessGroupWrite": {"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 80, "description": "A trimmed name of up to 80 UTF-8 bytes."}, "revision": {"type": "string", "format": "uuid", "description": "Required on replacement, omitted on creation."}, "membership_ids": {"type": "array", "uniqueItems": true, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "repositories": {"type": "array", "maxItems": 500, "items": {"type": "object", "required": ["id", "generation"], "properties": {"id": {"type": "string", "format": "uuid"}, "generation": {"type": "integer", "format": "int64", "minimum": 0}}}}}},
       "RepositoryRelease": {
         "type": "object",
         "required": [
@@ -427,7 +427,7 @@ const openAPISpecJSON = `{
           "status": { "type": "string", "enum": ["approved", "denied"] }
         }
       },
-      "Organisation": {
+      "TeamNamespace": {
         "type": "object",
         "required": ["id", "slug", "name", "created_at"],
         "properties": {
@@ -437,7 +437,7 @@ const openAPISpecJSON = `{
           "created_at": { "type": "string", "format": "date-time" }
         }
       },
-      "OrganisationWrite": {
+      "TeamNamespaceWrite": {
         "type": "object",
         "required": ["slug", "name"],
         "properties": {
@@ -447,10 +447,10 @@ const openAPISpecJSON = `{
       },
       "Membership": {
         "type": "object",
-        "required": ["id", "organisation_id", "user_id", "role", "created_at"],
+        "required": ["id", "team_id", "user_id", "role", "created_at"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
-          "organisation_id": { "type": "string", "format": "uuid" },
+          "team_id": { "type": "string", "format": "uuid" },
           "user_id": { "type": "string", "format": "uuid" },
           "username": { "type": "string", "description": "Account username when available. Email addresses are not included." },
           "role": { "type": "string", "enum": ["guest", "reporter", "developer", "maintainer", "owner"] },
@@ -476,10 +476,10 @@ const openAPISpecJSON = `{
       },
       "Project": {
         "type": "object",
-        "required": ["id", "organisation_id", "slug", "name", "created_at"],
+        "required": ["id", "team_id", "slug", "name", "created_at"],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
-          "organisation_id": { "type": "string", "format": "uuid" },
+          "team_id": { "type": "string", "format": "uuid" },
           "slug": { "type": "string" },
           "name": { "type": "string" },
           "created_at": { "type": "string", "format": "date-time" }
@@ -1154,14 +1154,15 @@ const openAPISpecJSON = `{
       },
       "InstanceProfile": {
         "type": "object",
-        "required": ["name", "allow_public_registration", "allow_invitation_registration", "allow_user_repository_creation", "allow_user_team_creation", "allow_user_public_visibility", "default_repository_visibility"],
+        "required": ["name", "allow_public_registration", "allow_invitation_registration", "allow_user_repository_creation", "allow_user_team_creation", "allow_user_access_group_creation", "allow_user_public_visibility", "default_repository_visibility"],
         "properties": {
           "name": { "type": "string", "description": "Public name of this SourceLab instance." },
           "allow_public_registration": { "type": "boolean" },
           "allow_invitation_registration": { "type": "boolean" },
           "allow_user_public_visibility": { "type": "boolean", "description": "Whether non-instance-administrators may create a public repository or change a private repository to public, subject to existing project and repository permissions." },
           "allow_user_repository_creation": { "type": "boolean", "description": "Whether the instance permits eligible non-administrators to create repositories." },
-          "allow_user_team_creation": { "type": "boolean", "description": "Whether the instance permits eligible non-administrator organisation owners to create teams." },
+          "allow_user_team_creation": { "type": "boolean", "description": "Whether ordinary signed-in users may create top-level Teams." },
+          "allow_user_access_group_creation": { "type": "boolean", "description": "Whether eligible Team owners who are not instance admins may create Access groups." },
           "default_repository_visibility": { "type": "string", "enum": ["public", "private"] },
           "icon_url": { "type": "string", "description": "Versioned same-origin image URL when a custom instance icon is configured." }
         }
@@ -1317,15 +1318,40 @@ const openAPISpecJSON = `{
           "suspended": { "type": "boolean", "description": "Suspend or unsuspend. Suspension deletes sessions and revokes managed Lore tokens. The last active administrator cannot be suspended." }
         }
       },
+      "AdminResourceUsage": {
+        "type": "object",
+        "nullable": true,
+        "required": ["sampled_at", "scope", "cpu_percent", "memory_bytes", "memory_limit_bytes", "http_response_bytes_per_second", "storage"],
+        "properties": {
+          "sampled_at": { "type": "string", "format": "date-time" },
+          "scope": { "type": "string", "enum": ["linux_cgroup_v2", "sourcelab_process", "unavailable"] },
+          "cpu_percent": { "type": "number", "minimum": 0, "nullable": true, "description": "100 represents one fully used logical CPU. Null before two comparable samples or if unavailable." },
+          "http_response_bytes_per_second": { "type": "number", "minimum": 0, "nullable": true, "description": "Completed SourceLab HTTP response body bytes per second; excludes native Lore and network overhead." },
+          "memory_bytes": { "type": "integer", "format": "int64", "minimum": 0, "nullable": true },
+          "memory_limit_bytes": { "type": "integer", "format": "int64", "minimum": 0, "nullable": true },
+          "storage": {
+            "type": "object",
+            "nullable": true,
+            "description": "Filesystem that backs the configured Lore data path. Includes unrelated data on that filesystem, and does not attribute physical storage to individual repositories.",
+            "required": ["capacity_bytes", "used_bytes", "available_bytes"],
+            "properties": {
+              "capacity_bytes": { "type": "integer", "format": "int64", "minimum": 0 },
+              "used_bytes": { "type": "integer", "format": "int64", "minimum": 0 },
+              "available_bytes": { "type": "integer", "format": "int64", "minimum": 0 }
+            }
+          }
+        }
+      },
       "AdminStats": {
         "type": "object",
-        "required": ["version", "sampled_at", "users", "admins", "active_admins", "suspended_users", "organisations", "teams", "repositories", "public_repositories", "private_repositories", "archived_repositories", "issues", "open_issues", "pull_requests", "open_pull_requests", "active_package_versions", "package_payload_bytes", "database", "lore", "resource_usage", "repository_usage"],
+        "required": ["version", "sampled_at", "users", "admins", "active_admins", "suspended_users", "teams", "access_groups", "repositories", "public_repositories", "private_repositories", "archived_repositories", "issues", "open_issues", "pull_requests", "open_pull_requests", "active_package_versions", "package_payload_bytes", "database", "lore", "resource_usage", "repository_usage"],
         "properties": {
           "version": { "type": "string" },
           "sampled_at": { "type": "string", "format": "date-time" },
           "active_admins": { "type": "integer", "minimum": 0, "description": "Instance administrators who are not suspended." },
-          "organisations": { "type": "integer", "minimum": 0, "description": "Organisation records, including personal namespaces." },
-          "teams": { "type": "integer", "minimum": 0 },
+
+          "access_groups": { "type": "integer", "minimum": 0, "description": "Repository access groups." },
+          "teams": { "type": "integer", "minimum": 0, "description": "Top-level teams, excluding automatically generated personal namespaces." },
           "public_repositories": { "type": "integer", "minimum": 0 },
           "private_repositories": { "type": "integer", "minimum": 0 },
           "archived_repositories": { "type": "integer", "minimum": 0, "description": "Archived repositories are also counted under their visibility." },
@@ -1333,30 +1359,7 @@ const openAPISpecJSON = `{
           "open_pull_requests": { "type": "integer", "minimum": 0 },
           "active_package_versions": { "type": "integer", "minimum": 0 },
           "package_payload_bytes": { "type": "integer", "format": "int64", "minimum": 0, "description": "Logical uploaded size of active package versions, not storage used on disk." },
-          "resource_usage": {
-            "type": "object",
-            "nullable": true,
-            "required": ["sampled_at", "scope", "cpu_percent", "memory_bytes", "memory_limit_bytes", "http_response_bytes_per_second", "storage"],
-            "properties": {
-              "sampled_at": { "type": "string", "format": "date-time" },
-              "scope": { "type": "string", "enum": ["linux_cgroup_v2", "sourcelab_process", "unavailable"] },
-              "cpu_percent": { "type": "number", "minimum": 0, "nullable": true, "description": "100 represents one fully used logical CPU. Null before two comparable samples or if unavailable." },
-              "http_response_bytes_per_second": { "type": "number", "minimum": 0, "nullable": true, "description": "Completed SourceLab HTTP response body bytes per second; excludes native Lore and network overhead." },
-              "memory_bytes": { "type": "integer", "format": "int64", "minimum": 0, "nullable": true },
-              "memory_limit_bytes": { "type": "integer", "format": "int64", "minimum": 0, "nullable": true },
-              "storage": {
-                "type": "object",
-                "nullable": true,
-                "description": "Filesystem that backs the configured Lore data path. Includes unrelated data on that filesystem, and does not attribute physical storage to individual repositories.",
-                "required": ["capacity_bytes", "used_bytes", "available_bytes"],
-                "properties": {
-                  "capacity_bytes": { "type": "integer", "format": "int64", "minimum": 0 },
-                  "used_bytes": { "type": "integer", "format": "int64", "minimum": 0 },
-                  "available_bytes": { "type": "integer", "format": "int64", "minimum": 0 }
-                }
-              }
-            }
-          },
+          "resource_usage": { "$ref": "#/components/schemas/AdminResourceUsage" },
           "repository_usage": {
             "type": "object",
             "description": "Measured current default-branch tracked bytes, not physical usage. Excludes scans older than 24 hours; includes private repositories.",
@@ -2595,11 +2598,11 @@ const openAPISpecJSON = `{
         }
       }
     },
-    "/api/v1/organisation-profiles/{slug}": {
+    "/api/v1/team-profiles/{slug}": {
       "get": {
-        "tags": ["organisations"],
-        "summary": "Open an organisation member workspace or public profile",
-        "operationId": "getOrganisationProfile",
+        "tags": ["teams"],
+        "summary": "Open a team member workspace or public profile",
+        "operationId": "getTeamNamespaceProfile",
         "security": [{}, { "sessionCookie": [] }],
         "parameters": [
           { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" } },
@@ -2608,108 +2611,108 @@ const openAPISpecJSON = `{
         ],
         "responses": {
           "200": { "description": "Workspace identity or public repository page; only the applicable view's README repository reference is returned." },
-          "404": { "description": "Missing or unpublished organisation for a non-member." },
+          "404": { "description": "Missing or unpublished team for a non-member." },
           "422": { "description": "Invalid view or offset." }
         }
       }
     },
-    "/api/v1/organisations/{org_id}/profile-visibility": {
+    "/api/v1/teams/{team_id}/profile-visibility": {
       "put": {
-        "tags": ["organisations"],
-        "summary": "Publish or unpublish the organisation profile as its owner",
-        "operationId": "setOrganisationProfileVisibility",
-        "parameters": [{ "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "tags": ["teams"],
+        "summary": "Publish or unpublish the team profile as its owner",
+        "operationId": "setTeamNamespaceProfileVisibility",
+        "parameters": [{ "$ref": "#/components/parameters/TeamNamespaceID" }, { "$ref": "#/components/parameters/CSRFToken" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["published"], "properties": { "published": { "type": "boolean" } } } } } },
         "responses": {
           "204": { "description": "Visibility updated; no repository permissions changed." },
           "401": { "description": "Sign-in required." },
-          "403": { "description": "Not an organisation owner." },
+          "403": { "description": "Not a team owner." },
           "422": { "description": "Missing or invalid visibility choice." }
         }
       }
     },
-    "/api/v1/organisations": {
+    "/api/v1/teams": {
       "get": {
-        "tags": ["organisations"],
-        "summary": "List the caller's organisations",
-        "operationId": "listOrganisations",
-        "parameters": [{ "name": "ownership", "in": "query", "schema": { "type": "string", "enum": ["owned"] }, "description": "Restrict results to organisations the caller owns." }],
+        "tags": ["teams"],
+        "summary": "List the caller's teams",
+        "operationId": "listTeamNamespaces",
+        "parameters": [{ "name": "ownership", "in": "query", "schema": { "type": "string", "enum": ["owned"] }, "description": "Restrict results to teams the caller owns." }],
         "responses": {
           "200": {
-            "description": "Organisations the caller belongs to.",
-            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Organisation" } } } }
+            "description": "Teams the caller belongs to.",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/TeamNamespace" } } } }
           },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       },
       "post": {
-        "tags": ["organisations"],
-        "summary": "Create an organisation",
-        "operationId": "createOrganisation",
+        "tags": ["teams"],
+        "summary": "Create a team",
+        "operationId": "createTeamNamespace",
         "parameters": [ { "$ref": "#/components/parameters/CSRFToken" } ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrganisationWrite" } } }
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TeamNamespaceWrite" } } }
         },
         "responses": {
-          "201": { "description": "Organisation created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Organisation" } } } },
+          "201": { "description": "Team created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TeamNamespace" } } } },
           "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "409": { "description": "Organisation slug is already in use." },
+          "409": { "description": "Team slug is already in use." },
           "422": { "description": "Invalid slug or name.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },
-    "/api/v1/organisations/{org_id}": {
+    "/api/v1/teams/{team_id}": {
       "get": {
-        "tags": ["organisations"],
-        "summary": "Get an organisation",
-        "operationId": "getOrganisation",
-        "parameters": [ { "$ref": "#/components/parameters/OrgID" } ],
+        "tags": ["teams"],
+        "summary": "Get a team",
+        "operationId": "getTeamNamespace",
+        "parameters": [ { "$ref": "#/components/parameters/TeamNamespaceID" } ],
         "responses": {
-          "200": { "description": "Organisation.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Organisation" } } } },
+          "200": { "description": "Team.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TeamNamespace" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Not a member.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "404": { "description": "Organisation not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "422": { "description": "Invalid organisation ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "404": { "description": "Team not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid team ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       },
       "put": {
-        "tags": ["organisations"],
-        "summary": "Update an organisation",
-        "operationId": "updateOrganisation",
-        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "tags": ["teams"],
+        "summary": "Update a team",
+        "operationId": "updateTeamNamespace",
+        "parameters": [ { "$ref": "#/components/parameters/TeamNamespaceID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrganisationWrite" } } }
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TeamNamespaceWrite" } } }
         },
         "responses": {
-          "200": { "description": "Updated organisation.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Organisation" } } } },
+          "200": { "description": "Updated team.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TeamNamespace" } } } },
           "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "404": { "description": "Organisation not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "404": { "description": "Team not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       },
       "delete": {
-        "tags": ["organisations"],
-        "summary": "Delete an organisation",
-        "operationId": "deleteOrganisation",
-        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "tags": ["teams"],
+        "summary": "Delete a team",
+        "operationId": "deleteTeamNamespace",
+        "parameters": [ { "$ref": "#/components/parameters/TeamNamespaceID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "responses": {
-          "204": { "description": "Organisation deleted." },
+          "204": { "description": "Team deleted." },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "404": { "description": "Organisation not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "404": { "description": "Team not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },
-    "/api/v1/organisations/{org_id}/members": {
+    "/api/v1/teams/{team_id}/members": {
       "get": {
-        "tags": ["organisations"],
+        "tags": ["teams"],
         "summary": "List memberships",
         "operationId": "listMemberships",
-        "parameters": [ { "$ref": "#/components/parameters/OrgID" } ],
+        "parameters": [ { "$ref": "#/components/parameters/TeamNamespaceID" } ],
         "responses": {
           "200": { "description": "Memberships.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Membership" } } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -2717,10 +2720,10 @@ const openAPISpecJSON = `{
         }
       },
       "post": {
-        "tags": ["organisations"],
+        "tags": ["teams"],
         "summary": "Add a membership",
         "operationId": "addMembership",
-        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "parameters": [ { "$ref": "#/components/parameters/TeamNamespaceID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "requestBody": {
           "required": true,
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MembershipCreate" } } }
@@ -2736,13 +2739,13 @@ const openAPISpecJSON = `{
         }
       }
     },
-    "/api/v1/organisations/{org_id}/members/{membership_id}": {
+    "/api/v1/teams/{team_id}/members/{membership_id}": {
       "put": {
-        "tags": ["organisations"],
+        "tags": ["teams"],
         "summary": "Update a membership role",
         "operationId": "updateMembershipRole",
         "parameters": [
-          { "$ref": "#/components/parameters/OrgID" },
+          { "$ref": "#/components/parameters/TeamNamespaceID" },
           { "$ref": "#/components/parameters/MembershipID" },
           { "$ref": "#/components/parameters/CSRFToken" }
         ],
@@ -2759,11 +2762,11 @@ const openAPISpecJSON = `{
         }
       },
       "delete": {
-        "tags": ["organisations"],
+        "tags": ["teams"],
         "summary": "Remove a membership",
         "operationId": "removeMembership",
         "parameters": [
-          { "$ref": "#/components/parameters/OrgID" },
+          { "$ref": "#/components/parameters/TeamNamespaceID" },
           { "$ref": "#/components/parameters/MembershipID" },
           { "$ref": "#/components/parameters/CSRFToken" }
         ],
@@ -2775,36 +2778,36 @@ const openAPISpecJSON = `{
         }
       }
     },
-    "/api/v1/organisations/{org_id}/teams": {
-      "get": {"tags": ["organisations"], "summary": "List organisation teams and eligible repositories", "operationId": "listOrganisationTeams", "parameters": [{"$ref": "#/components/parameters/OrgID"}], "responses": {"200": {"description": "List organisation teams and eligible repositories", "content": {"application/json": {"schema": {"type": "object", "required": ["teams", "repositories"], "properties": {"teams": {"type": "array", "items": {"$ref": "#/components/schemas/OrganisationTeam"}}, "repositories": {"type": "array", "items": {"$ref": "#/components/schemas/OrganisationTeamRepository"}}}}}}}, "400": {"description": "Malformed request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"description": "Authentication or valid mutation session required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "403": {"description": "Only organisation owners may manage teams.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "Duplicate name or stale/ineligible selection; no changes were saved.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "422": {"description": "Invalid inputs.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}},
-      "post": {"tags": ["organisations"], "summary": "Create an organisation team", "operationId": "createOrganisationTeam", "parameters": [{"$ref": "#/components/parameters/OrgID"}, {"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganisationTeamWrite"}}}}, "responses": {"201": {"description": "Create an organisation team", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganisationTeam"}}}}, "400": {"description": "Malformed request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"description": "Authentication or valid mutation session required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "403": {"description": "Only organisation owners may manage teams.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "Duplicate name or stale/ineligible selection; no changes were saved.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "422": {"description": "Invalid inputs.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}
+    "/api/v1/teams/{team_id}/access-groups": {
+      "get": {"tags": ["teams"], "summary": "List access groups for a team and eligible repositories", "operationId": "listAccessGroups", "parameters": [{"$ref": "#/components/parameters/TeamNamespaceID"}], "responses": {"200": {"description": "List access groups for a team and eligible repositories", "content": {"application/json": {"schema": {"type": "object", "required": ["access_groups", "repositories"], "properties": {"access_groups": {"type": "array", "items": {"$ref": "#/components/schemas/AccessGroup"}}, "repositories": {"type": "array", "items": {"$ref": "#/components/schemas/AccessGroupRepository"}}}}}}}, "400": {"description": "Malformed request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"description": "Authentication or valid mutation session required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "403": {"description": "Only team owners may manage access groups.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "Duplicate name or stale/ineligible selection; no changes were saved.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "422": {"description": "Invalid inputs.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}},
+      "post": {"tags": ["teams"], "summary": "Create an access group for a team", "operationId": "createAccessGroup", "parameters": [{"$ref": "#/components/parameters/TeamNamespaceID"}, {"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AccessGroupWrite"}}}}, "responses": {"201": {"description": "Create an access group for a team", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AccessGroup"}}}}, "400": {"description": "Malformed request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"description": "Authentication or valid mutation session required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "403": {"description": "Only team owners may manage access groups.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "Duplicate name or stale/ineligible selection; no changes were saved.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "422": {"description": "Invalid inputs.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}
     },
-    "/api/v1/organisations/{org_id}/teams/{team_id}": {
-      "put": {"tags": ["organisations"], "summary": "Replace a team name and grants atomically", "operationId": "replaceOrganisationTeam", "parameters": [{"$ref": "#/components/parameters/OrgID"}, {"name": "team_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/OrganisationTeamWrite"}, {"type": "object", "required": ["revision"]}]}}}}, "responses": {"200": {"description": "Replace a team name and grants atomically", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganisationTeam"}}}}, "400": {"description": "Malformed request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"description": "Authentication or valid mutation session required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "403": {"description": "Only organisation owners may manage teams.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "Duplicate name or stale/ineligible selection; no changes were saved.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "422": {"description": "Invalid inputs.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}},
-      "delete": {"tags": ["organisations"], "summary": "Delete a team and revoke its grants", "operationId": "deleteOrganisationTeam", "parameters": [{"$ref": "#/components/parameters/OrgID"}, {"name": "team_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "revision", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/CSRFToken"}], "responses": {"204": {"description": "Delete a team and revoke its grants"}, "400": {"description": "Malformed request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"description": "Authentication or valid mutation session required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "403": {"description": "Only organisation owners may manage teams.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "Duplicate name or stale/ineligible selection; no changes were saved.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "422": {"description": "Invalid inputs.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}
+    "/api/v1/teams/{team_id}/access-groups/{access_group_id}": {
+      "put": {"tags": ["teams"], "summary": "Replace a team name and grants atomically", "operationId": "replaceAccessGroup", "parameters": [{"$ref": "#/components/parameters/TeamNamespaceID"}, {"name": "access_group_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"allOf": [{"$ref": "#/components/schemas/AccessGroupWrite"}, {"type": "object", "required": ["revision"]}]}}}}, "responses": {"200": {"description": "Replace a team name and grants atomically", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AccessGroup"}}}}, "400": {"description": "Malformed request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"description": "Authentication or valid mutation session required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "403": {"description": "Only team owners may manage access groups.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "Duplicate name or stale/ineligible selection; no changes were saved.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "422": {"description": "Invalid inputs.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}},
+      "delete": {"tags": ["teams"], "summary": "Delete a team and revoke its grants", "operationId": "deleteAccessGroup", "parameters": [{"$ref": "#/components/parameters/TeamNamespaceID"}, {"name": "access_group_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "revision", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/CSRFToken"}], "responses": {"204": {"description": "Delete a team and revoke its grants"}, "400": {"description": "Malformed request.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"description": "Authentication or valid mutation session required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "403": {"description": "Only team owners may manage access groups.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "Duplicate name or stale/ineligible selection; no changes were saved.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "422": {"description": "Invalid inputs.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}
     },
-    "/api/v1/organisations/{org}/webhooks": {
-      "get":{"tags":["organisations"],"operationId":"listOrganisationWebhooks","summary":"List signed release webhooks for an owned organisation","parameters":[{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"200":{"description":"Webhook endpoints and event names, without secrets."},"404":{"description":"Organisation webhook management unavailable."}}},
-      "post":{"tags":["organisations"],"operationId":"createOrganisationWebhook","summary":"Add an organisation release webhook","parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["url","secret"],"properties":{"url":{"type":"string","format":"uri"},"secret":{"type":"string","minLength":32,"maxLength":256,"writeOnly":true},"events":{"type":"array","items":{"type":"string","enum":["release.published"]}}}}}}},"responses":{"201":{"description":"Endpoint created, without its secret."},"404":{"description":"Organisation webhook management unavailable."},"409":{"description":"Endpoint limit reached."},"422":{"description":"Invalid URL, signing secret or subscription."}}}
+    "/api/v1/teams/{org}/webhooks": {
+      "get":{"tags":["teams"],"operationId":"listTeamNamespaceWebhooks","summary":"List signed release webhooks for an owned team","parameters":[{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"200":{"description":"Webhook endpoints and event names, without secrets."},"404":{"description":"Team webhook management unavailable."}}},
+      "post":{"tags":["teams"],"operationId":"createTeamNamespaceWebhook","summary":"Add a team release webhook","parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["url","secret"],"properties":{"url":{"type":"string","format":"uri"},"secret":{"type":"string","minLength":32,"maxLength":256,"writeOnly":true},"events":{"type":"array","items":{"type":"string","enum":["release.published"]}}}}}}},"responses":{"201":{"description":"Endpoint created, without its secret."},"404":{"description":"Team webhook management unavailable."},"409":{"description":"Endpoint limit reached."},"422":{"description":"Invalid URL, signing secret or subscription."}}}
     },
-    "/api/v1/organisations/{org}/webhooks/{hook}": {
-      "delete":{"tags":["organisations"],"operationId":"deleteOrganisationWebhook","summary":"Remove an organisation webhook and its queue","parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"hook","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"204":{"description":"Removed."},"404":{"description":"Webhook not found."}}}
+    "/api/v1/teams/{org}/webhooks/{hook}": {
+      "delete":{"tags":["teams"],"operationId":"deleteTeamNamespaceWebhook","summary":"Remove a team webhook and its queue","parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"hook","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"204":{"description":"Removed."},"404":{"description":"Webhook not found."}}}
     },
-    "/api/v1/organisations/{org}/webhooks/{hook}/deliveries": {
-      "get":{"tags":["organisations"],"operationId":"listOrganisationWebhookDeliveries","summary":"List recent organisation delivery outcomes","parameters":[{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"hook","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"200":{"description":"Delivery outcomes without payloads or signing secrets."},"404":{"description":"Webhook not found."}}}
+    "/api/v1/teams/{org}/webhooks/{hook}/deliveries": {
+      "get":{"tags":["teams"],"operationId":"listTeamNamespaceWebhookDeliveries","summary":"List recent team delivery outcomes","parameters":[{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"hook","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"200":{"description":"Delivery outcomes without payloads or signing secrets."},"404":{"description":"Webhook not found."}}}
     },
-    "/api/v1/organisations/{org}/webhooks/{hook}/ping": {
-      "post":{"tags":["organisations"],"operationId":"pingOrganisationWebhook","summary":"Queue a signed test delivery","parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"hook","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"202":{"description":"Queued."},"404":{"description":"Webhook not found."},"409":{"description":"Endpoint paused or queue full."}}}
+    "/api/v1/teams/{org}/webhooks/{hook}/ping": {
+      "post":{"tags":["teams"],"operationId":"pingTeamNamespaceWebhook","summary":"Queue a signed test delivery","parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"hook","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"202":{"description":"Queued."},"404":{"description":"Webhook not found."},"409":{"description":"Endpoint paused or queue full."}}}
     },
-    "/api/v1/organisations/{org}/webhooks/{hook}/deliveries/{delivery}/retry": {
-      "post":{"tags":["organisations"],"operationId":"retryOrganisationWebhookDelivery","summary":"Queue one additional attempt of the same delivery","parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"hook","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"delivery","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"202":{"description":"Queued with the original delivery ID and payload."},"404":{"description":"Delivery not found."},"409":{"description":"Delivery is not eligible for retry."}}}
+    "/api/v1/teams/{org}/webhooks/{hook}/deliveries/{delivery}/retry": {
+      "post":{"tags":["teams"],"operationId":"retryTeamNamespaceWebhookDelivery","summary":"Queue one additional attempt of the same delivery","parameters":[{"$ref":"#/components/parameters/CSRFToken"},{"name":"org","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"hook","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"delivery","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"202":{"description":"Queued with the original delivery ID and payload."},"404":{"description":"Delivery not found."},"409":{"description":"Delivery is not eligible for retry."}}}
     },
-    "/api/v1/organisations/{org_id}/projects": {
+    "/api/v1/teams/{team_id}/projects": {
       "get": {
         "tags": ["projects"],
-        "summary": "List projects in an organisation",
+        "summary": "List projects in a team",
         "operationId": "listProjects",
-        "parameters": [ { "$ref": "#/components/parameters/OrgID" } ],
+        "parameters": [ { "$ref": "#/components/parameters/TeamNamespaceID" } ],
         "responses": {
           "200": { "description": "Projects.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Project" } } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -2815,7 +2818,7 @@ const openAPISpecJSON = `{
         "tags": ["projects"],
         "summary": "Create a project",
         "operationId": "createProject",
-        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "parameters": [ { "$ref": "#/components/parameters/TeamNamespaceID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "requestBody": {
           "required": true,
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectWrite" } } }
@@ -2829,12 +2832,12 @@ const openAPISpecJSON = `{
         }
       }
     },
-    "/api/v1/organisations/{org_id}/projects/{project_id}": {
+    "/api/v1/teams/{team_id}/projects/{project_id}": {
       "get": {
         "tags": ["projects"],
         "summary": "Get a project",
         "operationId": "getProject",
-        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/ProjectID" } ],
+        "parameters": [ { "$ref": "#/components/parameters/TeamNamespaceID" }, { "$ref": "#/components/parameters/ProjectID" } ],
         "responses": {
           "200": { "description": "Project.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Project" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -2846,7 +2849,7 @@ const openAPISpecJSON = `{
         "tags": ["projects"],
         "summary": "Update a project",
         "operationId": "updateProject",
-        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/ProjectID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "parameters": [ { "$ref": "#/components/parameters/TeamNamespaceID" }, { "$ref": "#/components/parameters/ProjectID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "requestBody": {
           "required": true,
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectWrite" } } }
@@ -2863,7 +2866,7 @@ const openAPISpecJSON = `{
         "tags": ["projects"],
         "summary": "Delete a project",
         "operationId": "deleteProject",
-        "parameters": [ { "$ref": "#/components/parameters/OrgID" }, { "$ref": "#/components/parameters/ProjectID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
+        "parameters": [ { "$ref": "#/components/parameters/TeamNamespaceID" }, { "$ref": "#/components/parameters/ProjectID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "responses": {
           "204": { "description": "Project deleted." },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -2875,7 +2878,7 @@ const openAPISpecJSON = `{
     "/api/v1/user/projects": {
       "get": {
         "tags": ["projects"],
-        "summary": "List the caller's projects across organisations",
+        "summary": "List the caller's projects across teams",
         "operationId": "listUserProjects",
         "responses": {
           "200": { "description": "Projects.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Project" } } } } },
@@ -2887,15 +2890,15 @@ const openAPISpecJSON = `{
       "get": {
         "tags": ["projects"],
         "summary": "List projects where the caller can create repositories",
-        "description": "Includes only projects in organisations where the caller is a maintainer or owner. If the caller has no projects, the personal default project is created.",
+        "description": "Includes only projects in teams where the caller is a maintainer or owner. If the caller has no projects, the personal default project is created.",
         "operationId": "listRepositoryDestinations",
         "responses": {
           "200": { "description": "Available destinations.", "content": { "application/json": { "schema": { "type": "array", "items": {
             "allOf": [
               { "$ref": "#/components/schemas/Project" },
-              { "type": "object", "required": ["organisation_name", "organisation_slug", "personal_default"], "properties": {
-                "organisation_name": { "type": "string" },
-                "organisation_slug": { "type": "string" },
+              { "type": "object", "required": ["team_name", "team_slug", "personal_default"], "properties": {
+                "team_name": { "type": "string" },
+                "team_slug": { "type": "string" },
                 "personal_default": { "type": "boolean" }
               } }
             ]
@@ -3447,7 +3450,7 @@ const openAPISpecJSON = `{
     "/api/v1/user/repos": {
       "get": {
         "tags": ["repositories"],
-        "summary": "List repositories across the caller's organisations",
+        "summary": "List repositories across the caller's teams",
         "operationId": "listUserRepositories",
         "responses": {
           "200": { "description": "Repositories.", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Repository" } } } } },
@@ -4399,6 +4402,19 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/stats/resources": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Read live instance resource usage",
+        "description": "Returns the latest in-memory sample without collecting repository statistics or contacting Lore. Only instance administrators can read it.",
+        "operationId": "getAdminResourceStats",
+        "responses": {
+          "200": { "description": "Latest resource sample or null when no sampler is configured. Not cached by the client.", "content": { "application/json": { "schema": { "type": "object", "required": ["resource_usage"], "properties": { "resource_usage": { "$ref": "#/components/schemas/AdminResourceUsage" } } } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
     "/api/v1/admin/usage-trends": {
       "get": {
         "tags": ["admin"],
@@ -4413,12 +4429,12 @@ const openAPISpecJSON = `{
               "properties": {
                 "retention_days": {"type": "integer", "minimum": 1, "maximum": 365},
                 "samples": {"type": "array", "maxItems": 365, "items": {
-                  "type": "object", "required": ["sampled_at", "users", "repositories", "teams"],
+                  "type": "object", "required": ["sampled_at", "users", "repositories", "access_groups"],
                   "properties": {
                     "sampled_at": {"type": "string", "format": "date-time"},
                     "users": {"type": "integer", "format": "int64", "minimum": 0},
                     "repositories": {"type": "integer", "format": "int64", "minimum": 0},
-                    "teams": {"type": "integer", "format": "int64", "minimum": 0}
+                    "access_groups": {"type": "integer", "format": "int64", "minimum": 0}
                   }
                 }}
               }
@@ -4438,7 +4454,7 @@ const openAPISpecJSON = `{
       "get": {"tags": ["work"],"summary": "List permission-filtered development activity","operationId": "listWorkActivity","responses": {"200": {"description": "List permission-filtered development activity","content": {"application/json": {"schema": {"type": "object","required": ["items","next_offset"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["id","kind","title","repository","occurred_at","href","actor"],"properties": {"id": {"type": "string"},"kind": {"type": "string"},"title": {"type": "string"},"repository": {"type": "string"},"occurred_at": {"type": "string"},"href": {"type": "string"},"actor": {"type": "string"}}}},"next_offset": {"type": "integer","minimum": 0,"nullable": true}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "scope","in": "query","schema": {"type": "string","enum": ["all","mine","repositories","starred"]}},{"name": "kind","in": "query","schema": {"type": "string","enum": ["all","revisions","pulls","issues","comments","reviews","repositories"]}},{"name": "offset","in": "query","schema": {"type": "integer","minimum": 0}}]}
     },
     "/api/v1/user/work/directory": {
-      "get": {"tags": ["work"],"summary": "List organisations, organisation repositories or accessible milestones","operationId": "listWorkDirectory","responses": {"200": {"description": "List organisations, organisation repositories or accessible milestones","content": {"application/json": {"schema": {"type": "object","required": ["items","next_offset","counts"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["id","title","description","context","state","href","repository_id","due_date","issues_total","issues_closed","can_manage"],"properties": {"id": {"type": "string"},"title": {"type": "string"},"description": {"type": "string"},"context": {"type": "string"},"state": {"type": "string"},"href": {"type": "string"},"repository_id": {"type": "string"},"due_date": {"type": "string"},"issues_total": {"type": "integer","minimum": 0},"issues_closed": {"type": "integer","minimum": 0},"can_manage": {"type": "boolean"}}}},"next_offset": {"type": "integer","minimum": 0,"nullable": true},"counts": {"type": "object","required": ["open","closed","all"],"properties": {"open": {"type": "integer","minimum": 0},"closed": {"type": "integer","minimum": 0},"all": {"type": "integer","minimum": 0}}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "view","in": "query","schema": {"type": "string","enum": ["organisations","organisation","milestones","milestone_repositories"]}},{"name": "id","in": "query","schema": {"type": "string"}},{"name": "state","in": "query","schema": {"type": "string","enum": ["open","closed","all"]}},{"name": "q","in": "query","schema": {"type": "string"}},{"name": "offset","in": "query","schema": {"type": "integer","minimum": 0}}]}
+      "get": {"tags": ["work"],"summary": "List teams, team repositories or accessible milestones","operationId": "listWorkDirectory","responses": {"200": {"description": "List teams, team repositories or accessible milestones","content": {"application/json": {"schema": {"type": "object","required": ["items","next_offset","counts"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["id","title","description","context","state","href","repository_id","due_date","issues_total","issues_closed","can_manage"],"properties": {"id": {"type": "string"},"title": {"type": "string"},"description": {"type": "string"},"context": {"type": "string"},"state": {"type": "string"},"href": {"type": "string"},"repository_id": {"type": "string"},"due_date": {"type": "string"},"issues_total": {"type": "integer","minimum": 0},"issues_closed": {"type": "integer","minimum": 0},"can_manage": {"type": "boolean"}}}},"next_offset": {"type": "integer","minimum": 0,"nullable": true},"counts": {"type": "object","required": ["open","closed","all"],"properties": {"open": {"type": "integer","minimum": 0},"closed": {"type": "integer","minimum": 0},"all": {"type": "integer","minimum": 0}}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "view","in": "query","schema": {"type": "string","enum": ["teams","team","milestones","milestone_repositories"]}},{"name": "id","in": "query","schema": {"type": "string"}},{"name": "state","in": "query","schema": {"type": "string","enum": ["open","closed","all"]}},{"name": "q","in": "query","schema": {"type": "string"}},{"name": "offset","in": "query","schema": {"type": "integer","minimum": 0}}]}
     },
     "/api/v1/user/work/access": {
       "get": {"tags": ["work"],"summary": "List recently viewed items, repositories or stars","operationId": "listWorkAccess","responses": {"200": {"description": "List recently viewed items, repositories or stars","content": {"application/json": {"schema": {"type": "object","required": ["items","next_offset"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["id","kind","title","repository","occurred_at","href","repository_id","starred"],"properties": {"id": {"type": "string"},"kind": {"type": "string"},"title": {"type": "string"},"repository": {"type": "string"},"occurred_at": {"type": "string"},"href": {"type": "string"},"repository_id": {"type": "string"},"starred": {"type": "boolean"}}}},"next_offset": {"type": "integer","minimum": 0,"nullable": true}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "filter","in": "query","schema": {"type": "string","enum": ["recent","repositories","starred"]}},{"name": "offset","in": "query","schema": {"type": "integer","minimum": 0}}]}

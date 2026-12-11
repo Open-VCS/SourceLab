@@ -20,7 +20,7 @@ var (
 	errIssuesDisabled = errors.New("issues are disabled")
 )
 
-// permission models the organisation-role permissions that gate issue and
+// permission models the team-role permissions that gate issue and
 // comment operations.
 type permission int
 
@@ -184,15 +184,15 @@ func newSQLStore(db *sql.DB) *sqlStore {
 
 // repositoryGrant is the resolved access a caller holds on a repository.
 // Access precedence matches internal/repoapi: owner, then explicit
-// collaborator, then organisation membership. An empty caller is anonymous and
+// collaborator, then teamNamespace membership. An empty caller is anonymous and
 // may only read public repositories.
 type repositoryGrant struct {
-	owner            bool
-	visibility       string
-	collaboratorRole string
-	organisationRole string
-	teamWrite        bool
-	archived         bool
+	owner             bool
+	visibility        string
+	collaboratorRole  string
+	teamNamespaceRole string
+	teamWrite         bool
+	archived          bool
 }
 
 func (g repositoryGrant) allows(required permission) bool {
@@ -205,7 +205,7 @@ func (g repositoryGrant) allows(required permission) bool {
 	if collaboratorAllows(g.collaboratorRole, required) {
 		return true
 	}
-	return roleAllows(g.organisationRole, required) || g.teamWrite && repositoryacl.TeamAllows(issueACLPermission(required))
+	return roleAllows(g.teamNamespaceRole, required) || g.teamWrite && repositoryacl.TeamAllows(issueACLPermission(required))
 }
 
 // resolveRepositoryGrant loads the repository and resolves every grant that
@@ -258,16 +258,16 @@ func (s *sqlStore) resolveRepositoryGrant(ctx context.Context, repositoryID, use
 	err = s.orm.WithContext(ctx).
 		Table("projects").
 		Select("memberships.role").
-		Joins("LEFT JOIN memberships ON memberships.organisation_id = projects.organisation_id AND memberships.user_id = ?", userID).
+		Joins("LEFT JOIN memberships ON memberships.team_id = projects.team_id AND memberships.user_id = ?", userID).
 		Where("projects.id = ?", repo.ProjectID).
 		Take(&membership).Error
 	if err == nil && membership.Role != nil {
-		grant.organisationRole = *membership.Role
+		grant.teamNamespaceRole = *membership.Role
 	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return repositoryGrant{}, err
 	}
-	if !grant.owner && !grant.archived && grant.organisationRole != "" &&
-		!roleAllows(grant.organisationRole, permWriteRepository) && !collaboratorAllows(grant.collaboratorRole, permWriteRepository) {
+	if !grant.owner && !grant.archived && grant.teamNamespaceRole != "" &&
+		!roleAllows(grant.teamNamespaceRole, permWriteRepository) && !collaboratorAllows(grant.collaboratorRole, permWriteRepository) {
 		grant.teamWrite, err = repositoryacl.TeamWrite(ctx, func(ctx context.Context, statement string, args ...any) *sql.Row {
 			return s.orm.WithContext(ctx).Raw(statement, args...).Row()
 		}, repositoryID, userID)
@@ -402,7 +402,7 @@ func (s *sqlStore) listUserIssues(ctx context.Context, userID string) ([]issueDT
 		Select("issues.id, issues.repository_id, issues.author_id, issues.title, issues.body, issues.state, issues.created_at, issues.closed_at").
 		Joins("JOIN repositories ON repositories.id = issues.repository_id").
 		Joins("JOIN projects ON projects.id = repositories.project_id").
-		Joins("JOIN memberships ON memberships.organisation_id = projects.organisation_id").
+		Joins("JOIN memberships ON memberships.team_id = projects.team_id").
 		Where("memberships.user_id = ? AND repositories.provisioning_state = ?", userID, "active").
 		Order("issues.created_at DESC").
 		Find(&rows).Error
@@ -441,7 +441,7 @@ func (s *sqlStore) listUserPullRequests(ctx context.Context, userID string) ([]p
 		Select("pull_requests.id, pull_requests.repository_id, pull_requests.author_id, pull_requests.title, pull_requests.description, pull_requests.state, pull_requests.source_branch, pull_requests.target_branch, pull_requests.created_at, pull_requests.updated_at").
 		Joins("JOIN repositories ON repositories.id = pull_requests.repository_id").
 		Joins("JOIN projects ON projects.id = repositories.project_id").
-		Joins("JOIN memberships ON memberships.organisation_id = projects.organisation_id").
+		Joins("JOIN memberships ON memberships.team_id = projects.team_id").
 		Where("memberships.user_id = ? AND repositories.provisioning_state = ?", userID, "active").
 		Order("pull_requests.updated_at DESC").
 		Find(&rows).Error
@@ -677,7 +677,7 @@ func (s *sqlStore) getComment(ctx context.Context, commentID, userID string) (co
 }
 
 // authorizeCommentChange allows the author or an administrator to modify a
-// comment. The caller must still be a member of the owning organisation.
+// comment. The caller must still be a member of the owning teamNamespace.
 func (s *sqlStore) authorizeCommentChange(ctx context.Context, commentID, userID string) (commentRecord, error) {
 	record, err := s.lookupComment(ctx, commentID)
 	if err != nil {

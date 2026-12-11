@@ -33,7 +33,7 @@ func extensionSeed(t *testing.T, st *sqlStore, seed issueTestSeed) (login, crash
 	ctx := context.Background()
 	addMember := func(id, userID, role string) {
 		if _, err := st.db.Exec(
-			`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+			`INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
 			id, seed.orgID, userID, role, storedTime(time.Now().UTC()),
 		); err != nil {
 			t.Fatalf("seed membership %s: %v", userID, err)
@@ -675,7 +675,7 @@ func TestCreateIssueRelationsRespectRepositoryWritePermission(t *testing.T) {
 	addExtensionUser(t, st, "reporter-1", "reporter")
 	addExtensionUser(t, st, "writer-1", "writer")
 	if _, err := st.db.Exec(
-		`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
+		`INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?, ?, ?, ?, ?)`,
 		"membership-reporter", seed.orgID, "reporter-1", "reporter", storedTime(time.Now().UTC()),
 	); err != nil {
 		t.Fatal(err)

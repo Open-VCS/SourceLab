@@ -28,8 +28,8 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
         expect(result.status(), await result.text()).toBe(201);
         return (await result.json()) as { id: string };
       };
-      const organisation = await create('/api/v1/organisations', { name: 'Notification test organisation', slug: `notify-${tag}` });
-      const project = await create(`/api/v1/organisations/${organisation.id}/projects`, { name: 'Test', slug: 'project' });
+      const team = await create('/api/v1/teams', { name: 'Notification test team', slug: `notify-${tag}` });
+      const project = await create(`/api/v1/teams/${team.id}/projects`, { name: 'Test', slug: 'project' });
       const repo = await create(`/api/v1/projects/${project.id}/repos`, { slug: 'watch-me', visibility: 'public' });
       const repoPath = `/api/v1/repos/${repo.id}`;
       expect((await context.request.put(`${repoPath}/watch`, { headers: viewerHeaders })).status()).toBe(200);

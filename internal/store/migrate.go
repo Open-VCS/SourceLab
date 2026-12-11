@@ -24,12 +24,12 @@ var applicationTables = []string{
 	"web_passkey_challenges",
 	"web_oidc_identities",
 	"web_oidc_flows",
-	"organisations",
+	"teams",
 	"memberships",
-	"organisation_teams",
-	"organisation_team_members",
-	"organisation_team_repositories",
-	"admin_team_audit",
+	"access_groups",
+	"access_group_members",
+	"access_group_repositories",
+	"admin_access_group_audit",
 	"projects",
 	"repositories",
 	"repository_reports",
@@ -42,10 +42,10 @@ var applicationTables = []string{
 	"revision_status_service_identities",
 	"repository_icons",
 	"repository_creations",
-	"team_repository_creation_policies",
-	"team_repository_creation_members",
-	"team_repository_lineage",
-	"team_repository_creation_audit",
+	"access_group_repository_creation_policies",
+	"access_group_repository_creation_members",
+	"access_group_repository_lineage",
+	"access_group_repository_creation_audit",
 	"issues",
 	"issue_boards",
 	"issue_board_cards",
@@ -87,8 +87,8 @@ var applicationTables = []string{
 }
 
 // Migrate creates or updates the application schema with GORM's portable
-// AutoMigrate. The project has no historical migration chain: every new
-// installation is built from the current GORM models, so the same code path
+// AutoMigrate after migrating existing Team and access-group identifiers.
+// Fresh installations are built from the current GORM models, so the same code path
 // runs on SQLite, PostgreSQL, MySQL, and MariaDB.
 //
 // AutoMigrate is additive. It adds missing tables, columns, and indexes while
@@ -99,6 +99,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	}
 
 	dialect, _ := DialectOf(db)
+	if err := migrateTeamSchema(ctx, db, dialect); err != nil {
+		return fmt.Errorf("store: migrate Team schema: %w", err)
+	}
 	gormDB, err := gorm.Open(dialectorFor(dialect, db), &gorm.Config{
 		DisableForeignKeyConstraintWhenMigrating: true,
 		Logger:                                   logger.Default.LogMode(logger.Warn),

@@ -9,9 +9,9 @@
   let error = $state('');
   let generation = $state(0);
   const cards = $derived(stats ? [
-    { heading: 'Repositories', count: stats.repositories, route: '/admin/repositories' as const, description: `${number.format(stats.public_repositories)} public · ${number.format(stats.private_repositories)} private · ${number.format(stats.archived_repositories)} archived` },
-    { heading: 'Users', count: stats.users, route: '/admin/users' as const, description: `Active admins: ${number.format(stats.active_admins)} · Suspended: ${number.format(stats.suspended_users)}` },
-    { heading: 'Teams', count: stats.teams, route: '/admin/teams' as const, description: `Organisations: ${number.format(stats.organisations)}` },
+    { heading: 'Repositories', count: stats.repositories, route: '/admin/repositories' as const, action: 'Manage repositories', description: `${number.format(stats.public_repositories)} public · ${number.format(stats.private_repositories)} private · ${number.format(stats.archived_repositories)} archived` },
+    { heading: 'Users', count: stats.users, route: '/admin/users' as const, action: 'Manage users', description: `Active admins: ${number.format(stats.active_admins)} · Suspended: ${number.format(stats.suspended_users)}` },
+    { heading: 'Teams', count: stats.teams, route: '/admin/stats' as const, action: 'View instance statistics', description: 'Excludes personal namespaces' },
   ] : []);
 
   $effect(() => {
@@ -48,12 +48,12 @@
     </div>
   {:else if stats}
     <div class="cards">
-      {#each cards as { heading, count, route, description } (route)}
+      {#each cards as { heading, count, route, action, description } (route)}
         <section class="panel">
           <h2>{heading}</h2>
           <p class="total">{number.format(count)}</p>
           <p>{description}</p>
-          <a href={resolve(route)}>Manage {heading.toLowerCase()}</a>
+          <a href={resolve(route)}>{action}</a>
         </section>
       {/each}
     </div>

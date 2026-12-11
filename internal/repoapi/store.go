@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
-	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"gorm.io/gorm"
 )
 
@@ -95,19 +95,19 @@ type userRow struct {
 func (userRow) TableName() string { return "users" }
 
 type projectRow struct {
-	ID             string `gorm:"column:id;primaryKey"`
-	OrganisationID string `gorm:"column:organisation_id"`
-	CreatedAt      string `gorm:"column:created_at"`
+	ID        string `gorm:"column:id;primaryKey"`
+	TeamID    string `gorm:"column:team_id"`
+	CreatedAt string `gorm:"column:created_at"`
 }
 
 func (projectRow) TableName() string { return "projects" }
 
 type membershipRow struct {
-	ID             string `gorm:"column:id;primaryKey"`
-	OrganisationID string `gorm:"column:organisation_id"`
-	UserID         string `gorm:"column:user_id"`
-	Role           string `gorm:"column:role"`
-	CreatedAt      string `gorm:"column:created_at"`
+	ID        string `gorm:"column:id;primaryKey"`
+	TeamID    string `gorm:"column:team_id"`
+	UserID    string `gorm:"column:user_id"`
+	Role      string `gorm:"column:role"`
+	CreatedAt string `gorm:"column:created_at"`
 }
 
 func (membershipRow) TableName() string { return "memberships" }
@@ -201,7 +201,7 @@ func (s *Server) listRepositoriesByOrg(ctx context.Context, orgID string) ([]rep
 		Model(&repositoryRow{}).
 		Select("repositories.*").
 		Joins("JOIN projects ON projects.id = repositories.project_id").
-		Where("projects.organisation_id = ?", orgID).
+		Where("projects.team_id = ?", orgID).
 		Order("repositories.slug ASC").
 		Find(&rows).Error; err != nil {
 		return nil, err
@@ -211,15 +211,15 @@ func (s *Server) listRepositoriesByOrg(ctx context.Context, orgID string) ([]rep
 
 // candidatesForOwnerSlug returns repositories with the given slug whose owner
 // is the named user. Repository ownership is stored on the repository row and
-// can be transferred, so this is the authority rather than organisation
+// can be transferred, so this is the authority rather than teamNamespace
 // membership.
 func (s *Server) candidatesForOwnerSlug(ctx context.Context, owner, slug string) ([]repository, error) {
 	var rows []repositoryRow
 	query := s.orm.WithContext(ctx).Model(&repositoryRow{}).Select("repositories.*")
-	if _, special := organisationprofile.RequiredVisibility(slug); special {
+	if _, special := teamprofile.RequiredVisibility(slug); special {
 		query = query.Joins("JOIN projects ON projects.id = repositories.project_id").
-			Joins("JOIN organisations ON organisations.id = projects.organisation_id").
-			Where("organisations.slug = ? AND repositories.slug = ?", owner, slug)
+			Joins("JOIN teams ON teams.id = projects.team_id").
+			Where("teams.slug = ? AND repositories.slug = ?", owner, slug)
 	} else {
 		query = query.Joins("JOIN users ON users.id = repositories.owner_id").
 			Where(accountnamespace.UsernameOrAliasSQL("users")+" AND repositories.slug = ?", owner, accountnamespace.AliasKey(owner), slug)
@@ -235,7 +235,7 @@ func (s *Server) readACLRow(ctx context.Context, statement string, args ...any) 
 }
 
 func (s *Server) projectOrg(ctx context.Context, projectID string) (string, error) {
-	org, found, err := repositoryacl.ProjectOrganisation(ctx, s.readACLRow, projectID)
+	org, found, err := repositoryacl.ProjectTeamNamespace(ctx, s.readACLRow, projectID)
 	if err != nil {
 		return "", err
 	}
@@ -249,10 +249,10 @@ func (s *Server) membershipRole(ctx context.Context, orgID, userID string) (stri
 	return repositoryacl.MembershipRole(ctx, s.readACLRow, orgID, userID)
 }
 
-func (s *Server) membershipOrgIDs(ctx context.Context, userID string) ([]string, error) {
+func (s *Server) membershipTeamNamespaceIDs(ctx context.Context, userID string) ([]string, error) {
 	var rows []membershipRow
 	if err := s.orm.WithContext(ctx).
-		Select("organisation_id").
+		Select("team_id").
 		Where("user_id = ?", userID).
 		Order("created_at ASC").
 		Find(&rows).Error; err != nil {
@@ -260,7 +260,7 @@ func (s *Server) membershipOrgIDs(ctx context.Context, userID string) ([]string,
 	}
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
-		ids = append(ids, row.OrganisationID)
+		ids = append(ids, row.TeamID)
 	}
 	return ids, nil
 }
@@ -269,7 +269,7 @@ func (s *Server) projectIDsForOrg(ctx context.Context, orgID string) ([]string, 
 	var rows []projectRow
 	if err := s.orm.WithContext(ctx).
 		Select("id").
-		Where("organisation_id = ?", orgID).
+		Where("team_id = ?", orgID).
 		Order("created_at ASC").
 		Find(&rows).Error; err != nil {
 		return nil, err
@@ -311,21 +311,21 @@ func (s *Server) userIDByUsername(ctx context.Context, username string) (string,
 	return row.ID, nil
 }
 
-func (s *Server) organisationSlugByID(ctx context.Context, id string) (string, error) {
+func (s *Server) teamNamespaceSlugByID(ctx context.Context, id string) (string, error) {
 	var row struct{ Slug string }
-	if err := s.orm.WithContext(ctx).Table("organisations").Select("slug").Where("id = ?", id).Take(&row).Error; err != nil {
+	if err := s.orm.WithContext(ctx).Table("teams").Select("slug").Where("id = ?", id).Take(&row).Error; err != nil {
 		return "", err
 	}
 	return row.Slug, nil
 }
 
 func (s *Server) repositoryRouteNamespace(ctx context.Context, repo *repository) (string, error) {
-	if _, special := organisationprofile.RequiredVisibility(repo.Slug); special {
+	if _, special := teamprofile.RequiredVisibility(repo.Slug); special {
 		id, err := s.projectOrg(ctx, repo.ProjectID)
 		if err != nil {
 			return "", err
 		}
-		return s.organisationSlugByID(ctx, id)
+		return s.teamNamespaceSlugByID(ctx, id)
 	}
 	return s.ownerUsernameForRepository(ctx, repo.ID)
 }
@@ -391,11 +391,11 @@ func (s *Server) updateRepositorySettings(ctx context.Context, id string, update
 	db := s.orm.WithContext(ctx)
 	_, transfer := updates["owner_id"]
 	if updates["archived"] == true || transfer {
-		updates["team_grant_generation"] = gorm.Expr("team_grant_generation + 1")
+		updates["access_group_grant_generation"] = gorm.Expr("access_group_grant_generation + 1")
 		if err := db.Model(&repositoryRow{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 			return err
 		}
-		return db.Exec("DELETE FROM organisation_team_repositories WHERE repository_id = ?", id).Error
+		return db.Exec("DELETE FROM access_group_repositories WHERE repository_id = ?", id).Error
 	}
 	return db.Model(&repositoryRow{}).Where("id = ?", id).Updates(updates).Error
 }
@@ -418,8 +418,8 @@ func (s *Server) updateCollaboratorRole(ctx context.Context, repoID, userID, rol
 // is already owned by userID. It prevents two repositories addressing the same
 // owner/name path after a rename or ownership transfer.
 func (s *Server) repositorySlugOwnedBy(ctx context.Context, ownerID, slug, excludeID string) (bool, error) {
-	if _, special := organisationprofile.RequiredVisibility(slug); special {
-		// Profile names are scoped to the organisation via their stable, unique native name.
+	if _, special := teamprofile.RequiredVisibility(slug); special {
+		// Profile names are scoped to the teamNamespace via their stable, unique native name.
 		return false, nil
 	}
 	var count int64
@@ -476,8 +476,8 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 		statements := []string{
 			`DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repository_id = ?)`,
 			`DELETE FROM issue_board_cards WHERE repository_id = ?`,
-			`DELETE FROM organisation_team_repositories WHERE repository_id = ?`,
-			`DELETE FROM team_repository_lineage WHERE repository_id = ?`,
+			`DELETE FROM access_group_repositories WHERE repository_id = ?`,
+			`DELETE FROM access_group_repository_lineage WHERE repository_id = ?`,
 			`DELETE FROM issue_boards WHERE repository_id = ?`,
 			`DELETE FROM issues WHERE repository_id = ?`,
 			`DELETE FROM pull_review_replies WHERE thread_id IN (SELECT t.id FROM pull_review_threads t JOIN pull_requests p ON p.id=t.pull_id WHERE p.repository_id = ?)`,

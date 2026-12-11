@@ -10,7 +10,7 @@ export const createRepository = async (
   visibility: 'public' | 'private',
   description?: string,
   initial?: RepositoryInitialization,
-  governingTeamID?: string,
+  governingAccessGroupID?: string,
 ): Promise<RepositoryResponse> => {
   const payload = await requestJson(`/api/v1/projects/${projectId}/repos`, {
     method: 'POST',
@@ -20,7 +20,7 @@ export const createRepository = async (
       description,
       initialize_readme: initial?.initializeReadme || undefined,
       license: initial?.license || undefined,
-      governing_team_id: governingTeamID,
+      governing_access_group_id: governingAccessGroupID,
     }),
     headers: mutationHeaders(),
   });

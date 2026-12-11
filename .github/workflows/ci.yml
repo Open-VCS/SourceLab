@@ -220,6 +220,17 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Upgrade legacy team and access group schema
+        env:
+          DATABASE_ENGINE: ${{ matrix.engine }}
+          DATABASE_PORT: ${{ job.services.database.ports[matrix.port || '5432'] }}
+        run: |
+          case "$DATABASE_ENGINE" in
+            postgres) export SOURCELAB_TEST_TEAM_SCHEMA_DATABASE_URLS="postgres://sourcelab_test:sourcelab_test@127.0.0.1:$DATABASE_PORT/sourcelab_ci?sslmode=disable" ;;
+            mysql|mariadb) export SOURCELAB_TEST_TEAM_SCHEMA_DATABASE_URLS="mysql://sourcelab_test:sourcelab_test@127.0.0.1:$DATABASE_PORT/sourcelab_ci" ;;
+          esac
+          go test -count=1 -v -run '^TestTeamSchemaMigration' ./internal/store
+
       - name: Migrate and verify application persistence and permissions
         env:
           SOURCELAB_TEST_DATABASE_ENGINE: ${{ matrix.engine }}

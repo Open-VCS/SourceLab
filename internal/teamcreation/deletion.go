@@ -13,19 +13,19 @@ var (
 	ErrCreationInProgress = errors.New("a governed repository creation must complete or be resolved before continuing")
 )
 
-type Scope struct{ OrganisationID, ProjectID, TeamID string }
+type Scope struct{ TeamID, ProjectID, AccessGroupID string }
 
-// BlockDeletion is evaluated with the same organisation lock as acquisition,
+// BlockDeletion is evaluated with the same teamNamespace lock as acquisition,
 // native admission and publication. Ordinary ACL links are intentionally absent.
 func BlockDeletion(db *gorm.DB, scope Scope, now time.Time) error {
-	if scope.OrganisationID == "" {
+	if scope.TeamID == "" {
 		return ErrProjectNotFound
 	}
-	lineage := db.Model(&Lineage{}).Where("organisation_id=?", scope.OrganisationID)
-	claims := db.Table("repository_creations").Where("governing_org_id=?", scope.OrganisationID)
-	if scope.TeamID != "" {
-		lineage = lineage.Where("team_id=?", scope.TeamID)
-		claims = claims.Where("governing_team_id=?", scope.TeamID)
+	lineage := db.Model(&Lineage{}).Where("team_id=?", scope.TeamID)
+	claims := db.Table("repository_creations").Where("governing_team_id=?", scope.TeamID)
+	if scope.AccessGroupID != "" {
+		lineage = lineage.Where("access_group_id=?", scope.AccessGroupID)
+		claims = claims.Where("governing_access_group_id=?", scope.AccessGroupID)
 	}
 	if scope.ProjectID != "" {
 		lineage = lineage.Where("project_id=?", scope.ProjectID)
@@ -48,9 +48,9 @@ func BlockDeletion(db *gorm.DB, scope Scope, now time.Time) error {
 	if pending != 0 {
 		return ErrCreationInProgress
 	}
-	if scope.TeamID != "" {
+	if scope.AccessGroupID != "" {
 		var policies int64
-		if err := db.Model(&Policy{}).Where("organisation_id=? AND team_id=?", scope.OrganisationID, scope.TeamID).Count(&policies).Error; err != nil {
+		if err := db.Model(&Policy{}).Where("team_id=? AND access_group_id=?", scope.TeamID, scope.AccessGroupID).Count(&policies).Error; err != nil {
 			return err
 		}
 		if policies != 0 {

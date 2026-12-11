@@ -55,8 +55,8 @@ func TestRepositoryCreationPolicyRestrictsButNeverGrantsProjectAccess(t *testing
 		t.Fatal(err)
 	}
 	if _, err := m.Update(m.Snapshot().Revision, map[string]json.RawMessage{
-		instanceconfig.AllowUserRepositoryCreationKey: json.RawMessage("true"),
-		instanceconfig.AllowUserTeamCreationKey:       json.RawMessage("false"),
+		instanceconfig.AllowUserRepositoryCreationKey:  json.RawMessage("true"),
+		instanceconfig.AllowUserAccessGroupCreationKey: json.RawMessage("false"),
 	}); err != nil {
 		t.Fatal(err)
 	}

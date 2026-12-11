@@ -72,7 +72,7 @@ func TestSystemHookSignedDeliveryAndRevocation(t *testing.T) {
 	enqueue := func(repo string) {
 		t.Helper()
 		if err := svc.EnqueueSystemRelease(db, Payload{Event: ReleasePublished, RepositoryID: repo, RepositorySlug: repo,
-			OrganisationID: "should-not-be-forwarded", Release: release}); err != nil {
+			TeamID: "should-not-be-forwarded", Release: release}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -89,7 +89,7 @@ func TestSystemHookSignedDeliveryAndRevocation(t *testing.T) {
 	send(true)
 	select {
 	case got := <-observed:
-		if got.Release == nil || *got.Release != *release || got.RepositoryID != "public" || got.OrganisationID != "" {
+		if got.Release == nil || *got.Release != *release || got.RepositoryID != "public" || got.TeamID != "" {
 			t.Fatalf("unexpected release delivery: %+v", got)
 		}
 	default:

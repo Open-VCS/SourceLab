@@ -15,7 +15,7 @@ key encrypts it at rest.
 | `ping` | An administrator selects a hook to test. | Event type, delivery ID and timestamp, with no repository information. |
 
 System hooks do not send private or archived repository events, although a
-separately configured repository or organisation webhook can have its own
+separately configured repository or Team webhook can have its own
 scope. A repository that becomes private or archived after the event was
 queued fails revalidation before delivery. A sender already in flight
 cannot be recalled. A hook pauses if the administrator who set it up is
@@ -25,7 +25,7 @@ documented metadata to leave the instance.
 
 ## Receiver and API
 
-System, repository and organisation webhooks share the same [signature,
+System, repository and Team webhooks share the same [signature,
 retry schedule, queue limits and public HTTPS network rules](REPOSITORY_WEBHOOKS.md).
 System hooks have a separate instance-wide limit of five endpoints. History
 shows delivery metadata but not the payload, response body or signing secret.

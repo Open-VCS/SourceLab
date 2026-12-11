@@ -50,11 +50,11 @@ test.beforeAll(async ({ browser }) => {
     return { status: r.status(), json: () => r.json() as Promise<Record<string, unknown>> };
   };
 
-  const org = await authPost('/api/v1/organisations', { slug: `org-${runTag}`, name: 'E2E Org' });
+  const org = await authPost('/api/v1/teams', { slug: `org-${runTag}`, name: 'E2E Org' });
   expect(org.status).toBe(201);
   const orgId = ((await org.json()) as { id: string }).id;
 
-  const proj = await authPost(`/api/v1/organisations/${orgId}/projects`, { slug: `proj-${runTag}`, name: 'E2E Project' });
+  const proj = await authPost(`/api/v1/teams/${orgId}/projects`, { slug: `proj-${runTag}`, name: 'E2E Project' });
   expect(proj.status).toBe(201);
   const projectId = ((await proj.json()) as { id: string }).id;
 

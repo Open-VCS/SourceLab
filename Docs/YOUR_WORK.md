@@ -26,7 +26,7 @@ remembers its collapse state for this user in this browser.
 - **To-do list** stores personal work for later. Add an issue or pull request
   and complete it from the list. Stars and recently viewed resources are
   also saved to the signed-in account, not shared with other users.
-- **Organisations** lists the user's memberships and repositories grouped by
+- **Teams** lists the user's memberships and repositories grouped by
   project. **Milestones** shows Open, Closed, and All, name search, due dates,
   and completion from linked issues. Maintainers can create or update a
   milestone in a repository they manage; clicking it opens the repository's

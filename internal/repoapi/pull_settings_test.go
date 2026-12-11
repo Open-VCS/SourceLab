@@ -189,7 +189,7 @@ func TestReviewPolicyUsesOnlyLatestReviewFromUniqueEligibleParticipants(t *testi
 	exec("UPDATE users SET suspended = FALSE WHERE id = ?", seed.OutsiderID)
 	exec("DELETE FROM repository_collaborators WHERE repository_id = ? AND user_id = ?", repoID, seed.OutsiderID)
 	check(0)
-	exec(`INSERT INTO memberships (id, organisation_id, user_id, role, created_at) VALUES (?, ?, ?, 'guest', ?)`,
-		uuid.NewString(), seed.OrgID, seed.OutsiderID, nowTimestamp())
+	exec(`INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?, ?, ?, 'guest', ?)`,
+		uuid.NewString(), seed.TeamNamespaceID, seed.OutsiderID, nowTimestamp())
 	check(1)
 }

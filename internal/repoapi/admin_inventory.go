@@ -15,14 +15,14 @@ import (
 const repositoryInventoryPageSize = 25
 
 type inventoryRepository struct {
-	ID           string `json:"id"`
-	Slug         string `json:"slug"`
-	Owner        string `json:"owner"`
-	Project      string `json:"project"`
-	Organisation string `json:"organisation"`
-	Visibility   string `json:"visibility"`
-	State        string `json:"state"`
-	Archived     bool   `json:"archived"`
+	ID            string `json:"id"`
+	Slug          string `json:"slug"`
+	Owner         string `json:"owner"`
+	Project       string `json:"project"`
+	TeamNamespace string `json:"team"`
+	Visibility    string `json:"visibility"`
+	State         string `json:"state"`
+	Archived      bool   `json:"archived"`
 }
 
 type inventoryPage struct {
@@ -88,10 +88,10 @@ func (s *Server) listRepositoryInventory(w http.ResponseWriter, r *http.Request)
 	// Only return operational metadata, not private descriptions, clone
 	// addresses, file access, membership or credential details.
 	query := s.orm.WithContext(r.Context()).Table("repositories AS r").
-		Select("r.id, r.slug, COALESCE(u.username, '') AS owner, COALESCE(p.name, '') AS project, COALESCE(o.name, '') AS organisation, r.visibility, r.provisioning_state AS state, r.archived").
+		Select("r.id, r.slug, COALESCE(u.username, '') AS owner, COALESCE(p.name, '') AS project, COALESCE(o.name, '') AS team_namespace, r.visibility, r.provisioning_state AS state, r.archived").
 		Joins("LEFT JOIN users u ON u.id=r.owner_id").
 		Joins("LEFT JOIN projects p ON p.id=r.project_id").
-		Joins("LEFT JOIN organisations o ON o.id=p.organisation_id")
+		Joins("LEFT JOIN teams o ON o.id=p.team_id")
 	if search != "" {
 		literal := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(search))
 		pattern := "%" + literal + "%"

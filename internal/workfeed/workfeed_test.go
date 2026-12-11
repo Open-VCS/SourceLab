@@ -34,9 +34,9 @@ func database(t *testing.T) *gorm.DB {
 	for _, stmt := range []string{
 		"CREATE TABLE username_aliases (name_key TEXT PRIMARY KEY, user_id TEXT NOT NULL)",
 		"CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT, email TEXT, created_at TEXT)",
-		"CREATE TABLE organisations (id TEXT PRIMARY KEY, slug TEXT, name TEXT, created_at TEXT)",
-		"CREATE TABLE projects (id TEXT PRIMARY KEY, organisation_id TEXT, slug TEXT, name TEXT, created_at TEXT)",
-		"CREATE TABLE memberships (id TEXT PRIMARY KEY, organisation_id TEXT, user_id TEXT, role TEXT, created_at TEXT)",
+		"CREATE TABLE teams (id TEXT PRIMARY KEY, slug TEXT, name TEXT, created_at TEXT)",
+		"CREATE TABLE projects (id TEXT PRIMARY KEY, team_id TEXT, slug TEXT, name TEXT, created_at TEXT)",
+		"CREATE TABLE memberships (id TEXT PRIMARY KEY, team_id TEXT, user_id TEXT, role TEXT, created_at TEXT)",
 		"CREATE TABLE repositories (id TEXT PRIMARY KEY, project_id TEXT, storage_id TEXT, owner_id TEXT, slug TEXT, visibility TEXT, pulls_enabled BOOLEAN NOT NULL DEFAULT TRUE, issues_enabled BOOLEAN NOT NULL DEFAULT TRUE, lore_remote_name TEXT, provisioning_state TEXT, created_at TEXT)",
 		"CREATE TABLE repository_collaborators (id TEXT PRIMARY KEY, repository_id TEXT, user_id TEXT, role TEXT, created_at TEXT)",
 		"CREATE TABLE issues (id TEXT PRIMARY KEY, repository_id TEXT, author_id TEXT, title TEXT, body TEXT, state TEXT, created_at TEXT, closed_at TEXT)",
@@ -54,8 +54,8 @@ func database(t *testing.T) *gorm.DB {
 		exec(t, orm, "INSERT INTO users (id,username,email,created_at) VALUES (?,?,?,?)", user, user, user+"@example.test", clock)
 	}
 	for _, org := range []string{"org-member", "org-other"} {
-		exec(t, orm, "INSERT INTO organisations (id,slug,name,created_at) VALUES (?,?,?,?)", org, org, org, clock)
-		exec(t, orm, "INSERT INTO projects (id,organisation_id,slug,name,created_at) VALUES (?,?,?,?,?)", "project-"+org, org, "proj", "Project", clock)
+		exec(t, orm, "INSERT INTO teams (id,slug,name,created_at) VALUES (?,?,?,?)", org, org, org, clock)
+		exec(t, orm, "INSERT INTO projects (id,team_id,slug,name,created_at) VALUES (?,?,?,?,?)", "project-"+org, org, "proj", "Project", clock)
 	}
 	return orm
 }
@@ -142,10 +142,10 @@ func TestWorkFeedUsesStoredEventsAndAuthenticatedRepositoryACL(t *testing.T) {
 		}
 		addIssue(t, db, repo.id+"-issue", repo.id, author, clock)
 	}
-	exec(t, db, "INSERT INTO memberships (id,organisation_id,user_id,role,created_at) VALUES (?,?,?,?,?)", "periodic", "org-member", "alice", "guest", clock)
+	exec(t, db, "INSERT INTO memberships (id,team_id,user_id,role,created_at) VALUES (?,?,?,?,?)", "periodic", "org-member", "alice", "guest", clock)
 	exec(t, db, "INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?,?,?,?,?)", "collab", "collaboration", "alice", "read", clock)
 	exec(t, db, "INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?,?,?,?,?)", "invalid", "unrecognized-role", "alice", "viewer", clock)
-	// Matching both the collaborator and organisation predicates must not duplicate feed rows.
+	// Matching both the collaborator and teamNamespace predicates must not duplicate feed rows.
 	exec(t, db, "INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?,?,?,?,?)", "second-grant", "joined", "alice", "admin", clock)
 	exec(t, db, "UPDATE issues SET state='closed',closed_at=? WHERE id=?", "2026-12-07T15:01:00Z", "owned-issue")
 	exec(t, db, "INSERT INTO issue_comments (id,issue_id,author_id,body,created_at) VALUES (?,?,?,?,?)", "comment-one", "owned-issue", "carol", "secret body", "2026-12-07T15:01:00.2Z")
@@ -407,7 +407,7 @@ func TestStarredActivityDoesNotGrantPrivateAccess(t *testing.T) {
 		addIssue(t, db, r.id+"-issue", r.id, "bob", clock)
 	}
 	exec(t, db, "INSERT INTO user_work_stars (user_id, repository_id) VALUES ('alice','private-star'),('alice','public-star'),('bob','someone-else-star')")
-	exec(t, db, "INSERT INTO memberships (id, organisation_id, user_id, role) VALUES ('member','org-other','alice','guest')")
+	exec(t, db, "INSERT INTO memberships (id, team_id, user_id, role) VALUES ('member','org-other','alice','guest')")
 	mux := registered(db)
 	expect := func(want ...string) {
 		t.Helper()

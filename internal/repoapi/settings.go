@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
+	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 )
 
 // userSummary is the minimal user projection exposed by collaborator and
@@ -462,7 +462,7 @@ func normalizeRepositoryName(raw string) (string, error) {
 		}
 	}
 	lowered := strings.ToLower(name)
-	if _, special := organisationprofile.RequiredVisibility(lowered); special {
+	if _, special := teamprofile.RequiredVisibility(lowered); special {
 		return lowered, nil
 	}
 	var builder strings.Builder

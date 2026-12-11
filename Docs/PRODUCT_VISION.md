@@ -16,7 +16,7 @@ Teams also need:
 
 - repository discovery and administration;
 - browser-based source viewing;
-- accounts, organisations, teams, and permissions;
+- accounts, teams, access groups, and permissions;
 - project discussion and issue tracking;
 - change review and collaboration;
 - releases and downloadable artefacts;
@@ -34,7 +34,7 @@ SourceLab provides:
 - history and revision views;
 - revision comparison and change review;
 - project issues and discussion;
-- users, organisations, teams, and access control;
+- users, teams, access groups, and access control;
 - releases and artefacts;
 - webhooks and automation;
 - supported self-hosting;
@@ -64,7 +64,7 @@ Teams that need repositories, permissions, issues, reviews, and releases in one 
 
 ### Self-hosters
 
-Users and organisations that want control over repository storage, backups, upgrades, and access policy.
+Individuals and studios that want control over repository storage, backups, upgrades, and access policy.
 
 ### Hosted-service users
 
@@ -97,7 +97,7 @@ The first release should solve repository hosting and normal team collaboration 
 The first useful milestone should support:
 
 - local user accounts;
-- organisations and teams;
+- teams and access groups;
 - projects and Lore repositories;
 - repository creation and deletion;
 - supported Lore remote operations;

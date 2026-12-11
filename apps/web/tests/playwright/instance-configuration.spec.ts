@@ -206,10 +206,10 @@ async function mockSignedInInstance(page: Page, admin = true, lockVisibility = f
     route.fulfill({
       json: [{
         id: '00000000-0000-4000-8000-000000000002',
-        organisation_id: '00000000-0000-4000-8000-000000000003',
+        team_id: '00000000-0000-4000-8000-000000000003',
         name: 'Northstar',
-        organisation_name: 'Northstar',
-        organisation_slug: 'northstar',
+        team_name: 'Northstar',
+        team_slug: 'northstar',
         personal_default: false,
         slug: 'northstar',
         created_at: '2026-01-01T00:00:00Z',

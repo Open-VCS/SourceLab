@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/instanceusage"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
@@ -22,8 +23,8 @@ type statsResponse struct {
 	Admins                int64                        `json:"admins"`
 	ActiveAdmins          int64                        `json:"active_admins"`
 	SuspendedUsers        int64                        `json:"suspended_users"`
-	Organisations         int64                        `json:"organisations"`
 	Teams                 int64                        `json:"teams"`
+	AccessGroups          int64                        `json:"access_groups"`
 	Repositories          int64                        `json:"repositories"`
 	PublicRepositories    int64                        `json:"public_repositories"`
 	PrivateRepositories   int64                        `json:"private_repositories"`
@@ -36,6 +37,26 @@ type statsResponse struct {
 	PackagePayloadBytes   int64                        `json:"package_payload_bytes"`
 	Database              databaseStats                `json:"database" gorm:"-"`
 	Lore                  LoreStatus                   `json:"lore" gorm:"-"`
+}
+
+func (s *server) resourceSnapshot() *instanceusage.Snapshot {
+	if s.opts.ResourceUsage == nil {
+		return nil
+	}
+	sample := s.opts.ResourceUsage()
+	return &sample
+}
+
+// Resource polling deliberately does not query instance counts, repository
+// rankings, or Lore health. The sampler updates independently of requests.
+func (s *server) getResourceStats(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		ResourceUsage *instanceusage.Snapshot `json:"resource_usage"`
+	}{s.resourceSnapshot()})
 }
 
 func (s *server) getStats(w http.ResponseWriter, r *http.Request) {
@@ -57,8 +78,14 @@ func (s *server) getStats(w http.ResponseWriter, r *http.Request) {
 		{"users", `COUNT(*) AS users, COUNT(CASE WHEN is_admin = ? THEN 1 END) AS admins,
 			COUNT(CASE WHEN is_admin = ? AND suspended = ? THEN 1 END) AS active_admins,
 			COUNT(CASE WHEN suspended = ? THEN 1 END) AS suspended_users`, []any{true, true, false, true}, []any{&stats.Users, &stats.Admins, &stats.ActiveAdmins, &stats.SuspendedUsers}},
-		{"organisations", "COUNT(*)", nil, []any{&stats.Organisations}},
-		{"organisation_teams", "COUNT(*)", nil, []any{&stats.Teams}},
+		{"teams", `COUNT(CASE WHEN NOT (
+			SUBSTR(teams.slug, 1, ?) = ? AND EXISTS (
+				SELECT 1 FROM memberships
+				WHERE memberships.team_id = teams.id
+				AND SUBSTR(teams.slug, ?) = REPLACE(memberships.user_id, '-', '')
+			)) THEN 1 END)`, []any{len(accountnamespace.DefaultNamespaceSlugPrefix), accountnamespace.DefaultNamespaceSlugPrefix,
+			len(accountnamespace.DefaultNamespaceSlugPrefix) + 1}, []any{&stats.Teams}},
+		{"access_groups", "COUNT(*)", nil, []any{&stats.AccessGroups}},
 		{"repositories", `COUNT(*) AS repositories, COUNT(CASE WHEN visibility = ? THEN 1 END) AS public_repositories,
 			COUNT(CASE WHEN visibility = ? THEN 1 END) AS private_repositories,
 			COUNT(CASE WHEN archived = ? THEN 1 END) AS archived_repositories`, []any{"public", "private", true}, []any{&stats.Repositories, &stats.PublicRepositories, &stats.PrivateRepositories, &stats.ArchivedRepositories}},
@@ -98,9 +125,6 @@ func (s *server) getStats(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		stats.Lore = s.opts.LoreStatus(loreCtx)
 	}
-	if s.opts.ResourceUsage != nil {
-		sample := s.opts.ResourceUsage()
-		stats.ResourceUsage = &sample
-	}
+	stats.ResourceUsage = s.resourceSnapshot()
 	writeJSON(w, http.StatusOK, stats)
 }
