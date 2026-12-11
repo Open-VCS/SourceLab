@@ -3,6 +3,7 @@ package repoapi
 import (
 	"encoding/json"
 	"errors"
+	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/google/uuid"
@@ -211,6 +212,9 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 		}
 		if result.RowsAffected != 1 {
 			return &apiError{http.StatusForbidden, "repository permissions or settings changed"}
+		}
+		if err := pullversion.Start(tx, pullID, target.Latest, source.Latest, now); err != nil {
+			return err
 		}
 		created = true
 		if !sendWebhook {

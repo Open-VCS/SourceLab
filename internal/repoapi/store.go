@@ -473,6 +473,11 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 		if err := s.queueDeletedRepositoryPackageRemovals(tx, id); err != nil {
 			return err
 		}
+		// Serialize with a writer that has already passed its repository
+		// state check before this deletion reserved the repository.
+		if err := tx.Exec("UPDATE pull_requests SET id=id WHERE repository_id=?", id).Error; err != nil {
+			return err
+		}
 		statements := []string{
 			`DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repository_id = ?)`,
 			`DELETE FROM issue_board_cards WHERE repository_id = ?`,
@@ -490,6 +495,7 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 			`DELETE FROM mirror_resolution_reviews WHERE pull_id IN (SELECT id FROM pull_requests WHERE repository_id = ?)`,
 			`DELETE FROM repository_mirror_jobs WHERE repository_id = ?`,
 			`DELETE FROM managed_mirror_peers WHERE repository_id = ?`,
+			`DELETE FROM pull_comparison_versions WHERE pull_id IN (SELECT id FROM pull_requests WHERE repository_id = ?)`,
 			`DELETE FROM pull_requests WHERE repository_id = ?`,
 			`DELETE FROM user_work_visits WHERE repository_id = ?`,
 			`DELETE FROM user_work_stars WHERE repository_id = ?`,

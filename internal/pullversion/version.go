@@ -1,0 +1,72 @@
+// Package pullversion records the exact Lore comparison pins observed by
+// SourceLab. It does not copy revisions or modify native branches.
+package pullversion
+
+import (
+	"encoding/hex"
+	"errors"
+	"strings"
+
+	"gorm.io/gorm"
+)
+
+const (
+	Opened        = "opened"
+	Baseline      = "baseline"
+	SourceUpdated = "source_updated"
+	MirrorUpdated = "mirror_updated"
+)
+
+type Version struct {
+	PullID     string `gorm:"column:pull_id;type:varchar(36);primaryKey" json:"-"`
+	Number     int64  `gorm:"column:version_number;primaryKey;autoIncrement:false" json:"number"`
+	Base       string `gorm:"column:base_revision;type:varchar(64);not null" json:"base_revision"`
+	Head       string `gorm:"column:head_revision;type:varchar(64);not null" json:"head_revision"`
+	Reason     string `gorm:"column:reason;type:varchar(24);not null" json:"reason"`
+	RecordedAt string `gorm:"column:recorded_at;type:varchar(64);not null" json:"recorded_at"`
+}
+
+func (Version) TableName() string { return "pull_comparison_versions" }
+
+func validPin(value string) bool {
+	if len(value) != 64 || strings.Trim(value, "0") == "" {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
+}
+
+// ValidPins identifies distinct complete Lore pins, never raw branch labels
+// or guessed history reconstructed from reviews.
+func ValidPins(base, head string) bool {
+	return !strings.EqualFold(base, head) && validPin(base) && validPin(head)
+}
+
+// Start must run inside the transaction that inserts the parent pull request.
+func Start(tx *gorm.DB, pull, base, head, now string) error {
+	return save(tx, Version{PullID: pull, Number: 1, Base: base, Head: head, Reason: Opened, RecordedAt: now})
+}
+
+// Advance runs only after the caller's successful compare-and-swap on the
+// parent row, in that same transaction. The write serializes version numbering.
+// Never discard legacy current pins if they predate version capture.
+func Advance(tx *gorm.DB, pull, base, oldHead, newHead, reason, now string) error {
+	var number int64
+	if err := tx.Model(&Version{}).Select("COALESCE(MAX(version_number), 0)").Where("pull_id = ?", pull).Scan(&number).Error; err != nil {
+		return err
+	}
+	if number == 0 && ValidPins(base, oldHead) {
+		if err := save(tx, Version{PullID: pull, Number: 1, Base: base, Head: oldHead, Reason: Baseline, RecordedAt: now}); err != nil {
+			return err
+		}
+		number++
+	}
+	return save(tx, Version{PullID: pull, Number: number + 1, Base: base, Head: newHead, Reason: reason, RecordedAt: now})
+}
+
+func save(tx *gorm.DB, version Version) error {
+	if !ValidPins(version.Base, version.Head) {
+		return errors.New("invalid pull request comparison pins")
+	}
+	return tx.Create(&version).Error
+}

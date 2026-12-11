@@ -57,6 +57,7 @@ var applicationTables = []string{
 	"issue_milestones",
 	"issue_assignees",
 	"pull_requests",
+	"pull_comparison_versions",
 	"pull_request_people",
 	"pull_request_discussion",
 	"pull_review_threads",
@@ -113,7 +114,13 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := gormDB.WithContext(ctx).AutoMigrate(schemaModels()...); err != nil {
 		return fmt.Errorf("store: auto-migrate %s schema: %w", dialect, err)
 	}
-	return migrateSessionDigests(ctx, db, dialect)
+	if err := migrateSessionDigests(ctx, db, dialect); err != nil {
+		return err
+	}
+	if err := backfillPullComparisonVersions(gormDB.WithContext(ctx)); err != nil {
+		return fmt.Errorf("store: record existing pull request comparison pins: %w", err)
+	}
+	return nil
 }
 
 // SchemaStatus reports how many application tables exist out of the total that

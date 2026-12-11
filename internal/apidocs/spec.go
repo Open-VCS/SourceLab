@@ -4492,6 +4492,34 @@ const openAPISpecJSON = `{
     "/api/v1/user/work/pulls/{id}": {
       "get": {"tags": ["work"],"summary": "Get an accessible Lore pull request","operationId": "getWorkPull","responses": {"200": {"description": "Get an accessible Lore pull request","content": {"application/json": {"schema": {"type": "object","required": ["id","kind","title","repository","occurred_at","href","state","description","source_branch","target_branch","base_revision","head_revision","repository_id","repository_href","can_manage_people","can_change_state","assignees","reviewers"],"properties": {"id": {"type": "string"},"kind": {"type": "string"},"title": {"type": "string"},"repository": {"type": "string"},"occurred_at": {"type": "string"},"href": {"type": "string"},"state": {"type": "string"},"description": {"type": "string"},"source_branch": {"type": "string"},"target_branch": {"type": "string"},"base_revision": {"type": "string"},"head_revision": {"type": "string"},"repository_id": {"type": "string"},"repository_href": {"type": "string"},"can_manage_people": {"type": "boolean"},"can_change_state": {"type": "boolean"},"can_change_draft": {"type": "boolean"},"draft": {"type": "boolean"},"assignees": {"type": "array","items": {"type": "object","required": ["id","username"],"properties": {"id": {"type": "string"},"username": {"type": "string"}}}},"reviewers": {"type": "array","items": {"type": "object","required": ["id","username"],"properties": {"id": {"type": "string"},"username": {"type": "string"}}}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}}]}
     },
+    "/api/v1/user/work/pulls/{id}/comparison-versions": {
+      "get": {
+        "tags": ["work"], "operationId": "listPullComparisonVersions",
+        "summary": "List immutable base and source revision pairs recorded for this pull request",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "before", "in": "query", "schema": { "type": "integer", "minimum": 1 }, "description": "Only return versions strictly older than this number." }
+        ],
+        "responses": {
+          "200": { "description": "Newest versions first; up to 30 per page.", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["versions"],
+            "properties": {
+              "versions": { "type": "array", "items": { "type": "object", "required": ["number","base_revision","head_revision","reason","recorded_at"], "properties": {
+                "number": { "type": "integer", "minimum": 1 },
+                "base_revision": { "type": "string" },
+                "head_revision": { "type": "string" },
+                "reason": { "type": "string", "enum": ["opened","baseline","source_updated","mirror_updated"] },
+                "recorded_at": { "type": "string", "format": "date-time" }
+              } } },
+              "next_before": { "type": "integer", "minimum": 1 }
+            }
+          } } } },
+          "400": { "description": "Invalid version cursor." },
+          "401": { "description": "Authentication required." },
+          "404": { "description": "Pull request not found or not visible." }
+        }
+      }
+    },
     "/api/v1/user/work/pulls/{id}/draft": {
       "patch": {
         "tags": ["work"], "summary": "Mark a pull request ready for review or return it to draft",
