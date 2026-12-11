@@ -107,6 +107,7 @@
   <header class="page-heading">
     {#if authState.isAdmin}
       <a href={resolve('/admin/settings')}>Server settings</a>
+      <a href={resolve('/admin/usage-trends')}>Usage trends</a>
     {/if}
     <div>
       <p class="eyebrow">Instance administration</p>
