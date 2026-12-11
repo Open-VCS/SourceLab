@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 	"io/fs"
 	"log"
 	"net/http"
@@ -12,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/organisationprofile"
 )
 
 // userSummary is the minimal user projection exposed by collaborator and
@@ -362,18 +363,42 @@ func (s *Server) transferRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "repository is already owned by this user")
 		return
 	}
-	conflict, err := s.repositorySlugOwnedBy(r.Context(), targetID, repo.Slug, repo.ID)
-	if err != nil {
-		api := normalizeError(err)
-		fail(w, r, api.status, api.message)
-		return
-	}
-	if conflict {
-		fail(w, r, http.StatusConflict, "target user already owns a repository named '"+repo.Slug+"'")
-		return
-	}
-	if err := s.auditMutation(r.Context(), callerID, repo.ID, "transfer", func(tx *Server) error {
-		return tx.updateRepositorySettings(r.Context(), repo.ID, map[string]any{"owner_id": targetID})
+	ctx := r.Context()
+	limit := s.userOwnedRepositoryLimit()
+	if err := s.auditRepositoryMutation(ctx, callerID, repo.ID, "transfer", func(tx *Server, current *repository) (bool, error) {
+		if err := lockRepositoryQuotaOwner(tx.orm, targetID); err != nil {
+			return false, err
+		}
+		if allowed, err := tx.canAdmin(ctx, current, callerID); err != nil || !allowed {
+			return false, err
+		}
+		if _, err := tx.usernameByID(ctx, targetID); err != nil {
+			return false, err
+		}
+		if targetID == current.OwnerID {
+			return false, &apiError{http.StatusUnprocessableEntity, "repository is already owned by this user"}
+		}
+		conflict, err := tx.repositorySlugOwnedBy(ctx, targetID, current.Slug, current.ID)
+		if err != nil {
+			return false, err
+		}
+		if conflict {
+			return false, &apiError{http.StatusConflict, "target user already owns a repository named '" + current.Slug + "'"}
+		}
+		if limit != 0 {
+			counted, err := isUserOwnedRepository(tx.orm, current)
+			if err != nil {
+				return false, err
+			}
+			if counted {
+				if err := checkRepositoryQuota(tx.orm, targetID, current.ID, limit); err != nil {
+					return false, err
+				}
+			}
+		}
+		return true, nil
+	}, func(tx *Server) error {
+		return tx.updateRepositorySettings(ctx, repo.ID, map[string]any{"owner_id": targetID})
 	}); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)

@@ -26,6 +26,8 @@ const (
 	DefaultRepositoryRoot = ".data/go-lore/repos"
 )
 
+const AllowInvitationRegistrationKey = "authentication.allow_invitation_registration"
+
 const MirrorCommitReplayKey = "labs.mirror_commit_replay"
 
 const (
@@ -42,7 +44,7 @@ var operationalLogFormats = []string{"text", "json"}
 // this schema, and are generated, reconciled, validated, and surfaced to
 // administrators by the manager. Defaults specific to the official container
 // are still built-in defaults, not environment overrides.
-var Schema = append(append(append(append(append([]Setting{
+var Schema = append(append(append(append(append(append([]Setting{
 	{Key: "instance.name", Label: "Instance name", Description: "Display name for the SourceLab instance.", Constraints: "1–120 UTF-8 bytes", Default: "SourceLab", Env: []string{"SOURCELAB_INSTANCE_NAME"}, Editable: true, Validate: validateInstanceName},
 	{Key: IconKey, Label: "Instance icon", Description: "Custom icon for the site, browser tab, and installed web app. Empty restores the SourceLab icon.", Constraints: "PNG or JPEG base64 data URI; at most 64 KiB and 512 × 512 pixels.", Default: "", Env: []string{"SOURCELAB_INSTANCE_ICON"}, Editable: true, Validate: validateIcon},
 	{Key: "server.bind_address", Label: "HTTP listen address", Description: "IP address or hostname and TCP port for SourceLab's web and API server.", Constraints: "Host and port; use [address]:port for IPv6. Port 0 selects an available port.", Default: DefaultBindAddress, ContainerDefault: "0.0.0.0:8080", Env: []string{"SOURCELAB_GO_ADDR", "SOURCELAB_API_BIND"}, Restart: true, Editable: true, Validate: validateBind},
@@ -85,6 +87,7 @@ var Schema = append(append(append(append(append([]Setting{
 	{Key: "security.system_ca_file", Label: "System CA bundle", Description: "System trust bundle combined with the internal TLS trust anchor for the supervised Lore process.", Default: "/etc/ssl/certs/ca-certificates.crt", Env: []string{"SSL_CERT_FILE"}, Restart: true, DeploymentReason: "This file supplies the supervised Lore process’s system trust roots. Manage it alongside the host or container’s certificates.", Validate: validateNotEmpty},
 
 	{Key: "authentication.allow_public_registration", Label: "Public registration", Description: "Allow self-service accounts to register. Keep enabled until the first administrator account is created.", Default: true, Env: []string{"SOURCELAB_ALLOW_PUBLIC_REGISTRATION"}, Editable: true},
+	{Key: AllowInvitationRegistrationKey, Label: "Registration invitations", Description: "Allow administrators to issue single-use account invitations. Disable Public registration to require an invitation for every new self-service account. Existing accounts, external sign-in, and organisation invitations are unaffected.", Default: false, Env: []string{"SOURCELAB_ALLOW_INVITATION_REGISTRATION"}, Editable: true},
 	{Key: "authentication.require_authentication", Label: "Require authentication", Description: "Require a session to browse the instance. Sign-in, registration, health and native Lore authentication endpoints stay reachable.", Default: false, Env: []string{"SOURCELAB_REQUIRE_AUTHENTICATION"}, Editable: true},
 	webSessionLifetimeSetting(),
 	{Key: "authentication.login_trusted_proxies", Label: "Trusted login proxies", Description: "Use forwarded client addresses for login throttling only when the direct connection comes from one of these trusted reverse proxies. Empty trusts only the connection address.", Constraints: "Up to 16 literal proxy IP addresses; no hostnames, ports, or CIDR ranges.", Default: []string{}, Env: []string{"SOURCELAB_LOGIN_TRUSTED_PROXIES"}, Restart: true, DeploymentReason: "A trusted proxy can set the client address used for login rate limiting. Only configure proxies you control that replace or safely append the forwarding header.", Validate: func(v any) error { _, err := clientip.TrustedProxies(v.([]string)); return err }},
@@ -93,6 +96,7 @@ var Schema = append(append(append(append(append([]Setting{
 	{Key: "authentication.lore_auth_url", Label: "Lore authorization URL", Description: "Advertised SourceLab URL for Lore permission callbacks. Empty uses the public web URL.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_AUTH_URL"}, Restart: true, DeploymentReason: "Native clients use this endpoint to authenticate. It must match the reachable authentication service and its certificate.", Validate: validateHTTPURL},
 	{Key: "authentication.lore_jwks_url", Label: "Lore signing-key endpoint", Description: "Public JWKS endpoint the Lore server uses to verify SourceLab tokens. Empty uses the standard path on the public web URL.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_AUTH_JWKS_URL", "SOURCELAB_LORE_JWKS_URL"}, Restart: true, DeploymentReason: "Lore uses this URL to fetch the public keys that verify credentials. An unreachable or mismatched endpoint can break sign-in.", Validate: validateHTTPURL},
 	{Key: AllowLoreDeviceApprovalKey, Label: "Allow Lore device sign-in", Description: "Allow new native Lore browser-approved sign-ins, including starting, approving, and redeeming requests. Already-issued credentials are not revoked when disabled.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_LORE_DEVICE_APPROVAL"}},
+	{Key: RepositoryTokenMaxDaysKey, Label: "Maximum repository Lore token lifetime", Description: "Maximum lifetime in days for newly issued repository-scoped read and mirror-write Lore access tokens. Existing tokens and other credential types are unchanged.", Constraints: "1–365 days.", Default: DefaultRepositoryTokenMaxDays, Env: []string{"SOURCELAB_REPOSITORY_TOKEN_MAX_DAYS"}, Editable: true, Validate: integerRange(1, DefaultRepositoryTokenMaxDays)},
 	{Key: "authentication.lore_oidc_client_id", Label: "Lore OIDC client ID", Description: "OIDC client identifier advertised in the SourceLab discovery document and managed Lore server.", Default: "sourcelab", Env: []string{"SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID"}, Restart: true, DeploymentReason: "This identifier must match the registered application at your identity provider.", Validate: validateNotEmpty},
 	{Key: "authentication.lore_audience", Label: "Lore token audiences", Description: "JWT audiences minted and accepted for native Lore authentication.", Constraints: "Non-empty array of non-empty strings.", Default: []string{"lore"}, Env: []string{"SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"}, Restart: true, DeploymentReason: "The audience must agree between SourceLab’s issued credentials and Lore’s verifier. A mismatch can make credentials unusable.", Validate: validateAudiences},
 
@@ -101,6 +105,8 @@ var Schema = append(append(append(append(append([]Setting{
 	{Key: AllowUserRepositoryCreationKey, Label: "Allow users to create repositories", Description: "Allow eligible users to create repositories through SourceLab and native Lore. When disabled, only instance administrators can create them; existing access and project permissions still apply. Existing repositories are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_REPOSITORY_CREATION"}},
 	{Key: AllowUserPublicVisibilityKey, Label: "Allow users to make repositories public", Description: "When disabled, only instance administrators can create a public repository or change a private repository to public. Existing public repositories are unchanged.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_PUBLIC_VISIBILITY"}},
 	{Key: "repositories.default_visibility", Label: "Default repository visibility", Description: "Initial visibility for newly created repositories; existing repositories are unchanged.", Constraints: "public or private.", Default: "private", Env: []string{"SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY"}, Editable: true, Choices: repositoryVisibilityChoices, Validate: oneOf(repositoryVisibilityChoices...)},
+
+	{Key: UserOwnedRepositoryLimitKey, Label: "User-owned managed repository limit", Description: "Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary organisation projects count; team-governed repositories and reserved organisation profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.", Default: int64(0), Constraints: "0–100000 repositories per user; 0 is unlimited.", Env: []string{"SOURCELAB_USER_OWNED_REPOSITORY_LIMIT"}, Editable: true, Validate: integerRange(0, MaxUserOwnedRepositoryLimit)},
 
 	{Key: MinimumWebMergeApprovalsKey, Label: "Minimum approvals for SourceLab merges", Description: "Instance-wide floor for independent approvals on web and queued pull request merges. Organisations and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.", Constraints: "0–20 approvals; 0 sets no instance-wide floor.", Default: int64(0), Env: []string{"SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS"}, Editable: true, Validate: integerRange(0, MaxWebMergeApprovals)},
 
@@ -145,7 +151,7 @@ var Schema = append(append(append(append(append([]Setting{
 	{Key: "logging.format", Label: "Operational log format", Description: "Output SourceLab lifecycle, backup, and mirror worker events as human-readable text or structured JSON. Lore and other command output are unchanged.", Constraints: "text or json.", Default: "text", Env: []string{"SOURCELAB_LOG_FORMAT"}, Editable: true, Choices: operationalLogFormats, Validate: oneOf(operationalLogFormats...)},
 	{Key: "logging.lore_otlp_queue_size", Label: "Lore telemetry queue size", Description: "Number of records allowed in the Lore telemetry export queue.", Constraints: "1–2147483647 records.", Default: int64(2048), Env: []string{"SOURCELAB_LORE_OTLP_QUEUE_SIZE"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
 	{Key: "logging.lore_otlp_timeout_millis", Label: "Lore telemetry timeout", Description: "Maximum wait for a single telemetry export attempt.", Constraints: "1–2147483647 milliseconds.", Default: int64(10000), Env: []string{"SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
-}, backupSettings...), databaseBackupSettings...), packageSettings...), previewPluginSettings()...), webOIDCSettings()...)
+}, backupSettings...), databaseBackupSettings...), packageSettings...), previewPluginSettings()...), webOIDCSettings()...), smtpSettings()...)
 
 var dnsHost = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
@@ -339,6 +345,9 @@ func validateSigningPEM(v any) error {
 // or opening certificate files. Startup components still check that the paths
 // and external addresses really work when bringing up the service.
 func ValidateRuntime(values map[string]any) error {
+	if err := validateSMTP(values); err != nil {
+		return err
+	}
 	if err := validateWebOIDC(values); err != nil {
 		return err
 	}

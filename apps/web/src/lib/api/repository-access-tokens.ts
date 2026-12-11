@@ -16,6 +16,7 @@ const tokenSchema = z.object({
 const listingSchema = z.object({
   tokens: z.array(tokenSchema),
   can_create: z.boolean(),
+  max_expiry_days: z.int().min(1).max(365).default(365),
   can_create_mirror_write: z.boolean().default(false),
 });
 const createdSchema = tokenSchema.extend({ token: z.string().min(1) });
