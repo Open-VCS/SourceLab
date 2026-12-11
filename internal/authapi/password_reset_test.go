@@ -21,7 +21,7 @@ func TestResetPasswordByUsernameCaseInsensitive(t *testing.T) {
 		t.Fatalf("create session: %v", err)
 	}
 
-	target, err := ResetPassword(ctx, s.db, "  ALICE  ", "new-password")
+	target, err := ResetPassword(ctx, s.db, "  ALICE  ", "new-password", nil)
 	if err != nil {
 		t.Fatalf("reset password: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestResetPasswordByEmailCaseInsensitive(t *testing.T) {
 		t.Fatalf("create user: %v", err)
 	}
 
-	target, err := ResetPassword(ctx, s.db, "bob@example.COM", "replacement")
+	target, err := ResetPassword(ctx, s.db, "bob@example.COM", "replacement-password", nil)
 	if err != nil {
 		t.Fatalf("reset password: %v", err)
 	}
@@ -76,14 +76,14 @@ func TestResetPasswordByEmailCaseInsensitive(t *testing.T) {
 	if err := s.orm.Where("id = ?", user.id).Take(&row).Error; err != nil {
 		t.Fatalf("reload user: %v", err)
 	}
-	if ok, err := verifyPassword("replacement", row.PasswordHash); err != nil || !ok {
+	if ok, err := verifyPassword("replacement-password", row.PasswordHash); err != nil || !ok {
 		t.Fatalf("replacement password does not verify: ok=%t err=%v", ok, err)
 	}
 }
 
 func TestResetPasswordRefusesMissingAccount(t *testing.T) {
 	s := newTestServer(t)
-	if _, err := ResetPassword(context.Background(), s.db, "nobody@example.com", "replacement"); !errors.Is(err, ErrPasswordResetUserNotFound) {
+	if _, err := ResetPassword(context.Background(), s.db, "nobody@example.com", "replacement-password", nil); !errors.Is(err, ErrPasswordResetUserNotFound) {
 		t.Fatalf("error = %v, want %v", err, ErrPasswordResetUserNotFound)
 	}
 }
@@ -103,7 +103,7 @@ func TestResetPasswordRefusesAmbiguousIdentifier(t *testing.T) {
 		t.Fatalf("create second user: %v", err)
 	}
 
-	if _, err := ResetPassword(ctx, s.db, "BOB", "replacement"); !errors.Is(err, ErrPasswordResetAmbiguous) {
+	if _, err := ResetPassword(ctx, s.db, "BOB", "replacement-password", nil); !errors.Is(err, ErrPasswordResetAmbiguous) {
 		t.Fatalf("error = %v, want %v", err, ErrPasswordResetAmbiguous)
 	}
 	var row userRow
@@ -117,7 +117,7 @@ func TestResetPasswordRefusesAmbiguousIdentifier(t *testing.T) {
 
 func TestResetPasswordRefusesEmptyPassword(t *testing.T) {
 	s := newTestServer(t)
-	if _, err := ResetPassword(context.Background(), s.db, "alice", ""); !errors.Is(err, ErrPasswordResetEmptyPassword) {
+	if _, err := ResetPassword(context.Background(), s.db, "alice", "", nil); !errors.Is(err, ErrPasswordResetEmptyPassword) {
 		t.Fatalf("error = %v, want %v", err, ErrPasswordResetEmptyPassword)
 	}
 }

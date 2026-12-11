@@ -283,7 +283,7 @@ func TestPublicInstanceContainsOnlyRuntimeProfile(t *testing.T) {
 		}
 	}
 	public := decodeJSONBody[map[string]any](t, rec)
-	if len(public) != 8 || public["name"] != "Community Forge" || public["allow_public_registration"] != false || public["default_repository_visibility"] != "public" ||
+	if len(public) != 9 || public["minimum_password_length"] != float64(12) || public["name"] != "Community Forge" || public["allow_public_registration"] != false || public["default_repository_visibility"] != "public" ||
 		public["allow_invitation_registration"] != true || public["allow_user_public_visibility"] != false || public["allow_user_repository_creation"] != false || public["allow_user_team_creation"] != true || public["allow_user_access_group_creation"] != true {
 		t.Fatalf("unexpected public instance profile: %+v", public)
 	}

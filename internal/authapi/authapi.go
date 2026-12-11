@@ -249,6 +249,12 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	length, policyErr := ValidateNewPassword(req.Password, s.instanceManager.MinimumPasswordLength())
+	if policyErr != nil {
+		WriteError(w, errInvalidOperation(policyErr.Error()))
+		return
+	}
+
 	exists, err := s.emailExists(ctx, req.Email)
 	if err != nil {
 		WriteError(w, err)
@@ -281,6 +287,10 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		if authErr := checkRegistrationPolicy(current, invited); authErr != nil {
 			return authErr
 		}
+		if err := ValidatePasswordLength(length, s.instanceManager.MinimumPasswordLength()); err != nil {
+			return errInvalidOperation(err.Error())
+		}
+
 		if invited {
 			if err := store.ConsumeRegistrationInvite(tx, req.InviteCode, email, time.Now()); err != nil {
 				return registrationInviteError(err)

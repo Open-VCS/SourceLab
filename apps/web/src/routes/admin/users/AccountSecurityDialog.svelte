@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { onMount } from 'svelte';
   import {
     type AdminCredentialCapabilities, changeAdminAccountSecurity, readAdminAccountSecurity,
@@ -101,7 +102,8 @@
             <p>This immediately changes the address the user signs in with. No email verification or notification is sent.</p>
           {:else if selected === 'password'}
             <label for="account-security-password">Replacement password</label>
-            <input id="account-security-password" type="password" bind:value={newPassword} minlength="12" maxlength="1024" autocomplete="new-password" required disabled={busy} />
+            <input id="account-security-password" type="password" bind:value={newPassword} minlength={instanceInfo.minimumPasswordLength} maxlength="1024" autocomplete="new-password" required disabled={busy} />
+            <p>Use at least {instanceInfo.minimumPasswordLength} characters.</p>
             <p>This becomes the account’s login password, not a one-time password. Share it privately. SourceLab does not send it or force a change on next sign-in.</p>
           {:else if selected === 'factor'}
             <p>This removes the user’s SourceLab authenticator and recovery codes. It does not change MFA at an external identity provider.</p>

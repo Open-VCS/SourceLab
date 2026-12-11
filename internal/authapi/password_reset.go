@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"gorm.io/gorm"
 )
 
@@ -31,7 +32,7 @@ type PasswordResetTarget struct {
 //
 // The caller owns password collection: this function never handles a password
 // read from argv, the environment, or an interactive prompt.
-func ResetPassword(ctx context.Context, db *sql.DB, identifier, password string) (PasswordResetTarget, error) {
+func ResetPassword(ctx context.Context, db *sql.DB, identifier, password string, manager *instanceconfig.Manager) (PasswordResetTarget, error) {
 	if db == nil {
 		return PasswordResetTarget{}, errors.New("authapi: nil database handle")
 	}
@@ -66,6 +67,11 @@ func ResetPassword(ctx context.Context, db *sql.DB, identifier, password string)
 		return PasswordResetTarget{}, ErrPasswordResetAmbiguous
 	}
 
+	length, err := ValidateNewPassword(password, manager.MinimumPasswordLength())
+	if err != nil {
+		return PasswordResetTarget{}, err
+	}
+
 	hash, err := HashPassword(password)
 	if err != nil {
 		return PasswordResetTarget{}, fmt.Errorf("hash password: %w", err)
@@ -77,6 +83,9 @@ func ResetPassword(ctx context.Context, db *sql.DB, identifier, password string)
 		Email:    rows[0].Email,
 	}
 	err = orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := ValidatePasswordLength(length, manager.MinimumPasswordLength()); err != nil {
+			return err
+		}
 		result := tx.Model(&userRow{}).
 			Where("id = ?", target.ID).
 			Update("password_hash", hash)

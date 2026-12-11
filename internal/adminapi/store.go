@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -102,7 +103,7 @@ func (s *server) adminLifecycle(ctx context.Context, actorID string, changesIden
 func (s *server) insertUser(
 	ctx context.Context,
 	actorID, username, email, passwordHash string,
-	isAdmin bool,
+	isAdmin bool, passwordLength int,
 ) (adminUserRow, error) {
 	row := adminUserRow{
 		ID:           uuid.NewString(),
@@ -114,6 +115,9 @@ func (s *server) insertUser(
 		CreatedAt:    formatTimestamp(s.now()),
 	}
 	err := s.adminLifecycle(ctx, actorID, true, func(tx *gorm.DB) error {
+		if err := authapi.ValidatePasswordLength(passwordLength, s.opts.Configuration.MinimumPasswordLength()); err != nil {
+			return err
+		}
 		if err := store.CheckAccountIdentifierWrite(tx, "", row.Email, row.Username); err != nil {
 			return err
 		}
