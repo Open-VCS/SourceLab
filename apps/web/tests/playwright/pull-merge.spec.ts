@@ -152,7 +152,7 @@ test('production surface checks and confirms a pinned merge, refreshes detail, a
     }
     expect(route.request().method()).toBe('POST');
     expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
-    expect(route.request().postData()).toBeNull();
+    expect(route.request().postDataJSON()).toEqual({ head_revision: source });
     writes++;
     runtime.confirm();
     return route.fulfill({ json: { state: 'merged', revision } });

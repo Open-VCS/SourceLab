@@ -367,6 +367,11 @@ user_owned_limit = 0
 # Environment: SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS.
 minimum_web_merge_approvals = 0
 
+# Require direct pull request merge requests to send the exact reviewed Lore source revision. Stale revisions are always rejected when supplied. The browser and background merge queue already send revision pins. Native Lore operations are unchanged.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_REQUIRE_MERGE_HEAD_REVISION.
+require_merge_head_revision = false
+
 # Omit the text patch when a file exceeds this UTF-8 byte limit; its name and change counts remain visible. Applies to comparisons, pull request Changes and commit diffs, not native Lore operations.
 # Default: 0. Restart required: no (live).
 # Supported: 0–16777216 bytes; 0 adds no display limit.
