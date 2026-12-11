@@ -201,7 +201,9 @@ secrets world-readable.
   ```
 
   Wait for exit code 0, then remove the temporary stack and start the original
-  SourceLab container. No change to the original stack is needed.
+  SourceLab stack on the updated image. No change to the original stack's
+  configuration is needed. SourceLab can re-secure an inherited generated
+  TLS key in place without changing its bytes or rotating the trusted CA.
 
   This is for a standard Linux Docker host with POSIX ACL support. For
   rootless Docker, UID remapping or storage with a different ACL model,

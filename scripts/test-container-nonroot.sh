@@ -28,7 +28,7 @@ wait_ready() {
   return 1
 }
 start() {
-  docker run -d --name "$container" --mount "$1" "$image"
+  docker run -d --name "$container" --env SOURCELAB_PUBLIC_URL=https://localhost --mount "$1" "$image"
   wait_ready
   docker exec "$container" sh -ec '
     test "$(id -u):$(id -g)" = 10001:10001
@@ -66,11 +66,13 @@ docker rm -f "$container" >/dev/null
 sudo chown -R 0:0 "$work/data"
 sudo chmod 0700 "$work/data"
 sudo chmod 0600 "$work/data/sourcelab.toml"
+ca_key="$work/data/lore/internal-tls/ca.key"
+ca_digest=$(sudo sha256sum "$ca_key")
 config_identity=$(sudo stat -c '%u:%g:%i' "$work/data/sourcelab.toml")
 printf 'unrelated\n' >"$work/outside"
 sudo ln -s /outside "$work/data/outside-link"
 
-timeout 25 docker run --name "$container" --mount "$mount" "$image" >"$work/broken.log" 2>&1 && {
+timeout 25 docker run --name "$container" --env SOURCELAB_PUBLIC_URL=https://localhost --mount "$mount" "$image" >"$work/broken.log" 2>&1 && {
   echo 'Expected the old root-owned bind mount to fail before migration.' >&2
   exit 1
 }
@@ -89,3 +91,5 @@ test "$(sudo stat -c '%u:%g' "$work/data")" = 0:0
 start "$mount"
 test "$(docker exec "$container" cat /data/persistence-probe)" = before-upgrade
 test "$(docker exec "$container" cat /data/restart-probe)" = retained
+test "$(sudo sha256sum "$ca_key")" = "$ca_digest"
+test "$(sudo stat -c '%u:%g %a' "$ca_key")" = '10001:10001 600'
