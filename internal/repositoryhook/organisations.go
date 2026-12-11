@@ -8,6 +8,9 @@ import (
 )
 
 func endpointAAD(e Endpoint) []byte {
+	if e.isSystem() {
+		return []byte(e.ID + ":system:" + e.OwnerID)
+	}
 	if e.OrganisationID != "" {
 		return []byte(e.ID + ":org:" + e.OrganisationID)
 	}
