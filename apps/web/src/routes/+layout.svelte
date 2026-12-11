@@ -6,6 +6,7 @@
   import '../app.css';
   import AppFooter from '$lib/components/AppFooter.svelte';
   import AppHeader from '$lib/components/AppHeader.svelte';
+  import InstanceAnnouncements from '$lib/components/InstanceAnnouncements.svelte';
 
   import { instanceInfo } from '$lib/instance-info.svelte';
 
@@ -61,6 +62,7 @@
 <a class="skip-link" href="#main-content">Skip to main content</a>
 <div class="app-shell" class:error-shell={page.error !== null}>
   <AppHeader />
+  <InstanceAnnouncements />
   <main id="main-content">
     {@render children()}
   </main>
