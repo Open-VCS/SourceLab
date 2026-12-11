@@ -15,7 +15,9 @@ work=$(mktemp -d)
 export XDG_RUNTIME_DIR="$work/runtime"
 mkdir -m 0700 "$XDG_RUNTIME_DIR" "$work/data"
 docker_host="unix://$XDG_RUNTIME_DIR/docker.sock"
-dockerd-rootless.sh --host "$docker_host" --data-root "$work/engine" \
+# The CI user has no delegated systemd session. Rootless Docker uses no
+# cgroup management when the systemd driver is not selected.
+dockerd-rootless.sh --host "$docker_host" --data-root "$work/engine" --exec-opt native.cgroupdriver=cgroupfs \
   --exec-root "$work/exec" --pidfile "$work/docker.pid" --bridge=none --iptables=false \
   >"$work/daemon.log" 2>&1 &
 daemon_pid=$!
