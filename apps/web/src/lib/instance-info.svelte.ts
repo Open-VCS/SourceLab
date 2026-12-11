@@ -3,6 +3,7 @@ import { authState } from './auth.svelte';
 
 const fallback: InstanceInfo = {
   name: 'SourceLab',
+  minimum_password_length: 12,
   allow_public_registration: true,
   allow_invitation_registration: false,
   allow_user_repository_creation: true,
@@ -20,6 +21,9 @@ export const instanceInfo = {
   },
   get name(): string {
     return current.name;
+  },
+  get minimumPasswordLength(): number {
+    return current.minimum_password_length;
   },
   get allowPublicRegistration(): boolean {
     return current.allow_public_registration;

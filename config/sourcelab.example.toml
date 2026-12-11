@@ -225,6 +225,12 @@ system_ca_file = '/etc/ssl/certs/ca-certificates.crt'
 # Environment: SOURCELAB_ALLOW_PUBLIC_REGISTRATION.
 allow_public_registration = true
 
+# Minimum Unicode characters for new local passwords on registration, administrator provisioning, password changes, and operator resets. Existing passwords, passkeys, external sign-in, and native Lore credentials are unaffected.
+# Default: 12. Restart required: no (live).
+# Supported: 8–128 characters. New passwords must also be at most 1024 UTF-8 bytes.
+# Environment: SOURCELAB_MINIMUM_PASSWORD_LENGTH.
+minimum_password_length = 12
+
 # Allow administrators to issue single-use account invitations. Disable Public registration to require an invitation for every new self-service account. Existing accounts, external sign-in, and Team invitations are unaffected.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_ALLOW_INVITATION_REGISTRATION.

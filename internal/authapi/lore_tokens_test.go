@@ -399,7 +399,7 @@ func registerLoreUser(t *testing.T, mux *http.ServeMux) (userID, session, csrf s
 	rec := postJSON(t, mux, "/api/v1/auth/register", map[string]string{
 		"username": "loreuser",
 		"email":    "loreuser@example.com",
-		"password": "password123",
+		"password": "password123-long",
 	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("register status = %d: %s", rec.Code, rec.Body.String())
