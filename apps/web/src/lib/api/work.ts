@@ -196,11 +196,13 @@ export async function checkPullMerge(
 export async function mergeWorkPull(
   repositoryId: string,
   pullId: string,
+  headRevision: string,
 ): Promise<WorkPullMergeStatus> {
   return pullMergeStatus.parse(
     await requestJson(pullMergePath(repositoryId, pullId), {
       method: 'POST',
       headers: mutationHeaders(),
+      body: JSON.stringify({ head_revision: headRevision }),
       cache: 'no-store',
       errorLabel: 'Pull merge',
     }),
