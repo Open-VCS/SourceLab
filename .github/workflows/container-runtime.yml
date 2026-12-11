@@ -1,0 +1,35 @@
+name: Non-root container runtime
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - 'docker-compose*.yml'
+      - scripts/test-container-nonroot.sh
+      - .github/workflows/container-runtime.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Start SourceLab and Lore as non-root
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the actual runtime image without publication
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: sourcelab:nonroot-smoke
+          cache-from: type=gha
+      - name: Check process credentials and persistent mounts
+        run: |
+          docker compose config --quiet
+          shellcheck scripts/test-container-nonroot.sh
+          bash scripts/test-container-nonroot.sh sourcelab:nonroot-smoke
