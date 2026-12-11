@@ -81,3 +81,41 @@ test('ordinary accounts neither see the navigation nor load administrative data'
   }
   expect(requests).toEqual([]);
 });
+
+test('settings category links use real sections and only one current link', async ({ page }) => {
+  await fixture(page, true);
+  const settings = [
+    { section: 'instance', key: 'instance.name', label: 'Instance name', type: 'string', value: 'SourceLab' },
+    { section: 'authentication', key: 'authentication.allow_public_registration', label: 'Public registration', type: 'boolean', value: true },
+    { section: 'repositories', key: 'repositories.default_visibility', label: 'Default visibility', type: 'string', value: 'private' },
+  ];
+  await page.route('**/api/v1/admin/configuration', (route) => route.fulfill({ json: {
+    revision: 'fixture',
+    settings: settings.map((item) => ({
+      ...item, description: item.label, source: 'toml', editable: true, sensitive: false,
+      restart_required: false, restart_pending: false,
+    })),
+  } }));
+  await page.setViewportSize({ width: 1440, height: 850 });
+  await page.goto('/admin/settings');
+  const nav = page.getByRole('navigation', { name: 'Instance management' });
+  await expect(nav.getByRole('link', { name: 'Server settings' })).toHaveAttribute('aria-current', 'page');
+  const filter = page.getByRole('searchbox', { name: 'Find a setting' });
+  await filter.fill('SourceLab unfindable fixture text');
+  const account = nav.getByRole('link', { name: 'Account and access' });
+  await account.click();
+  await expect(page).toHaveURL(/section=authentication$/);
+  await expect(account).toHaveAttribute('aria-current', 'page');
+  await expect(filter).toHaveValue('');
+  await expect(page.getByRole('checkbox', { name: 'Public registration' })).toBeVisible();
+  await expect(nav.locator('[aria-current=page]')).toHaveCount(1);
+  await page.goBack();
+  await expect(nav.getByRole('link', { name: 'Server settings' })).toHaveAttribute('aria-current', 'page');
+  await page.setViewportSize({ width: 390, height: 850 });
+  await nav.getByRole('button', { name: /Admin navigation/ }).click();
+  await nav.getByRole('link', { name: 'Repository policies' }).click();
+  await expect(page).toHaveURL(/section=repositories$/);
+  await expect(page.getByRole('textbox', { name: 'Default visibility' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Repository policies', includeHidden: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('button', { name: /Admin navigation/ })).toHaveAttribute('aria-expanded', 'false');
+});
