@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 )
 
@@ -62,9 +63,17 @@ var mergeApprovalCount = `(SELECT COUNT(DISTINCT d.author_id) ` +
 	    OR (NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id = pull_requests.id)
 	      AND (NOT pull_requests.source_refreshed OR NOT rr.invalidate_approvals_on_source_refresh))))`
 
-const mergeApprovalsRequired = `(SELECT minimum_pull_approvals FROM repositories WHERE id = pull_requests.repository_id)`
+const mergeApprovalsRequired = `(SELECT CASE
+	WHEN r.minimum_pull_approvals >= COALESCE(o.minimum_web_merge_approvals, 0) THEN r.minimum_pull_approvals
+	ELSE o.minimum_web_merge_approvals END
+	FROM repositories r LEFT JOIN projects p ON p.id=r.project_id
+	LEFT JOIN organisations o ON o.id=p.organisation_id WHERE r.id=pull_requests.repository_id)`
 
-var mergeReviewPolicy = `NOT ` + mergeBlockingReviews + ` AND ` + mergeApprovalCount + ` >= ` + mergeApprovalsRequired
+func (s *Server) instanceApprovalFloor() int {
+	return instanceconfig.MinimumWebMergeApprovals(s.configuration)
+}
+
+var mergeReviewPolicy = `NOT ` + mergeBlockingReviews + ` AND ` + mergeApprovalCount + ` >= ` + mergeApprovalsRequired + ` AND ` + mergeApprovalCount + ` >= ?`
 
 var mergeRepoPermission = `
 	EXISTS (SELECT 1 FROM repositories r JOIN users u ON u.id = ? AND u.suspended = FALSE
@@ -218,6 +227,7 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 		check.status = blockedMerge("A current repository participant requested changes.")
 		return check, nil
 	}
+	required = max(required, s.instanceApprovalFloor())
 	if approved < required {
 		check.status = blockedMerge(fmt.Sprintf("Independent approvals required: %d of %d received.", approved, required))
 		return check, nil
@@ -359,7 +369,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 			WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND COALESCE(merge_revision,'') = ''
 			AND base_revision = ? AND head_revision = ? AND source_branch_id = ? AND target_branch_id = ?
 			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy+" AND "+mergeRevisionPolicy+queueFence,
-			revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user)
+			revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user, s.instanceApprovalFloor())
 		if claim.Error != nil {
 			fail(w, r, 500, "unable to reserve the verified merge revision")
 			return
@@ -394,7 +404,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 	// mutable is read before initiating the push after authorization.
 	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+", "+mergeRevisionPolicy+
 		" FROM pull_requests WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND merge_revision = ? AND head_revision = ? AND base_revision = ? AND source_branch_id = ? AND target_branch_id = ?",
-		user, pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID).Row().Scan(&allowed, &revisionChecksPassed)
+		user, s.instanceApprovalFloor(), pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID).Row().Scan(&allowed, &revisionChecksPassed)
 	if err != nil || !allowed {
 		fail(w, r, 403, "repository access or reviews changed before the push")
 		return

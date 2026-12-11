@@ -121,7 +121,7 @@ func (s *Server) queuedNativePins(ctx context.Context, j mergejob.Job, dir strin
 func (s *Server) checkQueuedPolicies(ctx context.Context, j mergejob.Job) bool {
 	var can bool
 	err := s.orm.WithContext(ctx).Raw("SELECT EXISTS (SELECT 1 FROM pull_requests WHERE "+eligibleQueuedPull+
-		" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+")", queuedPolicyArgs(j)...).Row().Scan(&can)
+		" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+")", s.queuedPolicyArgs(j)...).Row().Scan(&can)
 	return err == nil && can
 }
 
@@ -212,7 +212,7 @@ func (s *Server) prepareQueuedMerge(ctx context.Context, j mergejob.Job) error {
 
 func (s *Server) admitQueuedPublish(ctx context.Context, j mergejob.Job, revision string) error {
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		args := append([]any{revision}, queuedPolicyArgs(j)...)
+		args := append([]any{revision}, s.queuedPolicyArgs(j)...)
 		args = append(args, j.ID, j.Lease, time.Now().Unix())
 		pin := tx.Exec("UPDATE pull_requests SET merge_revision=? WHERE "+eligibleQueuedPull+" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+
 			" AND EXISTS (SELECT 1 FROM web_merge_jobs w WHERE w.pull_id=pull_requests.id AND w.id=? AND w.lease=? AND w.state='preparing' AND w.next_at>?)", args...)
