@@ -455,6 +455,9 @@ func (s *server) webOIDCComplete(w http.ResponseWriter, r *http.Request) {
 		s.loginGuard.deny(w, wait)
 		return
 	}
+	// Configuration audits can write to the database while holding the
+	// configuration lock. Capture the lifetime before the account transaction.
+	lifetime := min(s.webSessionLifetime(), oidcSessionLimit)
 	err = private.mfaTransaction(ctx, user, func(tx *server) error {
 		if policy := tx.currentWebOIDC(); !policy.active() || policy.realm() != f.Realm {
 			return errOIDCFlow
@@ -502,7 +505,7 @@ func (s *server) webOIDCComplete(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		now := time.Now().UTC()
-		out.expiresAt = time.Unix(min(now.Add(oidcSessionLimit).Unix(), f.TokenExpiry), 0).UTC()
+		out.expiresAt = time.Unix(min(now.Add(lifetime).Unix(), f.TokenExpiry), 0).UTC()
 		if out.expiresAt.Sub(now) < time.Second {
 			return errOIDCFlow
 		}

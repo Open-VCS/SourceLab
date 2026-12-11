@@ -19,8 +19,8 @@ const (
 	sessionCookieName = "sourcelab_session"
 	csrfCookieName    = "sourcelab_csrf"
 
-	sessionDuration      = 30 * 24 * time.Hour
-	sessionRotationAfter = 7 * 24 * time.Hour
+	defaultWebSessionLifetime = time.Duration(instanceconfig.DefaultWebSessionLifetimeMinutes) * time.Minute
+	sessionRotationAfter      = 7 * 24 * time.Hour
 
 	defaultLorePort = 41337
 )
@@ -119,6 +119,15 @@ func activeConfig(managers ...*instanceconfig.Manager) config {
 		loreAuthURL:    advertisedAuthURL(settings.Value("authentication.lore_auth_url").(string), publicURL),
 		webOIDC:        oidcConfig(settings, publicURL),
 	}
+}
+
+// webSessionLifetime reads the live policy only when establishing a session.
+func (s *server) webSessionLifetime() time.Duration {
+	if s.instanceManager == nil {
+		return defaultWebSessionLifetime
+	}
+	minutes := s.instanceManager.Value(instanceconfig.WebSessionLifetimeKey).(int64)
+	return time.Duration(minutes) * time.Minute
 }
 
 // TemporaryLoreJWTSecret provides a shared process-lifetime fallback to the
