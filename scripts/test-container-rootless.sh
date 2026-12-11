@@ -13,6 +13,7 @@ container="sourcelab-rootless-$$"
 cleanup() {
     if [[ ${1:-0} != 0 ]]; then podman logs "$container" >&2 || true; fi
     podman rm -f "$container" >/dev/null 2>&1 || true
+    if [[ -d $work/restricted ]]; then podman unshare rm -rf -- "$work/restricted"; fi
     rm -rf -- "$work"
 }
 trap 'cleanup "$?"' EXIT
@@ -104,3 +105,36 @@ fixture_verify
 test "$(sha256sum "$work/existing/lore/tls/ca.crt")" = "$native_ca_digest"
 test "$(stat -c '%u:%g' "$work/existing/sourcelab.toml")" = "$owner"
 test "$(sha256sum "$work/existing/sourcelab.toml")" = "$data_hash"
+
+# Also prove the explicit command on Podman's default rootless mapping: a
+# legacy UID 0 mount fails with the new image until the same image grants access.
+podman stop --time 10 "$container" >/dev/null
+podman rm "$container" >/dev/null
+mkdir -m 0700 "$work/restricted"
+start "$legacy" "$work/restricted"
+fixture_seed
+podman stop --time 10 "$container" >/dev/null
+podman rm "$container" >/dev/null
+test "$(stat -c '%u:%a' "$work/restricted/sourcelab.toml")" = "$(id -u):600"
+test "$(podman image inspect --format '{{.Config.User}}' "$image")" = 10001:10001
+if start "$image" "$work/restricted" >"$work/denied.log" 2>&1; then
+    echo 'Expected the original private bind to deny the default UID.' >&2
+    exit 1
+fi
+podman logs "$container" 2>&1 | grep -F 'sourcelab.toml: permission denied'
+podman rm "$container" >/dev/null
+migrate() {
+    podman run --rm --network none --read-only --user 0:0 --no-healthcheck --cap-drop ALL \
+        --cap-add DAC_OVERRIDE --cap-add FOWNER --security-opt no-new-privileges \
+        --mount "type=bind,src=$work/restricted,dst=/data,bind-nonrecursive${2:-}" "$image" migrate-data "$1"
+}
+migrate --check ,readonly
+migrate --apply
+migrate --apply
+for _ in 1 2; do
+    start "$image" "$work/restricted"
+    verify_processes 10001 10001 /home/sourcelab
+    fixture_verify
+    podman stop --time 10 "$container" >/dev/null
+    podman rm "$container" >/dev/null
+done

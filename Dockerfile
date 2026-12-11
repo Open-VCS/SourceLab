@@ -65,18 +65,10 @@ COPY scripts/lore-release-archives.sh scripts/lore-release-archives.sh
 RUN --network=none --mount=from=lore-archives,source=/archives,target=/archives \
     scripts/lore-release-archives.sh install "${TARGETARCH:-$(dpkg --print-architecture)}" /archives /out
 
-# ---- Opt-in upgrade helper (separate from the application image) -----------
-FROM ubuntu:24.04 AS data-access
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends acl \
-    && rm -rf /var/lib/apt/lists/*
-COPY --chmod=0555 scripts/migrate-container-data-access.sh /usr/local/bin/sourcelab-data-access
-ENTRYPOINT ["/usr/local/bin/sourcelab-data-access"]
-
 # ---- Runtime --------------------------------------------------------------
 FROM ubuntu:24.04
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git libgcc-s1 \
+    && apt-get install -y --no-install-recommends acl ca-certificates curl git libgcc-s1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/sourcelab
@@ -102,6 +94,7 @@ RUN groupadd --gid 10001 sourcelab \
     && chmod 0700 /home/sourcelab \
     && install -d -m 0750 -o sourcelab -g sourcelab /data /data/repos /data/lore
 COPY --chmod=0555 scripts/container-entrypoint.sh /usr/local/bin/sourcelab-entrypoint
+COPY --chmod=0555 scripts/migrate-container-data-access.sh /usr/local/bin/sourcelab-data-access
 USER 10001:10001
 
 EXPOSE 8080

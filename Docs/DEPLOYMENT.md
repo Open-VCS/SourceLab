@@ -169,22 +169,30 @@ Otherwise, an administrator must grant access once. A permission error is not
 a request to initialise new data.
 
 Stop all SourceLab processes using the data directory and take a backup.
+Pull the updated **standard SourceLab image** you intend to start after the grant.
 Set `DATA` to the **actual absolute host path** already bound to `/data`.
 Run the read-only preflight and the grant on that path, then start the
-original service. Do not change its bind mount or add the helper to startup.
+original service. Do not change its bind mount or add migration to startup. The normal image is also the migration image.
 
 ```sh
 DATA=/absolute/path/to/existing/data
 TARGET_UID=10001
+IMAGE=ghcr.io/open-vcs/sourcelab:latest # Use the same updated image reference as your service.
 migrate_sourcelab_data() {
-  docker run --rm --network none --read-only --cap-drop ALL \
+  docker run --rm --network none --read-only --user 0:0 --no-healthcheck --cap-drop ALL \
     --cap-add DAC_OVERRIDE --cap-add FOWNER --security-opt no-new-privileges \
     --mount "type=bind,src=$DATA,dst=/data,bind-recursive=disabled${2:-}" \
-    ghcr.io/open-vcs/sourcelab:data-access "$1" --uid "$TARGET_UID"
+    "$IMAGE" migrate-data "$1" --uid "$TARGET_UID"
 }
 migrate_sourcelab_data --check ,readonly
 migrate_sourcelab_data --apply
 ```
+
+The temporary UID 0 override applies only to the explicit `migrate-data` command.
+Normal startup still refuses root; the command does not launch the application
+or Lore. There is no separate image to pull. With Podman, use `podman run`
+and replace `bind-recursive=disabled` with `bind-nonrecursive`. Keep any
+existing user-namespace mapping. Do not add `:U`, which changes ownership.
 
 `--check` scans without changing files; `--apply` also confirms the storage
 supports POSIX ACLs before touching existing data. It grants only the target
@@ -193,14 +201,14 @@ not enable privileged mode, run the application, copy data, grant public
 access, or require a repeat on normal startup. Repeating the same grant is
 safe after an interrupted run. Keep SourceLab stopped if either command fails.
 
-The helper refuses unrelated access ACLs, hard-linked regular files, nested
+The command refuses unrelated access ACLs, hard-linked regular files, nested
 mounts, or missing physical instance configuration. It does not follow
 symlinks or touch files outside this mount. Config, backup locations, TLS
 files and secret files that are mounted separately must be assessed
-separately; do not point the helper at a parent directory or unrelated
-storage. External SQL database state is not modified by the helper.
+separately; do not point the command at a parent directory or unrelated
+storage. External SQL database state is not modified by the command.
 
-Use a non-root container UID for `TARGET_UID`. For a rootless engine the helper
+Use a non-root container UID for `TARGET_UID`. For a rootless engine the command
 must see the same UID mapping as the service, and its namespace must already
 have authority to manage the files. Rootless Docker can migrate files it
 created under its own namespace UID 0; it cannot migrate files that belong
@@ -231,8 +239,8 @@ that engine rather than assuming container UID 10001 is host UID 10001.
 
 Files that the previous conventional Docker image created as host root with
 mode 0600 cannot be recovered by an unprivileged container process alone.
-The separately published, opt-in ACL helper remains available for this
-case. Nothing is migrated automatically on a running host.
+Use the explicit `migrate-data` command from the standard image for this case.
+Nothing is migrated automatically on a running host.
 
 SourceLab Runner is a separate package. Its Linux services run as dedicated
 unprivileged users, and its Docker and Kubernetes CI jobs run the configured

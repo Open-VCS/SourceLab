@@ -3,9 +3,8 @@
 set -euo pipefail
 
 image=${1:?pass the local SourceLab image}
-helper=${2:?pass the local data access helper image}
-legacy=${3:?pass the pinned pre-upgrade SourceLab image}
-older=${4:?pass the second published pre-upgrade SourceLab image}
+legacy=${2:?pass the pinned pre-upgrade SourceLab image}
+older=${3:?pass the second published pre-upgrade SourceLab image}
 work=$(mktemp -d)
 engine=docker
 origin=https://localhost
@@ -80,9 +79,9 @@ docker rm "$container" >/dev/null
 migrate() {
   local bind=$1
   shift
-  docker run --rm --network none --read-only --cap-drop ALL \
+  docker run --rm --network none --read-only --user 0:0 --no-healthcheck --cap-drop ALL \
     --cap-add DAC_OVERRIDE --cap-add FOWNER --security-opt no-new-privileges \
-    --mount "$bind,bind-recursive=disabled" "$helper" "$@"
+    --mount "$bind,bind-recursive=disabled" "$image" migrate-data "$@"
 }
 
 verify_upgrade() {
@@ -113,8 +112,12 @@ verify_upgrade() {
     exit 1
   fi
   grep -Fq 'sourcelab.toml: permission denied' "$work/broken.log"
-docker rm "$container" >/dev/null
+  docker rm "$container" >/dev/null
 
+  if error=$(docker run --rm --network none --user 0:0 --mount "$mount" "$image" 2>&1); then return 1; fi
+  grep -Fq 'run as a non-root UID' <<<"$error"
+  if error=$(migrate "$mount" 2>&1); then return 1; fi
+  grep -Fq 'expected --check or --apply' <<<"$error"
   migrate "$mount,readonly" --check --uid "$uid"
   test "$(sudo stat -c '%a' "$config")" = 600
   if error=$(migrate "$mount" --apply --uid 0 2>&1); then return 1; fi
@@ -134,7 +137,7 @@ docker rm "$container" >/dev/null
   docker run --rm --user 10002:10002 --entrypoint sh --mount "$mount" "$image" -ec \
     'test ! -r /data/sourcelab.toml; test ! -r /data/private-persistent-probe'
 
-  # Both the first boot and ordinary replacement must work without the helper.
+  # Both the first boot and ordinary replacement must work without rerunning migration.
   for _ in 1 2; do
     start "$mount" "$uid" "$gid" "$home" "${opts[@]}"
     fixture_verify
