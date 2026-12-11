@@ -73,6 +73,7 @@ var applicationTables = []string{
 	"repository_webhooks",
 	"repository_webhook_branch_subscriptions",
 	"web_merge_jobs",
+	"instance_usage_trends",
 	"repository_webhook_deliveries",
 	"repository_packages",
 	"repository_package_blobs",

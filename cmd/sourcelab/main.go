@@ -730,6 +730,17 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	events.loreReady(supervisor.TLSEnabled())
 	defer func() { events.stopped(retErr) }()
 
+	if trendStore, err := store.OpenGORMFromDB(db); err == nil {
+		trendsDone := make(chan struct{})
+		go func() {
+			defer close(trendsDone)
+			instanceusage.RunTrends(usageCtx, trendStore, events.usageTrendUnavailable)
+		}()
+		defer func() { stopUsage(); <-trendsDone }()
+	} else {
+		events.usageTrendUnavailable()
+	}
+
 	stopPackageCleanup := startPackageCleanup(ctx, cleanPackages, opts.stderr)
 	defer stopPackageCleanup()
 	stopBackupScheduler := startScheduledBackups(ctx, cfg, opts.stderr)
