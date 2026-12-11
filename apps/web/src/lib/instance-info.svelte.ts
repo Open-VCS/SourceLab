@@ -16,6 +16,8 @@ let current = $state(fallback);
 let requestSequence = 0;
 
 export const instanceInfo = {
+  get webPolicyRequired(): boolean { return current.web_policy_required === true; },
+  get webPolicyPublished(): boolean { return current.web_policy_published === true; },
   get iconURL(): string | undefined {
     return current.icon_url;
   },

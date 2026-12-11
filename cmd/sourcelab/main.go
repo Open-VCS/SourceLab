@@ -699,7 +699,11 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	}, cfg.configuration)
 	mux := http.NewServeMux()
 	mux.HandleFunc(metrics.Path, http.NotFound)
-	deviceapi.Register(mux, db, authService, cfg.configuration)
+	devices := http.NewServeMux()
+	deviceapi.Register(devices, db, authService, cfg.configuration)
+	browserDevices := authenticationGate(db, cfg.configuration)(devices)
+	mux.Handle(deviceapi.BrowserPath, browserDevices)
+	mux.Handle(deviceapi.BrowserPath+"/", browserDevices)
 	mux.Handle("/", app)
 	mountLoreAuth(mux, authService)
 
@@ -1086,7 +1090,12 @@ func authenticationGate(db *sql.DB, managers ...*instanceconfig.Manager) func(ht
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if authenticationExemptPath(r.URL.Path) || repoapi.RepositoryMetadataCapabilityRoute(r) {
+			policy := manager.WebPolicy()
+			exempt := authenticationExemptPath(r.URL.Path)
+			if policy.Required {
+				exempt = webPolicyExemptPath(r.URL.Path)
+			}
+			if exempt || repoapi.RepositoryMetadataCapabilityRoute(r) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -1101,11 +1110,14 @@ func authenticationGate(db *sql.DB, managers ...*instanceconfig.Manager) func(ht
 				http.Error(w, "instance settings unavailable", http.StatusServiceUnavailable)
 				return
 			}
-			if !settings.RequireAuthentication {
+			if !settings.RequireAuthentication && !policy.Required {
 				next.ServeHTTP(w, r)
 				return
 			}
-			if _, ok := authapi.SessionUserID(r, db, manager); ok {
+			if user, ok := authapi.SessionUserID(r, db, manager); ok {
+				if policy.Required && !checkWebPolicy(w, r, orm, user, policy.Revision) {
+					return
+				}
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -1131,6 +1143,9 @@ func authenticationExemptPath(path string) bool {
 	switch path {
 	case "/health",
 		"/ready",
+		authapi.WebPolicyPath,
+		"/terms",
+		"/terms/",
 		authapi.PasskeyStatusPath,
 		authapi.PasskeyLoginStartPath,
 		authapi.PasskeyLoginFinishPath,

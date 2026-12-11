@@ -593,6 +593,12 @@ func (m *Manager) resolve(doc document) (values, error) {
 		}
 		out.effective[s.Key], out.sources[s.Key], out.environment[s.Key] = value, out.sources[s.SecretFileKey], out.environment[s.SecretFileKey]
 	}
+	if err := validateWebPolicySelection(out.configured); err != nil {
+		return values{}, err
+	}
+	if err := validateWebPolicySelection(out.effective); err != nil {
+		return values{}, err
+	}
 	if m.opts.Validate != nil {
 		if err := m.opts.Validate(cloneValues(out.effective)); err != nil {
 			return values{}, invalid("%s", err)

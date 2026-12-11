@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MarkdownView from '$lib/components/MarkdownView.svelte';
   import BackupStatusPanel from './BackupStatusPanel.svelte';
   import SMTPTestPanel from './SMTPTestPanel.svelte';
   import ConfigurationHistoryPanel from './ConfigurationHistoryPanel.svelte';
@@ -381,6 +382,15 @@
                           onchange={(event) => { drafts[setting.key] = event.currentTarget.checked; }} disabled={busy} />
                         <span>{drafts[setting.key] ? 'Enabled' : 'Disabled'}</span>
                       </div>
+                    {:else if setting.key === 'authentication.web_policy_markdown'}
+                      <textarea id={inputId} rows="10" maxlength="16384" aria-describedby={helpIds}
+                        value={String(drafts[setting.key] ?? '')} oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy}></textarea>
+                      {#if drafts[setting.key]}
+                        <details>
+                          <summary>Preview policy Markdown</summary>
+                          <MarkdownView source={String(drafts[setting.key])} compact />
+                        </details>
+                      {/if}
                     {:else if setting.type === 'list'}
                       <textarea id={inputId} rows="3" aria-describedby={helpIds} placeholder="One entry per line"
                         value={String(drafts[setting.key] ?? '')} oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy}></textarea>
