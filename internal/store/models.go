@@ -412,6 +412,8 @@ func schemaModels() []any {
 		&PersonalProfile{},
 		&sessionModel{},
 		&WebTOTP{},
+		&WebPasskey{},
+		&WebPasskeyChallenge{},
 		&WebOIDCIdentity{},
 		&WebOIDCFlow{},
 		&organisationModel{},
