@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+
   import {
     fetchConfigurationHistory,
     type ConfigurationHistory,
+    type HistoryFilters,
   } from '$lib/api/configuration-history';
 
   let { revision }: { revision: string } = $props();
@@ -12,6 +15,17 @@
   let loading = $state(false);
   let error = $state('');
   let requestSequence = 0;
+  const emptyFilters: HistoryFilters = { outcome: '', from: '', through: '' };
+  let draft = $state<HistoryFilters>({...emptyFilters});
+  let applied = $state<HistoryFilters>({...emptyFilters});
+  const filtered = $derived(Boolean(applied.outcome || applied.from || applied.through));
+
+  function setFilters(filters: HistoryFilters) {
+    applied = {...filters};
+    entries = undefined;
+    nextBefore = undefined;
+    void load();
+  }
 
   const outcomes = {
     saved: 'Saved',
@@ -24,6 +38,7 @@
   };
   const dateFormat = new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
+    timeZone: 'UTC',
     timeStyle: 'short',
   });
 
@@ -32,7 +47,7 @@
     loading = true;
     error = '';
     try {
-      const page = await fetchConfigurationHistory(before);
+      const page = await fetchConfigurationHistory(applied, before);
       if (seq !== requestSequence) return;
       entries = before ? [...(entries ?? []), ...page.entries] : page.entries;
       nextBefore = page.next_before;
@@ -45,21 +60,44 @@
   }
 
   $effect(() => {
-    if (open && revision) void load();
+    if (open && revision) untrack(() => void load());
   });
 </script>
 
 <details bind:open>
   <summary>Configuration change history</summary>
   <div class="history" aria-busy={loading}>
-    <p>Shows validated configuration changes saved or attempted through SourceLab’s administration APIs. Direct TOML and environment edits are not recorded. Setting values are never stored here.</p>
+    <p>Shows validated configuration changes saved or attempted through SourceLab’s administration APIs. Direct TOML and environment edits are not recorded. Setting values are never stored here. Under Logging, you can set retention for confirmed saves only. Pending and unconfirmed writes are kept.</p>
+    <form aria-label="Filter configuration changes" class="actions" onsubmit={(event) => { event.preventDefault(); setFilters(draft); }}>
+      <div class="filter-field">
+        <label for="configuration-history-outcome">Outcome</label>
+        <select id="configuration-history-outcome" bind:value={draft.outcome}>
+          <option value="">All outcomes</option>
+          {#each Object.entries(outcomes) as [value, label] (value)}
+            <option {value}>{label}</option>
+          {/each}
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="configuration-history-from">From (UTC)</label>
+        <input id="configuration-history-from" type="date" bind:value={draft.from} />
+      </div>
+      <div class="filter-field">
+        <label for="configuration-history-through">Through (UTC)</label>
+        <input id="configuration-history-through" type="date" bind:value={draft.through} />
+      </div>
+      <button type="submit" disabled={loading}>Apply filters</button>
+      {#if filtered}
+        <button type="button" disabled={loading} onclick={() => { draft = {...emptyFilters}; setFilters(draft); }}>Clear filters</button>
+      {/if}
+    </form>
     {#if error}
       <p role="alert">{error}</p>
     {/if}
     {#if loading}
       <p role="status">Loading change history…</p>
     {:else if entries?.length === 0}
-      <p>No recorded configuration changes yet.</p>
+      <p>{filtered ? 'No configuration changes match these filters.' : 'No recorded configuration changes yet.'}</p>
     {/if}
     {#if entries?.length}
       <ol aria-label="Configuration changes">
@@ -67,7 +105,7 @@
           <li>
             <div class="meta">
               <strong>{outcomes[entry.outcome]}</strong>
-              <time datetime={entry.occurred_at}>{dateFormat.format(new Date(entry.occurred_at))}</time>
+              <time datetime={entry.occurred_at}>{dateFormat.format(new Date(entry.occurred_at))} UTC</time>
             </div>
             <div class="meta muted">
               <span title={entry.actor_id}>{entry.actor_username ?? `Account ${entry.actor_id}`}</span>
@@ -143,7 +181,13 @@
     border-radius: 0.3rem;
     overflow-wrap: anywhere;
   }
-  button {
+  form { align-items: end; }
+  .filter-field {
+    display: grid;
+    gap: 0.25rem;
+    max-inline-size: 100%;
+  }
+  button, select, input {
     box-sizing: border-box;
     min-block-size: 2.25rem;
     font: inherit;

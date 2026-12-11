@@ -51,6 +51,28 @@ cannot be committed in a single transaction, so a crash or database outage
 after recording the intent can leave its outcome unconfirmed. History is read-only
 through the UI/API and follows the instance database's backup lifecycle.
 
+### Configuration change history retention
+
+Set **Logging → Configuration change history retention** in Server settings
+or `logging.configuration_audit_retention_days` in `sourcelab.toml`. The
+`SOURCELAB_CONFIGURATION_AUDIT_RETENTION_DAYS` environment variable takes
+precedence. The default, **0**, keeps all entries. An explicit value of
+**1–3650** permanently removes confirmed saves older than that many days
+from the instance database. Export or back up the database first if you
+need to retain those records elsewhere.
+
+The web setting applies without restarting. The worker checks at startup and
+about once a minute, removing at most 500 records per pass and retrying after
+database failures. Disabling retention stops subsequent passes but does not
+restore deleted records. Use the same policy on each process that shares an
+instance database. Restoration from backup can restore older records;
+with retention enabled, they are eligible for cleanup again.
+
+Pending or unconfirmed intents stay available for investigation. This policy
+does not cover other audit events, operational logs, or backup copies.
+Use the outcome filter and inclusive UTC date range in the history panel to
+find specific entries; those filters only control what is displayed.
+
 ## Precedence and defaults
 
 An explicit process environment setting wins over TOML, and TOML wins over

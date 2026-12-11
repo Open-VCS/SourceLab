@@ -4131,11 +4131,14 @@ const openAPISpecJSON = `{
         "operationId": "getInstanceConfigurationHistory",
         "description": "Lists validated web/API setting changes and their write outcomes, newest first. Never includes values or secrets. Direct TOML and environment edits are not recorded.",
         "parameters": [
-          { "name": "before", "in": "query", "description": "Use next_before from the previous page to read older changes.", "schema": { "type": "string", "pattern": "^[1-9][0-9]*$" } }
+          { "name": "before", "in": "query", "description": "Use next_before from the previous page to read older changes.", "schema": { "type": "string", "pattern": "^[1-9][0-9]*$" } },
+          { "name": "outcome", "in": "query", "schema": { "type": "string", "enum": ["saved", "pending", "unconfirmed"] } },
+          { "name": "from", "in": "query", "description": "First included UTC date.", "schema": { "type": "string", "format": "date" } },
+          { "name": "through", "in": "query", "description": "Last included UTC date.", "schema": { "type": "string", "format": "date" } }
         ],
         "responses": {
           "200": { "description": "Up to 25 audit entries and an optional cursor.", "headers": { "Cache-Control": { "schema": { "type": "string", "example": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstanceConfigurationHistory" } } } },
-          "400": { "description": "Invalid history cursor.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "400": { "description": "Invalid history cursor or filter.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Unable to read configuration change history.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }

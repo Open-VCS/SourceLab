@@ -150,3 +150,39 @@ func TestConfigurationAuditKeepsPendingIntentWhenOutcomeCannotBeRecorded(t *test
 		t.Fatalf("pending intent: %+v", history)
 	}
 }
+
+func TestConfigurationHistoryFiltersInclusiveUTCDatesAndOutcome(t *testing.T) {
+	env, _ := configurationFixture(t, nil)
+	admin := env.register("alice", "alice@example.test", "password-alice")
+	member := env.register("bob", "bob@example.test", "password-bob")
+	for _, row := range [][2]string{
+		{"saved", "2026-10-01T23:59:59.999999999Z"},
+		{"saved", "2026-10-02T00:00:00Z"},
+		{"pending", "2026-10-02T00:00:00.01Z"},
+		{"saved", "2026-10-02T23:59:59.999999999Z"},
+		{"saved", "2026-10-03T00:00:00Z"},
+	} {
+		_, err := env.db.Exec("INSERT INTO admin_configuration_audit (actor_id, source, outcome, setting_keys, occurred_at) VALUES (?, ?, ?, ?, ?)",
+			"deleted-user", "configuration_api", row[0], "instance.name", row[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	url := configurationHistoryEndpoint + "?from=2026-10-02&through=2026-10-02&outcome=saved"
+	assertError(t, env.request(http.MethodGet, url, member, nil), http.StatusForbidden, "")
+	rec := env.request(http.MethodGet, url, admin, nil)
+	assertError(t, rec, http.StatusOK, "")
+	history := decodeJSONBody[testConfigurationHistory](t, rec)
+	if len(history.Entries) != 2 || history.Entries[0].ID != "4" || history.Entries[1].ID != "2" || history.NextBefore != "" {
+		t.Fatalf("unexpected history: %+v", history)
+	}
+	rec = env.request(http.MethodGet, url+"&before=4", admin, nil)
+	assertError(t, rec, http.StatusOK, "")
+	history = decodeJSONBody[testConfigurationHistory](t, rec)
+	if len(history.Entries) != 1 || history.Entries[0].ID != "2" {
+		t.Fatalf("unexpected filtered cursor page: %+v", history)
+	}
+	for _, invalid := range []string{"from=2026-02-30", "from=2026-10-02&through=2026-10-01", "outcome=failed", "through=26-10-01"} {
+		assertError(t, env.request(http.MethodGet, configurationHistoryEndpoint+"?"+invalid, admin, nil), http.StatusBadRequest, "")
+	}
+}
