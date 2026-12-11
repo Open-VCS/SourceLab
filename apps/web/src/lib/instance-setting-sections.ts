@@ -1,20 +1,48 @@
-// Presentation only: sections and settings still come from the server schema.
-// Unrecognised sections remain visible rather than silently losing new settings.
-const directory = [
-  { id: 'general', label: 'General', sections: ['instance', 'teams', 'features'] },
+// Presentation only: the server schema remains the source of truth for settings.
+// New sections are still accessible in General until explicitly categorised here.
+export const instanceSettingGroups = [
+  { id: 'general', label: 'Server settings', sections: ['instance', 'teams', 'features'] },
   { id: 'access', label: 'Account and access', sections: ['authentication', 'security'] },
-  { id: 'repositories', label: 'Repositories and mirrors', sections: ['repositories', 'mirroring'] },
-  { id: 'storage', label: 'Storage and recovery', sections: ['database', 'packages', 'backups', 'database_backups'] },
-  { id: 'network', label: 'Network and native Lore', sections: ['server', 'lore'] },
+  { id: 'repositories', label: 'Repository policies', sections: ['repositories', 'mirroring'] },
+  { id: 'storage', label: 'Backups and recovery', sections: ['backups', 'database_backups', 'database', 'packages'] },
+  { id: 'network', label: 'Network and Lore', sections: ['server', 'lore'] },
+  { id: 'email', label: 'Email', sections: ['smtp'] },
   { id: 'observability', label: 'Metrics and logging', sections: ['metrics', 'logging'] },
-  { id: 'extensions', label: 'Extensions and experiments', sections: ['preview_plugins', 'labs'] },
+  { id: 'extensions', label: 'Experiments', sections: ['labs', 'preview_plugins'] },
 ] as const;
 
-export function groupInstanceSections(available: readonly string[]) {
-  const covered = new Set<string>(directory.flatMap((group) => [...group.sections]));
-  const groups = directory.map(({ id, label, sections }) => ({
-    id, label, sections: available.filter((section) => sections.some((known) => known === section)),
-  })).filter((group) => group.sections.length > 0);
-  const other = available.filter((section) => !covered.has(section));
-  return other.length > 0 ? [...groups, { id: 'other', label: 'Other settings', sections: other }] : groups;
+export function instanceSettingGroup(section: string | null | undefined) {
+  return instanceSettingGroups.find((group) => group.sections.some((key) => key === section))
+    ?? instanceSettingGroups[0];
+}
+
+const descriptions: Readonly<Record<string, string>> = {
+  instance: 'Configure the instance name, branding, and operating mode.',
+  teams: 'Manage who can create Teams and repository access groups.',
+  features: 'Choose which optional features are available.',
+  authentication: 'Control registration and sign-in.',
+  security: 'Configure session, certificate, and request security.',
+  repositories: 'Set repository creation, visibility, and access policies.',
+  mirroring: 'Configure managed Git and Lore mirroring.',
+  backups: 'Configure and monitor scheduled instance backups.',
+  database_backups: 'Configure and monitor the independent database backup schedule.',
+  database: 'Review the instance database connection settings.',
+  packages: 'Configure storage for repository packages.',
+  lore: 'Configure the official Lore server and client connection.',
+  server: 'Configure the web listener, public URL, and frontend.',
+  smtp: 'Configure and test the outgoing mail relay.',
+  metrics: 'Configure operational metrics.',
+  logging: 'Configure instance logging.',
+  labs: 'Opt in to experimental features.',
+  preview_plugins: 'Choose which file previews are available.',
+};
+
+export function describeInstanceSection(section: string): string {
+  return descriptions[section] ?? 'Review the configuration options in this section.';
+}
+
+export function currentInstanceSection(state: App.PageState, url: URL): string | null {
+  return state.instanceSettingsSection === undefined
+    ? url.searchParams.get('section')
+    : state.instanceSettingsSection;
 }

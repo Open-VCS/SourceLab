@@ -21,19 +21,38 @@ try {
     const settings = await admin.newPage();
     await settings.goto('/admin/settings');
     await expect(settings.getByRole('heading', { name: 'Server settings' })).toBeVisible();
-    const section = async (key) => {
-      if (width === 390) await settings.getByRole('combobox', { name: 'Configuration section' }).selectOption(key === 'Teams' ? 'teams' : key.toLowerCase());
-      else await settings.getByRole('button', { name: new RegExp(`^${key}\\b`) }).click();
+    const section = async (category, name) => {
+      const nav = settings.getByRole('navigation', { name: 'Instance management' });
+      const mobile = nav.getByRole('button', { name: /^Admin navigation/ });
+      const link = nav.getByRole('link', { name: category, exact: true, includeHidden: true });
+      if (await link.getAttribute('aria-current') !== 'page') {
+        if (await mobile.isVisible()) await mobile.click();
+        await link.click();
+      }
+      const accordion = settings.getByRole('button', { name, exact: true });
+      if (await accordion.getAttribute('aria-expanded') === 'false') await accordion.click();
     };
+    await settings.evaluate(() => { window.settingsDocument = 'unchanged'; });
     async function change(enabled) {
-      for (const [group, label] of [['Repositories','Allow users to create repositories'], ['Teams','Allow users to create access groups']]) {
-        await section(group);
+      for (const [category, name, label] of [['Repository policies', 'Repositories', 'Allow users to create repositories'], ['Server settings', 'Teams', 'Allow users to create access groups']]) {
+        await section(category, name);
+        assert.equal(await settings.evaluate(() => window.settingsDocument), 'unchanged', `Category navigation reloaded the settings document at ${settings.url()}`);
         const control = settings.getByRole('checkbox', { name: label });
         await expect(control).toBeEnabled();
         await control.setChecked(enabled);
       }
+      await expect(settings.getByText('2 unsaved changes', { exact: true })).toBeVisible();
+      const saving = settings.waitForResponse((response) => response.request().method() === 'PATCH' && response.url().endsWith('/admin/configuration'));
       await settings.getByRole('button', { name: 'Save changes' }).click();
+      const result = await saving;
+      assert.equal(result.status(), 200);
+      const update = result.request().postDataJSON();
+      assert.equal(Object.keys(update.changes).length, 2);
+      assert.equal(Object.values(update.changes).every((value) => value === enabled), true);
       await expect(settings.getByText('Configuration saved and applied.')).toBeVisible();
+      const policy = await member.request.get('/api/v1/instance').then((response) => response.json());
+      assert.equal(policy.allow_user_repository_creation, enabled, 'Repository creation policy must persist');
+      assert.equal(policy.allow_user_access_group_creation, enabled, 'Access group creation policy must persist');
       await expect(settings.getByRole('heading', { name: 'Instance restart required' })).toHaveCount(0);
     }
 
