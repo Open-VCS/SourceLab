@@ -204,7 +204,9 @@ func (s *Service) Create(tx *gorm.DB, repo, rawURL, secret string, events ...str
 func (s *Service) insertEndpoint(tx *gorm.DB, e Endpoint, secret string) (Endpoint, error) {
 	var count int64
 	q := tx.Model(&Endpoint{})
-	if e.OrganisationID == "" {
+	if e.isSystem() {
+		q = SystemEndpointScope(q)
+	} else if e.OrganisationID == "" {
 		q = q.Where("repository_id = ?", e.RepositoryID)
 	} else {
 		q = q.Where("organisation_id = ?", e.OrganisationID)
@@ -266,7 +268,7 @@ func (s *Service) MarkRetryable(ctx context.Context, e Endpoint, items []Deliver
 			continue
 		}
 		d.CanRetry = true
-		if e.OrganisationID != "" {
+		if e.OrganisationID != "" || e.isSystem() {
 			ok, err := s.authorizeDelivery(ctx, s.db.WithContext(ctx), e, *d)
 			d.CanRetry = err == nil && ok
 		} else if d.Event == BranchTipChanged {
@@ -343,8 +345,21 @@ func (s *Service) Enqueue(tx *gorm.DB, payload Payload, only string) error {
 	if err := q.Order("id").Find(&endpoints).Error; err != nil {
 		return err
 	}
+	return s.enqueueEndpoints(tx, payload, endpoints, only != "")
+}
+
+func (s *Service) enqueueEndpoints(tx *gorm.DB, payload Payload, endpoints []Endpoint, targeted bool) error {
 	now := s.now().UTC()
 	for _, e := range endpoints {
+		if e.isSystem() {
+			allowed, err := activeInstanceAdmin(tx, e.OwnerID)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				continue
+			}
+		}
 		if e.OrganisationID != "" {
 			allowed, err := OrganisationOwner(tx, e.OrganisationID, e.OwnerID)
 			if err != nil {
@@ -366,7 +381,7 @@ func (s *Service) Enqueue(tx *gorm.DB, payload Payload, only string) error {
 			err := tx.Where("endpoint_id = ? AND state IN ?", e.ID, []string{"delivered", "failed"}).
 				Order("created_at, id").Take(&oldest).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				if only != "" {
+				if targeted {
 					return ErrCapacity
 				}
 				if err := tx.Model(&e).UpdateColumn("dropped", gorm.Expr("dropped + 1")).Error; err != nil {
@@ -389,7 +404,7 @@ func (s *Service) Enqueue(tx *gorm.DB, payload Payload, only string) error {
 		}
 		job := Delivery{BranchEpoch: payload.BranchEpoch, ID: id, EndpointID: e.ID, Event: payload.Event, Payload: string(body), State: "queued",
 			DueAt: now.Unix(), CreatedAt: now.Unix()}
-		if e.OrganisationID != "" {
+		if e.OrganisationID != "" || e.isSystem() {
 			job.SourceRepositoryID = payload.RepositoryID
 		}
 		if err := tx.Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Create(&job).Error; err != nil {

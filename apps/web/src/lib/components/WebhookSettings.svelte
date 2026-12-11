@@ -5,6 +5,11 @@
   let { webhookScope, archived = false }: { webhookScope: WebhookScope; archived?: boolean } = $props();
   import WebhookEventPicker from './WebhookEventPicker.svelte';
 
+  const label = {
+    repository: 'Repository webhooks',
+    organisation: 'Organisation webhooks',
+    system: 'System hooks',
+  };
   let hooks = $state<Webhook[]>([]);
   let deliveries = $state<WebhookDelivery[]>([]);
   let allowedEvents = $state<string[]>([]);
@@ -98,9 +103,12 @@
   }
 </script>
 
-<section aria-label={webhookScope.kind === 'repository' ? 'Repository webhooks' : 'Organisation webhooks'}>
+<section aria-label={label[webhookScope.kind]}>
   {#if webhookScope.kind === 'repository'}
     <p>Choose which SourceLab events each endpoint receives. Pull request events include the exact Lore source and target revisions. Direct native pushes do not send these events. Test delivery sends a <code>ping</code>.</p>
+  {:else if webhookScope.kind === 'system'}
+    <p>Receive signed <code>release.published</code> events for active public repositories across the instance. Private repositories are not included. Test delivery sends a <code>ping</code> without any repository data.</p>
+    <p>Use a receiver you trust. A system hook may send the repository slug and release version, IDs, and pinned revision outside your instance.</p>
   {:else}
     <p>Receive signed <code>release.published</code> events for active repositories in this organisation, including private repositories. Use a receiver you trust with release and repository metadata.</p>
   {/if}

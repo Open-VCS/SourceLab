@@ -2,9 +2,7 @@ package repoapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
@@ -101,23 +99,12 @@ func (s *Server) createOrganisationWebhook(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	var input struct {
-		URL    string   `json:"url"`
-		Secret string   `json:"secret"`
-		Events []string `json:"events"`
-	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&input) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) {
-		fail(w, r, 400, "invalid webhook configuration")
+	input, ok := readCreateWebhook(w, r)
+	if !ok {
 		return
 	}
-	if _, err := repositoryhook.ValidateURL(input.URL); err != nil {
-		fail(w, r, 422, repositoryhook.ErrEndpoint.Error())
-		return
-	}
-	if !repositoryhook.ValidSecret(input.Secret) || (input.Events != nil && (len(input.Events) != 1 || input.Events[0] != repositoryhook.ReleasePublished)) {
-		fail(w, r, 422, "supply a signing secret of 32–256 bytes and choose release.published")
+	if input.Events != nil && (len(input.Events) != 1 || input.Events[0] != repositoryhook.ReleasePublished) {
+		fail(w, r, 422, "choose release.published")
 		return
 	}
 	var hook repositoryhook.Endpoint
