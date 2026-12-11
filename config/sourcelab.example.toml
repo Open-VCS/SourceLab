@@ -379,6 +379,12 @@ default_visibility = 'private'
 # Environment: SOURCELAB_USER_OWNED_REPOSITORY_LIMIT.
 user_owned_limit = 0
 
+# Prevent a pull request from recording a new comparison after it reaches this limit, including mirror resolution pull requests. Existing pins, reviews and versions remain intact. For pull requests created before version tracking, the one recorded baseline counts as one version.
+# Default: 0. Restart required: no (live).
+# Supported: 0–100000 versions; 0 does not restrict updates.
+# Environment: SOURCELAB_PULL_MAX_DIFF_VERSIONS.
+pull_max_diff_versions = 0
+
 # Instance-wide floor for independent approvals on web and queued pull request merges. Teams and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.
 # Default: 0. Restart required: no (live).
 # Supported: 0–20 approvals; 0 sets no instance-wide floor.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
 )
 
@@ -56,17 +58,45 @@ func TestOfficialPullComparisonVersionsBrowser(t *testing.T) {
 	var pull struct{ ID string }
 	drillJSON(t, owner, http.MethodPost, "/api/v1/repos/"+repo.ID+"/pulls",
 		map[string]string{"title": "Comparison history", "source": source, "target": target}, &pull, http.StatusCreated)
+	pullEndpoint := "/api/v1/repos/" + repo.ID + "/pulls/" + pull.ID
+	policy := func(value string) {
+		t.Helper()
+		const endpoint = "/api/v1/admin/configuration"
+		var snapshot instanceconfig.Snapshot
+		drillJSON(t, owner, http.MethodGet, endpoint, nil, &snapshot, http.StatusOK)
+		drillJSON(t, owner, http.MethodPatch, endpoint, map[string]any{
+			"revision": snapshot.Revision, "changes": map[string]json.RawMessage{instanceconfig.PullMaxComparisonVersionsKey: json.RawMessage(value)},
+		}, nil, http.StatusOK)
+	}
+	policy("1")
+	drillJSON(t, owner, http.MethodPost, pullEndpoint+"/refresh-source", map[string]string{"head_revision": head}, nil, http.StatusOK)
 	commit("followup.txt", "New content after the refresh")
 	updated := mirrorField(t, mirrorCLI(t, bin, dir, home, ca, "--remote", "branch", "info", "feature"), "branchInfo", "latestRemote")
-	pullEndpoint := "/api/v1/repos/" + repo.ID + "/pulls/" + pull.ID
+	if code, body := owner.request(t, http.MethodPost, pullEndpoint+"/refresh-source", map[string]string{"head_revision": head}); code != http.StatusConflict ||
+		!strings.Contains(string(body), "instance limit of 1 diff version") {
+		t.Fatalf("cap should reject the new pins with an actionable reason: %d %s", code, body)
+	}
+	var blocked struct{ Versions []pullversion.Version }
+	drillJSON(t, owner, http.MethodGet, "/api/v1/user/work/pulls/"+pull.ID+"/comparison-versions", nil, &blocked, http.StatusOK)
+	if len(blocked.Versions) != 1 || blocked.Versions[0].Head != head {
+		t.Fatalf("a rejected refresh changed stored versions: %+v", blocked)
+	}
+	runBrowser := func(phase string) {
+		t.Helper()
+		child := exec.CommandContext(t.Context(), "node", script, site.webURL, repo.Native, pull.ID, phase)
+		out, err := child.CombinedOutput()
+		if err != nil {
+			t.Fatalf("Chromium %s: %v\n%s", phase, err, out)
+		}
+		t.Log(string(out))
+	}
+	runBrowser("cap-blocked")
+	policy("2")
 	drillJSON(t, owner, http.MethodPost, pullEndpoint+"/refresh-source", map[string]string{"head_revision": head}, nil, http.StatusOK)
 	drillJSON(t, owner, http.MethodPost, pullEndpoint+"/refresh-source", map[string]string{"head_revision": head}, nil, http.StatusConflict)
-	child := exec.CommandContext(t.Context(), "node", script, site.webURL, repo.Native, pull.ID)
-	out, err := child.CombinedOutput()
-	if err != nil {
-		t.Fatalf("Chromium: %v\n%s", err, out)
-	}
-	t.Log(string(out))
+	drillJSON(t, owner, http.MethodPost, pullEndpoint+"/refresh-source", map[string]string{"head_revision": updated}, nil, http.StatusOK)
+	policy("1") // lowering the limit cannot prune versions or block merging the current pins.
+	runBrowser("versions")
 	var history struct{ Versions []pullversion.Version }
 	drillJSON(t, owner, http.MethodGet, "/api/v1/user/work/pulls/"+pull.ID+"/comparison-versions", nil, &history, http.StatusOK)
 	if len(history.Versions) != 2 || history.Versions[0].Head != updated || history.Versions[0].Reason != pullversion.SourceUpdated ||

@@ -200,6 +200,7 @@
     result = undefined;
     setOperation('refresh');
     try {
+      const previousHead = pull.head_revision;
       const next = await refreshMirrorResolution(pull.repository_id, pull.id);
       if (request !== attempt) return;
       const refreshed = await syncDetail();
@@ -210,7 +211,9 @@
       }
       checkedFacts = facts;
       result = next;
-      refreshSuccess = 'Resolution branch refreshed. Review the new changes before approving or merging.';
+      refreshSuccess = next.head_revision === previousHead
+        ? 'The resolution branch was already pinned. No diff version was added.'
+        : 'Resolution branch refreshed. Review the new changes before approving or merging.';
     } catch (cause) {
       if (request === attempt) warning = cause instanceof Error ? cause.message : 'Could not refresh the resolution branch.';
     } finally {
@@ -226,7 +229,8 @@
     result = undefined;
     setOperation('refresh-source');
     try {
-      const next = await refreshPullSource(pull.repository_id, pull.id, pull.head_revision);
+      const previousHead = pull.head_revision;
+      const next = await refreshPullSource(pull.repository_id, pull.id, previousHead);
       if (request !== attempt) return;
       const refreshed = await syncDetail();
       if (request !== attempt || !refreshed) return;
@@ -234,7 +238,9 @@
         detailWarning = 'The displayed revision does not match the refreshed source. Refresh the pull request before proceeding.';
         return;
       }
-      refreshSuccess = 'Source revision refreshed. Review the updated changes and check merge status again.';
+      refreshSuccess = next.head_revision === previousHead
+        ? 'The source revision was already pinned. No diff version was added.'
+        : 'Source revision refreshed. Review the updated changes and check merge status again.';
     } catch (cause) {
       if (request === attempt) warning = cause instanceof Error ? cause.message : 'Could not refresh the source revision.';
     } finally {
