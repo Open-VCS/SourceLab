@@ -39,6 +39,8 @@ const (
 	AllowUserTeamCreationKey        = "teams.allow_user_team_creation"
 )
 
+const RequireMergeHeadRevisionKey = "repositories.require_merge_head_revision"
+
 const ConfigurationAuditRetentionDaysKey = "logging.configuration_audit_retention_days"
 
 var repositoryVisibilityChoices = []string{"private", "public"}
@@ -119,6 +121,7 @@ var Schema = append(append(append(append(append(append([]Setting{
 	{Key: UserOwnedRepositoryLimitKey, Label: "User-owned managed repository limit", Description: "Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary Team projects count; team-governed repositories and reserved Team profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.", Default: int64(0), Constraints: "0–100000 repositories per user; 0 is unlimited.", Env: []string{"SOURCELAB_USER_OWNED_REPOSITORY_LIMIT"}, Editable: true, Validate: integerRange(0, MaxUserOwnedRepositoryLimit)},
 
 	{Key: MinimumWebMergeApprovalsKey, Label: "Minimum approvals for SourceLab merges", Description: "Instance-wide floor for independent approvals on web and queued pull request merges. Teams and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.", Constraints: "0–20 approvals; 0 sets no instance-wide floor.", Default: int64(0), Env: []string{"SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS"}, Editable: true, Validate: integerRange(0, MaxWebMergeApprovals)},
+	{Key: RequireMergeHeadRevisionKey, Label: "Require expected source revision for pull request merges", Description: "Require direct pull request merge requests to send the exact reviewed Lore source revision. Stale revisions are always rejected when supplied. The browser and background merge queue already send revision pins. Native Lore operations are unchanged.", Default: false, Editable: true, Env: []string{"SOURCELAB_REQUIRE_MERGE_HEAD_REVISION"}},
 
 	{Key: DiffMaxPatchBytesKey, Label: "Maximum web diff patch bytes per file", Description: "Omit the text patch when a file exceeds this UTF-8 byte limit; its name and change counts remain visible. Applies to comparisons, pull request Changes and commit diffs, not native Lore operations.", Default: int64(0), Constraints: "0–16777216 bytes; 0 adds no display limit.", Env: []string{"SOURCELAB_DIFF_MAX_PATCH_BYTES"}, Editable: true, Validate: integerRange(0, MaxDiffDisplayLimit)},
 	{Key: DiffMaxFilesKey, Label: "Maximum files shown per web diff", Description: "Limit files shown in comparisons, pull request Changes and commit diffs. Overall counts still cover the entire comparison. Does not limit what a branch or merge can change.", Default: int64(0), Constraints: "0–16777216 files; 0 adds no display limit.", Env: []string{"SOURCELAB_DIFF_MAX_FILES"}, Editable: true, Validate: integerRange(0, MaxDiffDisplayLimit)},

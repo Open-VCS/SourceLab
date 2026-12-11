@@ -22,6 +22,7 @@
   let postedMerge = $state(false);
   let jobMergeRevision = $state<string>();
   let checkedFacts = $state('');
+  let confirmationFacts = $state('');
   let confirmation = $state<HTMLDialogElement>();
   let cancelFocus = $state<HTMLButtonElement>();
   let attempt = 0;
@@ -50,7 +51,7 @@
   const canCheck = $derived(Boolean(pull.can_merge && !merged));
   const facts = $derived(JSON.stringify([pull.id, pull.state, pull.draft, pull.source_branch, pull.target_branch, pull.head_revision, pull.base_revision]));
   const canProceed = $derived(Boolean(
-    canCheck && jobAvailable && !pull.draft && checkedFacts === facts && result && result.state !== 'blocked'
+    canCheck && pull.head_revision && jobAvailable && !pull.draft && checkedFacts === facts && result && result.state !== 'blocked'
       && (result.state !== 'ready' || (pull.state === 'open' && pull.base_revision && pull.head_revision))
       && !(operation || externalBusy || detailWarning),
   ));
@@ -243,13 +244,15 @@
 
   async function openConfirmation(): Promise<void> {
     if (!canProceed) return;
+    confirmationFacts = facts;
     confirmation?.showModal();
     await tick();
     cancelFocus?.focus();
   }
 
   async function confirm(): Promise<void> {
-    if (!canProceed) return;
+    const head = pull.head_revision;
+    if (!canProceed || !head || confirmationFacts !== facts) return;
     if (queueReady) {
       await changeJob('POST');
       return;
@@ -261,7 +264,7 @@
     confirmation?.close();
     result = undefined;
     try {
-      const next = await mergeWorkPull(pull.repository_id, pull.id);
+      const next = await mergeWorkPull(pull.repository_id, pull.id, head);
       if (request !== attempt) return;
       result = next;
       if (next.state === 'merged') {
@@ -364,7 +367,7 @@
     </dl>
     <div class="actions">
       <button bind:this={cancelFocus} type="button" onclick={() => confirmation?.close()}>Cancel</button>
-      <button type="button" class="primary" disabled={!canProceed} onclick={() => void confirm()}>
+      <button type="button" class="primary" disabled={!canProceed || confirmationFacts !== facts} onclick={() => void confirm()}>
         {recording ? 'Confirm recording' : result?.state === 'pending' ? 'Confirm resume' : queueReady ? 'Confirm queue' : 'Confirm merge'}
       </button>
     </div>
