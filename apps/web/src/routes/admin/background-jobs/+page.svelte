@@ -1,0 +1,179 @@
+<script lang="ts">
+  import { resolve } from '$app/paths';
+  import { fetchBackgroundJobs, type BackgroundJobs, type BackgroundQueue } from '$lib/api/background-jobs';
+  import { authState, initialiseAuth } from '$lib/auth.svelte';
+
+  initialiseAuth();
+
+  const queues = {
+    ci: 'CI pipelines',
+    revision_checks: 'Revision checks',
+    merges: 'Merge queue',
+    mirrors: 'Repository mirrors',
+    webhooks: 'Webhook deliveries',
+  } satisfies Record<BackgroundQueue, string>;
+
+  const date = new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'UTC',
+  });
+
+  let queue = $state<BackgroundQueue>('ci');
+  let searchText = $state('');
+  let stateText = $state('');
+  let search = $state('');
+  let statusFilter = $state('');
+  let snapshot = $state<BackgroundJobs>();
+  let refresh = $state(0);
+  let loading = $state(true);
+  let failed = $state(false);
+
+  async function load(selected: BackgroundQueue, query: string, status: string, disposed: () => boolean) {
+    snapshot = undefined;
+    loading = true;
+    failed = false;
+    try {
+      const result = await fetchBackgroundJobs(selected, query, status);
+      if (!disposed()) snapshot = result;
+    } catch {
+      if (!disposed()) failed = true;
+    } finally {
+      if (!disposed()) loading = false;
+    }
+  }
+
+  $effect(() => {
+    if (authState.status !== 'authenticated' || !authState.isAdmin) {
+      snapshot = undefined;
+      return;
+    }
+    let disposed = false;
+    void refresh;
+    void load(queue, search, statusFilter, () => disposed);
+    return () => { disposed = true; };
+  });
+
+  function applyFilters(event: SubmitEvent) {
+    event.preventDefault();
+    search = searchText.trim();
+    statusFilter = stateText.trim();
+    refresh += 1;
+  }
+
+  function clearFilters() {
+    searchText = '';
+    stateText = '';
+    search = '';
+    statusFilter = '';
+  }
+
+  function timeLabel(value: number) {
+    return value > 0 ? `${date.format(new Date(value * 1000))} UTC` : 'Not available';
+  }
+</script>
+
+<svelte:head>
+  <title>Background jobs — SourceLab</title>
+</svelte:head>
+
+<section class="background-jobs" aria-labelledby="jobs-heading">
+  {#if authState.isAdmin}
+    <a class="runners-link" href={resolve('/admin/runners')}>Back to instance runners</a>
+  {/if}
+  <header>
+    <h1 id="jobs-heading">Background jobs</h1>
+    <p>Inspect the stored state of SourceLab’s job queues. This page does not retry or cancel jobs.</p>
+  </header>
+  {#if authState.status === 'loading'}
+    <p role="status">Checking your session…</p>
+  {:else if !authState.isAdmin}
+    <p role="alert">Only an instance administrator can inspect background jobs.</p>
+    <a href={resolve('/dashboard')}>Back to dashboard</a>
+  {:else}
+    <div class="toolbar">
+      <label for="job-queue">Queue</label>
+      <select id="job-queue" bind:value={queue} onchange={clearFilters}>
+        {#each Object.entries(queues) as [value, label] (value)}
+          <option {value}>{label}</option>
+        {/each}
+      </select>
+      <button type="button" disabled={loading} onclick={() => { refresh += 1; }}>
+        {failed ? 'Try again' : 'Refresh jobs'}
+      </button>
+    </div>
+    <form class="toolbar" aria-label="Filter jobs" onsubmit={applyFilters}>
+      <div class="field">
+        <label for="job-search">Find a job</label>
+        <input id="job-search" type="search" maxlength="255" bind:value={searchText} placeholder="Repository name or exact ID" />
+      </div>
+      <div class="field">
+        <label for="job-state">Status</label>
+        {#if queue === 'ci' || queue === 'revision_checks'}
+          <select id="job-state" bind:value={stateText}>
+            <option value="">All states</option>
+            <option value="queued">Queued</option>
+            <option value="running">Running</option>
+            <option value="success">Succeeded</option>
+            <option value="failure">Failed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        {:else}
+          <input id="job-state" maxlength="48" bind:value={stateText} placeholder="Exact status code" />
+        {/if}
+      </div>
+      <button type="submit">Apply filters</button>
+      {#if search || statusFilter}
+        <button type="button" onclick={clearFilters}>Clear filters</button>
+      {/if}
+    </form>
+    {#if loading}
+      <p role="status">Loading background jobs…</p>
+    {:else if failed}
+      <p role="alert">Could not load the selected queue. Try again in a moment.</p>
+    {:else if snapshot}
+      <p role="status">Collected <time datetime={snapshot.sampled_at}>{date.format(new Date(snapshot.sampled_at))} UTC</time>.</p>
+      {#if snapshot.jobs.length === 0}
+        <p>{search || statusFilter ? 'No jobs match these filters.' : 'No jobs recorded in this queue.'}</p>
+      {:else}
+        <p>{queue === 'mirrors' ? 'Mirrors nearest their scheduled run appear first.' : 'Newest jobs appear first.'}
+          {#if snapshot.has_more} Showing the first 25 jobs.{/if}
+        </p>
+        <ul aria-label={queues[queue]}>
+          {#each snapshot.jobs as job (job.id)}
+            <li>
+              <dl>
+                <div><dt>Status</dt><dd><span class="job-state" data-state={job.state} title={job.state}>{job.state.replaceAll('_', ' ')}</span></dd></div>
+                <div><dt>{queue === 'ci' ? 'Pipeline run' : 'Job'}</dt><dd><code>{job.id}</code></dd></div>
+                <div><dt>Repository</dt><dd>{#if job.repository}<span title={job.repository_id}>{job.repository}</span>{:else if job.repository_id}<code>{job.repository_id}</code>{:else}Not recorded{/if}</dd></div>
+                {#if queue === 'ci' || queue === 'revision_checks'}
+                  <div><dt>Runner</dt><dd>{#if job.runner_id}<code>{job.runner_id}</code>{:else}Not assigned{/if}</dd></div>
+                {/if}
+                <div><dt>{queue === 'mirrors' ? 'Next scheduled time' : 'Created'}</dt><dd>{queue === 'mirrors' && job.state === 'disabled' ? 'Not scheduled' : timeLabel(job.time_unix)}</dd></div>
+              </dl>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+  {/if}
+</section>
+
+<style>
+  .background-jobs { max-width: 72rem; margin: 0 auto; padding: var(--space-4); display: grid; gap: var(--space-3); }
+  .runners-link { justify-self: start; color: var(--color-signal-1); }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  button, select, input { min-height: 44px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
+  form.toolbar { align-items: end; }
+  .field { display: grid; gap: var(--space-1); }
+  input { max-width: 100%; }
+  .job-state { display: inline-block; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font-weight: 600; text-transform: capitalize; }
+  .job-state:is([data-state='failure'], [data-state='failed'], [data-state$='_failed']) { color: var(--color-status-error); }
+  .job-state:is([data-state='queued'], [data-state='running'], [data-state='publishing'], [data-state='awaiting_resolution']) { color: var(--color-status-attention); }
+  .job-state:is([data-state='success'], [data-state='synced'], [data-state='merged'], [data-state='delivered']) { color: var(--color-signal-1); }
+  ul { list-style: none; display: grid; gap: var(--space-2); padding: 0; margin: 0; }
+  li { padding: var(--space-3); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--space-2); margin: 0; }
+  dt { color: var(--color-ink-2); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+</style>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import SharedRunnerRegistry from '$lib/ci/SharedRunnerRegistry.svelte';
+  import { resolve } from '$app/paths';
 
   initialiseAuth();
 </script>
@@ -12,6 +13,9 @@
 
     <h1 id="instance-runners-heading">Instance runners</h1>
     <p>Manage runners that repositories across this SourceLab instance can opt in to.</p>
+    {#if authState.isAdmin}
+      <a class="jobs-link" href={resolve('/admin/background-jobs')}>Background jobs</a>
+    {/if}
   </header>
 
   {#if authState.status === 'loading'}
@@ -28,6 +32,7 @@
   header { display: grid; gap: var(--space-3); }
   h1, p { margin: 0; }
   p { color: var(--color-ink-2); }
+  .jobs-link { justify-self: start; color: var(--color-signal-1); }
   @media (max-width: 640px) {
     section { padding: var(--space-4); }
   }
