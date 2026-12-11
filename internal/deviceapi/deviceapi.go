@@ -27,6 +27,9 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 )
 
+// BrowserPath is the session-cookie device-approval mount. Native credential exchange uses different endpoints.
+const BrowserPath = "/api/v1/auth/device"
+
 // Service is the subset of the Lore auth service the approval handlers need.
 // loreauth.Service implements it; tests can substitute a fake.
 type Service interface {

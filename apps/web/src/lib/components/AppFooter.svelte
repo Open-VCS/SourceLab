@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { authState } from '$lib/auth.svelte';
 </script>
 
 <footer class="app-footer" class:workspace={authState.isAuthenticated}>
   <span>SourceLab</span>
+  {#if instanceInfo.webPolicyPublished}<a href={resolve('/terms')}>Terms of Service and Privacy Policy</a>{/if}
   <span>Native + self-managed by design</span>
 </footer>
 
@@ -18,6 +21,8 @@
     color: var(--color-ink-3);
     font: var(--type-overline) var(--font-mono);
   }
+
+  .app-footer a { color: var(--color-ink-2); text-underline-offset: .2em; }
 
   .app-footer.workspace { width: calc(100% - var(--space-6) * 2); }
 
