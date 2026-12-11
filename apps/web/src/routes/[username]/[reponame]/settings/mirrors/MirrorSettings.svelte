@@ -47,6 +47,7 @@
     pending: 'Waiting for first sync',
     synced: 'In sync',
     replay_baseline_saved: 'In sync · replay starts with the next commit',
+    resolution_commit_policy: 'Paused: the resolution pull request could not satisfy the instance’s commit limit. Check its Lore history or ask an instance administrator to adjust the limit.',
     replay_unavailable: 'Paused: experimental replay is disabled or no longer supported for this mapping',
     replay_baseline_required: 'Paused: align the Git and Lore files before replay can start',
     replay_target_diverged: 'Paused: the destination changed; replay will not overwrite it',

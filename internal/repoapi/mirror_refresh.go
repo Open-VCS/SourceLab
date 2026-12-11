@@ -66,8 +66,25 @@ func (s *Server) refreshMirrorResolution(w http.ResponseWriter, r *http.Request)
 			fail(w, r, http.StatusConflict, "the resolution must preserve the original temporary branch history")
 			return
 		}
+		commitCount, err := s.verifyPullCommitPolicy(ctx, workspace, token, repo, pull.BaseRevision, head)
+		if err != nil {
+			api := normalizeError(err)
+			fail(w, r, api.status, api.message)
+			return
+		}
+		if commitCount.verified {
+			verifiedHead, headErr := s.mirrorBranchTip(ctx, workspace, token, pull.SourceBranchID)
+			verifiedTarget, targetErr := s.mirrorBranchTip(ctx, workspace, token, pull.TargetBranchID)
+			if headErr != nil || targetErr != nil || verifiedHead != head || verifiedTarget != target {
+				fail(w, r, http.StatusConflict, "a native mirror branch moved during refresh; check again")
+				return
+			}
+		}
 		errChanged := errors.New("mirror resolution changed before it could be refreshed")
 		err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := commitCount.permit(s.configuration.PullMaxCommits()); err != nil {
+				return err
+			}
 			now := nowTimestamp()
 			result := tx.Exec(`UPDATE pull_requests SET head_revision=?, updated_at=? WHERE id=? AND repository_id=?
 				AND state='open' AND base_revision=? AND head_revision=? AND COALESCE(merge_revision,'')=''
@@ -83,7 +100,10 @@ func (s *Server) refreshMirrorResolution(w http.ResponseWriter, r *http.Request)
 		})
 		if err != nil {
 			var limit *pullversion.LimitError
-			if errors.As(err, &limit) {
+			var response *apiError
+			if errors.As(err, &response) {
+				fail(w, r, response.status, response.message)
+			} else if errors.As(err, &limit) {
 				fail(w, r, http.StatusConflict, limit.Error())
 			} else if errors.Is(err, errChanged) {
 				fail(w, r, http.StatusConflict, errChanged.Error())
