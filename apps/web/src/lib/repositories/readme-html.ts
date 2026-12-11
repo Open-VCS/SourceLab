@@ -139,6 +139,7 @@ export function safeDOMAttributes(props: Properties): Record<string, string | nu
     type: props.type === 'checkbox' ? 'checkbox' : undefined,
     disabled: props.disabled === true ? true : undefined,
     checked: props.checked === true ? true : undefined,
+    'aria-label': typeof props.ariaLabel === 'string' ? props.ariaLabel : undefined,
     'aria-describedby': Array.isArray(props.ariaDescribedBy) ? props.ariaDescribedBy.join(' ') : undefined,
     'data-footnotes': props.dataFootnotes === true ? '' : undefined,
     'data-footnote-ref': props.dataFootnoteRef === true ? '' : undefined,

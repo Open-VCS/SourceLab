@@ -4083,6 +4083,34 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/markdown-embeds": {
+      "get": {
+        "tags": ["system"],
+        "summary": "Read effective Markdown embed permissions",
+        "operationId": "getMarkdownEmbedAvailability",
+        "responses": {
+          "200": { "description": "Effective availability of each fixed provider.", "content": { "application/json": { "schema": { "type": "object", "required": ["youtube", "figma"], "properties": { "youtube": { "type": "boolean" }, "figma": { "type": "boolean" } } } } } },
+          "401": { "description": "Authentication is required by this instance." }
+        }
+      }
+    },
+    "/api/v1/markdown-embeds/{provider}/{kind}/{id}": {
+      "get": {
+        "tags": ["system"],
+        "summary": "Open a user-initiated, permitted Markdown embed",
+        "operationId": "openMarkdownEmbed",
+        "parameters": [
+          { "name": "provider", "in": "path", "required": true, "schema": { "type": "string", "enum": ["youtube", "figma"] } },
+          { "name": "kind", "in": "path", "required": true, "schema": { "type": "string", "enum": ["video", "design", "board", "proto"] } },
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "maxLength": 64 } }
+        ],
+        "responses": {
+          "307": { "description": "Uncached fixed-provider redirect. This endpoint does not fetch provider content." },
+          "401": { "description": "Authentication is required by this instance." },
+          "404": { "description": "Provider or media identifier not accepted, or disabled by instance policy." }
+        }
+      }
+    },
     "/api/v1/instance": {
       "get": {
         "tags": ["system"],
