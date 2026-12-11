@@ -5,6 +5,7 @@
 //	GET    /api/v1/instance (public display metadata)
 //	GET    /api/v1/admin/configuration
 //	PATCH  /api/v1/admin/configuration
+//	GET    /api/v1/admin/configuration/history
 //
 //	GET    /api/v1/admin/settings
 //	PATCH  /api/v1/admin/settings
@@ -102,6 +103,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /manifest.webmanifest", s.getInstanceManifest)
 	mux.HandleFunc("GET /api/v1/admin/configuration", s.getConfiguration)
 	mux.HandleFunc("PATCH /api/v1/admin/configuration", s.updateConfiguration)
+	mux.HandleFunc("GET /api/v1/admin/configuration/history", s.getConfigurationHistory)
 	mux.HandleFunc("GET /api/v1/admin/settings", s.getSettings)
 	mux.HandleFunc("GET /api/v1/admin/backups", s.getBackupStatus)
 	mux.HandleFunc("GET /api/v1/admin/backups/database", s.getDatabaseBackupStatus)
@@ -209,7 +211,7 @@ func (s *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 			name := strings.TrimSpace(*body.InstanceName)
 			body.InstanceName = &name
 		}
-		if _, err := manager.Update(manager.Snapshot().Revision, body.configurationChanges()); err != nil {
+		if _, err := s.updateConfigurationAudited(r.Context(), actorID, manager.Snapshot().Revision, body.configurationChanges(), "compatibility_api"); err != nil {
 			writeConfigurationError(w, err)
 			return
 		}
