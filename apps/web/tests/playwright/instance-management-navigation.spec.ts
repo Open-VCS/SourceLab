@@ -1,11 +1,15 @@
 import { expect, type Page, test } from '@playwright/test';
 
 const destinations = [
-  ['Server settings', 'settings'],
-  ['Users', 'users'],
-  ['Teams', 'teams'],
-  ['Repositories', 'repositories'],
-  ['Instance runners', 'runners'],
+  ['Instance overview', 'Dashboard', '/admin', 'Instance overview'],
+  ['Settings', 'Server settings', '/admin/settings', 'Server settings'],
+  ['Instance overview', 'Users', '/admin/users', 'Users'],
+  ['Instance overview', 'Teams', '/admin/teams', 'Teams'],
+  ['Instance overview', 'Repositories', '/admin/repositories', 'Repositories'],
+  ['CI/CD', 'Instance runners', '/admin/runners', 'Instance runners'],
+  ['Monitoring', 'Stats and usage', '/admin/stats', 'Stats and usage'],
+  ['Monitoring', 'Repository reports', '/admin/repository-reports', 'Repository reports'],
+  ['Settings', 'Preview plugins', '/admin/plugins', 'Preview package catalog'],
 ] as const;
 
 async function fixture(page: Page, isAdmin: boolean) {
@@ -15,11 +19,21 @@ async function fixture(page: Page, isAdmin: boolean) {
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
     name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
+  await page.route('**/api/v1/admin/stats', (route) => route.fulfill({ json: {
+    sampled_at: '2026-12-11T17:04:00Z', version: 'test', database: { backend: 'sqlite' },
+    lore: { status: 'not_configured', version: '' }, resource_usage: null,
+    repository_usage: { eligible_count: 0, measured_count: 0, stale_count: 0, top_repositories: [] },
+    users: 5, admins: 2, active_admins: 1, suspended_users: 1, organisations: 3, teams: 4,
+    repositories: 10, public_repositories: 3, private_repositories: 7, archived_repositories: 2,
+    issues: 25, open_issues: 5, pull_requests: 9, open_pull_requests: 2, active_package_versions: 2, package_payload_bytes: 150,
+  } }));
   await page.route('**/api/v1/admin/configuration', (route) => route.fulfill({ json: { revision: 'fixture', settings: [] } }));
   await page.route('**/api/v1/admin/users?*', (route) => route.fulfill({ json: { users: [], total: 0, page: 1, per_page: 25 } }));
   await page.route('**/api/v1/admin/teams?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
   await page.route('**/api/v1/admin/repositories?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
   await page.route('**/api/v1/admin/ci-shared-runners', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/admin/repository-reports?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
+  await page.route('**/api/v1/admin/preview-catalog', (route) => route.fulfill({ json: { publishers: [], bundles: [] } }));
 }
 
 for (const width of [1440, 390]) {
@@ -28,15 +42,23 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 850 });
     await page.goto('/');
     await page.getByRole('button', { name: 'Account menu for operator' }).click();
-    await page.getByRole('menuitem', { name: 'Server settings', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Administration', exact: true }).click();
     const navigation = page.getByRole('navigation', { name: 'Instance management' });
-    for (const [label, suffix] of destinations) {
-      const link = navigation.getByRole('link', { name: label, exact: true });
-      await expect(link).toHaveAttribute('href', `/admin/${suffix}`);
+    await expect(page.getByRole('link', { name: 'Manage teams', exact: true })).toHaveAttribute('href', '/admin/teams');
+    await expect(page.getByText('3 public · 7 private · 2 archived')).toBeVisible();
+    await expect(page.getByText('Organisations: 3')).toBeVisible();
+    await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
+    for (const [group, label, href, heading] of destinations) {
+      if (width < 760) await navigation.getByRole('button', { name: /Admin navigation/ }).click();
+      const toggle = navigation.getByRole('button', { name: group, exact: true });
+      if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+      const link = navigation.getByRole('link', { name: label, exact: true, includeHidden: true });
+      await expect(link).toHaveAttribute('href', href);
       await link.click();
-      await expect(page).toHaveURL(new RegExp(`/admin/${suffix}$`));
-      await expect(page.getByRole('heading', { level: 1, name: label, exact: true })).toBeVisible();
-      await expect(link).toHaveAttribute('aria-current', 'page');
+      await expect(page).toHaveURL(new RegExp(`${href}$`));
+      await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible();
+      if (width < 760) await expect(navigation.getByRole('button', { name: /Admin navigation/ })).toHaveAttribute('aria-expanded', 'false');
+      await expect(navigation.locator('[aria-current=page]')).toHaveText(label);
       await expect(navigation.locator('[aria-current=page]')).toHaveCount(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
@@ -50,8 +72,8 @@ test('ordinary accounts neither see the navigation nor load administrative data'
     if (path.startsWith('/api/v1/admin/')) requests.push(path);
   });
   await fixture(page, false);
-  for (const [, suffix] of destinations) {
-    await page.goto(`/admin/${suffix}`);
+  for (const [, , href] of destinations) {
+    await page.goto(href);
     await expect(page.getByRole('alert')).toContainText(/only (an )?instance administrator/i);
     await expect(page.getByRole('navigation', { name: 'Instance management' })).toHaveCount(0);
   }

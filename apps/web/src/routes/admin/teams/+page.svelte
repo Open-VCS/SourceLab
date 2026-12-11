@@ -1,5 +1,4 @@
 <script lang="ts">
-  import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
   import { onDestroy } from 'svelte';
   import { type AdminTeam, listAdminTeams, type TeamOwnerOption, teamOwnerOptions, updateAdminTeam } from '$lib/api/admin-teams';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
@@ -129,7 +128,6 @@
   {:else if !authState.isAdmin}
     <p role="alert">Only instance administrators can manage this directory.</p>
   {:else}
-    <InstanceAdminNav />
     <form class="search" onsubmit={submitSearch}>
       <label>Search teams, organisations, or owners<input type="search" bind:value={input} maxlength="128" /></label>
       <button type="submit">Search</button>

@@ -22,8 +22,16 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 850 }, colorScheme });
     const login = await loginFor(page, 'stats-admin');
     assert.equal(login.status(), 200, await login.text());
-    await page.goto(`${origin}/admin/settings`);
-    await page.getByRole('link', { name: 'Stats and usage', exact: true }).click();
+    await page.goto(`${origin}/admin`);
+    await expect(page.getByRole('heading', { name: 'Instance overview', exact: true })).toBeVisible();
+    await expect(page.getByText('Active admins: 1 · Suspended: 0')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Manage repositories' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Manage teams' })).toBeVisible();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    const nav = page.getByRole('navigation', { name: 'Instance management' });
+    if (width < 760) await nav.getByRole('button', { name: /Admin navigation/ }).click();
+    await nav.getByRole('button', { name: 'Monitoring' }).click();
+    await nav.getByRole('link', { name: 'Stats and usage', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Stats and usage', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Server resources' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Storage usage' })).toBeVisible();
@@ -62,7 +70,7 @@ try {
     await expect(page.getByText('HTTP response rate', { exact: true }).locator('..').locator('dd')).toContainText('/s');
     await expect(page.getByText(/Filesystem/i)).toBeVisible();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    await page.getByRole('link', { name: 'Server settings', exact: true }).last().click();
+    await page.getByRole('link', { name: 'Server settings', exact: true }).filter({ visible: true }).click();
     await expect(page.getByRole('heading', { name: 'Server settings', exact: true })).toBeVisible();
     console.log(`Authenticated instance data verified on ${width}px ${colorScheme}`);
     await page.close();
@@ -71,6 +79,9 @@ try {
   const member = await browser.newPage();
   const login = await loginFor(member, 'stats-member');
   assert.equal(login.status(), 200, await login.text());
+  await member.goto(`${origin}/admin`);
+  await expect(member.getByRole('alert')).toContainText('Only an instance administrator');
+  await expect(member.getByRole('navigation', { name: 'Instance management' })).toHaveCount(0);
   await member.goto(`${origin}/admin/settings`);
   await expect(member.getByRole('alert')).toContainText('Only an instance administrator');
   await expect(member.getByRole('link', { name: 'Stats and usage' })).toHaveCount(0);

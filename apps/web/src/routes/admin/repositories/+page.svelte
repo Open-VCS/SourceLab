@@ -1,5 +1,4 @@
 <script lang="ts">
-  import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { onDestroy, tick } from 'svelte';
@@ -112,7 +111,6 @@
   {:else if !authState.isAdmin}
     <p role="alert">Only an instance administrator can manage this inventory.</p>
   {:else}
-    <InstanceAdminNav />
     <form class="filters" onsubmit={search}>
       <label class="search">Find a repository
         <input type="search" bind:value={q} maxlength="255" placeholder="Repository, owner, project or organisation" />
