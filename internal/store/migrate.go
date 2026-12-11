@@ -15,7 +15,6 @@ import (
 // regression is caught without walking GORM internals.
 var applicationTables = []string{
 	"app_metadata",
-	"instance_usage_trends",
 	"app_schema_version",
 	"users",
 	"sessions",
@@ -72,6 +71,7 @@ var applicationTables = []string{
 	"repository_webhooks",
 	"repository_webhook_branch_subscriptions",
 	"web_merge_jobs",
+	"instance_usage_trends",
 	"repository_webhook_deliveries",
 	"repository_packages",
 	"repository_package_blobs",
