@@ -43,6 +43,15 @@ func (s *Server) registerPersonalProfiles(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/user/profile", s.getMyProfile)
 	mux.HandleFunc("PUT /api/v1/user/profile", s.updateMyProfile)
 	mux.HandleFunc("GET /api/v1/users/{username}/profile", s.getNamedProfile)
+	mux.HandleFunc("POST /api/v1/users/{username}/profile/report", s.reportProfile)
+}
+
+func activeProfileAccounts(db *gorm.DB) *gorm.DB {
+	return db.Table("users u").Joins("LEFT JOIN personal_profiles p ON p.user_id = u.id").Where("u.suspended = FALSE")
+}
+
+func publishedProfileAccount(db *gorm.DB, username string) *gorm.DB {
+	return db.Where(accountnamespace.UsernameOrAliasSQL("u")+" AND p.published = TRUE", username, accountnamespace.AliasKey(username))
 }
 
 func (s *Server) readPersonalProfile(ctx context.Context, ownerID, username string) (personalProfile, error) {
@@ -51,13 +60,12 @@ func (s *Server) readPersonalProfile(ctx context.Context, ownerID, username stri
 		Published                                         bool
 	}
 	own := ownerID != ""
-	view := s.orm.WithContext(ctx).Table("users u").
-		Select("u.id,u.username,u.created_at,COALESCE(p.display_name,'') AS display_name,COALESCE(p.bio,'') AS bio,COALESCE(p.readme,'') AS readme,COALESCE(p.published,FALSE) AS published").
-		Joins("LEFT JOIN personal_profiles p ON p.user_id = u.id").Where("u.suspended = FALSE")
+	view := activeProfileAccounts(s.orm.WithContext(ctx)).
+		Select("u.id,u.username,u.created_at,COALESCE(p.display_name,'') AS display_name,COALESCE(p.bio,'') AS bio,COALESCE(p.readme,'') AS readme,COALESCE(p.published,FALSE) AS published")
 	if own {
 		view = view.Where("u.id = ?", ownerID)
 	} else {
-		view = view.Where(accountnamespace.UsernameOrAliasSQL("u")+" AND p.published = TRUE", username, accountnamespace.AliasKey(username))
+		view = publishedProfileAccount(view, username)
 	}
 	if err := view.Take(&identity).Error; err != nil {
 		return personalProfile{}, err
