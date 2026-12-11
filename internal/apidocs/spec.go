@@ -4324,6 +4324,36 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/usage-trends": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Read daily instance usage samples",
+        "description": "Uncached administrator-only observations of recorded users, repositories, and teams. Counts are not reconstructed for days with no sample.",
+        "operationId": "getAdminUsageTrends",
+        "responses": {
+          "200": {
+            "description": "Up to 365 UTC daily samples, oldest first. An empty array means no samples have been collected.",
+            "content": {"application/json": {"schema": {
+              "type": "object", "required": ["samples", "retention_days"],
+              "properties": {
+                "retention_days": {"type": "integer", "minimum": 1, "maximum": 365},
+                "samples": {"type": "array", "maxItems": 365, "items": {
+                  "type": "object", "required": ["sampled_at", "users", "repositories", "teams"],
+                  "properties": {
+                    "sampled_at": {"type": "string", "format": "date-time"},
+                    "users": {"type": "integer", "format": "int64", "minimum": 0},
+                    "repositories": {"type": "integer", "format": "int64", "minimum": 0},
+                    "teams": {"type": "integer", "format": "int64", "minimum": 0}
+                  }
+                }}
+              }
+            }}}
+          },
+          "401": {"description": "Authentication required."},
+          "403": {"description": "Administrator access required."}
+        }
+      }
+    },
     "/api/v1/user/work/items": {
       "get": {"tags": ["work"],"summary": "List visible work items and attention counters","operationId": "listWorkItems","responses": {"200": {"description": "List visible work items and attention counters","content": {"application/json": {"schema": {"type": "object","required": ["items","next_offset","counts"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["id","kind","title","repository","occurred_at","href","state"],"properties": {"id": {"type": "string"},"kind": {"type": "string"},"title": {"type": "string"},"repository": {"type": "string"},"occurred_at": {"type": "string"},"href": {"type": "string"},"state": {"type": "string"}}}},"next_offset": {"type": "integer","minimum": 0,"nullable": true},"counts": {"type": "object","additionalProperties": {"type": "integer","minimum": 0}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "filter","in": "query","schema": {"type": "string","enum": ["attention","assigned_issues","all_issues","all_pulls","created_pulls","assigned_pulls","review_requested"]}},{"name": "offset","in": "query","schema": {"type": "integer","minimum": 0}}]}
     },
