@@ -181,7 +181,7 @@ func (s *server) authenticatedSession(r *http.Request) (sessionRecord, error) {
 	if err != nil {
 		return sessionRecord{}, err
 	}
-	if time.Now().UTC().After(session.expiresAt) {
+	if !time.Now().UTC().Before(session.expiresAt) {
 		_ = s.deleteSession(r.Context(), session.id)
 		return sessionRecord{}, errAuthenticationRequired()
 	}
@@ -464,7 +464,7 @@ func (s *server) me(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, err)
 			return
 		}
-		setAuthCookies(w, s.cfg, token, csrf, now.Add(sessionDuration))
+		setAuthCookies(w, s.cfg, token, csrf, session.expiresAt)
 	}
 
 	writeJSON(w, http.StatusOK, authResponse{User: userResponseFrom(user)})
@@ -504,6 +504,16 @@ type startedSession struct {
 }
 
 func (s *server) startSession(ctx context.Context, userID string) (startedSession, string, error) {
+	return s.startSessionFor(ctx, userID, s.webSessionLifetime())
+}
+
+// startSessionFor accepts a policy read made before acquiring database locks.
+func (s *server) startSessionFor(ctx context.Context, userID string, lifetime time.Duration) (startedSession, string, error) {
+	now := time.Now().UTC()
+	return s.issueSessionUntil(ctx, userID, "", now, now.Add(lifetime))
+}
+
+func (s *server) issueSessionUntil(ctx context.Context, userID, identityID string, now, expiry time.Time) (startedSession, string, error) {
 	token, err := newSessionToken()
 	if err != nil {
 		return startedSession{}, "", errInternal(err)
@@ -512,9 +522,8 @@ func (s *server) startSession(ctx context.Context, userID string) (startedSessio
 	if err != nil {
 		return startedSession{}, "", errInternal(err)
 	}
-	now := time.Now().UTC()
-	if err := s.createSession(ctx, userID, token, csrf, now); err != nil {
+	if err := s.createSessionUntil(ctx, userID, token, csrf, identityID, now, expiry); err != nil {
 		return startedSession{}, "", err
 	}
-	return startedSession{token: token, expiresAt: now.Add(sessionDuration)}, csrf, nil
+	return startedSession{token: token, expiresAt: expiry}, csrf, nil
 }

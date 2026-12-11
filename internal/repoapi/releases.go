@@ -233,7 +233,10 @@ func (s *Server) publishRelease(w http.ResponseWriter, r *http.Request) {
 		if err := s.hooks.Enqueue(tx, payload, ""); err != nil {
 			return err
 		}
-		return s.hooks.EnqueueOrganisationRelease(tx, payload)
+		if err := s.hooks.EnqueueOrganisationRelease(tx, payload); err != nil {
+			return err
+		}
+		return s.hooks.EnqueueSystemRelease(tx, payload)
 	})
 	if err != nil {
 		s.releaseWriteError(w, r, err)

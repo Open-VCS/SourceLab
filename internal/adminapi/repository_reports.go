@@ -14,14 +14,15 @@ import (
 const reportPageSize = 30
 
 type repositoryReportSummary struct {
-	ID             string  `json:"id"`
-	RepositoryID   string  `json:"repository_id"`
-	RepositoryPath string  `json:"repository_path"`
-	Category       string  `json:"category"`
-	Reason         string  `json:"reason"`
-	Status         string  `json:"status"`
-	CreatedAt      string  `json:"created_at"`
-	ResolvedAt     *string `json:"resolved_at"`
+	ID              string  `json:"id"`
+	RepositoryID    string  `json:"repository_id,omitempty"`
+	RepositoryPath  string  `json:"repository_path,omitempty"`
+	Category        string  `json:"category"`
+	Reason          string  `json:"reason"`
+	Status          string  `json:"status"`
+	CreatedAt       string  `json:"created_at"`
+	ResolvedAt      *string `json:"resolved_at"`
+	ProfileUsername *string `json:"profile_username,omitempty"`
 }
 
 func (s *server) listRepositoryReports(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +40,17 @@ func (s *server) listRepositoryReports(w http.ResponseWriter, r *http.Request) {
 	}
 	db := s.orm.WithContext(r.Context()).Session(&gorm.Session{Logger: logger.Discard})
 	query := db.Model(&store.RepositoryReport{}).Where("status = ?", status)
+	// Existing clients see only repositories unless they opt into profile reports.
+	switch r.URL.Query().Get("target") {
+	case "", "repository":
+		query = query.Where("profile_user_id IS NULL")
+	case "profile":
+		query = query.Where("profile_user_id IS NOT NULL")
+	case "all":
+	default:
+		writeError(w, http.StatusUnprocessableEntity, "invalid report target")
+		return
+	}
 	if cursor := r.URL.Query().Get("after"); cursor != "" {
 		if !isUUID(cursor) {
 			writeError(w, http.StatusUnprocessableEntity, "invalid report cursor")
@@ -57,7 +69,7 @@ func (s *server) listRepositoryReports(w http.ResponseWriter, r *http.Request) {
 		query = query.Where("(created_at > ? OR (created_at = ? AND id > ?))", anchor.CreatedAt, anchor.CreatedAt, cursor)
 	}
 	items := make([]repositoryReportSummary, 0, reportPageSize+1)
-	err := query.Select("id, repository_id, repository_path, category, reason, status, created_at, resolved_at").
+	err := query.Select("id, repository_id, repository_path, category, reason, status, created_at, resolved_at, profile_username").
 		Order("created_at ASC, id ASC").Limit(reportPageSize + 1).Scan(&items).Error
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not load reports")

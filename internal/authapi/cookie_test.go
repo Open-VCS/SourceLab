@@ -9,7 +9,7 @@ import (
 
 func TestAuthCookieFlags(t *testing.T) {
 	rec := httptest.NewRecorder()
-	setAuthCookies(rec, config{secureCookies: false}, "session-token", "csrf-token", time.Now().Add(sessionDuration))
+	setAuthCookies(rec, config{secureCookies: false}, "session-token", "csrf-token", time.Now().Add(defaultWebSessionLifetime))
 
 	cookies := map[string]*http.Cookie{}
 	for _, cookie := range rec.Result().Cookies() {
@@ -44,7 +44,7 @@ func TestAuthCookieFlags(t *testing.T) {
 
 func TestSecureCookiesOnPublicHTTPS(t *testing.T) {
 	rec := httptest.NewRecorder()
-	setAuthCookies(rec, config{secureCookies: true}, "session-token", "csrf-token", time.Now().Add(sessionDuration))
+	setAuthCookies(rec, config{secureCookies: true}, "session-token", "csrf-token", time.Now().Add(defaultWebSessionLifetime))
 	for _, cookie := range rec.Result().Cookies() {
 		if !cookie.Secure {
 			t.Fatalf("cookie %q must be Secure for HTTPS origins", cookie.Name)

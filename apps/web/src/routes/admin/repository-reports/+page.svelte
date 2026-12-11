@@ -5,6 +5,7 @@
     reportCategories,
     type RepositoryReport,
     type ReportStatus,
+    type ReportTarget,
     resolveRepositoryReport,
   } from '$lib/api/repository-reports';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
@@ -16,6 +17,7 @@
     { status: 'dismissed', label: 'Dismissed' },
   ] as const;
   let selectedStatus = $state<ReportStatus>('open');
+  let selectedTarget = $state<ReportTarget>('all');
   let reports = $state<RepositoryReport[]>([]);
   let next = $state<string | null>(null);
   let loaded = $state(false);
@@ -31,11 +33,11 @@
   $effect(() => {
     if (!authState.isAdmin) return;
     const selected = selectedStatus;
-    void load(selected);
+    void load(selected, selectedTarget);
     return () => { generation++; };
   });
 
-  async function load(selected: ReportStatus, after: string | null = null): Promise<void> {
+  async function load(selected: ReportStatus, target: ReportTarget, after: string | null = null): Promise<void> {
     const request = ++generation;
     loading = true;
     if (!after) {
@@ -45,7 +47,7 @@
     }
     error = '';
     try {
-      const result = await listRepositoryReports(selected, after);
+      const result = await listRepositoryReports(selected, after, target);
       if (request === generation) {
         reports = after ? [...reports, ...result.items] : result.items;
         next = result.next_after;
@@ -68,7 +70,7 @@
       await resolveRepositoryReport(choice.report.id, choice.status);
       draft = null;
       lastAction = choice.status === 'resolved' ? 'Report marked resolved.' : 'Report dismissed.';
-      await load(selectedStatus);
+      await load(selectedStatus, selectedTarget);
     } catch (cause: unknown) {
       error = cause instanceof Error ? cause.message : 'Could not update the report.';
     } finally {
@@ -77,18 +79,18 @@
   }
 </script>
 
-<svelte:head><title>Repository reports · SourceLab</title></svelte:head>
+<svelte:head><title>Abuse reports · SourceLab</title></svelte:head>
 
 <section class="queue" aria-labelledby="queue-title">
   <header>
     <a href={resolve('/admin/settings')}>Server settings</a>
-    <h1 id="queue-title">Repository reports</h1>
-    <p>Review reports submitted to this instance. Closing a report records your decision but does not alter the repository or notify anyone.</p>
+    <h1 id="queue-title">Abuse reports</h1>
+    <p>Review reports submitted to this instance. Closing a report records your decision but does not alter a repository or account, or notify anyone.</p>
   </header>
   {#if authState.status === 'loading'}
     <p role="status">Checking your session…</p>
   {:else if !authState.isAdmin}
-    <p class="error" role="alert">Only instance administrators can review repository reports.</p>
+    <p class="error" role="alert">Only instance administrators can review abuse reports.</p>
   {:else}
     <nav aria-label="Report status">
       {#each tabs as tab (tab.status)}
@@ -101,10 +103,17 @@
         }}>{tab.label}</button>
       {/each}
     </nav>
+    <label class="target-filter">Report target
+      <select bind:value={selectedTarget} disabled={resolving} onchange={() => { draft = null; lastAction = ''; }}>
+        <option value="all">All targets</option>
+        <option value="repository">Repositories</option>
+        <option value="profile">Public profiles</option>
+      </select>
+    </label>
     {#if lastAction}<p role="status">{lastAction}</p>{/if}
     {#if error}
       <p class="error" role="alert">{error}</p>
-      <button type="button" onclick={() => { draft = null; void load(selectedStatus); }}>Reload reports</button>
+      <button type="button" onclick={() => { draft = null; void load(selectedStatus, selectedTarget); }}>Reload reports</button>
     {/if}
     {#if loading && !loaded}<p role="status">Loading reports…</p>{/if}
     {#if loaded && !reports.length}<p>No {selectedStatus} reports.</p>{/if}
@@ -114,7 +123,13 @@
           <article>
             <div class="card-header">
               <div>
-                <h2>{report.repository_path}</h2>
+                {#if report.profile_username !== undefined}
+                  <h2>@{report.profile_username}</h2>
+                  <p>Public profile</p>
+                {:else}
+                  <h2>{report.repository_path}</h2>
+                  <p>Repository</p>
+                {/if}
                 <p><span class="badge">{reportCategories.find((category) => category.id === report.category)?.label}</span></p>
               </div>
               <time datetime={report.created_at}>{formatDate(report.created_at)}</time>
@@ -143,7 +158,7 @@
         </li>
       {/each}
     </ol>
-    {#if next}<button type="button" disabled={loading || resolving} onclick={() => { void load(selectedStatus, next); }}>{loading ? 'Loading…' : 'Load more'}</button>{/if}
+    {#if next}<button type="button" disabled={loading || resolving} onclick={() => { void load(selectedStatus, selectedTarget, next); }}>{loading ? 'Loading…' : 'Load more'}</button>{/if}
   {/if}
 </section>
 
@@ -157,7 +172,8 @@
   .reason { white-space: pre-wrap; color: var(--color-ink-1); }
   nav, .actions, .card-header { display: flex; gap: var(--space-2); flex-wrap: wrap; }
   nav { padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-line-1); }
-  button { min-height: 38px; padding: var(--space-1) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: 600 var(--type-body) var(--font-ui); cursor: pointer; }
+.target-filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+  button, select { min-height: 38px; padding: var(--space-1) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: 600 var(--type-body) var(--font-ui); cursor: pointer; }
   button[aria-pressed="true"], button:hover:not(:disabled) { border-color: var(--color-signal-1); color: var(--color-signal-1); }
   button:disabled { cursor: not-allowed; opacity: .6; }
   :is(a, button):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }

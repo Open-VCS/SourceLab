@@ -189,7 +189,7 @@
           tabindex="-1"
           href={resolve('/admin/repository-reports')}
           onclick={() => closeMenu()}
-        >Repository reports</a>
+        >Abuse reports</a>
       {/if}
 
       <hr class="user-menu__divider" />

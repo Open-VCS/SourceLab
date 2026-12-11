@@ -15,6 +15,7 @@ import (
 // regression is caught without walking GORM internals.
 var applicationTables = []string{
 	"app_metadata",
+	"instance_announcements",
 	"app_schema_version",
 	"users",
 	"sessions",
@@ -48,6 +49,7 @@ var applicationTables = []string{
 	"issue_board_cards",
 	"issue_comments",
 	"labels",
+	"instance_default_labels",
 	"milestones",
 	"issue_labels",
 	"issue_milestones",
