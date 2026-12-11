@@ -622,3 +622,71 @@ for (const [width, theme, canMerge] of [[390, 'dark', false], [1440, 'light', tr
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
+
+for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
+  test(`production surface opens a pull request from Compare at ${width}px`, async ({ page, context, baseURL }) => {
+    if (!baseURL) throw new Error('Preview URL required');
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+    await workspace(page);
+    const repo = '/river/sourcelab';
+    const api = `**/api/v1/repos/${repositoryId}`;
+    const main = { id: 'a'.repeat(32), name: 'main', category: '', revision: target, current: false };
+    const feature = { id: 'b'.repeat(32), name: 'documentation', category: 'review', revision: source, current: false };
+    await page.route('**/api/v1/repos/by-path/river/sourcelab', (route) => route.fulfill({ json: {
+      id: repositoryId, project_id: repositoryId, owner: 'river', slug: 'sourcelab', description: '', visibility: 'private',
+      archived: false, issues_enabled: true, pulls_enabled: true,
+      provisioning_state: 'active', lore_remote_name: 'river/sourcelab', lore_remote_url: null, created_at: timestamp,
+    } }));
+    await page.route(`${api}/permissions`, (route) => route.fulfill({ json: {
+      can_view: true, can_write: true, can_admin: false, can_create_issue: true,
+      archived: false, issues_enabled: true, pulls_enabled: true,
+    } }));
+    await page.route(`${api}/branch-catalog`, (route) => route.fulfill({ json: {
+      branches: [main, feature], default_id: main.id, can_publish: true,
+    } }));
+    await page.route(`${api}/pull-branches`, (route) => route.fulfill({ json: [
+      { ...main, latest: target }, { ...feature, latest: source },
+    ] }));
+    await page.route(`${api}/compare?*`, (route) => {
+      const { searchParams } = new URL(route.request().url());
+      return route.fulfill({ json: {
+        base: searchParams.get('base'), head: searchParams.get('head'),
+        files: [{ path: 'README.md', action: 'keep', patch: '@@ -1 +1 @@\n-old documentation\n+new documentation\n', binary: false, additions: 1, deletions: 1 }],
+        files_changed: 1, additions: 1, deletions: 1,
+      } });
+    });
+    let submitted = false;
+    await page.route(`${api}/pulls`, (route) => {
+      const request = route.request();
+      expect(request.method()).toBe('POST');
+      expect(request.postDataJSON()).toMatchObject({ title: 'Compare documentation', source: main.id, target: feature.id });
+      submitted = true;
+      return route.fulfill({ status: 201, json: { id: pullId } });
+    });
+
+    await page.goto(`${repo}/compare`);
+    const link = page.getByRole('link', { name: 'New pull request', exact: true });
+    await expect(link).toHaveAttribute('href', `${repo}/pulls/new?source=${feature.id}&target=${main.id}`);
+    await expect(page.locator('.diff-line--add')).toContainText('new documentation');
+    const green = theme === 'dark' ? '128, 213, 160' : '33, 110, 57';
+    const red = theme === 'dark' ? '240, 120, 120' : '160, 44, 55';
+    await expect(page.locator('.diff-line--add .diff-marker')).toHaveCSS('color', `rgb(${green})`);
+    await expect(page.locator('.diff-line--delete .diff-marker')).toHaveCSS('color', `rgb(${red})`);
+    await expect(page.locator('.compare-additions')).toHaveCSS('color', `rgb(${green})`);
+    await expect(page.locator('.compare-deletions')).toHaveCSS('color', `rgb(${red})`);
+    await page.getByRole('button', { name: 'Swap base and head' }).click();
+    await expect(link).toHaveAttribute('href', `${repo}/pulls/new?source=${main.id}&target=${feature.id}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await link.click();
+    await expect(page.getByRole('heading', { name: 'New pull request', exact: true })).toBeVisible();
+    await expect(page.getByLabel('Source branch')).toHaveValue(main.id);
+    await expect(page.getByLabel('Target branch')).toHaveValue(feature.id);
+    await expect(page.getByLabel('Repository', { exact: true })).toHaveCount(0);
+    await page.getByLabel('Title').fill('Compare documentation');
+    await page.getByRole('button', { name: 'Create pull request', exact: true }).click();
+    await expect(page).toHaveURL(`${baseURL}${repo}/pulls/${pullId}`);
+    expect(submitted).toBe(true);
+  });
+}

@@ -19,6 +19,7 @@
   --color-status-attention: #e9b872;
   --color-status-error: #f07878;
   --color-status-info: #8bb8e8;
+  --color-diff-add: #80d5a0;
   --glass-tint: rgb(13 25 32 / 56%);
   --glass-exposure: 0.75;
   --glass-secondary: #dce6eb;
@@ -134,6 +135,7 @@ a { color: inherit; }
     --color-status-attention: #7a4905;
     --color-status-error: #a02c37;
     --color-status-info: #275e86;
+    --color-diff-add: #216e39;
     --glass-tint: rgb(249 253 253 / 70%);
     --glass-exposure: 1;
     --glass-secondary: #2b414b;
