@@ -326,6 +326,14 @@ func (m *Manager) snapshotLocked() Snapshot {
 // disk fingerprint ensure edits from an out-of-date panel cannot overwrite
 // either a concurrent request or an operator's direct file edits.
 func (m *Manager) Update(revision string, changes map[string]json.RawMessage) (Snapshot, error) {
+	return m.UpdateWithJournal(revision, changes, nil)
+}
+
+// UpdateWithJournal prepares an audit entry after validation but before writing TOML.
+// The callback receives only schema-validated names of settings actually being
+// changed. An error preparing the journal prevents a configuration write. If the
+// process is interrupted during the write, the pre-existing entry records intent.
+func (m *Manager) UpdateWithJournal(revision string, changes map[string]json.RawMessage, begin func([]string) (func(error), error)) (Snapshot, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.opts.ReadOnly {
@@ -415,7 +423,18 @@ func (m *Manager) Update(revision string, changes map[string]json.RawMessage) (S
 		}
 	}
 	if !bytes.Equal(current, data) || !present {
-		if err := atomicWrite(m.path, data, current, present, false); err != nil {
+		var finish func(error)
+		if len(replacements) != 0 && begin != nil {
+			finish, err = begin(sortedKeys(replacements))
+			if err != nil {
+				return Snapshot{}, err
+			}
+		}
+		err = atomicWrite(m.path, data, current, present, false)
+		if finish != nil {
+			finish(err)
+		}
+		if err != nil {
 			return Snapshot{}, err
 		}
 	}

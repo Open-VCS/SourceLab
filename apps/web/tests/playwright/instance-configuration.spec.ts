@@ -270,6 +270,43 @@ for (const colorScheme of ['dark', 'light'] as const) {
         viewport: { width, height: width === 360 ? 844 : 900 },
         colorScheme,
       });
+      test('change history loads on demand and navigates older entries', async ({
+        page,
+      }) => {
+        await mockSignedInInstance(page);
+        const cursors: Array<string | null> = [];
+        await page.route(`${endpoint}/history*`, async (route) => {
+          const before = new URL(route.request().url()).searchParams.get('before');
+          cursors.push(before);
+          await route.fulfill({
+            json: {
+              entries: [{
+                id: before ? '1' : '2',
+                actor_id: 'admin-fixture',
+                actor_username: 'fixture-admin',
+                source: before ? 'compatibility_api' : 'configuration_api',
+                outcome: before ? 'pending' : 'saved',
+                setting_keys: [before ? 'instance.name' : 'repositories.default_visibility'],
+                occurred_at: '2026-12-11T17:02:00Z',
+              }],
+              next_before: before ? undefined : '2',
+            },
+          });
+        });
+        await page.goto('/admin/settings');
+        const toggle = page.getByText('Configuration change history', { exact: true });
+        await expect(toggle).toBeVisible();
+        expect(cursors).toEqual([]);
+        await toggle.click();
+        const list = page.getByRole('list', { name: 'Configuration changes', exact: true });
+        await expect(list.getByText('Saved', { exact: true })).toBeVisible();
+        await expect(list.getByText('repositories.default_visibility', { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Load older changes' }).click();
+        await expect(list.getByText('Not confirmed', { exact: true })).toBeVisible();
+        await expect(list.getByText('Compatibility settings API', { exact: true })).toBeVisible();
+        expect(cursors).toEqual([null, '2']);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      });
       test('production surface displays SourceLab server controls without overflow', async ({
         page,
       }) => {

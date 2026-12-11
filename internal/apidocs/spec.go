@@ -1201,6 +1201,30 @@ const openAPISpecJSON = `{
           "warnings": { "type": "array", "items": { "type": "string" } }
         }
       },
+      "InstanceConfigurationHistory": {
+        "type": "object",
+        "required": ["entries"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "maxItems": 25,
+            "items": {
+              "type": "object",
+              "required": ["id", "actor_id", "source", "outcome", "setting_keys", "occurred_at"],
+              "properties": {
+                "id": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+                "actor_id": { "type": "string" },
+                "actor_username": { "type": "string", "description": "Current username if the account still exists." },
+                "source": { "type": "string", "enum": ["configuration_api", "compatibility_api"] },
+                "outcome": { "type": "string", "enum": ["saved", "pending", "unconfirmed"] },
+                "setting_keys": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+                "occurred_at": { "type": "string", "format": "date-time" }
+              }
+            }
+          },
+          "next_before": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+        }
+      },
       "InstanceConfigurationUpdate": {
         "type": "object",
         "required": ["revision", "changes"],
@@ -4079,7 +4103,26 @@ const openAPISpecJSON = `{
           "403": { "description": "Administrator access, allowed Origin, and CSRF validation required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Stale revision or concurrent edit. Reload the current configuration and retry.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Unknown or invalid setting, or a setting that is not editable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "500": { "description": "Unable to save the configuration.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "500": { "description": "Unable to save the configuration.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Audit log unavailable; no configuration write was attempted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/admin/configuration/history": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "List instance configuration changes",
+        "operationId": "getInstanceConfigurationHistory",
+        "description": "Lists validated web/API setting changes and their write outcomes, newest first. Never includes values or secrets. Direct TOML and environment edits are not recorded.",
+        "parameters": [
+          { "name": "before", "in": "query", "description": "Use next_before from the previous page to read older changes.", "schema": { "type": "string", "pattern": "^[1-9][0-9]*$" } }
+        ],
+        "responses": {
+          "200": { "description": "Up to 25 audit entries and an optional cursor.", "headers": { "Cache-Control": { "schema": { "type": "string", "example": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstanceConfigurationHistory" } } } },
+          "400": { "description": "Invalid history cursor.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "500": { "description": "Unable to read configuration change history.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },

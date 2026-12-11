@@ -1,6 +1,7 @@
 <script lang="ts">
   import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
   import BackupStatusPanel from './BackupStatusPanel.svelte';
+  import ConfigurationHistoryPanel from './ConfigurationHistoryPanel.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import {
@@ -246,6 +247,7 @@
           <ul>{#each configuration.warnings as warning}<li>{warning}</li>{/each}</ul>
         </details>
       {/if}
+      <ConfigurationHistoryPanel revision={configuration.revision} />
       <div class="configuration-layout">
         <aside class="navigation" aria-label="Configuration sections">
           <div class="setting-filter">
