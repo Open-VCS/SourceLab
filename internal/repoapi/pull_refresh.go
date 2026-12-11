@@ -67,8 +67,14 @@ func (s *Server) refreshPullSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	head, err := s.actualMergeBranch(ctx, workspace, token, pull.SourceBranchID)
-	if err != nil || strings.EqualFold(head, pull.HeadRevision) || strings.EqualFold(head, target) {
+	if err != nil || strings.EqualFold(head, target) {
 		fail(w, r, http.StatusConflict, "publish a new native commit to the source branch before refreshing")
+		return
+	}
+	// Re-observing the currently pinned head is an idempotent no-op even
+	// when the pull is at its configured version cap.
+	if strings.EqualFold(head, pull.HeadRevision) {
+		writeJSON(w, http.StatusOK, map[string]string{"head_revision": pull.HeadRevision})
 		return
 	}
 	events, err := s.mergeLore(ctx, workspace, token, false, "--remote", "history", "--revision", pull.SourceBranchID+"@"+head, "--only-branch", "100")
@@ -101,7 +107,7 @@ func (s *Server) refreshPullSource(w http.ResponseWriter, r *http.Request) {
 		if result.RowsAffected != 1 {
 			return &apiError{http.StatusConflict, "pull request state, permission or pins changed before refresh"}
 		}
-		if err := pullversion.Advance(tx, pull.ID, pull.BaseRevision, pull.HeadRevision, head, pullversion.SourceUpdated, now); err != nil {
+		if err := pullversion.Advance(tx, pull.ID, pull.BaseRevision, pull.HeadRevision, head, pullversion.SourceUpdated, now, s.configuration.PullMaxComparisonVersions()); err != nil {
 			return err
 		}
 		if !sendWebhook {
@@ -118,7 +124,10 @@ func (s *Server) refreshPullSource(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		var response *apiError
-		if errors.As(err, &response) {
+		var limit *pullversion.LimitError
+		if errors.As(err, &limit) {
+			fail(w, r, http.StatusConflict, limit.Error())
+		} else if errors.As(err, &response) {
 			fail(w, r, response.status, response.message)
 		} else {
 			fail(w, r, http.StatusInternalServerError, "could not refresh the source revision")

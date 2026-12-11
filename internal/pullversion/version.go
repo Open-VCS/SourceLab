@@ -5,6 +5,7 @@ package pullversion
 import (
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 
 	"gorm.io/gorm"
@@ -47,15 +48,37 @@ func Start(tx *gorm.DB, pull, base, head, now string) error {
 	return save(tx, Version{PullID: pull, Number: 1, Base: base, Head: head, Reason: Opened, RecordedAt: now})
 }
 
+// LimitError is an admission rejection, not a partial update or a prune.
+type LimitError struct{ Limit int64 }
+
+func (e *LimitError) Error() string {
+	unit := "versions"
+	if e.Limit == 1 {
+		unit = "version"
+	}
+	return fmt.Sprintf("This pull request has reached the instance limit of %d diff %s. The existing revisions are unchanged. Ask an instance administrator to raise the limit.", e.Limit, unit)
+}
+
 // Advance runs only after the caller's successful compare-and-swap on the
 // parent row, in that same transaction. The write serializes version numbering.
 // Never discard legacy current pins if they predate version capture.
-func Advance(tx *gorm.DB, pull, base, oldHead, newHead, reason, now string) error {
+func Advance(tx *gorm.DB, pull, base, oldHead, newHead, reason, now string, limit int64) error {
+	if strings.EqualFold(oldHead, newHead) {
+		return nil
+	}
 	var number int64
 	if err := tx.Model(&Version{}).Select("COALESCE(MAX(version_number), 0)").Where("pull_id = ?", pull).Scan(&number).Error; err != nil {
 		return err
 	}
-	if number == 0 && ValidPins(base, oldHead) {
+	retainBaseline := number == 0 && ValidPins(base, oldHead)
+	used := number
+	if retainBaseline {
+		used++
+	}
+	if limit > 0 && used >= limit {
+		return &LimitError{Limit: limit}
+	}
+	if retainBaseline {
 		if err := save(tx, Version{PullID: pull, Number: 1, Base: base, Head: oldHead, Reason: Baseline, RecordedAt: now}); err != nil {
 			return err
 		}
