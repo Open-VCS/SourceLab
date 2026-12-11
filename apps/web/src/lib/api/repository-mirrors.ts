@@ -31,6 +31,7 @@ const mirrorSchema = z.object({
 });
 const listingSchema = z.object({
   available: z.boolean().default(true),
+  instance_paused: z.boolean().default(false),
   can_manage_peers: z.boolean().default(false),
   can_add_lore_peer: z.boolean().default(false),
   commit_replay_allowed: z.boolean().default(false),
