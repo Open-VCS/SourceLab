@@ -4,6 +4,11 @@ fixture_cookies=
 fixture_project=
 fixture_remote=
 fixture_token=
+# The two harnesses supply these at runtime before calling any fixture function.
+# Set defaults so lint also recognizes the shared API when checked on its own.
+engine=${engine:-}
+container=${container:-}
+origin=${origin:-}
 fixture_api() {
   local path=$1 data=${2:-} csrf=${fixture_cookies##*sourcelab_csrf=}
   local -a args=(-fsS -H "Origin: $origin")
@@ -34,6 +39,8 @@ fixture_seed() {
   fixture_read_revision
 }
 fixture_read_revision() {
+  # Variables in this block are expanded inside the container.
+  # shellcheck disable=SC2016
   "$engine" exec -i "$container" sh -ec '
     IFS= read -r token
     home=$(mktemp -d)
