@@ -1111,7 +1111,8 @@ const openAPISpecJSON = `{
         "required": ["status", "version"],
         "properties": {
           "status": { "type": "string", "example": "healthy" },
-          "version": { "type": "string" }
+          "version": { "type": "string" },
+          "revision": { "type": "string", "description": "Source commit of this build, or unknown for an unlabelled local build." }
         }
       },
       "ReadyComponent": {
@@ -1129,6 +1130,7 @@ const openAPISpecJSON = `{
         "properties": {
           "status": { "type": "string", "enum": ["healthy", "unhealthy"] },
           "version": { "type": "string" },
+          "revision": { "type": "string", "description": "Source commit of this build, or unknown for an unlabelled local build." },
           "components": { "type": "array", "items": { "$ref": "#/components/schemas/ReadyComponent" } }
         }
       },
