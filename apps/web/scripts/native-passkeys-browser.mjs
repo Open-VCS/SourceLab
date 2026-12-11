@@ -63,9 +63,44 @@ try {
     data: { name: 'Unauthorized', current_password: password },
   });
   assert.equal(forbidden.status(), 403);
+  await page.goto('/admin/users');
+  await page.getByRole('button', { name: 'Account menu for passkey-operator' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Administration', exact: true })).toHaveAttribute('href', '/admin');
+  await expect(page.getByRole('menuitem', { name: 'Server settings', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const createUser = page.getByRole('button', { name: 'Create user', exact: true });
+  await createUser.click();
+  const createDialog = page.getByRole('dialog', { name: 'Create user' });
+  await expect(createDialog).toHaveClass(/overlay-glass/);
+  await expect(createDialog).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(240, 243, 245)' : 'rgb(21, 35, 45)');
+  await expect(createDialog.getByLabel('Username', { exact: true })).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(15, 18, 22)' : 'rgb(240, 244, 247)');
+  await page.mouse.click(2, 2);
+  await expect(createDialog).toBeHidden();
+  await expect(createUser).toBeFocused();
+
   await page.goto('/@me/preferences');
   const passkeys = page.getByRole('region', { name: 'Passkeys', exact: true });
-  await passkeys.getByLabel('Passkey name').fill('Browser security key');
+  const loreToken = page.getByRole('region', { name: 'Authentication token', exact: true });
+  const name = passkeys.getByLabel('Passkey name');
+  const tokenName = loreToken.getByLabel('Token name');
+  await expect(name).toBeVisible();
+  await expect(tokenName).toBeVisible();
+  const controlStyle = field => field.evaluate(element => {
+    const style = getComputedStyle(element);
+    return [element.getBoundingClientRect().width, style.minHeight, style.padding, style.border,
+      style.borderRadius, style.backgroundColor, style.color, style.fontFamily, style.fontSize];
+  });
+  assert.deepEqual(await controlStyle(name), await controlStyle(tokenName), 'Passkey and Lore token inputs use the same style and width');
+  assert.deepEqual(await controlStyle(passkeys.getByLabel('Current password')), await controlStyle(tokenName), 'Password fields use the shared input style');
+  const cardStyle = card => card.evaluate(element => {
+    const style = getComputedStyle(element);
+    const heading = getComputedStyle(element.querySelector('h2'));
+    return [style.padding, style.border, style.borderRadius, style.backgroundColor, heading.fontSize, heading.fontWeight];
+  });
+  assert.deepEqual(await cardStyle(passkeys), await cardStyle(loreToken), 'Cards and headings use one settings style');
+  await name.focus();
+  await expect(name).toHaveCSS('outline-style', 'solid');
+  await name.fill('Browser security key');
   await passkeys.getByLabel('Current password').fill(password);
   if (recoveryCodes) await passkeys.getByLabel('Authenticator or recovery code').fill(recoveryCodes[0]);
   await passkeys.getByRole('button', { name: 'Add passkey', exact: true }).click();
@@ -110,6 +145,7 @@ try {
   assert.equal((await (await context.request.get(base)).json()).items.length, 0);
   const stillSignedIn = await context.request.get('/api/v1/auth/me');
   assert.equal(stillSignedIn.status(), 200);
+  console.log(`Shared settings styling and account modal dismissal verified at ${width}px ${colorScheme}.`);
   console.log(`Real SourceLab passkey enrollment, passwordless sign-in${recoveryCodes ? ' with required second factor' : ''}, replay rejection and removal verified at ${width}px ${colorScheme}.`);
 } finally {
   await browser.close();

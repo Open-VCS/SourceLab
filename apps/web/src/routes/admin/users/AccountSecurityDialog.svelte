@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { instanceInfo } from '$lib/instance-info.svelte';
   import { onMount } from 'svelte';
   import {
@@ -71,7 +72,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} onclose={close} oncancel={(event) => { if (busy) event.preventDefault(); }} aria-labelledby="security-title">
+<dialog use:dismissOnBackdrop class="settings-dialog settings-controls overlay-glass" bind:this={dialog} onclose={close} oncancel={(event) => { if (busy) event.preventDefault(); }} aria-labelledby="security-title">
   <form onsubmit={submit}>
     <h2 id="security-title">Account security</h2>
     <p>Manage SourceLab sign-in for <strong>@{account.username}</strong>.</p>
@@ -116,27 +117,18 @@
               <label for="account-security-code">Your authenticator or recovery code</label>
               <input id="account-security-code" bind:value={code} autocomplete="one-time-code" required disabled={busy} />
             {/if}
-            <label class="check"><input type="checkbox" bind:checked={touched} disabled={busy} /> Confirm this security change for @{account.username}</label>
+            <label class="settings-check"><input type="checkbox" bind:checked={touched} disabled={busy} /> Confirm this security change for @{account.username}</label>
           {/if}
       {/if}
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <div class="buttons">
+    <div class="settings-actions">
       <button type="button" disabled={busy} onclick={() => dialog.close()}>Close</button>
-      {#if selected}<button type="submit" class="primary" disabled={busy || !touched}>{busy ? 'Saving…' : 'Apply security change'}</button>{/if}
+      {#if selected}<button type="submit" disabled={busy || !touched}>{busy ? 'Saving…' : 'Apply security change'}</button>{/if}
     </div>
   </form>
 </dialog>
 
 <style>
-  dialog { width: min(33rem, calc(100% - 2rem)); max-width: calc(100% - 2rem); max-height: calc(100dvh - 2rem); overflow: auto; border: 1px solid var(--sl-border, #64748b); border-radius: .85rem; background: var(--sl-panel-solid, var(--sl-bg, #f8fafc)); color: var(--sl-text); padding: 1rem; }
-  dialog::backdrop { background: rgb(0 0 0 / .45); }
-  form { display: grid; gap: .65rem; }
-  h2, p { margin: 0; overflow-wrap: anywhere; }
-  input:not([type='checkbox']), select, button { min-height: 2.4rem; border: 1px solid var(--sl-border, #64748b); border-radius: .55rem; padding: .4rem .65rem; font: inherit; color: inherit; background: var(--sl-surface-2, transparent); min-width: 0; }
-  .check, .buttons { display: flex; gap: .6rem; align-items: center; }
-  .buttons { justify-content: end; flex-wrap: wrap; }
-  .primary { background: var(--sl-primary-strong, #2356af); color: white; border-color: transparent; }
-  button:disabled { cursor: not-allowed; opacity: .6; }
-  .error { border: 1px solid var(--sl-danger, #b91c1c); border-radius: .6rem; padding: .6rem; }
+  .error { border: 1px solid var(--color-status-error); border-radius: var(--radius-control); padding: var(--space-3); }
 </style>

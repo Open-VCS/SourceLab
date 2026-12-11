@@ -93,6 +93,34 @@ a { color: inherit; }
   .topbar { padding: var(--space-4) 0; }
 }
 
+/* Account settings cards and account-management dialogs use the same controls. */
+.settings-controls h2 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-subheading) var(--font-ui); }
+.settings-controls form { display: grid; gap: var(--space-2); min-width: 0; }
+.settings-controls form label { margin-top: var(--space-1); color: var(--color-ink-2); font: 600 var(--type-meta) var(--font-ui); }
+.settings-controls form :is(input:not([type='checkbox'], [type='radio']), select) { width: 100%; font: var(--type-body) var(--font-ui); }
+.settings-controls :is(form input:not([type='checkbox'], [type='radio']), form select, button) { min-height: 40px; min-width: 0; box-sizing: border-box; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
+.settings-controls button { justify-self: start; max-width: 100%; font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }
+.settings-controls button:not(:disabled):hover { border-color: var(--color-signal-1); color: var(--color-signal-1); }
+.settings-controls button[type='submit']:not(:disabled) { border-color: var(--color-signal-1); color: var(--color-canvas); background: var(--color-signal-1); }
+.settings-controls button[type='submit']:not(:disabled):hover { border-color: var(--color-signal-2); background: var(--color-signal-2); }
+.settings-controls :is(button, input, select):disabled { opacity: .65; cursor: not-allowed; }
+.settings-controls :is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: var(--space-1); }
+.settings-controls .settings-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.settings-controls form > .settings-actions, .settings-controls form > button[type='submit'] { margin-top: var(--space-2); }
+.settings-controls [role='alert'] { color: var(--color-status-error); }
+.settings-controls button[type='submit'].settings-danger:not(:disabled) { border-color: var(--color-status-error); background: var(--color-status-error); }
+.settings-dialog { width: min(32rem, calc(100% - 2rem)); max-width: calc(100% - 2rem); max-height: calc(100dvh - 2rem); padding: var(--space-6); overflow: auto; color: var(--color-ink-1); overflow-wrap: anywhere; }
+.settings-dialog::backdrop { background: var(--glass-scrim); }
+.settings-dialog p { margin: 0; color: var(--color-ink-2); }
+.settings-dialog .settings-actions { justify-content: end; }
+.settings-dialog .settings-check { display: flex; align-items: center; gap: var(--space-2); }
+.settings-check input { accent-color: var(--color-signal-1); }
+
+@media (max-width: 640px) {
+  .settings-dialog { padding: var(--space-4); }
+  .settings-controls :is(form input:not([type='checkbox'], [type='radio']), form select, button) { min-height: 44px; }
+}
+
 /* Overlays tint the already-painted page, never their own contents. Keep an
    opaque fallback when filtered backdrops are unavailable or unwanted. */
 .overlay-glass {

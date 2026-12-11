@@ -52,7 +52,13 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
     await page.goto('/admin/users');
     const action = page.getByRole('group', { name: 'Actions for @member' }).getByRole('button', { name: 'Account security' });
     await action.click({ timeout: 25_000 });
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('dialog', { name: 'Account security' });
+    await expect(dialog).toHaveClass(/overlay-glass/);
+    await expect(dialog).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(240, 243, 245)' : 'rgb(21, 35, 45)');
+    await expect(dialog.getByLabel('Security action')).toBeVisible();
+    await page.mouse.click(2, 2);
+    await expect(dialog).toBeHidden();
+    await action.click();
     const proof = dialog.getByLabel('Your administrator password');
     const factor = dialog.getByLabel('Your authenticator or recovery code');
     const confirmation = dialog.getByRole('checkbox', { name: 'Confirm this security change for @member' });

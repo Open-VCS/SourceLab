@@ -74,6 +74,15 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
     await expect(page.getByText('No accounts match your search.')).toBeVisible();
     await page.getByRole('button', { name: 'Create user' }).click();
     const dialog = page.getByRole('dialog');
+    await expect(dialog).toHaveClass(/overlay-glass/);
+    await expect(dialog).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(240, 243, 245)' : 'rgb(21, 35, 45)');
+    await expect(dialog.getByLabel('Username', { exact: true })).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(15, 18, 22)' : 'rgb(240, 244, 247)');
+    await dialog.getByRole('heading', { name: 'Create user' }).click();
+    await expect(dialog).toBeVisible();
+    await page.mouse.click(2, 2);
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Create user' })).toBeFocused();
+    await page.getByRole('button', { name: 'Create user' }).click();
     await dialog.getByLabel('Username', { exact: true }).fill('new-user');
     await dialog.getByLabel('Email', { exact: true }).fill('new-user@example.test');
     await dialog.getByLabel('Initial password').fill('temporary_fixture_pass');
