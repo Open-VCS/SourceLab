@@ -7,6 +7,9 @@
 # SvelteKit assets, and the unmodified official Lore CLI plus Lore server
 # binaries. The application supervises loreserver as a child process.
 
+ARG SOURCELAB_BUILD_VERSION=0.1.0-dev
+ARG SOURCELAB_BUILD_REVISION=unknown
+
 # ---- Go backend -----------------------------------------------------------
 FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS go-build
 WORKDIR /src
@@ -17,9 +20,11 @@ COPY config ./config
 COPY cmd ./cmd
 COPY internal ./internal
 ARG TARGETARCH
+ARG SOURCELAB_BUILD_VERSION
+ARG SOURCELAB_BUILD_REVISION
 RUN arch="${TARGETARCH:-$(go env GOARCH)}"; \
     GOOS=linux GOARCH="$arch" \
-    go build -trimpath -ldflags='-s -w' -o /out/sourcelab ./cmd/sourcelab && \
+    go build -trimpath -ldflags="-s -w -X main.version=$SOURCELAB_BUILD_VERSION -X main.revision=$SOURCELAB_BUILD_REVISION" -o /out/sourcelab ./cmd/sourcelab && \
     GOOS=linux GOARCH="$arch" \
     go build -trimpath -ldflags='-s -w' -o /out/sourcelabctl ./cmd/sourcelabctl
 
@@ -67,6 +72,10 @@ RUN --network=none --mount=from=lore-archives,source=/archives,target=/archives 
 
 # ---- Runtime --------------------------------------------------------------
 FROM ubuntu:24.04
+ARG SOURCELAB_BUILD_VERSION
+ARG SOURCELAB_BUILD_REVISION
+LABEL org.opencontainers.image.version="$SOURCELAB_BUILD_VERSION" \
+      org.opencontainers.image.revision="$SOURCELAB_BUILD_REVISION"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git libgcc-s1 \
     && rm -rf /var/lib/apt/lists/*

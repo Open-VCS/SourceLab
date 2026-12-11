@@ -64,14 +64,16 @@ import (
 )
 
 const (
-	version = "0.1.0"
-
 	defaultDatabaseURL = store.DefaultDatabaseURL
 	defaultBindAddress = instanceconfig.DefaultBindAddress
 	defaultRepoRoot    = instanceconfig.DefaultRepositoryRoot
 )
 
 var (
+	// Distribution builds set these together with the OCI image labels.
+	version  = "0.1.0-dev"
+	revision = "unknown"
+
 	errUsage     = errors.New("usage")
 	errUnhealthy = errors.New("unhealthy")
 )
@@ -136,7 +138,7 @@ func routes(cli lore.CLI, db *sql.DB, webDir string) *http.ServeMux {
 func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState, managers ...*instanceconfig.Manager) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version})
+		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version, "revision": revision})
 	})
 	web := os.DirFS(".")
 	if webDir != "" {
@@ -253,6 +255,7 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 		writeJSON(w, code, map[string]any{
 			"status":     status,
 			"version":    version,
+			"revision":   revision,
 			"components": components,
 		})
 	})
