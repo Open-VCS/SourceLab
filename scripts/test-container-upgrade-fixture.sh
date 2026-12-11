@@ -49,7 +49,12 @@ fixture_read_revision() {
     home=$(mktemp -d "$HOME/.upgrade-fixture.XXXXXXXX")
     trap '\''rm -rf -- "$home"'\'' EXIT
     export HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data"
-    export SSL_CERT_FILE=/data/lore/tls/ca.crt
+    # HTTPS authorization and the native transport have separate CAs.
+    cat /data/lore/tls/ca.crt >"$home/trusted-cas.pem"
+    if [ -f /data/lore/internal-tls/ca.crt ]; then
+      cat /data/lore/internal-tls/ca.crt >>"$home/trusted-cas.pem"
+    fi
+    export SSL_CERT_FILE="$home/trusted-cas.pem"
     lore auth login "$1" --token "$token" --token-type lore --auth-url "$2" \
       --no-browser --non-interactive >/dev/null 2>&1 || {
         echo "Native login with the pre-upgrade token failed" >&2
