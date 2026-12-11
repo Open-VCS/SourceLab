@@ -2,8 +2,7 @@
 # Run on a disposable CI host after the subordinate UID/GID prerequisites.
 set -euo pipefail
 image=${1:?pass the local SourceLab image}
-helper=${2:?pass the local data access helper}
-legacy=${3:?pass the pinned pre-upgrade SourceLab image}
+legacy=${2:?pass the pinned pre-upgrade SourceLab image}
 engine=docker
 origin=http://localhost:8080
 container="sourcelab-rootless-docker-$$"
@@ -38,7 +37,7 @@ for _ in {1..40}; do
   sleep 1
 done
 DOCKER_HOST="$docker_host" docker info --format '{{json .SecurityOptions}}' | grep -Fq rootless
-docker image save "$image" "$helper" "$legacy" | DOCKER_HOST="$docker_host" docker image load
+docker image save "$image" "$legacy" | DOCKER_HOST="$docker_host" docker image load
 export DOCKER_HOST="$docker_host"
 bind="type=bind,src=$work/data,dst=/data"
 
@@ -67,11 +66,12 @@ fi
 docker logs "$container" 2>&1 | grep -F 'sourcelab.toml: permission denied'
 docker rm "$container" >/dev/null
 migrate() {
-  docker run --rm --network none --read-only --cap-drop ALL \
+  docker run --rm --network none --read-only --user 0:0 --no-healthcheck --cap-drop ALL \
     --cap-add DAC_OVERRIDE --cap-add FOWNER --security-opt no-new-privileges \
-    --mount "$bind,bind-recursive=disabled" "$helper" "$@"
+    --mount "$bind,bind-recursive=disabled${MIGRATION_READONLY:-}" "$image" migrate-data "$@"
 }
-migrate --check
+MIGRATION_READONLY=,readonly migrate --check
+migrate --apply
 migrate --apply
 start "$image"
 docker exec "$container" sh -ec 'test "$(id -u):$(id -g)" = 10001:10001; test "$HOME" = /home/sourcelab'

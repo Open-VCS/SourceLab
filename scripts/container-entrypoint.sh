@@ -3,6 +3,12 @@
 # pretending they can access an unrelated host user's bind-mounted files.
 set -eu
 
+# This exact subcommand selects the administrative tool, never the server.
+if [ "${1:-}" = migrate-data ]; then
+    shift
+    exec /usr/local/bin/sourcelab-data-access "$@"
+fi
+
 if [ "$(id -u)" -eq 0 ]; then
     echo 'SourceLab container: run as a non-root UID; this image does not repair host ownership.' >&2
     exit 1

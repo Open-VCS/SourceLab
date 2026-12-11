@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Runs only in the disposable data migration image, never in the server.
+# Runs only as an explicit administrative command, never during startup.
 set -euo pipefail
 
 fail() { printf 'SourceLab data migration: %s\n' "$*" >&2; exit 1; }
 
 root=/data
 uid=10001
-mode=apply # Preserve the original command without arguments.
+mode=
+[[ $# != 0 ]] || fail 'expected --check or --apply (see --help)'
 if [[ $# != 0 ]]; then
   case "$1" in
     --check) mode=check ;;
-    --apply) ;;
+    --apply) mode=apply ;;
     -h|--help)
-      printf '%s\n' 'Usage: sourcelab-data-access [--check | --apply] [--uid NON_ROOT_UID]' \
+      printf '%s\n' 'Usage: migrate-data (--check | --apply) [--uid NON_ROOT_UID]' \
         'Stop SourceLab and back up its existing bind-mounted data first.' \
         'The default target is UID 10001. Check mode does not change files.'
       exit 0 ;;

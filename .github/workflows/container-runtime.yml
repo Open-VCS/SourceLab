@@ -44,14 +44,6 @@ jobs:
           no-cache: true
           tags: sourcelab:nonroot-smoke
           cache-from: type=gha
-      - name: Build the separate data access helper
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          target: data-access
-          platforms: linux/amd64
-          load: true
-          tags: sourcelab-data-access:smoke
       - name: Pull the published pre-upgrade image
         run: |
           docker pull "$LEGACY_IMAGE"
@@ -62,7 +54,7 @@ jobs:
         run: |
           docker compose config --quiet
           shellcheck -x scripts/{test-container-nonroot,migrate-container-data-access,test-container-upgrade-fixture}.sh
-          bash scripts/test-container-nonroot.sh sourcelab:nonroot-smoke sourcelab-data-access:smoke \
+          bash scripts/test-container-nonroot.sh sourcelab:nonroot-smoke \
             sourcelab:legacy-upgrade-fixture sourcelab:older-upgrade-fixture
       - name: Prepare rootless Podman on the disposable runner
         run: |
@@ -96,4 +88,4 @@ jobs:
           fi
           shellcheck -x scripts/test-container-rootless-docker.sh
           bash scripts/test-container-rootless-docker.sh sourcelab:nonroot-smoke \
-            sourcelab-data-access:smoke sourcelab:legacy-upgrade-fixture
+            sourcelab:legacy-upgrade-fixture
