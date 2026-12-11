@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/issuelabel"
 	"gorm.io/gorm"
 )
 
@@ -153,22 +153,10 @@ type issueMilestoneResponse struct {
 // Validation bounds. They are intentionally generous but bounded so a client
 // cannot store unbounded text through these endpoints.
 const (
-	maxLabelNameLength       = 64
-	maxLabelDescription      = 255
 	maxMilestoneTitle        = 255
 	maxMilestoneDescription  = 4096
 	maxIssueLabelsPerRequest = 100
 )
-
-var colorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
-
-func validLabelName(name string) bool {
-	return len(name) > 0 && len(name) <= maxLabelNameLength
-}
-
-func validLabelColor(color string) bool {
-	return colorPattern.MatchString(color)
-}
 
 func validMilestoneState(state string) bool {
 	return state == "open" || state == "closed"
@@ -189,10 +177,6 @@ func normalizeDueDate(raw string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func normalizeColor(color string) string {
-	return strings.ToLower(color)
 }
 
 // Handlers.
@@ -231,25 +215,17 @@ func (h *handler) createLabel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "missing required field")
 		return
 	}
-	name := strings.TrimSpace(*request.Name)
-	if !validLabelName(name) {
-		writeError(w, http.StatusUnprocessableEntity, "label name must be between 1 and 64 characters")
-		return
-	}
-	if !validLabelColor(*request.Color) {
-		writeError(w, http.StatusUnprocessableEntity, "label color must be a #RRGGBB value")
-		return
-	}
-	description := ""
+	definition := issuelabel.Definition{Name: *request.Name, Color: *request.Color}
 	if request.Description != nil {
-		description = *request.Description
+		definition.Description = *request.Description
 	}
-	if len(description) > maxLabelDescription {
-		writeError(w, http.StatusUnprocessableEntity, "label description is too long")
+	definition, err := definition.Normalize()
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 
-	label, err := h.labels.createLabel(r.Context(), repoID, caller, name, *request.Color, description)
+	label, err := h.labels.createLabel(r.Context(), repoID, caller, definition.Name, definition.Color, definition.Description)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -277,25 +253,17 @@ func (h *handler) updateLabel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "missing required field")
 		return
 	}
-	name := strings.TrimSpace(*request.Name)
-	if !validLabelName(name) {
-		writeError(w, http.StatusUnprocessableEntity, "label name must be between 1 and 64 characters")
-		return
-	}
-	if !validLabelColor(*request.Color) {
-		writeError(w, http.StatusUnprocessableEntity, "label color must be a #RRGGBB value")
-		return
-	}
-	description := ""
+	definition := issuelabel.Definition{Name: *request.Name, Color: *request.Color}
 	if request.Description != nil {
-		description = *request.Description
+		definition.Description = *request.Description
 	}
-	if len(description) > maxLabelDescription {
-		writeError(w, http.StatusUnprocessableEntity, "label description is too long")
+	definition, err := definition.Normalize()
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 
-	label, err := h.labels.updateLabel(r.Context(), repoID, labelID, caller, name, *request.Color, description)
+	label, err := h.labels.updateLabel(r.Context(), repoID, labelID, caller, definition.Name, definition.Color, definition.Description)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -595,7 +563,7 @@ func (s *sqlStore) createLabel(ctx context.Context, repositoryID, userID, name, 
 		ID:           id,
 		RepositoryID: repositoryID,
 		Name:         name,
-		Color:        normalizeColor(color),
+		Color:        issuelabel.NormalizeColor(color),
 		Description:  description,
 		CreatedAt:    storedTime(time.Now().UTC()),
 	}
@@ -617,7 +585,7 @@ func (s *sqlStore) updateLabel(ctx context.Context, repositoryID, labelID, userI
 		Where("id = ? AND repository_id = ?", labelID, repositoryID).
 		Updates(map[string]any{
 			"name":        name,
-			"color":       normalizeColor(color),
+			"color":       issuelabel.NormalizeColor(color),
 			"description": description,
 		})
 	if res.Error != nil {
