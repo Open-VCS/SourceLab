@@ -142,7 +142,12 @@
   {#if afterLine && (line.base || line.head)}{@render afterLine(path, line)}{/if}
 {/snippet}
 
-{#if files.length === 0}
+{#if assetComparison?.files_omitted}
+  <p class="diff-notice" role="status">
+    Showing {files.length} of {assetComparison.files_changed} changed files because of this instance’s web diff file limit.
+  </p>
+{/if}
+{#if files.length === 0 && !assetComparison?.files_omitted}
   <p class="diff-empty" role="status">No changes between these revisions.</p>
 {:else}
   <div class="diff-files">
@@ -194,6 +199,12 @@
           <p class="diff-binary">{conflicted && /\.(uasset|umap)$/i.test(file.path)
             ? 'Lore reports an asset conflict. Node comparison needs the Unreal Engine Asset Inspector enabled.'
             : 'Binary file changed; no textual diff.'}</p>
+        {:else if file.patch_omitted}
+          <p class="diff-truncated" role="status">
+            {file.patch_omitted === 'file_bytes'
+              ? 'Text patch omitted: this file exceeds the instance’s web diff patch size limit.'
+              : 'Text patch omitted: this file does not fit the instance’s web diff line limit.'}
+          </p>
         {:else if !file.binary}
           {@const patch = patches[fileIndex] ?? { lines: [], total: 0 }}
           <div class="diff-body syntax-code" class:diff-body--split={layout === 'split'}>
@@ -236,6 +247,8 @@
 {/if}
 
 <style>
+  .diff-notice { margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-2);
+    border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .diff-files { display: grid; gap: var(--space-5); margin-top: var(--space-5); }
   .diff-file:target { border-color: var(--color-signal-1); }
   .diff-file { min-width: 0; scroll-margin-top: var(--space-4); overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
