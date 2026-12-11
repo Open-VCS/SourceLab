@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SettingsPanel from '$lib/components/SettingsPanel.svelte';
   import { onMount } from 'svelte';
   import { fetchAccountCredentialStatus } from '$lib/api/auth';
   import { enrollPasskey, listPasskeys, passkeyBrowserAvailable, readPasskeyStatus, removePasskey, type Passkey } from '$lib/api/passkeys';
@@ -60,9 +61,8 @@
 </script>
 
 {#if ready && (available || keys.length > 0)}
-  <section class="passkeys" aria-labelledby="passkeys-title">
-    <h2 id="passkeys-title">Passkeys</h2>
-    <p>Sign in with a device PIN, biometrics or a compatible security key. Keep your password and recovery codes available.</p>
+  <SettingsPanel heading="passkeys-title" title="Passkeys"
+    description="Sign in with a device PIN, biometrics or a compatible security key. Keep your password and recovery codes available.">
     {#if keys.length}
       <ul>
         {#each keys as key (key.id)}
@@ -100,22 +100,17 @@
           <label for="passkey-current-factor">Authenticator or recovery code</label>
           <input id="passkey-current-factor" type="text" autocomplete="one-time-code" maxlength="35" bind:value={code} disabled={pending} required />
         {/if}
-        <div class="actions">
+        <div class="settings-actions">
           <button type="submit" disabled={pending}>{pending ? 'Working…' : remove ? 'Confirm removal' : 'Add passkey'}</button>
           {#if remove}<button type="button" disabled={pending} onclick={() => { remove = undefined; password = ''; code = ''; }}>Cancel</button>{/if}
         </div>
       </form>
     {/if}
-  </section>
+  </SettingsPanel>
 {/if}
 
 <style>
-  .passkeys { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); min-width: 0; overflow-wrap: anywhere; }
-  h2, p, ul { margin: 0; }
-  ul, li, form { display: grid; gap: var(--space-2); }
-  ul { padding: 0; list-style: none; }
-  li { padding: var(--space-2) 0; border-block-end: 1px solid var(--color-line-1); }
-  button { justify-self: start; padding: var(--space-2) var(--space-3); }
-  input { max-width: 28rem; min-width: 0; padding: var(--space-2); }
-  .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+  li { display: grid; gap: var(--space-2); padding-block: var(--space-2); border-block-end: 1px solid var(--color-line-1); }
+  li span { color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SettingsPanel from '$lib/components/SettingsPanel.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
   import { onMount, tick } from 'svelte';
   import { AuthRequestError, fetchAccountCredentialStatus, updateAccountCredentials, type AccountCredentialStatus } from '$lib/api/auth';
@@ -91,26 +92,23 @@
   }
 </script>
 
-<section class="credentials" aria-labelledby="credentials-heading">
-  <div>
-    <h2 id="credentials-heading">Sign-in credentials</h2>
-    <p>Manage the email and password you use to sign in to SourceLab.</p>
-  </div>
+<SettingsPanel heading="credentials-heading" title="Sign-in credentials"
+  description="Manage the email and password you use to sign in to SourceLab.">
   {#if authState.user?.email}
     <dl>
       <div><dt>Current login email</dt><dd>{authState.user.email}</dd></div>
     </dl>
   {/if}
-  {#if notice}<p class="notice" role="status">{notice}</p>{/if}
+  {#if notice}<p role="status">{notice}</p>{/if}
   {#if loadFailed}
     <p role="alert">Could not load your sign-in settings.</p>
-    <div class="actions"><button type="button" onclick={load}>Try again</button></div>
+    <div class="settings-actions"><button type="button" onclick={load}>Try again</button></div>
   {:else if !capabilities}
     <p role="status">Loading sign-in settings…</p>
   {:else if !capabilities.has_local_password}
     <p>This account has no local password. Manage sign-in with your identity provider, or contact an instance administrator if you need local access.</p>
   {:else}
-    <div class="actions">
+    <div class="settings-actions">
       <button type="button" bind:this={emailButton} disabled={pending} aria-expanded={action === 'email'} onclick={() => void open('email')}>Change login email</button>
       <button type="button" bind:this={passwordButton} disabled={pending} aria-expanded={action === 'password'} onclick={() => void open('password')}>Change password</button>
     </div>
@@ -135,37 +133,20 @@
             <input id="account-credentials-code" name="code" autocomplete="one-time-code" maxlength="35" required disabled={pending} />
           {/if}
           <p>Saving signs out other browser sessions. This browser stays signed in, and independent Lore automation credentials aren’t revoked.</p>
-          {#if error}<p class="error" role="alert">{error}</p>{/if}
-          <div class="actions">
+          {#if error}<p role="alert">{error}</p>{/if}
+          <div class="settings-actions">
             <button type="button" disabled={pending} onclick={close}>Cancel</button>
-            <button type="submit" class="primary" disabled={pending}>{pending ? 'Saving…' : action === 'email' ? 'Save login email' : 'Save password'}</button>
+            <button type="submit" disabled={pending}>{pending ? 'Saving…' : action === 'email' ? 'Save login email' : 'Save password'}</button>
           </div>
         </form>
       {/key}
     {/if}
   {/if}
-</section>
+</SettingsPanel>
 
 <style>
-  .credentials { display: grid; gap: var(--space-4); min-width: 0; padding: clamp(var(--space-3), 3vw, var(--space-5)); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
-  h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
-  p { margin: 0; color: var(--color-ink-2); overflow-wrap: anywhere; }
-  h2 + p { margin-top: var(--space-1); }
   dl, dd { margin: 0; }
   dt { color: var(--color-ink-2); font: 650 var(--type-meta) var(--font-ui); }
-  dd { overflow-wrap: anywhere; color: var(--color-ink-1); }
-  .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
-  .editor { display: grid; gap: var(--space-2); max-width: 52ch; padding-top: var(--space-3); border-top: 1px solid var(--color-line-1); }
-  label { margin-top: var(--space-1); color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); }
-  .editor p { margin-block-end: var(--space-2); font: var(--type-meta) var(--font-ui); }
-  .editor input, button { min-height: 40px; min-width: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
-  .editor input { width: 100%; }
-  button { font-weight: 650; cursor: pointer; }
-  button:not(:disabled):hover { background: var(--color-surface-3); }
-  button:disabled { opacity: .65; cursor: not-allowed; }
-  .primary { color: var(--color-signal-1); background: var(--color-surface-selected); border-color: var(--color-signal-1); }
-  .credentials :is(input, button):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
-  p.notice { color: var(--color-signal-1); }
-  p.error { color: var(--color-status-error); }
-  @media (max-width: 560px) { .editor input, button { min-height: 44px; } }
+  dd { color: var(--color-ink-1); }
+  .editor { padding-top: var(--space-3); border-top: 1px solid var(--color-line-1); }
 </style>

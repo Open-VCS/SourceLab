@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SettingsPanel from '$lib/components/SettingsPanel.svelte';
   import { page } from '$app/state';
   import { finishWebOIDC, startWebOIDC, unlinkWebOIDC, webOIDCStatus, type WebOIDCStatus } from '$lib/api/web-oidc';
 
@@ -55,9 +56,8 @@
 </script>
 
 {#if info?.enabled || info?.linked}
-  <section class="external" aria-labelledby="external-identity-heading">
-    <h2 id="external-identity-heading">External identity</h2>
-    {#if error}<p role="alert" class="error">{error}</p>{/if}
+  <SettingsPanel heading="external-identity-heading" title="External identity">
+    {#if error}<p role="alert">{error}</p>{/if}
     {#if message}<p role="status">{message}</p>{/if}
     {#if linking}
       <p>Your external identity was verified. Confirm that you intend to use it to sign in to this SourceLab account.</p>
@@ -72,14 +72,5 @@
         <button type="submit" disabled={busy}>{info.linked ? 'Unlink external identity' : 'Link external identity'}</button>
       </form>
     {/if}
-  </section>
+  </SettingsPanel>
 {/if}
-
-<style>
-  .external { padding: var(--space-4); margin-block: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); min-width: 0; }
-  form { display: grid; gap: var(--space-2); max-width: 480px; }
-  h2, p { overflow-wrap: anywhere; }
-  p.error { color: var(--color-status-error); }
-  button, input { font: var(--type-body) var(--font-ui); color: var(--color-ink-1); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); min-width: 0; }
-  button { cursor: pointer; justify-self: start; }
-</style>
