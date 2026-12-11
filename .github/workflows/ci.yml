@@ -266,16 +266,3 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-
-      # The maintenance image is never an application dependency or used on PRs.
-      - name: Build and push opt-in data access helper
-        if: github.repository == 'Open-VCS/SourceLab' && github.ref == 'refs/heads/Dev'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ./Dockerfile
-          target: data-access
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ghcr.io/open-vcs/sourcelab:data-access

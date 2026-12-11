@@ -65,14 +65,6 @@ COPY scripts/lore-release-archives.sh scripts/lore-release-archives.sh
 RUN --network=none --mount=from=lore-archives,source=/archives,target=/archives \
     scripts/lore-release-archives.sh install "${TARGETARCH:-$(dpkg --print-architecture)}" /archives /out
 
-# ---- Opt-in upgrade helper (separate from the application image) -----------
-FROM ubuntu:24.04 AS data-access
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends acl \
-    && rm -rf /var/lib/apt/lists/*
-COPY --chmod=0555 scripts/migrate-container-data-access.sh /usr/local/bin/sourcelab-data-access
-ENTRYPOINT ["/usr/local/bin/sourcelab-data-access"]
-
 # ---- Runtime --------------------------------------------------------------
 FROM ubuntu:24.04
 RUN apt-get update \
@@ -97,12 +89,16 @@ COPY --from=lore-bin /out/loreserver /usr/local/bin/loreserver
 # Operator-supplied legacy environment variables remain true overrides.
 ENV SOURCELAB_CONTAINER_DEFAULTS=1 HOME=/home/sourcelab
 
-RUN groupadd --gid 10001 sourcelab \
-    && useradd --uid 10001 --gid 10001 --create-home --no-log-init --shell /usr/sbin/nologin sourcelab \
+# Noble can ship an unused ubuntu account on UID/GID 1000. Replace it only
+# in the image build so SourceLab owns its stable runtime identity and HOME.
+RUN if getent passwd ubuntu >/dev/null; then userdel --remove ubuntu; fi \
+    && if getent group ubuntu >/dev/null; then groupdel ubuntu; fi \
+    && groupadd --gid 1000 sourcelab \
+    && useradd --uid 1000 --gid 1000 --create-home --no-log-init --shell /usr/sbin/nologin sourcelab \
     && chmod 0700 /home/sourcelab \
     && install -d -m 0750 -o sourcelab -g sourcelab /data /data/repos /data/lore
 COPY --chmod=0555 scripts/container-entrypoint.sh /usr/local/bin/sourcelab-entrypoint
-USER 10001:10001
+USER 1000:1000
 
 EXPOSE 8080
 # Native Lore clients use 41337 for gRPC (TCP) and QUIC (UDP); publish both.

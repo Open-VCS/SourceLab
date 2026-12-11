@@ -1,6 +1,6 @@
 #!/bin/sh
-# The image USER is non-root. Honor other non-root UID/GID mappings without
-# pretending they can access an unrelated host user's bind-mounted files.
+# The image supplies the default identity; never switch identities or modify
+# mounted ownership here. Explicit non-root UID/GID overrides are supported.
 set -eu
 
 if [ "$(id -u)" -eq 0 ]; then
