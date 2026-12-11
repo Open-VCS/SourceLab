@@ -1,8 +1,10 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import ExternalSignIn from './ExternalSignIn.svelte';
+  import PasskeySignIn from './PasskeySignIn.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
   import { goto } from '$app/navigation';
+  import { browser } from '$app/environment';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { authenticate, authState } from '$lib/auth.svelte';
@@ -15,7 +17,7 @@
 
   // Only same-origin absolute paths are accepted so the query cannot bounce
   // the browser to another site after sign-in.
-  const requestedReturnTo = $derived((page.url.searchParams.get('return_to') ?? '').trim());
+  const requestedReturnTo = $derived(browser ? (page.url.searchParams.get('return_to') ?? '').trim() : '');
   const returnTo = $derived(
     requestedReturnTo.startsWith('/') &&
       !requestedReturnTo.startsWith('//') &&
@@ -109,6 +111,7 @@
       </button>
     </form>
 
+    <PasskeySignIn {returnTo} />
     <ExternalSignIn />
 
     <p class="auth-alt">

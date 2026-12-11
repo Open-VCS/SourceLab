@@ -1125,6 +1125,9 @@ func authenticationExemptPath(path string) bool {
 	switch path {
 	case "/health",
 		"/ready",
+		authapi.PasskeyStatusPath,
+		authapi.PasskeyLoginStartPath,
+		authapi.PasskeyLoginFinishPath,
 		repoapi.RevisionStatusIngestPath,
 		repoapi.CIWorkerPath,
 		"/api/v1/instance",
