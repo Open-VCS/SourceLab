@@ -7,6 +7,7 @@ const destinations = [
   ['Instance overview', 'Teams', '/admin/teams', 'Teams'],
   ['Instance overview', 'Repositories', '/admin/repositories', 'Repositories'],
   ['CI/CD', 'Instance runners', '/admin/runners', 'Instance runners'],
+  ['CI/CD', 'Jobs', '/admin/background-jobs', 'Background jobs'],
   ['Monitoring', 'Stats and usage', '/admin/stats', 'Stats and usage'],
   ['Monitoring', 'Repository reports', '/admin/repository-reports', 'Repository reports'],
   ['Settings', 'Preview plugins', '/admin/plugins', 'Preview package catalog'],
@@ -32,6 +33,7 @@ async function fixture(page: Page, isAdmin: boolean) {
   await page.route('**/api/v1/admin/teams?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
   await page.route('**/api/v1/admin/repositories?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
   await page.route('**/api/v1/admin/ci-shared-runners', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/admin/background-jobs?*', (route) => route.fulfill({ json: { jobs: [], sampled_at: '2026-12-11T17:04:00Z', has_more: false } }));
   await page.route('**/api/v1/admin/repository-reports?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
   await page.route('**/api/v1/admin/preview-catalog', (route) => route.fulfill({ json: { publishers: [], bundles: [] } }));
 }
