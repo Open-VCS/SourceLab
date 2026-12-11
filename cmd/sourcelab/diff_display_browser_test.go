@@ -22,12 +22,12 @@ func TestOfficialLoreDiffDisplayLimitsBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	mirrorWrite(t, site.config, []byte(strings.Replace(string(config), "[server]\n", fmt.Sprintf("[server]\nweb_directory = %q\n", web), 1)))
-	seedOrgProject(t, site.db, mirrorOrgID, mirrorProjectID)
+	seedOrgProject(t, site.db, mirrorTeamNamespaceID, mirrorProjectID)
 	stop := startMirrorProcess(t, site.root, site.webURL, site.config)
 	t.Cleanup(stop)
 	owner := newSessionClient(t, site.webURL)
 	id := owner.register(t, "diffowner", "diffowner@example.test", "disposable-diff-limits-passphrase")
-	insertMembership(t, site.db, mirrorOrgID, id, "owner")
+	insertMembership(t, site.db, mirrorTeamNamespaceID, id, "owner")
 	ca := filepath.Join(site.lore, "tls", "ca.crt")
 	d := mirrorInstance{root: site.root, webURL: site.webURL, loreURL: site.loreURL, ca: ca, dbPath: site.db, workspaces: site.workspaces, owner: owner}
 	repo := d.create(t, "diff-limits")
