@@ -1,6 +1,7 @@
 package store
 
 import (
+	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/Open-VCS/SourceLab/internal/mergejob"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
@@ -439,6 +440,7 @@ func schemaModels() []any {
 		ciSharedPoolRunnerModel(),
 		ciPoolShareGrantModel(),
 		ciPoolRunModel(),
+		&civariable.Record{},
 		requiredRevisionCheckModel(),
 		ciServiceIdentityModel(),
 		&mirrorjob.Job{},

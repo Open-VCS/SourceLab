@@ -79,6 +79,7 @@ export const repositorySettingsPages = [
   { slug: 'access-tokens', label: 'Access tokens' },
   { slug: 'revision-status', label: 'Revision status' },
   { slug: 'runners', label: 'Runners' },
+  { slug: 'variables', label: 'CI/CD variables' },
   { slug: 'mirrors', label: 'Mirrors' },
   { slug: 'webhooks', label: 'Webhooks' },
   { slug: 'pulls', label: 'Pull request rules' },

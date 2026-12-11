@@ -505,6 +505,7 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 			`DELETE FROM repository_package_blobs WHERE package_id IN (SELECT id FROM repository_packages WHERE repository_id = ?)`,
 			`DELETE FROM repository_packages WHERE repository_id = ?`,
 			`DELETE FROM revision_status_reports WHERE repository_id = ?`,
+			`DELETE FROM ci_repository_variables WHERE repository_id = ?`,
 			`DELETE FROM revision_status_credentials WHERE repository_id = ?`,
 			`DELETE FROM repository_metadata_tokens WHERE repository_id = ?`,
 			`DELETE FROM required_revision_checks WHERE repository_id = ?`,
