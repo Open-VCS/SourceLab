@@ -5,11 +5,12 @@
   } from '$lib/api/repository-mirrors';
   import SettingsSection from '../SettingsSection.svelte';
 
-  let { repositoryId, peers, referenced, canAddLorePeer, changed, canMap, addMapping }: {
+  let { repositoryId, peers, referenced, canAddLorePeer, canAdd, changed, canMap, addMapping }: {
     repositoryId: string;
     peers: MirrorPeer[];
     referenced: string[];
     canAddLorePeer: boolean;
+    canAdd: boolean;
     changed: () => Promise<void>;
     canMap: boolean;
     addMapping: (peer: MirrorPeer) => void;
@@ -137,7 +138,7 @@
   <p class="section-intro">Add a destination for this repository using its clone URL and a scoped credential. SourceLab won’t display the credential after saving.</p>
   {#if error}<p role="alert" class="message message--error">{error}</p>{/if}
   {#if notice}<p role="status" class="message message--ok">{notice}</p>{/if}
-  {#if formOpen}
+  {#if canAdd && formOpen}
     <form class="settings-form edit-panel peer-form" onsubmit={save}>
       <h3>Add a mirror destination</h3>
       <div class="peer-fields">
@@ -199,7 +200,7 @@
         <button type="submit" class="button button--primary" disabled={busy || !canSave}>Save destination</button>
       </div>
     </form>
-  {:else}
+  {:else if canAdd}
     <button type="button" class="button button--primary" disabled={busy} onclick={() => { formOpen = true; error = ''; notice = ''; confirming = ''; }}>Add mirror destination</button>
   {/if}
   {#if peers.length > 0}

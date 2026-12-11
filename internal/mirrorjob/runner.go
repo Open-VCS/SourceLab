@@ -66,9 +66,14 @@ type Session struct {
 	Replay      *ReplayPipeline
 }
 
+// ErrInstancePaused indicates that mirroring is paused by instance policy.
+var ErrInstancePaused = errors.New("managed repository mirroring is paused by an instance administrator")
+
 type Runner struct {
 	DB   *gorm.DB
 	Wake <-chan struct{}
+	// Paused prevents due jobs being claimed without rewriting their schedules.
+	Paused func() bool
 	// Open must resolve a configured peer and recheck current repo/branch
 	// permissions. The returned cleanup removes job-private workspaces.
 	Open func(context.Context, Job) (session Session, cleanup func(), err error)
@@ -98,6 +103,9 @@ func (r Runner) now() time.Time {
 func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 	if r.DB == nil || r.Open == nil {
 		return false, errors.New("mirror worker not configured")
+	}
+	if r.Paused != nil && r.Paused() {
+		return false, nil
 	}
 	started := r.now()
 	job, err := claim(ctx, r.DB, started)
@@ -197,6 +205,9 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 	// reachable. If the process crashed, lease expiry makes the job recoverable.
 	save, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelSave()
+	if errors.Is(runErr, ErrInstancePaused) {
+		return true, releasePausedLease(save, r.DB, *job)
+	}
 	err = finish(save, r.DB, *job, state, r.now(), runErr != nil)
 	if err == nil && runErr != nil && !errors.Is(runErr, context.Canceled) && r.ReportFailure != nil {
 		r.ReportFailure(job.ID, state.status)
