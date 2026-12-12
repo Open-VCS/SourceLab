@@ -29,6 +29,9 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Check pinned Lore release handling
+        run: scripts/test-lore-version.sh
+
       - name: Check formatting
         run: |
           files="$(gofmt -l cmd internal)"
