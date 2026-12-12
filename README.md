@@ -7,7 +7,7 @@
 <p align="center"><strong>An open-source, self-hosted Lore forge for software and game teams.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml"><img src="https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml/badge.svg?branch=Dev" alt="Dev branch CI"></a>
+  <a href="https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml"><img src="https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml/badge.svg?branch=main" alt="Main branch CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="GPLv3 licence"></a>
   <a href="https://github.com/Open-VCS/SourceLab/pkgs/container/sourcelab"><img src="https://img.shields.io/badge/container-GHCR-2496ED" alt="SourceLab container on GHCR"></a>
 </p>
@@ -38,7 +38,7 @@ SourceLab gives [Lore](https://github.com/EpicGames/lore) a web home for browsin
 For a fresh local evaluation with conventional Docker Compose (no user namespace remapping):
 
 ```sh
-git clone --branch Dev https://github.com/Open-VCS/SourceLab.git
+git clone https://github.com/Open-VCS/SourceLab.git
 cd SourceLab
 # Prepare a new, empty bind directory for the image's default user.
 sudo install -d -m 0750 -o 1000 -g 1000 ./data
@@ -71,7 +71,7 @@ Native Lore guarantees depend on the version pinned in [`config/lore.version`](c
 
 ## Contribute
 
-SourceLab is licensed under the [GNU General Public License v3.0](LICENSE). Report bugs or suggest improvements in [GitHub Issues](https://github.com/Open-VCS/SourceLab/issues), and open focused pull requests against `Dev`. Bug reports are most useful with reproduction steps and the SourceLab and Lore versions.
+SourceLab is licensed under the [GNU General Public License v3.0](LICENSE). Report bugs or suggest improvements in [GitHub Issues](https://github.com/Open-VCS/SourceLab/issues), and open focused pull requests against `main`. Bug reports are most useful with reproduction steps and the SourceLab and Lore versions.
 
 For native development, install Go, Node.js, `just`, and the pinned [official Lore release](https://github.com/EpicGames/lore/releases), including the matching `loreserver`. Then run:
 

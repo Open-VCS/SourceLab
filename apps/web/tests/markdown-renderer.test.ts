@@ -1,6 +1,7 @@
 import { cleanup, render } from '@testing-library/svelte';
 import { afterEach, expect, it } from 'vitest';
 import { renderMarkdown } from '../src/lib/markdown';
+import { trustedReadmeBadge } from '../src/lib/repositories/readme-html';
 import MarkdownView from '../src/lib/components/MarkdownView.svelte';
 
 afterEach(cleanup);
@@ -153,4 +154,12 @@ it('renders allowlisted README HTML and scoped GitHub-style heading links withou
   expect(container.textContent).toContain('Query fallback');
   expect(container.textContent).not.toContain('alert(1)');
   expect(renderMarkdown('![badge](https://img.shields.io/badge/license-GPLv3-blue)', 'off', { ...repository, allowTrustedBadges: false })).not.toContain('<img');
+});
+
+it('shows the current Main CI badge for new and historical SourceLab READMEs', () => {
+  const github = 'https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml/badge.svg';
+  const shields = 'https://img.shields.io/github/actions/workflow/status/Open-VCS/SourceLab/ci.yml?branch=main';
+  expect(trustedReadmeBadge(`${github}?branch=main`)).toBe(shields);
+  expect(trustedReadmeBadge(`${github}?branch=Dev`)).toBe(shields);
+  expect(trustedReadmeBadge(`${github}?branch=another`)).toBeNull();
 });
