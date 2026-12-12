@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/Open-VCS/SourceLab/internal/store"
@@ -20,7 +19,6 @@ import (
 const (
 	orgInvitations      = "/api/v1/teams/{team_id}/invitations"
 	receivedInvitations = "/api/v1/user/team-invitations"
-	invitationLifetime  = 7 * 24 * time.Hour
 	invitationCap       = 100
 )
 
@@ -143,7 +141,7 @@ func (a invitationAPI) create(w http.ResponseWriter, r *http.Request) {
 				return errInvalidOperation("you cannot invite yourself")
 			}
 			invite := store.TeamInvitation{ID: newUUID(), TeamID: org, RecipientID: recipient, InviterMembershipID: current.ID,
-				Role: string(input.Role), AccessGroupID: input.AccessGroupID, ExpiresAt: now.Add(invitationLifetime).Unix()}
+				Role: string(input.Role), AccessGroupID: input.AccessGroupID, ExpiresAt: now.Add(a.server.configuration.TeamInvitationLifetime()).Unix()}
 			already, err := tx.FindMembershipByOrgAndUser(ctx, org, recipient)
 			if err == nil {
 				if input.AccessGroupID == "" {

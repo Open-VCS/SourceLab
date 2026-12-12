@@ -459,6 +459,12 @@ allow_user_access_group_creation = true
 # Environment: SOURCELAB_ALLOW_USER_TOP_LEVEL_TEAM_CREATION.
 allow_user_team_creation = true
 
+# Time after sending before a new Team or access group invitation expires. Saved invitations keep their original expiry. This does not change account registration invitations.
+# Default: 168. Restart required: no (live).
+# Supported: 1–720 hours (up to 30 days).
+# Environment: SOURCELAB_TEAM_INVITATION_LIFETIME_HOURS.
+invitation_lifetime_hours = 168
+
 [markdown_embeds]
 # Allow users to embed content from selected providers in Markdown. Each viewer must choose to load it. Third-party providers may run scripts in isolated frames and collect visitor data.
 # Default: false. Restart required: no (live).

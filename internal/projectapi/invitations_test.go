@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -26,8 +28,12 @@ func TestTeamInvitationLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	config, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
-	Register(mux, db, func(r *http.Request) (string, error) { return r.Header.Get("X-Test-User"), nil })
+	Register(mux, db, func(r *http.Request) (string, error) { return r.Header.Get("X-Test-User"), nil }, config)
 	org := createOrg(t, mux, userA, "invite-fixture")["id"].(string)
 	orgPath := "/api/v1/teams/" + org
 	invites := orgPath + "/invitations"
@@ -72,10 +78,27 @@ func TestTeamInvitationLifecycle(t *testing.T) {
 	if err := json.Unmarshal([]byte(check(http.MethodPost, teams, userA, `{"name":"Art"}`, 201)), &team); err != nil {
 		t.Fatal(err)
 	}
+	assertExpiry := func(inv invitationResponse, sentAfter, sentBefore time.Time, lifetime time.Duration) {
+		t.Helper()
+		if inv.ExpiresAt < sentAfter.Add(lifetime).Unix() || inv.ExpiresAt > sentBefore.Add(lifetime).Unix() {
+			t.Fatalf("unexpected expiry %d for lifetime %s", inv.ExpiresAt, lifetime)
+		}
+	}
+	sentAt := nowUTC()
 	check(http.MethodPost, invites, userA, send("bob", "reporter", team.ID, team.Revision), 204)
+	bobPending := receive(userB)
+	assertExpiry(bobPending, sentAt, nowUTC(), 7*24*time.Hour)
+	if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.TeamInvitationLifetimeKey: json.RawMessage("1")}); err != nil {
+		t.Fatal(err)
+	}
+	sentAt = nowUTC()
 	check(http.MethodPost, invites, userA, send("charlie", "guest", team.ID, team.Revision), 204)
+	charliePending := receive(userC)
+	assertExpiry(charliePending, sentAt, nowUTC(), time.Hour)
 	check(http.MethodPost, invites, userA, send("bob", "developer", team.ID, team.Revision), 409)
-	bobPending, charliePending := receive(userB), receive(userC)
+	if stillPending := receive(userB); stillPending != bobPending {
+		t.Fatalf("new policy or duplicate issuance changed an existing invitation: %+v", stillPending)
+	}
 	if bobPending.Recipient != "bob" || bobPending.Inviter != "alice" || bobPending.AccessGroupName != "Art" || bobPending.Role != "reporter" {
 		t.Fatalf("incorrect pending scope: %+v", bobPending)
 	}

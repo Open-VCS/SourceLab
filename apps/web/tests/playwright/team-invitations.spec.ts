@@ -62,12 +62,14 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
 
     await page.goto('/dashboard/directory');
     await page.getByRole('link', { name: 'Team invitations' }).click();
+    await expect(page.getByText('The recipient must accept before the expiry shown on the invitation.', { exact: false })).toBeVisible();
     const send = async () => {
       await page.getByLabel('Username', { exact: true }).fill('river');
       await page.getByLabel('Role for new members').selectOption('reporter');
       await page.getByLabel('Access group (optional)').selectOption(team);
       await page.getByRole('button', { name: 'Send invitation' }).click();
       await expect(page.getByRole('list', { name: 'Sent invitations' })).toContainText('Access group: Art');
+      await expect(page.getByRole('list', { name: 'Sent invitations' })).toContainText('Expires');
     };
     await send();
     await page.getByRole('button', { name: 'Revoke invitation' }).click();
