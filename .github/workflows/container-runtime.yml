@@ -26,6 +26,14 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
+      - name: Check default, version and digest image selection
+        run: |
+          expected=ghcr.io/open-vcs/sourcelab:latest
+          test "$(SOURCELAB_IMAGE= docker compose config --images)" = "$expected"
+          for ref in ghcr.io/open-vcs/sourcelab:0.1.0-alpha.1 \
+            ghcr.io/open-vcs/sourcelab@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef; do
+            test "$(SOURCELAB_IMAGE="$ref" docker compose config --images)" = "$ref"
+          done
       - uses: docker/setup-buildx-action@v4
       - name: Build the actual runtime image without publication
         uses: docker/build-push-action@v7
