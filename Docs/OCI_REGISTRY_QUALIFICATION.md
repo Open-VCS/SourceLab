@@ -45,5 +45,4 @@ source read permission, read-only writes and global catalog access.
 
 This does not test a SourceLab-issued token, a real reverse proxy/TLS,
 Docker or Podman, S3, OCI conformance, multi-arch pushes or restart recovery.
-Those checks gate the corresponding user-visible implementation slices;
-see the [roadmap](ROADMAP.md).
+Validate those separately before enabling a user-facing registry.
