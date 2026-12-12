@@ -298,3 +298,26 @@ func TestBackgroundWebhookFiltersRespectLeaseExpiry(t *testing.T) {
 		t.Fatalf("inspection must not mutate the delivery: %+v, %v", stored, err)
 	}
 }
+
+func TestBackgroundMergeJobsFilterByExactOutcome(t *testing.T) {
+	e := newTestEnv(t)
+	admin := e.register("administrator", "admin@example.test", "password-long-enough")
+	orm, err := store.OpenGORMFromDB(e.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"queued", "preparing", "publishing", "merged", "failed", "cancelled", "indeterminate"} {
+		job := mergejob.Job{ID: "job-" + state, PullID: "pull-" + state, RepositoryID: "repo", State: state, RequestedAt: 1}
+		if err := orm.Create(&job).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, state := range []string{"publishing", "indeterminate", "failed"} {
+		got := e.request(http.MethodGet, "/api/v1/admin/background-jobs?queue=merges&state="+state, admin, nil)
+		var q backgroundQueue
+		if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &q) != nil ||
+			len(q.Jobs) != 1 || q.Jobs[0].ID != "job-"+state || q.Jobs[0].State != state {
+			t.Fatalf("filter %s: %d %s", state, got.Code, got.Body)
+		}
+	}
+}
