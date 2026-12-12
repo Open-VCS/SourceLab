@@ -16,6 +16,14 @@
     verified: 'Last backup verified',
   };
 
+  const archivePresence: Record<NonNullable<BackupStatus['archive_presence']>, string> = {
+    matches_record: 'Found at the configured destination. File metadata matches the verification record.',
+    missing: 'Not found at the configured destination. Check the backup storage for a usable copy.',
+    changed: 'The archive no longer matches the verification record. Verify it again before relying on it.',
+    unavailable: 'Could not check the configured destination. Check the backup mount and permissions.',
+    not_checked: 'No matching verification record for the configured destination.',
+  };
+
   const formatter = new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
   });
@@ -59,7 +67,10 @@
       <div><dt>Next scheduled time</dt><dd>{datetime(status.next_run_at, 'Not scheduled')}</dd></div>
       <div><dt>Last attempted</dt><dd>{datetime(status.last_attempt_at, 'Never')}</dd></div>
       <div><dt>Last verified</dt><dd>{datetime(status.last_success_at, 'Never')}</dd></div>
-      {#if status.archive}<div><dt>Latest verified backup</dt><dd><code>{status.archive}</code></dd></div>{/if}
+      {#if status.archive}<div><dt>Last verified backup</dt><dd><code>{status.archive}</code></dd></div>{/if}
+      {#if status.archive_presence}
+        <div><dt>Archive availability</dt><dd>{archivePresence[status.archive_presence]}</dd></div>
+      {/if}
     </dl>
     {#if schedule === 'database'}
       <p>Automatic database archives do not include Lore repository history. Keep an off-host copy for disaster recovery.</p>
