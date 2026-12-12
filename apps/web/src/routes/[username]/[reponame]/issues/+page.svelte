@@ -23,6 +23,7 @@ import type { Repository } from '$lib/api/repos';
 import type { RepositoryPermissions } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 import Icon from '$lib/components/Icon.svelte';
+import PageNavigation from '$lib/components/PageNavigation.svelte';
 import IssueComposer from '$lib/components/IssueComposer.svelte';
 
 import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
@@ -59,6 +60,12 @@ let repository = $state<Repository | null>(null);
 let permissions = $state<RepositoryPermissions | null>(null);
 let issues = $state<Issue[]>([]);
 let total = $state(0);
+let listLoading = $state(true);
+let listError = $state<string | null>(null);
+let issuePage = $state(1);
+let visiblePage = $state(1);
+let totalPages = $state(0);
+let retryList = $state(0);
 function initialState(value: string | null): StateFilter {
   return value === 'all' || value === 'closed' ? value : 'open';
 }
@@ -79,6 +86,7 @@ $effect(() => {
   const query = page.url.searchParams;
   stateFilter = initialState(query.get('state'));
   milestoneFilter = initialMilestone(query.get('milestone'));
+  issuePage = 1;
 });
 
 let assigneeFilter = $state<AssigneeCandidate | null>(null);
@@ -137,6 +145,7 @@ const sortFromMode = (mode: SortMode): { sort: IssueSort; order: IssueOrder } =>
 
 const buildOptions = (): IssueListOptions => {
   const options: IssueListOptions = {};
+  if (issuePage > 1) options.page = issuePage;
   if (stateFilter !== 'all') options.state = stateFilter;
   if (searchQuery.length > 0) options.q = searchQuery;
   if (labelFilters.length > 0) options.labels = [...labelFilters];
@@ -149,69 +158,94 @@ const buildOptions = (): IssueListOptions => {
 };
 
 $effect(() => {
-  if (authState.status === 'loading' || !username || !reponame) return;
-  // Read every filter here so the effect reruns when any of them changes.
-  void stateFilter;
-  void searchQuery;
-  void labelFilters;
-  void milestoneFilter;
-  void assigneeFilter;
-  void sortMode;
-  void load(buildOptions());
-});
+  const owner = username;
+  const slug = reponame;
+  const signedIn = isAuthenticated;
+  void authState.user?.id;
+  if (authState.status === 'loading' || !owner || !slug) return;
 
-const load = async (options: IssueListOptions): Promise<void> => {
+  let active = true;
   loading = true;
   error = null;
-  try {
-    const repositoryData = await workspace.repository(
-      username ?? '',
-      reponame ?? '',
-    );
-    repository = repositoryData;
-    if (!repositoryData.issues_enabled) {
-      issues = [];
-      total = 0;
-      return;
-    }
-    if (isAuthenticated) {
-      permissions = await workspace.permissions(repositoryData.id).catch(
-        () => null,
-      );
-    } else {
-      permissions = null;
-    }
-    const [labelData, milestoneData, result] = await Promise.all([
-      listRepositoryLabels(repositoryData.id).catch(() => []),
-      listRepositoryMilestones(repositoryData.id).catch(() => []),
-      listRepositoryIssues(repositoryData.id, options),
+  repository = null;
+  permissions = null;
+  labels = [];
+  milestones = [];
+  issues = [];
+  total = 0;
+  totalPages = 0;
+  visiblePage = 1;
+  listLoading = true;
+  listError = null;
+  void workspace.repository(owner, slug).then(async (data) => {
+    if (!active) return;
+    repository = data;
+    loading = false;
+    if (!data.issues_enabled) return;
+    const [access, labelData, milestoneData] = await Promise.all([
+      signedIn ? workspace.permissions(data.id).catch(() => null) : Promise.resolve(null),
+      listRepositoryLabels(data.id).catch(() => []),
+      listRepositoryMilestones(data.id).catch(() => []),
     ]);
+    if (!active) return;
+    permissions = access;
     labels = labelData;
     milestones = milestoneData;
+  }).catch((cause: unknown) => {
+    if (active) error = cause instanceof Error ? cause.message : 'Failed to load issues';
+  }).finally(() => {
+    if (active) loading = false;
+  });
+  return () => { active = false; };
+});
+
+$effect(() => {
+  const data = repository;
+  if (!data?.issues_enabled) return;
+  const options = buildOptions();
+  void retryList;
+  const request = new AbortController();
+
+  listLoading = true;
+  listError = null;
+  void listRepositoryIssues(data.id, options, request.signal).then((result) => {
+    if (request.signal.aborted) return;
+    const lastPage = Math.max(1, result.total_pages);
+    if ((options.page ?? 1) > lastPage) {
+      issuePage = lastPage;
+      return;
+    }
     issues = result.items.map(normaliseIssue);
     total = result.total;
-  } catch (cause: unknown) {
-    error = cause instanceof Error ? cause.message : 'Failed to load issues';
-  } finally {
-    loading = false;
-  }
-};
+    visiblePage = result.page;
+    totalPages = result.total_pages;
+  }).catch((cause: unknown) => {
+    if (!request.signal.aborted) listError = cause instanceof Error ? cause.message : 'Failed to load issues';
+  }).finally(() => {
+    if (!request.signal.aborted) listLoading = false;
+  });
+  return () => request.abort();
+});
 
 const selectFilter = (filter: StateFilter): void => {
   if (stateFilter === filter) return;
   stateFilter = filter;
+  issuePage = 1;
 };
 
 const submitSearch = (): void => {
   searchQuery = searchDraft.trim();
+  issuePage = 1;
 };
 
 const clearSearch = (): void => {
   searchDraft = '';
   searchQuery = '';
+  issuePage = 1;
 };
 
 const toggleLabel = (labelId: string): void => {
+  issuePage = 1;
   labelFilters = labelFilters.includes(labelId)
     ? labelFilters.filter((candidate) => candidate !== labelId)
     : [...labelFilters, labelId];
@@ -220,6 +254,7 @@ const toggleLabel = (labelId: string): void => {
 const clearFilters = (): void => {
   searchDraft = '';
   searchQuery = '';
+  issuePage = 1;
   labelFilters = [];
   milestoneFilter = '';
   assigneeFilter = null;
@@ -244,6 +279,7 @@ const findAssignees = async (): Promise<void> => {
 
 const selectAssignee = (candidate: AssigneeCandidate): void => {
   assigneeFilter = candidate;
+  issuePage = 1;
   assigneeQuery = '';
   assigneeResults = [];
   assigneeSearchAttempted = false;
@@ -251,6 +287,7 @@ const selectAssignee = (candidate: AssigneeCandidate): void => {
 
 const clearAssignee = (): void => {
   assigneeFilter = null;
+  issuePage = 1;
 };
 </script>
 
@@ -379,7 +416,7 @@ const clearAssignee = (): void => {
 
           <label class="field field--inline">
             <span>Sort</span>
-            <select bind:value={sortMode} aria-label="Sort issues">
+            <select bind:value={sortMode} onchange={() => { issuePage = 1; }} aria-label="Sort issues">
               <option value="created-desc">Newest first</option>
               <option value="created-asc">Oldest first</option>
               <option value="title-asc">Title A–Z</option>
@@ -413,7 +450,7 @@ const clearAssignee = (): void => {
             {#if milestones.length > 0}
               <label class="field field--inline">
                 <span>Milestone</span>
-                <select bind:value={milestoneFilter} aria-label="Filter by milestone">
+                <select bind:value={milestoneFilter} onchange={() => { issuePage = 1; }} aria-label="Filter by milestone">
                   <option value="">Any milestone</option>
                   <option value="none">No milestone</option>
                   {#each milestones as milestone (milestone.id)}
@@ -487,7 +524,13 @@ const clearAssignee = (): void => {
           </div>
         {/if}
 
-        {#if issues.length === 0}
+        {#if listLoading}
+          <p class="issue-empty" role="status">Loading issues…</p>
+        {:else if listError}
+          <div class="issue-empty" role="alert">{listError}
+            <button type="button" class="button button--small" onclick={() => { retryList++; }}>Retry</button>
+          </div>
+        {:else if issues.length === 0}
           <p class="issue-empty" role="status">{emptyMessage}</p>
         {:else}
           <ul class="issue-rows">
@@ -537,6 +580,8 @@ const clearAssignee = (): void => {
             {/each}
           </ul>
         {/if}
+        <PageNavigation label="Issue pages" page={visiblePage} {totalPages}
+          busy={listLoading || listError !== null} onPage={(value) => { issuePage = value; }} />
       </section>
     {/if}
   </div>
