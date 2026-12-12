@@ -11,6 +11,7 @@ const destinations = [
   ['Monitoring', 'Stats and usage', '/admin/stats', 'Stats and usage'],
   ['Monitoring', 'Abuse reports', '/admin/repository-reports', 'Abuse reports'],
   ['Settings', 'Preview plugins', '/admin/plugins', 'Preview package catalog'],
+  ['Settings', 'System hooks', '/admin/system-hooks', 'System hooks'],
 ] as const;
 
 async function fixture(page: Page, isAdmin: boolean) {
@@ -35,6 +36,7 @@ async function fixture(page: Page, isAdmin: boolean) {
   await page.route('**/api/v1/admin/ci-shared-runners', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/v1/admin/background-jobs?*', (route) => route.fulfill({ json: { jobs: [], sampled_at: '2026-12-11T17:04:00Z', has_more: false } }));
   await page.route('**/api/v1/admin/repository-reports?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
+  await page.route('**/api/v1/admin/system-hooks', (route) => route.fulfill({ json: { items: [], events: ['release.published'] } }));
   await page.route('**/api/v1/admin/preview-catalog', (route) => route.fulfill({ json: { publishers: [], bundles: [] } }));
 }
 
@@ -42,6 +44,7 @@ for (const width of [1440, 390]) {
   test(`instance admin can reach and switch between administration pages at ${width}px`, async ({ page }) => {
     await fixture(page, true);
     await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
     await page.goto('/');
     await page.getByRole('button', { name: 'Account menu for operator' }).click();
     await expect(page.getByRole('menuitem', { name: 'Server settings', exact: true })).toHaveCount(0);
@@ -62,7 +65,15 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible();
       if (width < 760) await expect(navigation.getByRole('button', { name: /Admin navigation/ })).toHaveAttribute('aria-expanded', 'false');
       await expect(navigation.locator('[aria-current=page]')).toHaveText(label);
+      await expect(navigation).toHaveCount(1);
       await expect(navigation.locator('[aria-current=page]')).toHaveCount(1);
+      if (href === '/admin/settings') {
+        await expect(page.getByRole('link', { name: 'Stats and usage', exact: true, includeHidden: true })).toHaveCount(1);
+        await expect(page.getByRole('link', { name: 'System hooks', exact: true, includeHidden: true })).toHaveCount(1);
+      }
+      if (href === '/admin/system-hooks') {
+        await expect(page.getByRole('region', { name: 'System hooks', exact: true }).getByRole('textbox', { name: 'Public HTTPS endpoint' })).toBeVisible();
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
   });
