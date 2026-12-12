@@ -11,21 +11,21 @@
   const cards = $derived(stats ? [
     { heading: 'Repositories', count: stats.repositories, route: '/admin/repositories' as const, action: 'Manage repositories', description: `${number.format(stats.public_repositories)} public · ${number.format(stats.private_repositories)} private · ${number.format(stats.archived_repositories)} archived` },
     { heading: 'Users', count: stats.users, route: '/admin/users' as const, action: 'Manage users', description: `Active admins: ${number.format(stats.active_admins)} · Suspended: ${number.format(stats.suspended_users)}` },
-    { heading: 'Teams', count: stats.teams, route: '/admin/stats' as const, action: 'View instance statistics', description: 'Excludes personal namespaces' },
+    { heading: 'Teams', count: stats.teams, route: null, action: null, description: 'Excludes personal namespaces' },
   ] : []);
 
   $effect(() => {
     const request = generation;
     if (!authState.isAdmin) return;
-    let current = true;
+    const lifecycle = new AbortController();
     stats = undefined;
     error = '';
-    void fetchInstanceStats().then((snapshot) => {
-      if (current && request === generation) stats = snapshot;
+    void fetchInstanceStats(lifecycle.signal).then((snapshot) => {
+      if (!lifecycle.signal.aborted && request === generation) stats = snapshot;
     }).catch((cause: unknown) => {
-      if (current && request === generation) error = cause instanceof Error ? cause.message : 'Unable to load the instance overview.';
+      if (!lifecycle.signal.aborted && request === generation) error = cause instanceof Error ? cause.message : 'Unable to load the instance overview.';
     });
-    return () => { current = false; };
+    return () => lifecycle.abort();
   });
 </script>
 
@@ -48,12 +48,12 @@
     </div>
   {:else if stats}
     <div class="cards">
-      {#each cards as { heading, count, route, action, description } (route)}
+      {#each cards as { heading, count, route, action, description } (heading)}
         <section class="panel">
           <h2>{heading}</h2>
           <p class="total">{number.format(count)}</p>
           <p>{description}</p>
-          <a href={resolve(route)}>{action}</a>
+          {#if route}<a href={resolve(route)}>{action}</a>{/if}
         </section>
       {/each}
     </div>
