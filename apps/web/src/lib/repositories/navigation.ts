@@ -13,6 +13,7 @@ export const repositorySections = [
   'commits',
   'compare',
   'pipelines',
+  'wiki',
   'settings',
   'usage',
 ] as const;
@@ -28,6 +29,7 @@ export const repositorySectionLabels: Record<RepositorySection, string> = {
   commits: 'Commits',
   compare: 'Compare',
   pipelines: 'Pipelines',
+  wiki: 'Wiki',
   settings: 'Settings',
   usage: 'Usage',
 };
@@ -48,6 +50,8 @@ const sectionFromSegment = (segment: string | undefined): RepositorySection => {
       return 'compare';
     case 'pipelines':
       return 'pipelines';
+    case 'wiki':
+      return 'wiki';
     case 'settings':
       return 'settings';
     case 'usage':

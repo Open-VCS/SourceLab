@@ -1,0 +1,65 @@
+import { expect, test } from '@playwright/test';
+
+const id = '10000000-0000-4000-8000-000000000051';
+const user = { id: '10000000-0000-4000-8000-000000000053', username: 'river', email: 'river@example.test' };
+const revision = 'a'.repeat(64);
+const remote = 'lores://forge.example.test/river/studio.wiki';
+
+for (const width of [1440, 390]) {
+  test(`repository wiki creates and refreshes a native home at ${width}px`, async ({ page, context, baseURL }) => {
+    test.skip(test.info().project.name === 'api', 'Browser fixture test');
+    if (!baseURL) throw Error('Preview URL is required');
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+    await context.addCookies([{ name: 'sourcelab_csrf', value: 'wiki-test', url: baseURL }]);
+    await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
+    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
+    await page.route('**/api/v1/repos/by-path/river/studio', (route) => route.fulfill({ json: {
+      id, project_id: '10000000-0000-4000-8000-000000000050', owner: 'river', slug: 'studio', description: '',
+      visibility: 'private', archived: false, issues_enabled: true, pulls_enabled: true, provisioning_state: 'active',
+      lore_remote_name: 'river/studio', lore_remote_url: 'lores://forge.example.test/river/studio', created_at: '2026-12-01T00:00:00Z',
+    } }));
+    await page.route(`**/api/v1/repos/${id}/permissions`, (route) => route.fulfill({ json: {
+      can_view: true, can_write: true, can_admin: true, can_create_issue: true, archived: false, issues_enabled: true, pulls_enabled: true,
+    } }));
+    await page.route(`**/api/v1/repos/${id}/open-counts`, (route) => route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
+    let markdown = '';
+    let enabled = true;
+    await page.route(`**/api/v1/repos/${id}/wiki`, (route) => {
+      if (route.request().method() === 'POST') {
+        expect(route.request().headers()['x-csrf-token']).toBe('wiki-test');
+        expect(route.request().postDataJSON()).toEqual({ markdown: '# Studio handbook' });
+        markdown = '# Studio handbook';
+        return route.fulfill({ status: 201, json: { path: 'Home.md', revision, lore_url: remote } });
+      }
+      if (route.request().method() === 'PATCH') {
+        expect(route.request().headers()['x-csrf-token']).toBe('wiki-test');
+        enabled = route.request().postDataJSON().enabled;
+        return route.fulfill({ status: 204 });
+      }
+      return route.fulfill({ json: {
+        state: markdown ? enabled ? 'active' : 'disabled' : 'not_created', can_create: !markdown, can_manage: !!markdown,
+        markdown: enabled ? markdown : '', revision: enabled && markdown ? revision : '', lore_url: enabled && markdown ? remote : '',
+      } });
+    });
+
+    await page.goto('/river/studio/wiki');
+    await expect(page.getByRole('heading', { name: 'Wiki', exact: true })).toBeVisible();
+    if (width === 1440) await expect(page.getByRole('link', { name: 'Wiki', exact: true })).toHaveAttribute('aria-current', 'page');
+    await page.getByLabel('Home page Markdown', { exact: true }).fill('# Studio handbook');
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Studio handbook', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Publish wiki home', exact: true }).click();
+    await expect(page.getByLabel('Native clone URL')).toHaveValue(remote);
+    await expect(page.getByRole('heading', { name: 'Studio handbook', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Publish wiki home', exact: true })).toHaveCount(0);
+    markdown = '# Updated in Lore';
+    await page.getByRole('button', { name: 'Refresh wiki', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Updated in Lore', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Disable wiki', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Updated in Lore', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Enable wiki', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Updated in Lore', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
