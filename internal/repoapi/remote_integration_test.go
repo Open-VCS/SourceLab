@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/testfixture"
 )
 
 // These tests require the official v0.15.0 binaries, for example:
@@ -41,16 +41,6 @@ func officialLoreServerBinary(t *testing.T) string {
 	return binary
 }
 
-func repoFreeTCPPort(t *testing.T) uint16 {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = listener.Close() }()
-	return uint16(listener.Addr().(*net.TCPAddr).Port)
-}
-
 func runOfficialLore(t *testing.T, binary, home, dir string, args ...string) {
 	t.Helper()
 	command := exec.Command(binary, args...)
@@ -74,12 +64,13 @@ func TestOfficialRemoteProvisioningSharesContentWithNativeClients(t *testing.T) 
 	loreServer := officialLoreServerBinary(t)
 	loreCLI := officialLoreBinary(t)
 
+	publicPort, healthPort := testfixture.LoreLoopbackPorts(t)
 	supervisor, err := loreserver.New(loreserver.Config{
 		Binary:       loreServer,
 		DataRoot:     t.TempDir(),
 		BindHost:     "127.0.0.1",
-		PublicPort:   repoFreeTCPPort(t),
-		HealthPort:   repoFreeTCPPort(t),
+		PublicPort:   publicPort,
+		HealthPort:   healthPort,
 		LogWriter:    io.Discard,
 		StartTimeout: 45 * time.Second,
 	})

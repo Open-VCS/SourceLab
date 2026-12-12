@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/testfixture"
 )
 
 // These tests require the real official binary, for example:
@@ -29,12 +30,13 @@ func officialBinary(t *testing.T) string {
 
 func testConfig(t *testing.T) Config {
 	t.Helper()
+	publicPort, healthPort := testfixture.LoreLoopbackPorts(t)
 	return Config{
 		Binary:                 officialBinary(t),
 		DataRoot:               t.TempDir(),
 		BindHost:               "127.0.0.1",
-		PublicPort:             freeTCPPort(t),
-		HealthPort:             freeTCPPort(t),
+		PublicPort:             publicPort,
+		HealthPort:             healthPort,
 		ExpectedVersion:        DefaultExpectedVersion,
 		ConnectionCloseTimeout: 5 * time.Second,
 		RuntimeShutdownTimeout: 25 * time.Second,
@@ -204,16 +206,6 @@ func runLore(t *testing.T, binary, home, dir string, args ...string) {
 	if err != nil {
 		t.Fatalf("lore %s: %v\n%s", strings.Join(args, " "), err, output)
 	}
-}
-
-func freeTCPPort(t *testing.T) uint16 {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = listener.Close() }()
-	return uint16(listener.Addr().(*net.TCPAddr).Port)
 }
 
 type testLogWriter struct{ t *testing.T }
