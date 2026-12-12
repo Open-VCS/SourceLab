@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
+  import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { type AdminAccessGroup, listAdminAccessGroups, type AccessGroupOwnerOption, accessGroupOwnerOptions, updateAdminAccessGroup } from '$lib/api/admin-access-groups';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
@@ -63,14 +64,17 @@
   }
 
   function closeEditor(): void {
-    if (saving) return;
+    if (!saving) dialog?.close();
+  }
+
+  function clearEditor(): void {
     ownerRequest?.abort();
     draft = null;
     editorError = '';
-    dialog?.close();
   }
 
   async function openEditor(team: AdminAccessGroup, action: 'rename' | 'owner'): Promise<void> {
+    if (saving || draft) return;
     ownerRequest?.abort();
     draft = { team, action };
     name = team.name;
@@ -79,6 +83,7 @@
     loadingOwners = action === 'owner';
     editorError = '';
     message = '';
+    await tick();
     dialog?.showModal();
     if (action !== 'owner') return;
     const request = new AbortController();
@@ -105,8 +110,7 @@
       const updated = await updateAdminAccessGroup(team, action === 'rename' ? { name } : { owner_membership_id: owner });
       teams = teams.map((row) => row.id === updated.id ? updated : row);
       message = action === 'rename' ? 'Access group renamed.' : 'Access group ownership updated.';
-      saving = false;
-      closeEditor();
+      dialog?.close();
     } catch (cause) {
       editorError = cause instanceof Error ? cause.message : 'Could not update the access group.';
     } finally {
@@ -155,13 +159,15 @@
       {/each}
     </ul>
     {#if next}<button type="button" disabled={loading} onclick={() => void load(search, next)}>{loading ? 'Loading…' : 'Load more access groups'}</button>{/if}
-    <dialog bind:this={dialog} aria-labelledby="team-dialog-title" oncancel={(event) => { event.preventDefault(); closeEditor(); }}>
+    <dialog use:dismissOnBackdrop={closeEditor} class="settings-dialog settings-controls overlay-glass" bind:this={dialog}
+      aria-labelledby="team-dialog-title" closedby={saving ? 'none' : 'closerequest'} onclose={clearEditor} oncancel={(event) => { if (saving) event.preventDefault(); }}>
       {#if draft}
         <form onsubmit={saveEditor}>
           <h2 id="team-dialog-title">{draft.action === 'rename' ? 'Rename access group' : 'Confirm access group ownership change'}</h2>
           <p>{draft.team.name} · {draft.team.team}</p>
           {#if draft.action === 'rename'}
-            <label>Access group name<input bind:value={name} maxlength="80" required /></label>
+            <label for="access-group-name">Access group name</label>
+            <input id="access-group-name" bind:value={name} maxlength="80" required disabled={saving} />
           {:else}
             <p>Only active members already assigned to this team are eligible. This changes the owner; the previous owner remains a member. Repository assignments do not change.</p>
             {#if loadingOwners}
@@ -169,13 +175,15 @@
             {:else if !editorError && !options.length}
               <p>No other active team members are eligible.</p>
             {:else if options.length}
-              <label>New access group owner<select bind:value={owner} required><option value="">Select a team member</option>
+              <label for="access-group-owner">New access group owner</label>
+              <select id="access-group-owner" bind:value={owner} required disabled={saving}>
+                <option value="">Select a team member</option>
                 {#each options as candidate (candidate.membership_id)}<option value={candidate.membership_id}>{candidate.username}</option>{/each}
-              </select></label>
+              </select>
             {/if}
           {/if}
-          {#if editorError}<p role="alert">{editorError}</p><button type="button" disabled={saving} onclick={() => { closeEditor(); void load(search); }}>Reload access groups</button>{/if}
-          <div class="actions">
+          {#if editorError}<p role="alert">{editorError}</p><button type="button" disabled={saving} onclick={() => { dialog?.close(); void load(search); }}>Reload access groups</button>{/if}
+          <div class="settings-actions">
             <button type="button" disabled={saving} onclick={closeEditor}>Cancel</button>
             <button type="submit" disabled={saving || Boolean(editorError) || (draft.action === 'owner' ? !owner || loadingOwners : !name || name === draft.team.name)}>{saving ? 'Saving…' : draft.action === 'rename' ? 'Save name' : 'Confirm ownership change'}</button>
           </div>
@@ -195,9 +203,7 @@
   article { background: var(--color-surface-1); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: 1rem; display: grid; gap: .8rem; }
   dl, .actions, .search { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: end; }
   dt, .hint { color: var(--color-ink-2); font-size: .875rem; }
-  label { display: grid; gap: .3rem; min-width: 0; }
-  input, select, button { min-height: 2.5rem; padding: .4rem .7rem; max-width: 100%; }
-  input, select { width: 100%; min-width: 0; }
-  dialog { max-width: min(32rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); }
-  dialog form { display: grid; gap: .8rem; }
+  .search label { display: grid; gap: .3rem; min-width: 0; }
+  .search input, button:not(dialog *) { min-height: 2.5rem; padding: .4rem .7rem; max-width: 100%; }
+  .search input { width: 100%; min-width: 0; }
 </style>
