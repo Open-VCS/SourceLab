@@ -1,6 +1,5 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import InstanceAdminNav from '$lib/components/InstanceAdminNav.svelte';
   import WebhookSettings from '$lib/components/WebhookSettings.svelte';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
@@ -21,7 +20,6 @@
   {#if authState.status === 'loading'}
     <p role="status">Checking your session…</p>
   {:else if authState.isAdmin}
-    <InstanceAdminNav />
     <WebhookSettings webhookScope={{ kind: 'system' }} />
   {:else if authState.isAuthenticated}
     <p role="alert">Only an instance administrator can manage system hooks.</p>
@@ -32,8 +30,8 @@
 
 <style>
   section {
-    width: min(var(--layout-forge), calc(100% - var(--space-6) * 2));
-    margin: var(--space-10) auto var(--space-16);
+    min-width: 0;
+    padding: var(--space-6);
   }
   header { margin-bottom: var(--space-6); }
   .eyebrow {
@@ -48,4 +46,5 @@
     font: 650 var(--type-title) var(--font-ui);
   }
   p { color: var(--color-ink-2); }
+  @media (max-width: 600px) { section { padding: var(--space-4); } }
 </style>
