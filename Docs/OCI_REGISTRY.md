@@ -68,4 +68,26 @@ Anonymous pulls require a public, active native repository, and respect instance
 
 If authentication fails, compare the expected realm, service string and certificate, then check the credential expiry and the owner's current visibility, role and policy acceptance. If uploads fail, check the proxy's response to the registry's upload locations, timeouts and size limits.
 
-Back up registry storage separately and test restoration of its exact manifests and blobs. A SourceLab database backup preserves credential digests and repository identities but not the OCI contents. This integration does not expose registry-side garbage collection, immutable tags, S3 configuration, usage reports or CI job credentials through SourceLab.
+## S3-compatible object storage
+
+Configure S3 in Distribution, not in SourceLab's package settings. Give the registry's own credentials access only to its bucket or prefix and keep them out of SourceLab's TOML. For a trusted custom S3 endpoint:
+
+```yaml
+storage:
+  s3:
+    bucket: private-registry
+    region: us-east-1
+    regionendpoint: https://objects.example.com
+    rootdirectory: /sourcelab-oci
+    forcepathstyle: true
+    secure: true
+    skipverify: false
+  redirect:
+    disable: true
+```
+
+Provision credentials through Distribution's AWS credential chain. Mount the endpoint's trusted CA into the registry runtime as needed. Keep redirects disabled if your bucket endpoint is private. Follow the [Distribution S3 driver reference](https://distribution.github.io/distribution/storage-drivers/s3/) for other providers.
+
+Back up registry storage separately. A SourceLab database backup preserves credential digests and repository identities but not the OCI contents. For an offline object-store recovery, stop all registry writers, snapshot or copy the complete object prefix, restore to a clean destination, then use the restored prefix with the matching SourceLab repository identities. Verify index and manifest digests, image bytes and authorization before returning traffic. The [disposable recovery drill](OCI_REGISTRY_QUALIFICATION.md) tests that workflow against RustFS; it is not an online snapshot or a backup of your deployment.
+
+This integration does not expose registry-side garbage collection, immutable tags, usage reports or CI job credentials through SourceLab.

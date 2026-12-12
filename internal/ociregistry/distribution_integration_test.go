@@ -84,10 +84,11 @@ func TestDistributionRepositoryScope(t *testing.T) {
 		return issued
 	}
 	alice, reader, bob := credential(repositoryA, "alice", true), credential(repositoryA, "reader", false), credential(repositoryB, "bob", true)
-	config := fmt.Sprintf(`version: 0.1
+	storage, storageEnv, restoreStorage := registryStorage(t, work)
+	configFor := func(storage string) string {
+		return fmt.Sprintf(`version: 0.1
 storage:
-  filesystem:
-    rootdirectory: %q
+%s
 auth:
   token:
     realm: %q
@@ -99,9 +100,10 @@ http:
   addr: %q
   host: %q
   relativeurls: true
-`, filepath.Join(work, "storage"), realm, origin, issuer, pemFile, address, origin)
+`, storage, realm, origin, issuer, pemFile, address, origin)
+	}
 	configFile := filepath.Join(work, "registry.yml")
-	if err := os.WriteFile(configFile, []byte(config), 0600); err != nil {
+	if err := os.WriteFile(configFile, []byte(configFor(storage)), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -122,7 +124,7 @@ http:
 		t.Helper()
 		cmd := exec.CommandContext(ctx, binary, "serve", configFile)
 		cmd.Stdout, cmd.Stderr = log, log
-		cmd.Env = []string{"OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none"}
+		cmd.Env = append([]string{"OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none"}, storageEnv...)
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +151,7 @@ http:
 		if mediaType != "" {
 			req.Header.Set("Content-Type", mediaType)
 		}
-		req.Header.Set("Accept", "application/vnd.oci.image.manifest.v1+json")
+		req.Header.Set("Accept", "application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json")
 		res, err := client.Do(req)
 		if err != nil {
 			return 0, nil, nil, err
@@ -245,7 +247,10 @@ http:
 	requireStatus(http.MethodPost, "/v2/"+b+"/blobs/uploads/?mount="+digest+"&from="+a, pushB, "", "", http.StatusUnauthorized)
 
 	const image = "application/vnd.oci.image.manifest.v1+json"
-	manifest := fmt.Sprintf(`{"schemaVersion":2,"mediaType":%q,"config":{"mediaType":"application/vnd.oci.image.config.v1+json","size":%d,"digest":%q},"layers":[]}`, image, len(blob), digest)
+	manifestForBlob := func(data, digest string) string {
+		return fmt.Sprintf(`{"schemaVersion":2,"mediaType":%q,"config":{"mediaType":"application/vnd.oci.image.config.v1+json","size":%d,"digest":%q},"layers":[]}`, image, len(data), digest)
+	}
+	manifest := manifestForBlob(blob, digest)
 	manifestPath := "/v2/" + a + "/manifests/"
 	head := requireStatus(http.MethodPut, manifestPath+"test", pushA, manifest, image, http.StatusCreated)
 	want := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(manifest)))
@@ -254,6 +259,33 @@ http:
 	}
 	requireStatus(http.MethodGet, manifestPath+want, pullA, "", "", http.StatusOK)
 	requireStatus(http.MethodGet, manifestPath+want, pushB, "", "", http.StatusUnauthorized)
+
+	armBlob := strings.Replace(blob, "amd64", "arm64", 1)
+	armDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(armBlob)))
+	armUpload := requireStatus(http.MethodPost, uploadPath, pushA, "", "", http.StatusAccepted).Get("Location")
+	requireStatus(http.MethodPut, strings.TrimPrefix(armUpload, origin)+"&digest="+armDigest, pushA, armBlob, "application/octet-stream", http.StatusCreated)
+	armManifest := manifestForBlob(armBlob, armDigest)
+	armManifestDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(armManifest)))
+	requireStatus(http.MethodPut, manifestPath+"test-arm64", pushA, armManifest, image, http.StatusCreated)
+	const indexType = "application/vnd.oci.image.index.v1+json"
+	index := fmt.Sprintf(`{"schemaVersion":2,"mediaType":%q,"manifests":[
+		{"mediaType":%q,"digest":%q,"size":%d,"platform":{"architecture":"amd64","os":"linux"}},
+		{"mediaType":%q,"digest":%q,"size":%d,"platform":{"architecture":"arm64","os":"linux"}}
+	]}`, indexType, image, want, len(manifest), image, armManifestDigest, len(armManifest))
+	indexDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(index)))
+	if got := requireStatus(http.MethodPut, manifestPath+"multi-arch", pushA, index, indexType, http.StatusCreated).Get("Docker-Content-Digest"); got != indexDigest {
+		t.Fatalf("index digest changed during upload: %s", got)
+	}
+	assertIndex := func(token string) {
+		t.Helper()
+		status, headers, data, err := request(http.MethodGet, manifestPath+indexDigest, token, "", "")
+		if err != nil || status != http.StatusOK || headers.Get("Content-Type") != indexType || string(data) != index {
+			t.Fatalf("read OCI index: status %d, error %v, media type %q", status, err, headers.Get("Content-Type"))
+		}
+	}
+	assertIndex(pullA)
+	requireStatus(http.MethodGet, manifestPath+indexDigest, pushB, "", "", http.StatusUnauthorized)
+
 	qualifyOCIClients(t, origin, certFile, a, alice, reader)
 	revoked, err := ociregistry.RevokeCredential(t.Context(), orm, repositoryA, alice.ID, time.Now())
 	if err != nil || !revoked {
@@ -267,13 +299,33 @@ http:
 		t.Fatal(err)
 	}
 	_ = current.Wait()
-	start()
+	current = start()
 	waitReady()
 	pullA = exchangeOverTLS(reader, http.StatusOK, "repository:"+a+":pull")
+	assertIndex(pullA)
 	requireStatus(http.MethodGet, manifestPath+want, pullA, "", "", http.StatusOK)
 	requireStatus(http.MethodGet, manifestPath+want, pushB, "", "", http.StatusUnauthorized)
 	status, _, storedBlob, err := request(http.MethodGet, "/v2/"+a+"/blobs/"+digest, pullA, "", "")
 	if err != nil || status != http.StatusOK || string(storedBlob) != blob {
 		t.Fatalf("registry restart lost blob contents: status %d error %v", status, err)
+	}
+	// The object-store rehearsal restores an offline copy to a distinct
+	// prefix and starts the registry there. Never copy a live writer.
+	if restoreStorage != nil {
+		if err := current.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		_ = current.Wait()
+		if err := os.WriteFile(configFile, []byte(configFor(restoreStorage())), 0600); err != nil {
+			t.Fatal(err)
+		}
+		start()
+		waitReady()
+		assertIndex(pullA)
+		requireStatus(http.MethodGet, manifestPath+indexDigest, pushB, "", "", http.StatusUnauthorized)
+		status, _, restoredBlob, err := request(http.MethodGet, "/v2/"+a+"/blobs/"+digest, pullA, "", "")
+		if err != nil || status != http.StatusOK || string(restoredBlob) != blob {
+			t.Fatalf("S3 offline copy lost blob contents: status %d error %v", status, err)
+		}
 	}
 }
