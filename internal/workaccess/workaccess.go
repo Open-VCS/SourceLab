@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/paginate"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -302,13 +303,8 @@ func loadPage(w http.ResponseWriter, query *gorm.DB, fields string, offset int) 
 		fail(w, http.StatusInternalServerError, "unable to load work items")
 		return accessPage{}, false
 	}
-	response := accessPage{Items: make([]item, 0, pageSize)}
-	if len(rows) > pageSize {
-		rows = rows[:pageSize]
-		if next := offset + pageSize; next <= maxOffset {
-			response.NextOffset = &next
-		}
-	}
+	rows, next := paginate.Trim(rows, offset, pageSize, maxOffset)
+	response := accessPage{Items: make([]item, 0, len(rows)), NextOffset: next}
 	for _, record := range rows {
 		response.Items = append(response.Items, record.item())
 	}

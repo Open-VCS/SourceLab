@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/paginate"
 	"github.com/google/uuid"
 )
 
@@ -125,14 +126,6 @@ func reviewOffset(w http.ResponseWriter, r *http.Request) (int, bool) {
 	return 0, false
 }
 
-func reviewPage[T any](items []T, offset int) ([]T, *int) {
-	if len(items) <= pageSize {
-		return items, nil
-	}
-	next := offset + pageSize
-	return items[:pageSize], &next
-}
-
 func (h threadHandler) listThreads(w http.ResponseWriter, r *http.Request) {
 	user, access, ok := h.threadAccess(w, r)
 	if !ok {
@@ -167,7 +160,7 @@ func (h threadHandler) listThreads(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	items, next := reviewPage(threads, offset)
+	items, next := paginate.Trim(threads, offset, pageSize, maxOffset)
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "next_offset": next, "can_comment": access.write && h.verify != nil})
 }
 
@@ -312,7 +305,7 @@ func (h threadHandler) listReplies(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	items, next := reviewPage(replies, offset)
+	items, next := paginate.Trim(replies, offset, pageSize, maxOffset)
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "next_offset": next})
 }
 
