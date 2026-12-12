@@ -7,20 +7,18 @@ and `org.opencontainers.image.revision` match the running server.
 
 ## Published image channels
 
-- `:latest` moves only when a final `vMAJOR.MINOR.PATCH` tag publishes
-  successfully. Between adopting this policy and publishing the first
-  stable version, it stays on the existing image; that image may still
-  be a development build.
-- `:dev` follows the `Dev` branch. Other branches do not update either
-  channel, and new builds do not update the former capitalised `:Dev` alias.
-- Prereleases, such as `v0.1.0-alpha.1` or `v0.1.0-rc.1`, publish
-  exact version tags, with and without the leading `v`, but no rolling alias. Final
-  releases also publish both spellings. All published builds receive
-  a `sha-<short revision>` tag; use the registry digest for an immutable pin.
+- `:latest` follows successful builds from the `stable` branch. Promote tested
+  changes into `stable` when they are ready for that channel.
+- `:dev` follows successful builds from the `main` branch. Other branches do
+  not update either channel.
+- Final and prerelease Git tags publish their exact version with and without
+  the leading `v`. They do not move either branch alias. All published
+  builds also get a `sha-<short revision>` tag; use the registry digest for an
+  immutable pin.
 
-The tagged build reports its exact version without the leading `v`.
-Dev builds report `0.1.0-dev`; use their source revision to tell them
-apart. The published image index supports Linux AMD64 and ARM64.
+A tagged build reports its exact version without the leading `v`. Untagged
+branch builds report `0.1.0-dev` or `0.1.0-stable` plus their exact source
+revision. The published image index supports Linux AMD64 and ARM64.
 
 Local container builds can pass `SOURCELAB_BUILD_VERSION` and
 `SOURCELAB_BUILD_REVISION` as Docker build arguments. Without build metadata,

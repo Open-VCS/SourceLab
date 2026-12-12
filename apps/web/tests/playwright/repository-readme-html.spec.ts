@@ -109,8 +109,8 @@ test('renders the unmodified SourceLab README through a native repository on des
 
         const license = region.getByRole('link', { name: 'GPLv3 licence', exact: true });
         await expect(license).toHaveAttribute('href', new RegExp(`revision=${document.revision}`));
-        expect(await region.getByRole('link', { name: 'Dev branch CI', exact: true }).getAttribute('href')).toMatch(/^https:\/\/github\.com\/Open-VCS\/SourceLab\/actions/);
-        for (const label of ['Dev branch CI', 'GPLv3 licence', 'SourceLab container on GHCR']) {
+        expect(await region.getByRole('link', { name: 'Main branch CI', exact: true }).getAttribute('href')).toMatch(/^https:\/\/github\.com\/Open-VCS\/SourceLab\/actions/);
+        for (const label of ['Main branch CI', 'GPLv3 licence', 'SourceLab container on GHCR']) {
           const badge = region.getByRole('img', { name: label, exact: true });
           await expect(badge).toHaveAttribute('crossorigin', 'anonymous');
           await expect(badge).toHaveAttribute('referrerpolicy', 'no-referrer');
@@ -149,4 +149,42 @@ test('renders the unmodified SourceLab README through a native repository on des
     await setup.close();
     await rm(temporary, { recursive: true, force: true });
   }
+});
+
+test('production surface uses the Main CI badge in SourceLab repository READMEs', async ({ page }) => {
+  const repoID = '10000000-0000-4000-8000-000000000001';
+  const revision = 'a'.repeat(64);
+  const badge = 'https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml/badge.svg';
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ status: 401, json: { error: 'not signed in' } }));
+  await page.route('**/api/v1/repos/by-path/docs/source', (route) => route.fulfill({
+    json: {
+      id: repoID, project_id: repoID, owner: 'docs', slug: 'source', description: '',
+      visibility: 'public', archived: false, issues_enabled: true, pulls_enabled: true,
+      provisioning_state: 'active', lore_remote_name: 'docs/source', lore_remote_url: null,
+      created_at: '2026-12-12T12:00:00Z',
+    },
+  }));
+  await page.route('**/api/v1/preview-plugins', (route) => route.fulfill({
+    json: { plugins: ['raster', 'media', 'glb', 'unreal'].map((id) => ({ id, name: id, description: id, enabled: id === 'raster' })) },
+  }));
+  await page.route(`**/api/v1/repos/${repoID}/tree`, (route) => route.fulfill({ json: { entries: [], revision } }));
+  await page.route(`**/api/v1/repos/${repoID}/history?*`, (route) => route.fulfill({ json: { entries: [], total: 0, has_more: false } }));
+  await page.route(`**/api/v1/repos/${repoID}/readme`, (route) => route.fulfill({
+    json: { path: 'README.md', revision, content: [
+      `<img src="${badge}?branch=main" alt="Main branch CI">`,
+      `<img src="${badge}?branch=Dev" alt="Historical branch CI">`,
+      `<img src="${badge}?branch=another" alt="Unsupported badge">`,
+    ].join('\n\n') },
+  }));
+  await page.route('https://img.shields.io/**', (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="5"/>' }));
+  await page.goto('/docs/source');
+  for (const label of ['Main branch CI', 'Historical branch CI']) {
+    const image = page.getByRole('img', { name: label, exact: true });
+    await expect(image).toBeVisible();
+    await expect(image).toHaveAttribute('src', 'https://img.shields.io/github/actions/workflow/status/Open-VCS/SourceLab/ci.yml?branch=main');
+    await expect(image).toHaveAttribute('crossorigin', 'anonymous');
+  }
+  await expect(page.getByRole('img', { name: 'Unsupported badge' })).toHaveCount(0);
 });
