@@ -33,3 +33,17 @@ TeamNamespace invitations still grant membership to existing accounts and
 remain separate. Web OIDC sign-in continues to require an existing, linked
 account and does not provision accounts. Existing official Lore clients
 continue to use the same accounts.
+
+## Registration welcome message
+
+Under **Administration → Server settings → Authentication**, set
+**Registration welcome message** to show public Markdown above the account
+creation form. It appears for both public and invitation-only sign-up,
+including on instances that require sign-in to browse. Clearing it hides the
+message. It does not send email, change registration rules or record
+acceptance. Anyone who can reach the sign-up page can read it; do not
+include credentials or private instructions.
+
+The live TOML key is `authentication.registration_welcome_markdown`; the
+environment override is `SOURCELAB_REGISTRATION_WELCOME_MARKDOWN`. SourceLab
+renders the message with its existing safe Markdown renderer.

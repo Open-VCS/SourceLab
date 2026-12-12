@@ -1153,6 +1153,7 @@ func authenticationExemptPath(path string) bool {
 		repoapi.CIWorkerPath,
 		"/api/v1/instance",
 		"/api/v1/instance/icon",
+		adminapi.RegistrationWelcomePath,
 		repoapi.PreviewPluginsPath,
 		"/api/v1/auth/login",
 		"/api/v1/auth/register",

@@ -94,6 +94,7 @@ var Schema = append(append(append(append(append(append(append(append([]Setting{
 
 	{Key: "authentication.allow_public_registration", Label: "Public registration", Description: "Allow self-service accounts to register. Keep enabled until the first administrator account is created.", Default: true, Env: []string{"SOURCELAB_ALLOW_PUBLIC_REGISTRATION"}, Editable: true},
 	minimumPasswordLengthSetting(),
+	registrationWelcomeSetting(),
 	{Key: AllowInvitationRegistrationKey, Label: "Registration invitations", Description: "Allow administrators to issue single-use account invitations. Disable Public registration to require an invitation for every new self-service account. Existing accounts, external sign-in, and Team invitations are unaffected.", Default: false, Env: []string{"SOURCELAB_ALLOW_INVITATION_REGISTRATION"}, Editable: true},
 	{Key: RegistrationInvitationLifetimeKey, Label: "Registration invitation lifetime",
 		Description: "Time before a new account registration code expires. Existing codes keep their original expiry. Team and access group invitations are configured separately.",

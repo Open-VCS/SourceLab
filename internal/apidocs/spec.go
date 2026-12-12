@@ -4127,6 +4127,18 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/instance/registration-welcome": {
+      "get": {
+        "tags": ["system"],
+        "summary": "Read the public sign-up welcome message",
+        "operationId": "getRegistrationWelcome",
+        "security": [],
+        "responses": {
+          "200": { "description": "Public Markdown, empty when self-service registration is closed or no message is configured.", "content": { "application/json": { "schema": { "type": "object", "required": ["markdown"], "properties": { "markdown": { "type": "string", "maxLength": 16384 } } } } } },
+          "503": { "description": "Registration policy unavailable." }
+        }
+      }
+    },
     "/api/v1/instance/icon": {
       "get": {
         "tags": ["system"],
