@@ -15,10 +15,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
+	"github.com/Open-VCS/SourceLab/internal/timeutil"
+	"github.com/Open-VCS/SourceLab/internal/uuidutil"
 )
 
 // Register mounts the issue, comment, and pull request listing routes on mux.
@@ -716,19 +719,15 @@ type errorResponse struct {
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, errorResponse{Error: message})
+	httpjson.WriteError(w, status, message)
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	httpjson.WriteJSON(w, status, body)
 }
 
-var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-
 func validUUID(value string) bool {
-	return uuidPattern.MatchString(value)
+	return uuidutil.ValidHyphenated(value)
 }
 
 var timestampLayouts = []string{
@@ -747,7 +746,7 @@ var timestampLayouts = []string{
 func formatTimestamp(value any) (string, error) {
 	switch typed := value.(type) {
 	case time.Time:
-		return typed.UTC().Format(time.RFC3339Nano), nil
+		return timeutil.FormatTimestamp(typed), nil
 	case string:
 		return parseTimestamp(typed)
 	case []byte:
@@ -760,7 +759,7 @@ func formatTimestamp(value any) (string, error) {
 func parseTimestamp(value string) (string, error) {
 	for _, layout := range timestampLayouts {
 		if parsed, err := time.Parse(layout, value); err == nil {
-			return parsed.UTC().Format(time.RFC3339Nano), nil
+			return timeutil.FormatTimestamp(parsed), nil
 		}
 	}
 	return "", fmt.Errorf("invalid timestamp %q", value)

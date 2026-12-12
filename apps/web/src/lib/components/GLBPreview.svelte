@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
+import { fetchGeometryPreview } from '$lib/api/geometry-preview';
 import { type FileResponse, rawFileUrl } from '$lib/api/lore';
 import { geometryFacts, geometryViewpoint, type GeometryView, type Viewpoint } from '$lib/repositories/glb-comparison';
 
@@ -115,38 +116,22 @@ async function start() {
   request = controller;
   deadline = setTimeout(() => fail('The geometry preview timed out.'), 35000);
   try {
-    const query = new URLSearchParams({ path: file.path, revision: file.revision });
-    const response = await fetch(`/api/v1/repos/${encodeURIComponent(repoId)}/glb-preview?${query}`, {
-      signal: controller.signal, redirect: 'error', credentials: 'same-origin', cache: 'no-store',
-    });
-    const expectedType = obj ? 'model/obj' : inline ? 'model/gltf+json' : 'model/gltf-binary';
-    if (!response.ok || response.headers.get('content-type') !== expectedType || !response.body) {
-      fail(response.status === 413 ? `This file exceeds the ${limitMiB} MiB preview limit.` : 'This pinned geometry is unavailable.');
-      return;
-    }
-    const body = response.body.getReader();
-    const expected = Number(response.headers.get('Content-Length'));
-    if (!Number.isSafeInteger(expected) || expected < (obj ? 1 : 32) || expected > cap) {
-      await body.cancel();
-      fail('This file does not meet the geometry preview limits.');
-      return;
-    }
-    const data = new Uint8Array(expected);
-    let offset = 0;
-    for (;;) {
-      const { value, done } = await body.read();
-      if (done) break;
-      if (offset + value.length > expected) {
-        await body.cancel();
-        fail('This file does not meet the geometry preview limits.');
-        return;
-      }
-      data.set(value, offset);
-      offset += value.length;
-    }
+    const result = await fetchGeometryPreview(repoId, file, {
+      contentType: obj ? 'model/obj' : inline ? 'model/gltf+json' : 'model/gltf-binary',
+      min: obj ? 1 : 32,
+      max: cap,
+    }, controller.signal);
     if (request !== controller) return;
-    if (offset !== expected) { fail('The pinned geometry could not be read in full.'); return; }
-    queued = data.buffer;
+    if ('reason' in result) {
+      fail({
+        'too-large': `This file exceeds the ${limitMiB} MiB preview limit.`,
+        unavailable: 'This pinned geometry is unavailable.',
+        limits: 'This file does not meet the geometry preview limits.',
+        incomplete: 'The pinned geometry could not be read in full.',
+      }[result.reason]);
+      return;
+    }
+    queued = result.bytes;
     deliver();
   } catch {
     if (!controller.signal.aborted) fail('The pinned geometry could not be loaded.');

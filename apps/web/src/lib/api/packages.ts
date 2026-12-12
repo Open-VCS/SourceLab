@@ -32,15 +32,13 @@ export async function publishRepositoryPackage(repoId: string, name: string, ver
   data.set('name', name);
   data.set('version', version);
   data.set('file', file);
-  const response = await fetch(route(repoId), {
-    method: 'POST', body: data, headers: mutationHeaders(), credentials: 'same-origin',
-  });
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const error = z.object({ error: z.string() }).safeParse(payload);
-    throw new Error(error.success ? error.data.error : `Package upload failed (${response.status}).`);
-  }
-  return packageSchema.parse(payload);
+  return packageSchema.parse(await requestJson(route(repoId), {
+    method: 'POST',
+    body: data,
+    headers: mutationHeaders(),
+    errorLabel: 'Package API',
+    fallbackMessage: (status) => `Package upload failed (${status}).`,
+  }));
 }
 
 export async function removeRepositoryPackage(repoId: string, id: string): Promise<void> {

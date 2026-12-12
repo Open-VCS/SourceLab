@@ -1,11 +1,12 @@
 package projectapi
 
 import (
-	"crypto/rand"
-	"encoding/hex"
-	"fmt"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/timeutil"
+	"github.com/Open-VCS/SourceLab/internal/uuidutil"
+	"github.com/google/uuid"
 )
 
 // teamNamespaceResponse is the public teamNamespace DTO. Field names match the
@@ -121,7 +122,7 @@ func (p project) response() projectResponse {
 }
 
 func formatTime(t time.Time) string {
-	return t.UTC().Format(time.RFC3339Nano)
+	return timeutil.FormatTimestamp(t)
 }
 
 // parseTimeValue normalises the timestamp representations produced by the
@@ -163,40 +164,12 @@ func parseTimeString(s string) time.Time {
 }
 
 func validUUID(s string) bool {
-	switch len(s) {
-	case 32:
-		_, err := hex.DecodeString(s)
-		return err == nil
-	case 36:
-		if s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
-			return false
-		}
-		_, err := hex.DecodeString(s[0:8] + s[9:13] + s[14:18] + s[19:23] + s[24:36])
-		return err == nil
-	default:
-		return false
-	}
+	return uuidutil.Valid(s)
 }
 
 // newUUID returns a lower-case RFC 4122 version 4 UUID.
 func newUUID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic(fmt.Sprintf("projectapi: crypto/rand failed: %v", err))
-	}
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	dst := make([]byte, 36)
-	hex.Encode(dst[0:8], b[0:4])
-	dst[8] = '-'
-	hex.Encode(dst[9:13], b[4:6])
-	dst[13] = '-'
-	hex.Encode(dst[14:18], b[6:8])
-	dst[18] = '-'
-	hex.Encode(dst[19:23], b[8:10])
-	dst[23] = '-'
-	hex.Encode(dst[24:36], b[10:16])
-	return string(dst)
+	return uuid.NewString()
 }
 
 func simpleUUID(s string) string {

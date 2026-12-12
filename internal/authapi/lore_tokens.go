@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/google/uuid"
 )
 
@@ -167,7 +168,7 @@ func (s *server) revokeLoreToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func formatLoreTime(value time.Time) string {
-	return value.UTC().Format(time.RFC3339Nano)
+	return timeutil.FormatTimestamp(value)
 }
 
 func formatOptionalLoreTime(value *time.Time) *string {

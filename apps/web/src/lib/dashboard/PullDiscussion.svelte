@@ -8,6 +8,7 @@
     postPullDiscussion,
   } from '$lib/api/work';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
+  import { formatDateTime } from '$lib/format-date';
   import WorkIcon from './WorkIcon.svelte';
 
   let { pullId, pullState, headRevision, externalBusy = false, refreshToken = 0 }: {
@@ -137,7 +138,7 @@
     <div class="entry-card">
       <div class="entry-meta">
         <p><strong>{item.author}</strong> {eventLabel(item)}</p>
-        <time datetime={item.occurred_at}>{new Date(item.occurred_at).toLocaleString()}</time>
+        <time datetime={item.occurred_at}>{formatDateTime(item.occurred_at)}</time>
       </div>
       {#if item.body}<MarkdownView source={item.body} />{/if}
     </div>

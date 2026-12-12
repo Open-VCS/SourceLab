@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { formatRelativeTime } from './format';
+  import { formatDateTime, formatRelativeTime } from '$lib/format-date';
   import WorkIcon from './WorkIcon.svelte';
 
   let { kind, href, title, context, actor, occurredAt, state, timeline = false, action }: {
@@ -26,7 +26,7 @@
     {#if context}<p>{context}</p>{/if}
   </div>
   {#if state}<span class="state" class:open={state === 'open'}>{state}</span>{/if}
-  {#if occurredAt}<time datetime={occurredAt} title={new Date(occurredAt).toLocaleString()}>{formatRelativeTime(occurredAt)}</time>{/if}
+  {#if occurredAt}<time datetime={occurredAt} title={formatDateTime(occurredAt)}>{formatRelativeTime(occurredAt)}</time>{/if}
   {#if action}<div class="action">{@render action()}</div>{/if}
 </div>
 

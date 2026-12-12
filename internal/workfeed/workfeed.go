@@ -5,7 +5,6 @@ package workfeed
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
+	"github.com/Open-VCS/SourceLab/internal/paginate"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"gorm.io/gorm"
 )
@@ -126,13 +127,11 @@ func parseQuery(rawQuery string) (activityQuery, error) {
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{"error": message})
+	httpjson.WriteError(w, status, message)
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
+	httpjson.WriteJSON(w, status, value)
 }
 
 type eventSource struct {
@@ -268,12 +267,7 @@ func load(ctx context.Context, db *gorm.DB, caller string, query activityQuery) 
 		return page{}, err
 	}
 	result := page{Items: make([]item, 0, min(pageSize, len(rows)))}
-	if len(rows) > pageSize {
-		rows = rows[:pageSize]
-		if next := offset + pageSize; next <= maxOffset {
-			result.NextOffset = &next
-		}
-	}
+	rows, result.NextOffset = paginate.Trim(rows, offset, pageSize, maxOffset)
 	for _, row := range rows {
 		event, err := row.asItem()
 		if err != nil {

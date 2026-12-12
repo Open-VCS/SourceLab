@@ -24,28 +24,47 @@ import (
 var releaseVersion = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$`)
 
 type releaseRow struct {
-	ID           string `json:"id" gorm:"primaryKey"`
-	RepositoryID string `json:"-"`
-	Version      string `json:"version"`
-	VersionKey   string `json:"-"`
-	Title        string `json:"title"`
-	Notes        string `json:"notes"`
-	BranchID     string `json:"branch_id"`
-	BranchName   string `json:"branch_name"`
-	Revision     string `json:"revision"`
-	CreatedAt    string `json:"created_at"`
-	UpdatedAt    string `json:"updated_at"`
+	ID           string `gorm:"primaryKey"`
+	RepositoryID string
+	Version      string
+	VersionKey   string
+	Title        string
+	Notes        string
+	BranchID     string
+	BranchName   string
+	Revision     string
+	CreatedAt    string
+	UpdatedAt    string
 }
 
 func (releaseRow) TableName() string { return "repository_releases" }
 
+// releaseView is the HTTP representation of a release. It is deliberately
+// separate from the GORM model so that persistence changes cannot alter the
+// wire contract.
 type releaseView struct {
-	releaseRow
+	ID          string `json:"id"`
+	Version     string `json:"version"`
+	Title       string `json:"title"`
+	Notes       string `json:"notes"`
+	BranchID    string `json:"branch_id"`
+	BranchName  string `json:"branch_name"`
+	Revision    string `json:"revision"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
 	DownloadURL string `json:"download_url,omitempty"`
 }
 
+func releaseViewFrom(release releaseRow) releaseView {
+	return releaseView{
+		ID: release.ID, Version: release.Version, Title: release.Title, Notes: release.Notes,
+		BranchID: release.BranchID, BranchName: release.BranchName, Revision: release.Revision,
+		CreatedAt: release.CreatedAt, UpdatedAt: release.UpdatedAt,
+	}
+}
+
 func (s *Server) releaseView(repo *repository, actor string, release releaseRow) releaseView {
-	result := releaseView{releaseRow: release}
+	result := releaseViewFrom(release)
 	// The native server requires credentials to read a checkout. Anonymous
 	// visitors still see public release notes and their exact revision.
 	if s.remote != "" && (actor != "" || s.tokens == nil) && repo.ProvisioningState == "active" &&

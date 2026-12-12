@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/Open-VCS/SourceLab/internal/websession"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -255,7 +256,7 @@ func isUniqueViolation(err error) bool {
 }
 
 func formatDBTime(t time.Time) string {
-	return t.UTC().Format(time.RFC3339Nano)
+	return timeutil.FormatTimestamp(t)
 }
 
 // dbTime scans RFC3339-ish text timestamps returned by any supported driver

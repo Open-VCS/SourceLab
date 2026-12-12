@@ -43,17 +43,17 @@ var packageVersion = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}$`)
 var errPackageSize = errors.New("package file is too large")
 
 type packageRow struct {
-	ID             string  `json:"id" gorm:"primaryKey"`
-	RepositoryID   string  `json:"-"`
-	Name           string  `json:"name"`
-	Version        string  `json:"version"`
-	VersionKey     string  `json:"-"`
-	Filename       string  `json:"filename"`
-	SHA256         string  `json:"sha256"`
-	SizeBytes      int64   `json:"size_bytes"`
-	StorageBackend string  `json:"-"`
-	CreatedAt      string  `json:"created_at"`
-	RemovedAt      *string `json:"-"`
+	ID             string `gorm:"primaryKey"`
+	RepositoryID   string
+	Name           string
+	Version        string
+	VersionKey     string
+	Filename       string
+	SHA256         string
+	SizeBytes      int64
+	StorageBackend string
+	CreatedAt      string
+	RemovedAt      *string
 }
 
 func (packageRow) TableName() string { return "repository_packages" }
@@ -65,13 +65,26 @@ type packageBlobRow struct {
 
 func (packageBlobRow) TableName() string { return "repository_package_blobs" }
 
+// packageView is the HTTP representation of a package. It is deliberately
+// separate from the GORM model so that persistence changes cannot alter the
+// wire contract.
 type packageView struct {
-	packageRow
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Filename    string `json:"filename"`
+	SHA256      string `json:"sha256"`
+	SizeBytes   int64  `json:"size_bytes"`
+	CreatedAt   string `json:"created_at"`
 	DownloadURL string `json:"download_url"`
 }
 
 func projectPackage(row packageRow) packageView {
-	return packageView{row, "/api/v1/repos/" + row.RepositoryID + "/package-download?id=" + row.ID}
+	return packageView{
+		ID: row.ID, Name: row.Name, Version: row.Version, Filename: row.Filename,
+		SHA256: row.SHA256, SizeBytes: row.SizeBytes, CreatedAt: row.CreatedAt,
+		DownloadURL: "/api/v1/repos/" + row.RepositoryID + "/package-download?id=" + row.ID,
+	}
 }
 
 func (s *Server) listPackages(w http.ResponseWriter, r *http.Request) {
