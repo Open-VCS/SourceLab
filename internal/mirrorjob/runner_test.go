@@ -437,3 +437,44 @@ func TestInstancePausePreservesDueJobAndInterruptedLease(t *testing.T) {
 		})
 	}
 }
+
+type commitPolicyReview struct {
+	fakeReview
+	blocked bool
+}
+
+func (r *commitPolicyReview) Ensure(ctx context.Context, c Conflict) (Review, error) {
+	if r.blocked {
+		return Review{}, errors.Join(ErrReviewCommitPolicy, errors.New("private verification diagnostic"))
+	}
+	return r.fakeReview.Ensure(ctx, c)
+}
+
+func TestMirrorCommitPolicyReportsSafeStatusAndPreservesIntent(t *testing.T) {
+	db := openDB(t, filepath.Join(t.TempDir(), "jobs.db"))
+	now := time.Unix(1000, 0)
+	job := add(t, db, now, mirrorpolicy.TwoWay, false)
+	local, peer := &endpoint{tip: snap("L1", "first")}, &endpoint{tip: snap("P1", "first")}
+	review := &commitPolicyReview{fakeReview: fakeReview{calls: 1}, blocked: true}
+	r := Runner{DB: db, clock: func() time.Time { return now }, Open: func(context.Context, Job) (Session, func(), error) {
+		return Session{Local: local, Peer: peer, Reviews: review}, nil, nil
+	}}
+	run(t, r, true)
+	baseline := row(t, db, job.ID)
+	now = now.Add(time.Hour)
+	local.tip, peer.tip = snap("L2", "local changes"), snap("P2", "peer changes")
+	run(t, r, true)
+	blocked := row(t, db, job.ID)
+	if blocked.Status != "resolution_commit_policy" || blocked.IntentKey == "" || blocked.ReviewID != "" ||
+		blocked.CommonLocalRevision != baseline.CommonLocalRevision || local.writes+peer.writes != 0 {
+		t.Fatalf("policy rejection changed the sync checkpoint or stayed unexplained: %+v", blocked)
+	}
+	now = now.Add(time.Hour)
+	review.blocked = false
+	run(t, r, true)
+	accepted := row(t, db, job.ID)
+	if accepted.IntentKey != blocked.IntentKey || accepted.Status != "awaiting_resolution" || accepted.ReviewID != "pr-1" ||
+		accepted.CommonLocalRevision != baseline.CommonLocalRevision || local.writes+peer.writes != 0 {
+		t.Fatalf("recovery did not reuse the paused conflict: %+v", accepted)
+	}
+}

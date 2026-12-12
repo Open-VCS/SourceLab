@@ -780,6 +780,15 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		t.Fatalf("scheduled import did not advance to the verified Lore tip: %+v", pulled)
 	}
 	t.Log("existing pull mapping switched to two-way; native Lore file reached Git, then the scheduled worker imported a real two-parent Git merge")
+	setCommitCap := func(limit string) {
+		t.Helper()
+		if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{
+			instanceconfig.PullMaxCommitsKey: json.RawMessage(limit),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setCommitCap("20") // exercise verified native candidate creation as well as refresh
 	f.commit(fresh, "local-second.txt", "local-second.txt")
 	f.commit(fresh, "common.txt", "local conflict")
 	gitSide("git-second.txt")
@@ -840,10 +849,19 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	if err := sqlDB.QueryRow("SELECT head_revision FROM pull_requests WHERE id=?", pending.ReviewID).Scan(&unchanged); err != nil || unchanged != oldPin {
 		t.Fatalf("mirror cap changed current pin: %q %v", unchanged, err)
 	}
+	setCommitCap("1")
+	if denied := request(t, mux, http.MethodPost, pullPath+"/refresh-mirror", local.actor, nil); denied.Code != http.StatusConflict ||
+		!strings.Contains(denied.Body.String(), "source-only commits") {
+		t.Fatalf("mirror commits cap rejection: %d %s", denied.Code, denied.Body)
+	}
+	if err := sqlDB.QueryRow("SELECT head_revision FROM pull_requests WHERE id=?", pending.ReviewID).Scan(&unchanged); err != nil || unchanged != oldPin {
+		t.Fatalf("mirror commits cap changed current pin: %q %v", unchanged, err)
+	}
 	if retry := run("awaiting_resolution"); retry.ReviewID != pending.ReviewID || retry.CommonLocalRevision != pending.CommonLocalRevision {
 		t.Fatalf("scheduled job bypassed the capped resolution: %+v", retry)
 	}
 	setVersionCap("2")
+	setCommitCap("2")
 	refresh := request(t, mux, http.MethodPost, pullPath+"/refresh-mirror", local.actor, nil)
 	if refresh.Code != http.StatusOK {
 		t.Fatalf("refresh failed: %d %s", refresh.Code, refresh.Body)
