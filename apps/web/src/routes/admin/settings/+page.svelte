@@ -70,12 +70,15 @@
     if (text === 'preview_plugins') return 'Plugins';
     if (text === 'teams') return 'Teams';
     if (text === 'smtp') return 'SMTP';
+    if (text === 'lore_storage') return 'Lore repository storage';
+    if (text === 'registry') return 'Container registry';
     return text.split(/[_-]/g)
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
       .join(' ');
   }
 
   function choiceLabel(key: string, choice: string): string {
+    if (key === 'lore_storage.backend') return choice === 'aws' ? 'S3 and DynamoDB' : 'Local filesystem';
     if (key === 'backups.scope') return choice === 'database' ? 'Database only' : 'Database and Lore repositories';
     if (key === 'backups.mode') return choice === 'incremental' ? 'Incremental (restic)' : 'Full archive (compressed tar)';
     if (key === 'backups.full_compression' || key === 'database_backups.full_compression') return choice === 'xz' ? 'XZ (.tar.xz)' : 'Gzip (.tar.gz)';
@@ -116,7 +119,8 @@
     return setting.editable && !setting.sensitive && setting.source !== 'environment';
   }
 
-  function display(value: ConfigurationValue | undefined): string {
+  function display(setting: ConfigurationSetting, value: ConfigurationValue | undefined): string {
+    if (typeof value === 'string' && setting.choices?.includes(value)) return choiceLabel(setting.key, value);
     if (value === undefined || value === '') return 'Not set';
     if (typeof value === 'boolean') return value ? 'Enabled' : 'Disabled';
     if (Array.isArray(value)) return value.length > 0 ? value.join(', ') : 'None';
@@ -361,7 +365,7 @@
                         {/if}
                       {/if}
                     {:else if readOnly}
-                      <p class="value" data-config-value={setting.key}>{setting.sensitive ? 'Hidden' : display(setting.value)}</p>
+                      <p class="value" data-config-value={setting.key}>{setting.sensitive ? 'Hidden' : display(setting, setting.value)}</p>
                     {:else if setting.type === 'boolean'}
                       <div class="boolean-value">
                         <input id={inputId} type="checkbox" aria-describedby={helpIds} checked={drafts[setting.key] === true}
@@ -399,7 +403,7 @@
                     {#if setting.constraints || (!setting.sensitive && setting.default !== undefined)}
                       <div class="limits" id={`${inputId}-limits`}>
                         {#if setting.constraints}<span>{setting.constraints}</span>{/if}
-                        {#if !setting.sensitive && setting.default !== undefined}<span>Default: {setting.key === iconKey ? 'SourceLab icon' : display(setting.default)}</span>{/if}
+                        {#if !setting.sensitive && setting.default !== undefined}<span>Default: {setting.key === iconKey ? 'SourceLab icon' : display(setting, setting.default)}</span>{/if}
                       </div>
                     {/if}
                   </div>
