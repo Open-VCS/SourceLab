@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AuthPage from '$lib/components/AuthPage.svelte';
   import { tick } from 'svelte';
   import ExternalSignIn from './ExternalSignIn.svelte';
   import PasskeySignIn from './PasskeySignIn.svelte';
@@ -53,15 +54,7 @@
   <title>Sign in — SourceLab</title>
 </svelte:head>
 
-<section class="auth-page" aria-labelledby="sign-in-title">
-  <div class="auth-card">
-    <h1 id="sign-in-title">Sign in to SourceLab</h1>
-
-    {#if authState.error}
-      <div class="auth-error" role="alert" aria-live="assertive">
-        {authState.error}
-      </div>
-    {/if}
+<AuthPage title="Sign in to SourceLab" titleId="sign-in-title" error={authState.error}>
 
     <form onsubmit={handleSubmit} novalidate>
       <div class="auth-field">
@@ -121,109 +114,4 @@
         Registration is disabled on this instance.
       {/if}
     </p>
-  </div>
-</section>
-
-<style>
-  .auth-page {
-    display: flex;
-    justify-content: center;
-    padding: var(--space-20) var(--space-6);
-  }
-
-  .auth-card {
-    width: 100%;
-    max-width: 400px;
-    padding: var(--space-8);
-    border: 1px solid var(--color-line-1);
-    border-radius: var(--radius-panel);
-    background: var(--color-surface-1);
-  }
-
-  .auth-card h1 {
-    margin: 0 0 var(--space-6);
-    font: 650 var(--type-heading) var(--font-ui);
-    letter-spacing: -0.035em;
-  }
-
-  .auth-error {
-    margin-bottom: var(--space-4);
-    padding: var(--space-3);
-    border: 1px solid var(--color-status-error);
-    border-radius: var(--radius-control);
-    color: var(--color-status-error);
-    font: var(--type-meta) var(--font-ui);
-  }
-
-  .auth-field {
-    margin-bottom: var(--space-4);
-  }
-
-  .auth-field label {
-    display: block;
-    margin-bottom: var(--space-2);
-    color: var(--color-ink-2);
-    font: 500 var(--type-body) var(--font-ui);
-  }
-
-  .auth-field input {
-    width: 100%;
-    min-height: 40px;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-line-1);
-    border-radius: var(--radius-control);
-    color: var(--color-ink-1);
-    background: var(--color-surface-2);
-    font: var(--type-body) var(--font-ui);
-  }
-
-  .auth-field input:focus-visible {
-    outline: 2px solid var(--color-signal-1);
-    outline-offset: var(--space-1);
-  }
-
-  .auth-field input:disabled {
-    color: var(--color-ink-disabled);
-    cursor: wait;
-  }
-
-  .auth-submit {
-    width: 100%;
-    min-height: 40px;
-    margin-top: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-signal-1);
-    border-radius: var(--radius-control);
-    color: var(--color-canvas);
-    background: var(--color-signal-1);
-    font: 600 var(--type-body) var(--font-ui);
-    cursor: pointer;
-  }
-
-  .auth-submit:hover:not(:disabled) {
-    background: var(--color-signal-2);
-    border-color: var(--color-signal-2);
-  }
-
-  .auth-submit:disabled {
-    opacity: 0.6;
-    cursor: wait;
-  }
-
-  .auth-alt {
-    margin: var(--space-6) 0 0;
-    color: var(--color-ink-3);
-    font: var(--type-meta) var(--font-ui);
-    text-align: center;
-  }
-
-  .auth-alt a {
-    color: var(--color-signal-1);
-    text-decoration: underline;
-    text-underline-offset: var(--space-1);
-  }
-
-  .auth-alt a:hover {
-    color: var(--color-signal-2);
-  }
-</style>
+</AuthPage>
