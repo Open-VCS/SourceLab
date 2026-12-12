@@ -22,7 +22,7 @@ jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 95
     permissions:
       actions: read
       contents: write
@@ -51,10 +51,7 @@ jobs:
             echo 'Choose a main commit that includes the promotion workflow.' >&2
             exit 1
           fi
-          if [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$CANDIDATE&per_page=1" --jq '.workflow_runs[0].conclusion // ""') != success ]]; then
-            echo 'This exact commit has not passed main CI.' >&2
-            exit 1
-          fi
+          bash scripts/wait-for-main-ci.sh "$GITHUB_REPOSITORY" "$CANDIDATE"
           if [[ -n $(gh pr list --repo "$GITHUB_REPOSITORY" --base stable --state open --json number,headRefName --jq 'map(select(.headRefName | startswith("promote/stable-")))[0].number // ""') ]]; then
             echo 'A Stable promotion PR is already open. Review or close it first.' >&2
             exit 1

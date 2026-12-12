@@ -33,9 +33,11 @@ value can be changed with a runtime configuration override.
 In GitHub Actions, select **Promote commit to Stable** and use workflow branch
 `main`. Enter the exact next Stable version, such as `0.2.0`. Leave **commit**
 blank to use the current main commit at dispatch, or supply a full SHA to
-select an older main commit. The exact selected commit must already have
-passed main CI. If it has not, retry after it passes; the workflow does not
-fall back to an older commit. The workflow opens a PR into `stable`; it does
+select an older main commit. Use the SHA shown on that commit's **main push
+CI run**, not the SHA from the pull request. If the exact commit's main CI
+is queued or running, promotion waits up to 90 minutes. If the run fails
+or is cancelled, no promotion PR is opened. It never falls back to an older
+commit. The workflow opens a PR into `stable`; it does
 not merge it. The PR must pass its checks, including validation that the
 version is higher than the current Stable version. The proposed merge retains
 Stable hotfixes and stops if the candidate conflicts with them. Use **Create
