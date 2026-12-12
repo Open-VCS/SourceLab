@@ -26,6 +26,7 @@
     revoke_revision_status_credential: 'Revoked a status-report credential',
     report_revision_status: 'Credential reported a revision status',
     update_pull_settings: 'Updated pull request settings',
+    edit_wiki_home: 'Edited the wiki home',
     create_wiki: 'Published the initial native wiki page',
     enable_wiki: 'Enabled the wiki',
     disable_wiki: 'Disabled the wiki',

@@ -15,7 +15,7 @@ but prevents pushes; disabling a binding denies access without deleting data.
 A parent with a bound wiki cannot be deleted through the repository UI, and
 native deletion of a bound wiki is denied.
 
-## First page and native editing
+## Creating and editing the Home page
 
 An administrator can open the parent repository's **Wiki** tab and publish
 the first Markdown page. SourceLab reserves the name and ID, uses the same
@@ -27,10 +27,14 @@ and renaming cannot claim a new name ending in `.wiki`.
 
 The Home page displays the latest verified revision of the native default
 branch. After cloning the URL in the Wiki tab, edit `Home.md` and push with
-stock Lore. **Refresh wiki** reads the new revision. Browser editing of an
-existing page, nested navigation and wiki history are not offered in this
-version. Administrators can disable and reenable access without changing the
-underlying native data.
+stock Lore. **Refresh wiki** reads the new revision. Repository writers can
+also choose **Edit Home** in the browser. The edit is committed against the
+exact revision they opened, in a private sparse checkout that leaves other
+pages and attachments untouched. If the native branch advances, SourceLab
+keeps the draft and asks the writer to review the newer revision. It never
+force-pushes. Nested navigation and wiki history are not offered in this
+version. Administrators can disable and reenable access without changing
+the underlying native data.
 
 The disposable integration tests use official Lore, verify exact first-page
 bytes and live native edits, reject adoption on a name collision, and exercise

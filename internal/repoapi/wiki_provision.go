@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Open-VCS/SourceLab/internal/repositorywiki"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
@@ -32,7 +31,7 @@ func (s *Server) createWikiHome(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusBadRequest, "invalid wiki page request")
 		return
 	}
-	if len(body.Markdown) > maxWikiHomeBytes || !utf8.ValidString(body.Markdown) || strings.TrimSpace(body.Markdown) == "" {
+	if !validWikiMarkdown(body.Markdown) {
 		fail(w, r, http.StatusUnprocessableEntity, "enter a wiki page of at most 256 KiB")
 		return
 	}
@@ -47,7 +46,7 @@ func (s *Server) createWikiHome(w http.ResponseWriter, r *http.Request) {
 		Path     string `json:"path"`
 		Revision string `json:"revision"`
 		LoreURL  string `json:"lore_url,omitempty"`
-	}{"Home.md", revision, s.wikiCloneURL(binding.RemoteName)})
+	}{wikiHomeFile, revision, s.wikiCloneURL(binding.RemoteName)})
 }
 
 func lockWikiParent(ctx context.Context, tx *gorm.DB, parentID, actor string) (*repository, error) {
@@ -128,7 +127,7 @@ func (s *Server) reserveWikiHome(ctx context.Context, parentID, actor string, fi
 }
 
 func (s *Server) provisionWikiHome(ctx context.Context, parentID, actor, markdown string) (repositorywiki.Binding, string, error) {
-	files := []repositoryInitialFile{{"Home.md", []byte(markdown)}}
+	files := []repositoryInitialFile{{wikiHomeFile, []byte(markdown)}}
 	binding, receipt, err := s.reserveWikiHome(ctx, parentID, actor, files)
 	if err != nil {
 		return binding, "", err
