@@ -6,6 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 )
 
 func TestOfficialTeamInvitationGrantsOnlySelectedRepository(t *testing.T) {
@@ -34,16 +37,30 @@ func TestOfficialTeamInvitationGrantsOnlySelectedRepository(t *testing.T) {
 	if err := json.Unmarshal(raw, &team); err != nil || team.ID == "" {
 		t.Fatalf("team fixture: %v %s", err, raw)
 	}
+	const configPath = "/api/v1/admin/configuration"
+	var config instanceconfig.Snapshot
+	drillJSON(t, d.owner, http.MethodGet, configPath, nil, &config, 200)
+	update := map[string]any{"revision": config.Revision, "changes": map[string]int{instanceconfig.TeamInvitationLifetimeKey: 3}}
+	drillJSON(t, client, http.MethodPatch, configPath, update, nil, 403)
+	drillJSON(t, d.owner, http.MethodPatch, configPath, update, nil, 200)
+
 	invite := map[string]string{"username": "invited-member", "role": "guest", "access_group_id": team.ID, "access_group_revision": team.Revision}
+	sentAt := time.Now()
 	request(d.owner, http.MethodPost, org+"/invitations", invite, 204)
 	permissions := func(repo mirrorRepo) string { return "/api/v1/repos/" + repo.ID + "/permissions" }
 	request(client, http.MethodGet, permissions(assigned), nil, 404)
 
 	inboxPath := "/api/v1/user/team-invitations"
-	var inbox []struct{ ID string }
+	var inbox []struct {
+		ID        string
+		ExpiresAt int64 `json:"expires_at"`
+	}
 	raw = request(client, http.MethodGet, inboxPath, nil, 200)
 	if err := json.Unmarshal(raw, &inbox); err != nil || len(inbox) != 1 || inbox[0].ID == "" {
 		t.Fatalf("invitation fixture: %v %s", err, raw)
+	}
+	if expiry := inbox[0].ExpiresAt; expiry < sentAt.Add(3*time.Hour).Unix() || expiry > time.Now().Add(3*time.Hour).Unix() {
+		t.Fatalf("Team invitation expiry did not reflect the live 3-hour policy: %d", expiry)
 	}
 	request(client, http.MethodPost, inboxPath+"/"+inbox[0].ID+"/accept", nil, 204)
 	for repo, writes := range map[mirrorRepo]bool{assigned: true, unrelated: false} {
