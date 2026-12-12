@@ -5,6 +5,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mergejob"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/ociregistry"
 	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
@@ -483,6 +484,7 @@ func schemaModels() []any {
 		&repositorywiki.Binding{},
 		&deviceCodeModel{},
 	}
+	base = append(base, ociregistry.SchemaModels()...)
 	base = append(base, plugincatalog.SchemaModels()...)
 	base = append(base, workaccess.SchemaModels()...)
 	base = append(base, workfeed.SchemaModels()...)

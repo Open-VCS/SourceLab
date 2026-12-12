@@ -66,8 +66,9 @@ func (s *Server) listRepositoryTokens(w http.ResponseWriter, r *http.Request) {
 		Tokens               []repositoryAccessTokenSummary `json:"tokens"`
 		CanCreate            bool                           `json:"can_create"`
 		CanCreateMirrorWrite bool                           `json:"can_create_mirror_write"`
+		RegistryAvailable    bool                           `json:"registry_available"`
 		MaxExpiryDays        int64                          `json:"max_expiry_days"`
-	}{tokens, s.canCreateRepositoryToken(repo), s.canCreateRepositoryToken(repo) && !repo.Archived, s.configuration.RepositoryTokenMaxDays()})
+	}{tokens, s.canCreateRepositoryToken(repo), s.canCreateRepositoryToken(repo) && !repo.Archived, s.registryIssuer != nil && repo.LoreRepositoryID != nil && *repo.LoreRepositoryID != "", s.configuration.RepositoryTokenMaxDays()})
 }
 
 func (s *Server) canCreateRepositoryToken(repo *repository) bool {

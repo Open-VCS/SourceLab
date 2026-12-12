@@ -530,6 +530,17 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
+	registryIssuer, err := openRegistryIssuer(db, cfg.configuration)
+	if err != nil {
+		return fmt.Errorf("OCI registry: %w", err)
+	}
+	var registryRealm http.Handler
+	if registryIssuer != nil {
+		registryRealm, err = registryTokenRealm(registryIssuer, db, cfg.configuration)
+		if err != nil {
+			return fmt.Errorf("OCI registry token exchange: %w", err)
+		}
+	}
 	var cleanPackages func(context.Context) error
 	packages, err := openPackageStore(ctx, db, cfg)
 	if err != nil {
@@ -688,6 +699,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	}
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
 		CodeSearch:               searchWorker,
+		RegistryIssuer:           registryIssuer,
 		Root:                     cfg.repoRoot,
 		PackageBlobs:             packages,
 		PackageS3:                remotePackages,
@@ -719,6 +731,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	mux.Handle(deviceapi.BrowserPath, browserDevices)
 	mux.Handle(deviceapi.BrowserPath+"/", browserDevices)
 	mux.Handle("/", app)
+	if registryRealm != nil {
+		mux.Handle(registryTokenPath, registryRealm)
+	}
 	mountLoreAuth(mux, authService)
 
 	// The auth listener must be live before the child starts: lore fetches the
