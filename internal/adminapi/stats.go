@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/instanceusage"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
@@ -78,13 +77,7 @@ func (s *server) getStats(w http.ResponseWriter, r *http.Request) {
 		{"users", `COUNT(*) AS users, COUNT(CASE WHEN is_admin = ? THEN 1 END) AS admins,
 			COUNT(CASE WHEN is_admin = ? AND suspended = ? THEN 1 END) AS active_admins,
 			COUNT(CASE WHEN suspended = ? THEN 1 END) AS suspended_users`, []any{true, true, false, true}, []any{&stats.Users, &stats.Admins, &stats.ActiveAdmins, &stats.SuspendedUsers}},
-		{"teams", `COUNT(CASE WHEN NOT (
-			SUBSTR(teams.slug, 1, ?) = ? AND EXISTS (
-				SELECT 1 FROM memberships
-				WHERE memberships.team_id = teams.id
-				AND SUBSTR(teams.slug, ?) = REPLACE(memberships.user_id, '-', '')
-			)) THEN 1 END)`, []any{len(accountnamespace.DefaultNamespaceSlugPrefix), accountnamespace.DefaultNamespaceSlugPrefix,
-			len(accountnamespace.DefaultNamespaceSlugPrefix) + 1}, []any{&stats.Teams}},
+		{"teams", "COUNT(CASE WHEN " + sharedTeamPredicate + " THEN 1 END)", sharedTeamArguments(), []any{&stats.Teams}},
 		{"access_groups", "COUNT(*)", nil, []any{&stats.AccessGroups}},
 		{"repositories", `COUNT(*) AS repositories, COUNT(CASE WHEN visibility = ? THEN 1 END) AS public_repositories,
 			COUNT(CASE WHEN visibility = ? THEN 1 END) AS private_repositories,
