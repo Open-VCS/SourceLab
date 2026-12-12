@@ -252,3 +252,49 @@ func TestExpiredRevisionCheckUsesCurrentBackgroundStatus(t *testing.T) {
 		t.Fatalf("read changed the stored attempt: %+v (%v)", stored, err)
 	}
 }
+
+func TestBackgroundWebhookFiltersRespectLeaseExpiry(t *testing.T) {
+	e := newTestEnv(t)
+	admin := e.register("administrator", "admin@example.test", "password-long-enough")
+	orm, err := store.OpenGORMFromDB(e.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	rows := []repositoryhook.Delivery{
+		{ID: "expired", EndpointID: "hook", State: "sending", LeaseID: "private-lease", LeaseUntil: now - 3600, CreatedAt: 1},
+		{ID: "active", EndpointID: "hook", State: "sending", LeaseUntil: now + 3600, CreatedAt: 2},
+		{ID: "scheduled", EndpointID: "hook", State: "queued", DueAt: now + 3600, CreatedAt: 3},
+		{ID: "delivered", EndpointID: "hook", State: "delivered", LeaseUntil: now - 3600, CreatedAt: 4},
+		{ID: "failed", EndpointID: "hook", State: "failed", LeaseUntil: now - 3600, CreatedAt: 5},
+	}
+	if err := orm.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct {
+		state string
+		ids   []string
+	}{
+		{"queued", []string{"scheduled", "expired"}},
+		{"sending", []string{"active"}},
+		{"delivered", []string{"delivered"}},
+		{"failed", []string{"failed"}},
+	} {
+		got := e.request(http.MethodGet, "/api/v1/admin/background-jobs?queue=webhooks&state="+want.state, admin, nil)
+		var queue backgroundQueue
+		if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &queue) != nil || len(queue.Jobs) != len(want.ids) ||
+			strings.Contains(got.Body.String(), "private-lease") {
+			t.Fatalf("%s: unexpected queue response: %d %s", want.state, got.Code, got.Body)
+		}
+		for i, job := range queue.Jobs {
+			if job.ID != want.ids[i] || job.State != want.state {
+				t.Errorf("%s: unexpected job: %+v", want.state, job)
+			}
+		}
+	}
+	var stored repositoryhook.Delivery
+	if err := orm.First(&stored, "id = ?", "expired").Error; err != nil ||
+		stored.State != "sending" || stored.LeaseID != "private-lease" || stored.LeaseUntil != rows[0].LeaseUntil {
+		t.Fatalf("inspection must not mutate the delivery: %+v, %v", stored, err)
+	}
+}
