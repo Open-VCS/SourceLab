@@ -6,6 +6,9 @@ Lore 0.15.0 release binary. Lore writes immutable repository data to S3;
 DynamoDB stores fragment state and associations, branch and repository
 metadata, and native file locks. This is not the S3 configuration for the
 container registry, package storage, or CI artifacts.
+Review the active storage settings under **Administration → Storage backends →
+Lore repository storage**. Edit provisioning settings in TOML or their
+deployment overrides, not by changing the browser display.
 
 ## Provision durable storage first
 
