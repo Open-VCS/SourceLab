@@ -31,9 +31,12 @@ value can be changed with a runtime configuration override.
 ## Prepare a Stable release
 
 In GitHub Actions, select **Promote commit to Stable** and use workflow branch
-`main`. Enter the full SHA of a main commit that passed CI and the exact next
-Stable version, such as `0.2.0`. The workflow opens a PR into `stable`; it
-does not merge it. The PR must pass its checks, including validation that the
+`main`. Enter the exact next Stable version, such as `0.2.0`. Leave **commit**
+blank to use the current main commit at dispatch, or supply a full SHA to
+select an older main commit. The exact selected commit must already have
+passed main CI. If it has not, retry after it passes; the workflow does not
+fall back to an older commit. The workflow opens a PR into `stable`; it does
+not merge it. The PR must pass its checks, including validation that the
 version is higher than the current Stable version. The proposed merge retains
 Stable hotfixes and stops if the candidate conflicts with them. Use **Create
 a merge commit** on this PR to keep the selected commit and prior Stable
