@@ -28,8 +28,11 @@ Do not start old and new containers concurrently against the same data.
   and are subject to the same visibility rules; the new names take precedence
   if both exist. Do not rename native repositories just to update the brand.
 - Restore accepts archive manifests from either naming scheme; older
-  archives are not modified. New archives use the new prefix. Previously
-  verified backup files are not removed based solely on their filename.
+  archives are not modified during the upgrade. New archives use the new
+  prefix. After a new scheduled full backup is verified, the configured
+  retention limit still applies to verified archives recorded in that same
+  scheduler’s journal, even if they use the previous prefix. Unmanaged
+  archives and archives from other schedules are not rotated.
 - Existing Runner deployments can keep using their current release and
   credentials. The separate [runner repository](https://github.com/Open-VCS/sourcelab-runner)
   is not moved by this server upgrade. Keep its `sourcelab_url` TOML key

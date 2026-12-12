@@ -83,22 +83,38 @@ func (a scheduledFullArchive) matches(info fs.FileInfo) bool {
 	return info.Mode().IsRegular() && a.Size == info.Size() && a.Modified == info.ModTime().UnixNano()
 }
 
-func validArchivePrefix(prefix string) bool {
-	return prefix == "versionlab" || prefix == "versionlab-sql" ||
-		prefix == "sourcelab" || prefix == "sourcelab-sql" // Existing scheduler journals.
+// archiveFamily accepts the historical prefixes only to preserve the
+// existing scheduler's journal and retention policy through the rename.
+func archiveFamily(prefix string) string {
+	switch prefix {
+	case "versionlab", "sourcelab":
+		return "versionlab"
+	case "versionlab-sql", "sourcelab-sql":
+		return "versionlab-sql"
+	default:
+		return ""
+	}
 }
 
+func validArchivePrefix(prefix string) bool { return archiveFamily(prefix) != "" }
+
 func (a scheduledFullArchive) validName() bool {
+	_, valid := a.stamp()
+	return valid
+}
+
+func (a scheduledFullArchive) stamp() (time.Time, bool) {
 	if !validArchivePrefix(a.Prefix) {
-		return false
+		return time.Time{}, false
 	}
 	date, ok := strings.CutPrefix(a.Name, a.Prefix+"-"+string(a.Scope)+"-")
 	date, suffix := strings.CutSuffix(date, ".tar.gz")
 	if !suffix {
 		date, suffix = strings.CutSuffix(date, ".tar.xz")
 	}
-	stamp, err := time.Parse("20060102T150405Z", date)
-	return ok && suffix && err == nil && stamp.Format("20060102T150405Z") == date
+	const format = "20060102T150405Z"
+	stamp, err := time.Parse(format, date)
+	return stamp, ok && suffix && err == nil && stamp.Format(format) == date
 }
 
 // Rotation owns only entries recorded by this scheduler after verification.
@@ -129,11 +145,17 @@ func pruneScheduledFull(ctx context.Context, journal *scheduleJournal, newest sc
 		return errors.New("the newly verified archive is no longer available for safe retention")
 	}
 
-	var candidates []scheduledFullArchive
+	type datedArchive struct {
+		scheduledFullArchive
+		stamp time.Time
+	}
+	var candidates []datedArchive
 	managed := make([]scheduledFullArchive, 0, len(journal.FullArchives))
 	var pruneErr error
 	for _, entry := range journal.FullArchives {
-		if entry.Destination != newest.Destination || entry.Scope != newest.Scope || entry.Prefix != newest.Prefix || !entry.validName() {
+		stamp, valid := entry.stamp()
+		if entry.Destination != newest.Destination || entry.Scope != newest.Scope ||
+			archiveFamily(entry.Prefix) != archiveFamily(newest.Prefix) || !valid {
 			managed = append(managed, entry)
 			continue
 		}
@@ -147,14 +169,20 @@ func pruneScheduledFull(ctx context.Context, journal *scheduleJournal, newest sc
 		case !entry.matches(info):
 			// An operator replaced this file. We no longer own it.
 		default:
-			candidates = append(candidates, entry)
+			candidates = append(candidates, datedArchive{entry, stamp})
 		}
 	}
-	slices.SortFunc(candidates, func(a, b scheduledFullArchive) int { return strings.Compare(b.Name, a.Name) })
+	slices.SortFunc(candidates, func(a, b datedArchive) int {
+		if order := b.stamp.Compare(a.stamp); order != 0 {
+			return order
+		}
+		return strings.Compare(b.Name, a.Name)
+	})
 	// Always retain the newly verified recovery point, even if the wall clock
 	// was moved backwards between runs.
 	remaining := keep - 1
-	for _, entry := range candidates {
+	for _, candidate := range candidates {
+		entry := candidate.scheduledFullArchive
 		switch {
 		case entry.Name == newest.Name:
 			managed = append(managed, entry)

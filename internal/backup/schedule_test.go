@@ -474,3 +474,49 @@ func TestSchedulesSharingMountUseDistinctArchiveNames(t *testing.T) {
 		t.Fatalf("standalone older archive was not pruned: %v", err)
 	}
 }
+
+func TestFullRetentionAcrossArchiveRename(t *testing.T) {
+	for _, tc := range []struct{ before, after, other string }{
+		{"sourcelab", "versionlab", "versionlab-sql"},
+		{"sourcelab-sql", "versionlab-sql", "versionlab"},
+	} {
+		t.Run(tc.after, func(t *testing.T) {
+			ctx := t.Context()
+			s := scheduleFixture(t)
+			s.Policy.FullKeep = 2
+			run := func(prefix string, day int) string {
+				t.Helper()
+				s.ArchivePrefix = prefix
+				now := testSlot.AddDate(0, 0, day)
+				if ran, err := s.Try(ctx, now, ScopeDatabase); !ran || err != nil {
+					t.Fatalf("backup %s day %d: %v, %v", prefix, day, ran, err)
+				}
+				status, err := s.Status(now)
+				if err != nil || status.ArchivePresence != archiveMatchesRecord {
+					t.Fatalf("archive %s day %d: %+v, %v", prefix, day, status, err)
+				}
+				return filepath.Join(s.Policy.StorageRoot, status.Archive)
+			}
+			oldest := run(tc.before, 0)
+			recent := run(tc.before, 1)
+			other := run(tc.other, 2)
+			unmanaged := filepath.Join(s.Policy.StorageRoot, tc.before+"-database-20250101T020000Z.tar.gz")
+			if err := os.WriteFile(unmanaged, []byte("unmanaged"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			newest := run(tc.after, 3)
+
+			if _, err := os.Stat(oldest); !os.IsNotExist(err) {
+				t.Fatalf("oldest archive should rotate after the rename: %v", err)
+			}
+			for _, keep := range []string{recent, other, newest} {
+				if _, err := Verify(ctx, keep); err != nil {
+					t.Fatalf("kept archive %s: %v", filepath.Base(keep), err)
+				}
+			}
+			if got, err := os.ReadFile(unmanaged); err != nil || string(got) != "unmanaged" {
+				t.Fatalf("unmanaged archive should be unchanged: %q, %v", got, err)
+			}
+		})
+	}
+}
