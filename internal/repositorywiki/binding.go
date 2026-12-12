@@ -5,9 +5,10 @@ package repositorywiki
 import "strings"
 
 const (
-	Suffix        = ".wiki"
-	StateActive   = "active"
-	StateDisabled = "disabled"
+	Suffix         = ".wiki"
+	StateActive    = "active"
+	StatePreparing = "preparing"
+	StateDisabled  = "disabled"
 )
 
 // Binding is keyed by the parent SourceLab UUID rather than a user-facing

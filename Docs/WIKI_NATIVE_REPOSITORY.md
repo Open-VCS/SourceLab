@@ -15,9 +15,23 @@ but prevents pushes; disabling a binding denies access without deleting data.
 A parent with a bound wiki cannot be deleted through the repository UI, and
 native deletion of a bound wiki is denied.
 
-The integration test uses a disposable SourceLab and official Lore daemon.
-It verifies exact-ID collision behavior, native enumeration, a direct clone,
-live parent collaborator changes, archive enforcement, non-destructive
-disablement and deletion guards. The bindings in the test are fixtures. This
-boundary does not expose wiki provisioning, editing, browsing, or deletion
-controls yet.
+## First page and native editing
+
+An administrator can open the parent repository's **Wiki** tab and publish
+the first Markdown page. SourceLab reserves the name and ID, uses the same
+verified initialization procedure as a native repository, then makes the
+wiki readable only after verifying the first revision. If an attempt is
+interrupted, retry with the identical Markdown. SourceLab never adopts an
+unrelated repository already using the native name. Web repository creation
+and renaming cannot claim a new name ending in `.wiki`.
+
+The Home page displays the latest verified revision of the native default
+branch. After cloning the URL in the Wiki tab, edit `Home.md` and push with
+stock Lore. **Refresh wiki** reads the new revision. Browser editing of an
+existing page, nested navigation and wiki history are not offered in this
+version. Administrators can disable and reenable access without changing the
+underlying native data.
+
+The disposable integration tests use official Lore, verify exact first-page
+bytes and live native edits, reject adoption on a name collision, and exercise
+parent collaborator permissions, archival, disablement and deletion guards.
