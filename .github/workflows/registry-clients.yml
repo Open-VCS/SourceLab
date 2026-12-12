@@ -1,0 +1,49 @@
+name: OCI registry clients
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/registry-clients.yml'
+      - 'internal/ociregistry/**'
+      - 'scripts/test-oci-distribution.sh'
+      - 'go.mod'
+      - 'go.sum'
+  pull_request:
+    paths:
+      - '.github/workflows/registry-clients.yml'
+      - 'internal/ociregistry/**'
+      - 'scripts/test-oci-distribution.sh'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  clients:
+    name: Docker and rootless Podman against SourceLab scopes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify local engines and configure fixture DNS
+        run: |
+          set -euo pipefail
+          docker --host unix:///var/run/docker.sock info >/dev/null
+          if ! command -v podman >/dev/null || ! command -v newuidmap >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends podman uidmap
+          fi
+          printf '127.0.0.1 registry.oci-fixture.test forge.oci-fixture.test\n' | sudo tee -a /etc/hosts >/dev/null
+      - name: Log in, push, pull, and reject writes with a pull-only credential
+        env:
+          SOURCELAB_TEST_OCI_CLIENTS: '1'
+          NO_PROXY: localhost,127.0.0.1,registry.oci-fixture.test,forge.oci-fixture.test
+          no_proxy: localhost,127.0.0.1,registry.oci-fixture.test,forge.oci-fixture.test
+        run: bash scripts/test-oci-distribution.sh

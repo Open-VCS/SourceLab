@@ -48,9 +48,16 @@ func TestDistributionRepositoryScope(t *testing.T) {
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
-	registry := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: address}))
+	registry := httptest.NewUnstartedServer(httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: address}))
+	certFile := filepath.Join(work, "https-root.pem")
+	var registryHost, forgeHost string
+	if os.Getenv("SOURCELAB_TEST_OCI_CLIENTS") == "1" {
+		registry.TLS = clientFixtureTLS(t, certFile)
+		registryHost, forgeHost = registryFixtureHost, forgeFixtureHost
+	}
+	registry.StartTLS()
 	t.Cleanup(registry.Close)
-	origin := registry.URL
+	origin := fixtureOrigin(t, registry, registryHost)
 	authority, err := ociregistry.NewIssuer(orm, origin, der, key)
 	if err != nil {
 		t.Fatal(err)
@@ -58,9 +65,13 @@ func TestDistributionRepositoryScope(t *testing.T) {
 	exchange := authority.Exchange(ociregistry.VerifyCredentialFromStore(orm))
 	realmMux := http.NewServeMux()
 	realmMux.Handle("/api/v1/registry/token", exchange)
-	forge := httptest.NewTLSServer(realmMux)
+	forge := httptest.NewUnstartedServer(realmMux)
+	if registryHost != "" {
+		forge.TLS = registry.TLS.Clone()
+	}
+	forge.StartTLS()
 	t.Cleanup(forge.Close)
-	realm := forge.URL + "/api/v1/registry/token"
+	realm := fixtureOrigin(t, forge, forgeHost) + "/api/v1/registry/token"
 	now := time.Now()
 	credential := func(repo, user string, push bool) ociregistry.IssuedCredential {
 		t.Helper()
@@ -94,7 +105,7 @@ http:
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	log, err := os.Create(filepath.Join(work, "registry.log"))
 	if err != nil {
@@ -243,6 +254,7 @@ http:
 	}
 	requireStatus(http.MethodGet, manifestPath+want, pullA, "", "", http.StatusOK)
 	requireStatus(http.MethodGet, manifestPath+want, pushB, "", "", http.StatusUnauthorized)
+	qualifyOCIClients(t, origin, certFile, a, alice, reader)
 	revoked, err := ociregistry.RevokeCredential(t.Context(), orm, repositoryA, alice.ID, time.Now())
 	if err != nil || !revoked {
 		t.Fatalf("revoke OCI credential: %v %v", revoked, err)
