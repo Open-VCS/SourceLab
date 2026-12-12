@@ -143,7 +143,12 @@ for (const [device, width, colorScheme] of [
       await page.getByRole('button', { name: 'Build-Specialists', exact: true }).click();
       const assigned = page.getByRole('region', { name: 'Build-Specialists', exact: true });
       await assigned.getByRole('button', { name: 'Settings', exact: true }).click();
-      await assigned.getByRole('button', { name: 'Delete Build-Specialists' }).click();
+      const danger = assigned.getByRole('region', { name: 'Delete access group' });
+      const remove = danger.getByRole('button', { name: 'Delete Build-Specialists' });
+      const errorTone = colorScheme === 'dark' ? 'rgb(240, 120, 120)' : 'rgb(160, 44, 55)';
+      await expect(danger).toHaveCSS('border-inline-start-color', errorTone);
+      await expect(remove).toHaveCSS('color', errorTone);
+      await remove.click();
       await assigned.getByRole('button', { name: 'Confirm deletion' }).click();
       await expect(page.getByText('Deleted Build-Specialists.')).toBeVisible();
     } finally {
