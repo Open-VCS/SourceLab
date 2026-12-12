@@ -18,19 +18,23 @@ for (const viewport of [{ width: 390, height: 830, mode: 'dark' }, { width: 1440
     const current = { ...team };
     let administrator = true;
     let listing = 0;
+    let releaseRename!: () => void;
+    const renameGate = new Promise<void>((resolve) => { releaseRename = resolve; });
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: {
       id: '00000000-0000-4000-8000-000000000017', username: 'operator', email: 'admin@example.test', is_admin: administrator,
     } } }));
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
-    await page.route(`**${api}**`, (route) => {
+    await page.route(`**${api}**`, async (route) => {
       const req = route.request();
       const url = new URL(req.url());
       if (req.method() === 'PATCH') {
         expect(req.headers()['x-csrf-token']).toBe('teams-csrf');
         const payload = req.postDataJSON();
         expect(payload.revision).toBe(current.revision);
-        if (payload.name) current.name = payload.name;
-        else {
+        if (payload.name) {
+          await renameGate;
+          current.name = payload.name;
+        } else {
           expect(payload.owner_membership_id).toBe(newOwner);
           current.owner_membership_id = newOwner;
           current.owner_username = 'active-teammate';
@@ -54,17 +58,52 @@ for (const viewport of [{ width: 390, height: 830, mode: 'dark' }, { width: 1440
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await page.getByRole('button', { name: 'Load more access groups' }).click();
     await expect(page.getByRole('button', { name: 'Load more access groups' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Rename', exact: true }).click();
+    const rename = page.getByRole('button', { name: 'Rename', exact: true });
     const editor = page.getByRole('dialog');
-    await editor.getByLabel('Access group name').fill('Audio-Design');
+    const name = editor.getByLabel('Access group name');
+    await rename.focus();
+    await page.keyboard.press('Enter');
+    await expect(name).toBeFocused();
+    await expect(editor).toHaveClass(/overlay-glass/);
+    await expect(editor).toHaveCSS('border-radius', '8px');
+    await expect(editor.getByRole('button', { name: 'Save name' })).toBeDisabled();
+    await name.fill('Discard this draft');
+    await page.mouse.click(4, 4);
+    await expect(editor).toBeHidden();
+    await expect(rename).toBeFocused();
+    await rename.click();
+    await expect(name).toHaveValue('Audio');
+    await page.keyboard.press('Escape');
+    await expect(editor).toBeHidden();
+    await expect(rename).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(name).toHaveValue('Audio');
+    await rename.evaluate((button) => {
+      if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a rename button');
+      document.querySelector<HTMLDialogElement>('dialog:modal')?.requestClose();
+      button.click();
+    });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('Audio');
+    await name.fill('Audio-Design');
     await editor.getByRole('button', { name: 'Save name' }).click();
+    try {
+      await expect(editor.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+      await page.mouse.click(4, 4);
+      await page.keyboard.press('Escape');
+      await expect(editor).toBeVisible();
+    } finally {
+      releaseRename();
+    }
+    await expect(editor).toBeHidden();
     await expect(page.getByRole('heading', { name: 'Audio-Design' })).toBeVisible();
     await page.getByRole('button', { name: 'Transfer ownership' }).click();
     await editor.getByLabel('New access group owner').selectOption(newOwner);
     await editor.getByRole('button', { name: 'Confirm ownership change' }).click();
-    await expect(page.getByText('active-teammate')).toBeVisible();
+    await expect(editor).toBeHidden();
+    await expect(page.getByRole('article').getByText('active-teammate', { exact: true })).toBeVisible();
     await page.reload();
-    await expect(page.getByText('active-teammate')).toBeVisible();
+    await expect(page.getByRole('article').getByText('active-teammate', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
     administrator = false;
     const before = listing;
