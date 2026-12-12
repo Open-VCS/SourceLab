@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths';
   import { fetchInstanceResourceStats, fetchInstanceStats, type InstanceStats } from '$lib/api/instance-stats';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { formatBinaryBytes } from '$lib/format-bytes';
   import { untrack } from 'svelte';
 
   initialiseAuth();
@@ -19,17 +20,6 @@
     timeStyle: 'medium',
     timeZone: 'UTC',
   });
-
-  function formatBytes(bytes: number): string {
-    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
-    let size = bytes;
-    let unit = 0;
-    while (size >= 1024 && unit < units.length - 1) {
-      size /= 1024;
-      unit += 1;
-    }
-    return `${size.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[unit]}`;
-  }
 
   $effect(() => {
     if (!authState.isAdmin || authState.status !== 'authenticated') {
@@ -134,7 +124,7 @@
       name: 'Storage usage',
       rows: [
         { name: 'Active package versions', value: stats.active_package_versions },
-        { name: 'Package payload size', value: formatBytes(stats.package_payload_bytes) },
+        { name: 'Package payload size', value: formatBinaryBytes(stats.package_payload_bytes) },
       ],
       note: 'Package payload size is the sum of uploaded bytes for active versions. It is not disk usage and does not include Lore repository data, database overhead or backups.',
     },
@@ -190,15 +180,15 @@
         </div>
         <dl class="resource-details">
           <div><dt>CPU usage</dt><dd>{usage?.cpu_percent != null ? percentage.format(usage.cpu_percent / 100) : 'Not available'}</dd></div>
-          <div><dt>HTTP response rate</dt><dd>{usage?.http_response_bytes_per_second != null ? `${formatBytes(usage.http_response_bytes_per_second)}/s` : 'Not available'}</dd></div>
-          <div><dt>Memory in use</dt><dd>{usage?.memory_bytes != null ? formatBytes(usage.memory_bytes) : 'Not available'}</dd></div>
+          <div><dt>HTTP response rate</dt><dd>{usage?.http_response_bytes_per_second != null ? `${formatBinaryBytes(usage.http_response_bytes_per_second)}/s` : 'Not available'}</dd></div>
+          <div><dt>Memory in use</dt><dd>{usage?.memory_bytes != null ? formatBinaryBytes(usage.memory_bytes) : 'Not available'}</dd></div>
           {#if usage?.memory_limit_bytes != null}
-            <div><dt>Memory limit</dt><dd>{formatBytes(usage.memory_limit_bytes)}</dd></div>
+            <div><dt>Memory limit</dt><dd>{formatBinaryBytes(usage.memory_limit_bytes)}</dd></div>
           {/if}
-          <div><dt>Lore data volume used</dt><dd>{usage?.storage ? formatBytes(usage.storage.used_bytes) : 'Not available'}</dd></div>
+          <div><dt>Lore data volume used</dt><dd>{usage?.storage ? formatBinaryBytes(usage.storage.used_bytes) : 'Not available'}</dd></div>
           {#if usage?.storage}
-            <div><dt>Volume available</dt><dd>{formatBytes(usage.storage.available_bytes)}</dd></div>
-            <div><dt>Volume capacity</dt><dd>{formatBytes(usage.storage.capacity_bytes)}</dd></div>
+            <div><dt>Volume available</dt><dd>{formatBinaryBytes(usage.storage.available_bytes)}</dd></div>
+            <div><dt>Volume capacity</dt><dd>{formatBinaryBytes(usage.storage.capacity_bytes)}</dd></div>
           {/if}
         </dl>
         {#if usage?.scope === 'linux_cgroup_v2'}
@@ -234,7 +224,7 @@
                     <span class="repo-title">{item.namespace ? `${item.namespace}/${item.slug}` : item.slug}</span>
                     <span class="repo-extra" title={item.id}>{item.id.slice(0, 8)}{item.archived ? ' · Archived' : ''}</span>
                   </th>
-                  <td class="repo-size" title={`${number.format(item.logical_bytes)} bytes`}>{formatBytes(item.logical_bytes)}</td>
+                  <td class="repo-size" title={`${number.format(item.logical_bytes)} bytes`}>{formatBinaryBytes(item.logical_bytes)}</td>
                   <td><time datetime={item.measured_at}>{date.format(new Date(item.measured_at))}</time></td>
                 </tr>
               {/each}

@@ -46,6 +46,7 @@ test('production surface: live resource polling stays lightweight, non-overlappi
   const resources = page.getByRole('region', { name: 'Server resources' });
   const cpu = resources.getByText('CPU usage', { exact: true }).locator('..').locator('dd');
   await expect(cpu).toContainText('10%');
+  await expect(resources.getByText('1 KiB', { exact: true })).toBeVisible();
   await expect(page.getByText('Teams', { exact: true }).filter({ visible: true }).locator('..')).toContainText('1');
   expect(fullReads).toBe(1);
 

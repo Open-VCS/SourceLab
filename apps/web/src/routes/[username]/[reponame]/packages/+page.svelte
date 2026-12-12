@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { fetchRepositoryPackages, repositoryPackageDownloadHref, publishRepositoryPackage, removeRepositoryPackage, type RepositoryPackage, type RepositoryPackageList } from '$lib/api/packages';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { formatBinaryBytes } from '$lib/format-bytes';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
   initialiseAuth();
@@ -46,7 +47,6 @@
   const describe = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
   const detail = (entry: RepositoryPackage) => `${packagesHref}?${new URLSearchParams({ id: entry.id })}`;
   const date = (value: string) => new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
-  const bytes = (n: number) => n < 1024 ? `${n} B` : n < (1 << 20) ? `${(n / 1024).toFixed(1)} KiB` : `${(n / (1 << 20)).toFixed(1)} MiB`;
 
   async function load(owner: string, slug: string, selected: string, wantsNew: boolean, signal: AbortSignal) {
     try {
@@ -94,7 +94,7 @@
     const file = selectedFile;
     if (!listing?.can_publish || !file) return;
     if (file.size < 1 || file.size > listing.max_file_bytes) {
-      error = `Choose a non-empty file up to ${bytes(listing.max_file_bytes)}.`;
+      error = `Choose a non-empty file up to ${formatBinaryBytes(listing.max_file_bytes)}.`;
       return;
     }
     await perform(async (original) => {
@@ -167,7 +167,7 @@
         <label>Package file
           <input required type="file" disabled={busy} onchange={(event) => { selectedFile = event.currentTarget.files?.[0]; }} />
         </label>
-        <p>Maximum file size: {bytes(listing.max_file_bytes)}.</p>
+        <p>Maximum file size: {formatBinaryBytes(listing.max_file_bytes)}.</p>
         <div class="actions">
           <button class="button primary" type="submit" disabled={busy || !selectedFile}>{busy ? 'Uploading…' : 'Publish package'}</button>
           <button class="button" type="button" disabled={busy} onclick={closeUpload}>Cancel</button>
@@ -182,7 +182,7 @@
         <header class="heading">
           <div>
             <h2><a href={detail(entry)}>{entry.name}</a> <span class="version">{entry.version}</span></h2>
-            <p>{entry.filename} · {bytes(entry.size_bytes)} · <time datetime={entry.created_at}>{date(entry.created_at)}</time></p>
+            <p>{entry.filename} · {formatBinaryBytes(entry.size_bytes)} · <time datetime={entry.created_at}>{date(entry.created_at)}</time></p>
           </div>
           <div class="actions">
             <a class="button download" target="_blank" rel="noopener" href={repositoryPackageDownloadHref(repoId, entry.id)} data-sveltekit-reload>Download file</a>
