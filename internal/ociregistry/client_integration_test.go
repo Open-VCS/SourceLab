@@ -138,7 +138,14 @@ func qualifyOCIClients(t *testing.T, origin, certFile, image string, writer, rea
 				"NO_PROXY=localhost,127.0.0.1,"+registryFixtureHost+","+forgeFixtureHost)
 			base := []string{"--host", "unix:///var/run/docker.sock"}
 			if engine == "podman" {
-				base = []string{"--root", filepath.Join(temp, "storage"), "--runroot", filepath.Join(temp, "run"), "--storage-driver=vfs"}
+				// Podman uses Unix sockets under runroot and enforces a
+				// 50-character ceiling independent of the storage path.
+				runRoot, err := os.MkdirTemp("/tmp", "sloci-")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.RemoveAll(runRoot) })
+				base = []string{"--root", filepath.Join(temp, "storage"), "--runroot", runRoot, "--storage-driver=vfs"}
 			}
 			run := func(secret string, args ...string) ([]byte, error) {
 				if engine == "podman" && (args[0] == "login" || args[0] == "push" || args[0] == "pull") {
