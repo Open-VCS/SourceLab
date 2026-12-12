@@ -5,7 +5,7 @@
   import type { IconName } from '$lib/components/icon';
   import { repositorySections, repositorySectionLabels, repositorySettingsPages, type RepositorySection, type RepositorySettingsSlug } from '$lib/repositories/navigation';
 
-  let { owner, repo, active, settingsPage, issuesEnabled, canAdmin, pullsEnabled = false, openIssuesCount, openPullsCount, repositoryId, iconVersion, collapsed = false, onCollapsedChange }: {
+  let { owner, repo, active, settingsPage, issuesEnabled, canAdmin, pullsEnabled = false, openIssuesCount, openPullsCount, repositoryId, iconVersion, wikiAvailable = false, collapsed = false, onCollapsedChange }: {
     owner: string;
     repo: string;
     active: RepositorySection;
@@ -17,6 +17,7 @@
     openPullsCount?: number;
     repositoryId?: string;
     iconVersion?: string;
+    wikiAvailable?: boolean;
     collapsed?: boolean;
     onCollapsedChange?: (value: boolean) => void;
   } = $props();
@@ -208,6 +209,12 @@
       {/each}
     {/snippet}
     {@render group(`${navId}-code`, 'Code', 'folder', codeExpanded, codeTabs.some((section) => section === active), openPullsCount, 'pull request', (value) => { codeExpanded = value; }, codeLinks)}
+    {#if wikiAvailable}
+      <a class="repo-tab" class:repo-tab--active={active === 'wiki'} aria-current={active === 'wiki' ? 'page' : undefined}
+        href={href('wiki')} title={compact ? 'Wiki' : undefined} onclick={selectDestination}>
+        <Icon name="file-text" /><span class="rail-label">Wiki</span>
+      </a>
+    {/if}
     {#if canAdmin}
       <a class="repo-tab" class:repo-tab--active={active === 'pipelines'} aria-current={active === 'pipelines' ? 'page' : undefined}
         href={href('pipelines')} title={compact ? 'Pipelines' : undefined} onclick={selectDestination}>

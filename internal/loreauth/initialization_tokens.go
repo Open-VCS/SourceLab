@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/repositorywiki"
 )
 
 // ScopedInitializationPermissions authorizes only the current creation lease
@@ -34,6 +35,22 @@ func (a SQLRepositoryAccess) ScopedInitializationPermissions(ctx context.Context
 	}
 	if storedActor != actor || storedLease != lease || storedLoreID != loreID {
 		return nil, nil
+	}
+	if a.IncludeWikiPermissions {
+		parent, state, err := a.wikiParent(ctx, loreID)
+		if err != nil {
+			return nil, err
+		}
+		if state != "" {
+			if parent == nil || state != repositorywiki.StatePreparing {
+				return nil, nil
+			}
+			level, err := a.levelFor(ctx, *parent, actor)
+			if err != nil || level < levelAdmin {
+				return nil, err
+			}
+			return []string{"read", "write"}, nil
+		}
 	}
 	role, found, err := repositoryacl.MembershipRole(ctx, a.DB.QueryRowContext, orgID, actor)
 	if err != nil || !found || !repositoryacl.MembershipAllows(role, repositoryacl.ManageProject) {

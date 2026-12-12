@@ -318,6 +318,11 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/compare", server.getCompare)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/commit-details", server.getCommitChanges)
 	server.registerRegistryCredentials(mux)
+	if server.remote != "" && server.tokens != nil {
+		mux.HandleFunc("GET /api/v1/repos/{repo_id}/wiki", server.getWikiHome)
+		mux.HandleFunc("POST /api/v1/repos/{repo_id}/wiki", server.createWikiHome)
+		mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/wiki", server.setWikiEnabled)
+	}
 	server.registerRevisionStatuses(mux)
 	server.registerCIQueue(mux)
 	if opts.SetRunnerCheckoutLookup != nil {

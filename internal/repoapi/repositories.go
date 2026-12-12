@@ -16,6 +16,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/repositorywiki"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
@@ -202,6 +203,10 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	slug, err := normalizeRepositoryName(body.Slug)
 	if err != nil {
 		fail(w, r, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if repositorywiki.IsCompanionName(slug) {
+		fail(w, r, http.StatusUnprocessableEntity, "the .wiki suffix is reserved for repository wikis")
 		return
 	}
 	requiredVisibility, special := teamprofile.RequiredVisibility(slug)
@@ -524,6 +529,9 @@ func (s *Server) repositoryUpdates(
 			return nil, &apiError{status: http.StatusUnprocessableEntity, message: err.Error()}
 		}
 		if slug != repo.Slug {
+			if repositorywiki.IsCompanionName(slug) {
+				return nil, &apiError{status: http.StatusUnprocessableEntity, message: "the .wiki suffix is reserved for repository wikis"}
+			}
 			_, fromSpecial := teamprofile.RequiredVisibility(repo.Slug)
 			_, toSpecial := teamprofile.RequiredVisibility(slug)
 			if fromSpecial || toSpecial {
@@ -673,8 +681,14 @@ func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repositor
 	}
 	wasDeleting := repo.ProvisioningState == "deleting"
 	if !wasDeleting {
-		if err := s.setProvisioningState(ctx, repo.ID, "deleting"); err != nil {
-			return err
+		result := s.orm.WithContext(ctx).Model(&repositoryRow{}).
+			Where("id=? AND provisioning_state=? AND NOT EXISTS (SELECT 1 FROM repository_wikis WHERE repository_id=?)",
+				repo.ID, repo.ProvisioningState, repo.ID).Update("provisioning_state", "deleting")
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return &apiError{http.StatusConflict, "repository changed or gained a bound wiki; reload before deleting"}
 		}
 	}
 	if s.remote != "" && validLoreRemoteName(repo.LoreRemoteName) {

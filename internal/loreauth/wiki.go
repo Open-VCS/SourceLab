@@ -11,26 +11,38 @@ import (
 // wikiPermissions resolves an exact child resource back to a live parent.
 // This entrypoint is intentionally separate from native repository listing,
 // which continues to list the parent repository only.
-func (a SQLRepositoryAccess) wikiPermissions(ctx context.Context, nativeID, userID string) ([]string, error) {
+func (a SQLRepositoryAccess) wikiParent(ctx context.Context, nativeID string) (*sqlRepository, string, error) {
 	var parent sqlRepository
 	var state string
 	err := a.DB.QueryRowContext(ctx, `
-		SELECT r.id, r.project_id, r.owner_id, r.visibility, r.archived, w.state
+		SELECT COALESCE(r.id,''), COALESCE(r.project_id,''), COALESCE(r.owner_id,''),
+		       COALESCE(r.visibility,''), COALESCE(r.archived,FALSE), w.state
 		FROM `+(repositorywiki.Binding{}).TableName()+` w
-		JOIN repositories r ON r.id = w.repository_id
-		WHERE w.lore_id = ? AND r.provisioning_state = 'active'
-		  AND r.lore_repository_id IS NOT NULL AND r.lore_repository_id <> ''`, nativeID).
+		LEFT JOIN repositories r ON r.id = w.repository_id AND r.provisioning_state = 'active'
+		  AND r.lore_repository_id IS NOT NULL AND r.lore_repository_id <> ''
+		WHERE w.lore_id = ?`, nativeID).
 		Scan(&parent.ID, &parent.ProjectID, &parent.OwnerID, &parent.Visibility, &parent.Archived, &state)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil, "", nil
 	}
+	if err != nil {
+		return nil, "", err
+	}
+	if parent.ID == "" {
+		return nil, state, nil
+	}
+	return &parent, state, nil
+}
+
+func (a SQLRepositoryAccess) wikiPermissions(ctx context.Context, nativeID, userID string) ([]string, error) {
+	parent, state, err := a.wikiParent(ctx, nativeID)
 	if err != nil {
 		return nil, err
 	}
-	if state != repositorywiki.StateActive {
+	if parent == nil || state != repositorywiki.StateActive {
 		return nil, nil
 	}
-	level, err := a.levelFor(ctx, parent, userID)
+	level, err := a.levelFor(ctx, *parent, userID)
 	if err != nil {
 		return nil, err
 	}

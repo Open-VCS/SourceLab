@@ -293,7 +293,7 @@ describe('repository page', () => {
       within(nav)
         .getAllByRole('link')
         .map((link) => link.textContent?.trim()),
-    ).toEqual(['Issues', 'Milestones', 'Code', 'Pull requests', 'Branches', 'Commits', 'Compare']);
+    ).toEqual(['Issues', 'Milestones', 'Code', 'Pull requests', 'Branches', 'Commits', 'Compare', 'Wiki']);
     expect(
       within(nav).getByRole('link', { name: 'Code' }).getAttribute('href'),
     ).toBe('/alice/demo-repository');
@@ -306,6 +306,9 @@ describe('repository page', () => {
     expect(
       within(nav).getByRole('link', { name: 'Compare' }).getAttribute('href'),
     ).toBe('/alice/demo-repository/compare');
+    expect(
+      within(nav).getByRole('link', { name: 'Wiki' }).getAttribute('href'),
+    ).toBe('/alice/demo-repository/wiki');
     expect(
       within(nav)
         .getByRole('link', { name: 'Code' })
