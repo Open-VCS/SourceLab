@@ -11,6 +11,7 @@
         { route: '/admin', label: 'Dashboard' },
         { route: '/admin/repositories', label: 'Repositories' },
         { route: '/admin/users', label: 'Users' },
+        { route: '/admin/teams', label: 'Teams' },
         { route: '/admin/access-groups', label: 'Access groups' },
       ],
     },

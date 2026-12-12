@@ -118,6 +118,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}", s.updateUser)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/display-name", s.updateUserDisplayName)
 	mux.HandleFunc("DELETE /api/v1/admin/users/{user_id}", s.deleteUser)
+	mux.HandleFunc("GET /api/v1/admin/teams", s.listTeamDirectory)
 	mux.HandleFunc("GET /api/v1/admin/stats", s.getStats)
 	mux.HandleFunc("GET /api/v1/admin/stats/resources", s.getResourceStats)
 	mux.HandleFunc("GET /api/v1/admin/usage-trends", s.getUsageTrends)
