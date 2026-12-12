@@ -55,6 +55,9 @@ func TestOperationalLogLiveFormatAndRedaction(t *testing.T) {
 	events.loreStartFailed(fmt.Errorf("%s: %w", private, context.DeadlineExceeded))
 	events.mirrorFailed(private)
 	events.mirrorFailed("git_tls_failed")
+	events.mirrorFailed("local_publish_candidate_failed")
+	events.mirrorFailed("local_publish_push_unconfirmed")
+	events.mirrorFailed("local_publish_unverified")
 	events.workerUnavailable(false)
 	events.stopped(errors.New(private))
 	if strings.Contains(log.String(), private) || strings.Contains(log.String(), "private-password") {
@@ -67,6 +70,9 @@ func TestOperationalLogLiveFormatAndRedaction(t *testing.T) {
 		{"lore.start_failed", "reason", "timeout"},
 		{"mirror.run_failed", "reason", "sync_failed"},
 		{"mirror.run_failed", "reason", "git_tls_failed"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_failed"},
+		{"mirror.run_failed", "reason", "local_publish_push_unconfirmed"},
+		{"mirror.run_failed", "reason", "local_publish_unverified"},
 		{"worker.state_unavailable", "component", "webhook"},
 		{"service.stopped", "outcome", "failed"},
 	} {

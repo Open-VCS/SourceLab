@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -160,7 +161,25 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	if _, err := endpoint.Publish(ctx, local.Revision, peer); err == nil {
 		t.Fatal("stale Lore update published")
 	}
+	// A transport error before the real push does not move the target. A
+	// lost response after the real push is recovered only by its exact tip.
+	probe := &mirrorPushReceiptFixture{CLI: cli}
+	server.lore = probe
+	if _, err := endpoint.Publish(ctx, merged, peer); !errors.Is(err, mirrorjob.ErrLocalPushUnconfirmed) {
+		t.Fatalf("unapplied push returned %v", err)
+	}
+	// A shared checkout retains a local head after a separate merge. Verify
+	// the destination from a fresh clone rather than comparing that head.
+	untouched := f.clone("verify-unapplied-push", "main")
+	if tip := f.get(untouched, "main", false).Latest; tip != merged {
+		t.Fatalf("failed push changed the branch: got %s, want %s", tip, merged)
+	}
+	probe.apply = true
 	published, err := endpoint.Publish(ctx, merged, peer)
+	server.lore = &cli
+	if probe.attempts != 2 {
+		t.Fatalf("expected exactly one push attempt per publication, got %d", probe.attempts)
+	}
 	if err != nil || published == merged {
 		t.Fatal(published, err)
 	}
@@ -178,6 +197,25 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	}
 	checkScheduledGitLoreMirror(t, f, endpoint, db, seed.OutsiderID, "")
 
+}
+
+type mirrorPushReceiptFixture struct {
+	lore.CLI
+	apply    bool
+	attempts int
+}
+
+func (f *mirrorPushReceiptFixture) RunMirrorTransfer(ctx context.Context, dir, token string, args ...string) error {
+	if len(args) < 2 || args[len(args)-2] != "push" {
+		return f.CLI.RunMirrorTransfer(ctx, dir, token, args...)
+	}
+	f.attempts++
+	if f.apply {
+		if err := f.CLI.RunMirrorTransfer(ctx, dir, token, args...); err != nil {
+			return err
+		}
+	}
+	return errors.New("simulated lost push response")
 }
 
 func TestOfficialMirrorReplaysLoreCommitsToGit(t *testing.T) {

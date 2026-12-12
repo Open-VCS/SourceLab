@@ -49,6 +49,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     let destinationConfigured = false;
     let replayDirection: 'push' | 'pull' | null = null;
     let mirrored: Mirror | undefined;
+    let statusOverride: string | undefined;
     let paused = false;
     await page.route(`**/api/v1/repos/${repoId}/mirrors**`, async (route) => {
       const request = route.request();
@@ -59,7 +60,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
           can_manage_peers: paused,
           commit_replay_allowed: true,
           peers: destinationConfigured ? [{ id: 'staging', label: 'Staging', kind: 'git', branch: 'release' }] : [],
-          mirrors: mirrored ? [mirrored] : [],
+          mirrors: mirrored ? [{ ...mirrored, status: statusOverride ?? mirrored.status }] : [],
         } });
         return;
       }
@@ -102,6 +103,17 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(page.getByText('This mirror never writes back to the remote.', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Create mapping' }).click();
     await expect(page.getByText('Waiting for first sync')).toBeVisible();
+    for (const [status, message] of [
+      ['local_publish_candidate_failed', 'Could not prepare a verified Lore commit. No branch update was attempted.'],
+      ['local_publish_push_unconfirmed', 'Lore did not confirm the push. Check branch protection and the mirror owner’s write access.'],
+      ['local_publish_unverified', 'Could not verify the new Lore revision. Check the branch tip before retrying.'],
+    ] as const) {
+      statusOverride = status;
+      await page.getByRole('button', { name: 'Refresh status' }).click();
+      await expect(page.getByText(message, { exact: true })).toBeVisible();
+    }
+
+    statusOverride = undefined;
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(page.getByRole('checkbox', { name: 'Replay commits', exact: false })).not.toBeChecked();
     await page.getByLabel('Direction').selectOption('push');
