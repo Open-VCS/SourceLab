@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { fetchRepositoryUsage, type RepositoryUsage } from '$lib/api/repository-usage';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { formatBinaryBytes } from '$lib/format-bytes';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
   initialiseAuth();
@@ -110,11 +111,6 @@
   const files = (count: number) => `${number.format(count)} ${count === 1 ? 'file' : 'files'}`;
   const shares = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1, style: 'percent' });
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
-  function formatBytes(bytes: number): string {
-    const unit = bytes === 0 ? 0 : Math.min(units.length - 1, Math.floor(Math.log2(bytes) / 10));
-    return `${number.format(bytes / (1024 ** unit))} ${units[unit]}`;
-  }
   const groupName = (group: RepositoryUsage['groups'][number]) =>
     group.kind === 'root' ? 'Root files' : group.kind === 'other' ? 'Other folders and files' : `${group.name}/`;
   const share = (bytes: number, total: number) => total === 0 ? 0 : bytes / total;
@@ -159,7 +155,7 @@
         ><code>{usage.revision.slice(0, 12)}</code></a></p>
       </header>
       <div class="summary">
-        <div><strong title={`${number.format(usage.bytes)} bytes`}>{formatBytes(usage.bytes)}</strong> total tracked size</div>
+        <div><strong title={`${number.format(usage.bytes)} bytes`}>{formatBinaryBytes(usage.bytes, number)}</strong> total tracked size</div>
         <span>{files(usage.files)}</span>
       </div>
       <nav class="views" aria-label="Breakdown views">
@@ -185,7 +181,7 @@
               <tr>
                 <th scope="row"><span class="swatch" data-color={index} aria-hidden="true"></span>{groupName(group)}</th>
                 <td>{number.format(group.files)}</td>
-                <td title={`${number.format(group.bytes)} bytes`}>{formatBytes(group.bytes)}</td>
+                <td title={`${number.format(group.bytes)} bytes`}>{formatBinaryBytes(group.bytes, number)}</td>
                 <td>{formatShare(group.bytes, usage.bytes)}</td>
               </tr>
             {/each}
@@ -204,7 +200,7 @@
                 <tr>
                   <th scope="row">{#if group.extension}<code>{group.extension}</code>{:else}No extension{/if}</th>
                   <td>{number.format(group.files)}</td>
-                  <td title={`${number.format(group.bytes)} bytes`}>{formatBytes(group.bytes)}</td>
+                  <td title={`${number.format(group.bytes)} bytes`}>{formatBinaryBytes(group.bytes, number)}</td>
                   <td>{formatShare(group.bytes, usage.bytes)}</td>
                 </tr>
               {/each}

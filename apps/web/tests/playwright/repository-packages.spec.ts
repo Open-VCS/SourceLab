@@ -9,7 +9,7 @@ const filename = 'renderer-build.tar';
 const payload = 'Native browser attachment fixture.';
 
 for (const width of [1440, 390]) {
-  test(`package attachments use native authenticated downloads at ${width}px`, async ({ page, context, baseURL }) => {
+  test(`production surface: package attachments use native authenticated downloads at ${width}px`, async ({ page, context, baseURL }) => {
     if (!baseURL) throw new Error('Expected a preview URL');
     await page.setViewportSize({ width, height: 844 });
     await context.addCookies([{ name: 'sourcelab_session', value: 'test-session', httpOnly: true, url: baseURL }]);
@@ -58,7 +58,7 @@ for (const width of [1440, 390]) {
     await page.goto('/river/renderer/packages');
     const downloadLink = page.getByRole('link', { name: 'Download file' });
     await expect(downloadLink).toHaveAttribute('href', downloadHref);
-    await expect(page.getByText('129.0 MiB', { exact: false })).toBeVisible();
+    await expect(page.getByText('129 MiB', { exact: false })).toBeVisible();
     expect(requests).toBe(0);
     const downloadEvent = page.waitForEvent('download');
     await downloadLink.click();
@@ -78,7 +78,7 @@ for (const width of [1440, 390]) {
     await failure.close();
     await expect(downloadLink).toBeVisible();
     await page.getByRole('button', { name: 'Publish a package' }).click();
-    await expect(page.getByText('Maximum file size: 256.0 MiB.')).toBeVisible();
+    await expect(page.getByText('Maximum file size: 256 MiB.')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
