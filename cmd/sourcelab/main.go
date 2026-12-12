@@ -16,7 +16,6 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"database/sql"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -40,6 +39,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/codesearch"
 	"github.com/Open-VCS/SourceLab/internal/deviceapi"
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/instanceusage"
@@ -171,7 +171,7 @@ func routes(cli lore.CLI, db *sql.DB, webDir string) *http.ServeMux {
 func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState, managers ...*instanceconfig.Manager) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version, "revision": revision})
+		httpjson.WriteJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version, "revision": revision})
 	})
 	web := os.DirFS(".")
 	if webDir != "" {
@@ -273,7 +273,7 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 			}
 			components = append(components, loreComponent)
 		}
-		writeJSON(w, code, map[string]any{
+		httpjson.WriteJSON(w, code, map[string]any{
 			"status":     status,
 			"version":    version,
 			"revision":   revision,
@@ -300,12 +300,6 @@ func uiRedirectTarget(r *http.Request, managers ...*instanceconfig.Manager) stri
 		return ""
 	}
 	return strings.TrimRight(publicURL, "/") + r.URL.RequestURI()
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }
 
 func main() {
@@ -1130,7 +1124,7 @@ func authenticationGate(db *sql.DB, managers ...*instanceconfig.Manager) func(ht
 				// Fail closed: a policy that cannot be read must not silently
 				// expose anonymous browsing.
 				if isAPIPath(r.URL.Path) {
-					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "instance settings unavailable"})
+					httpjson.WriteError(w, http.StatusServiceUnavailable, "instance settings unavailable")
 					return
 				}
 				http.Error(w, "instance settings unavailable", http.StatusServiceUnavailable)
@@ -1148,7 +1142,7 @@ func authenticationGate(db *sql.DB, managers ...*instanceconfig.Manager) func(ht
 				return
 			}
 			if isAPIPath(r.URL.Path) {
-				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
+				httpjson.WriteError(w, http.StatusUnauthorized, "authentication required")
 				return
 			}
 			// Browser navigation: send the visitor to the static sign-in shell.
@@ -1226,7 +1220,7 @@ func diagnostics(db *sql.DB, cli lore.CLI) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := db.PingContext(r.Context()); err != nil {
 			// The baseline maps database health failures to an internal error.
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database unavailable"})
+			httpjson.WriteError(w, http.StatusInternalServerError, "database unavailable")
 			return
 		}
 
@@ -1238,7 +1232,7 @@ func diagnostics(db *sql.DB, cli lore.CLI) http.HandlerFunc {
 			message = "Lore CLI available (" + message + ")"
 		}
 
-		writeJSON(w, http.StatusOK, map[string]any{
+		httpjson.WriteJSON(w, http.StatusOK, map[string]any{
 			"version": version,
 			"database": map[string]any{
 				"backend":         databaseBackend(db),

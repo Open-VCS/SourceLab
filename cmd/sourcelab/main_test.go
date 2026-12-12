@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 	"github.com/Open-VCS/SourceLab/internal/internaltls"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
@@ -400,7 +401,7 @@ func TestMigrateCommand(t *testing.T) {
 
 func TestHealthcheckCommand(t *testing.T) {
 	healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version})
+		httpjson.WriteJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version})
 	}))
 	t.Cleanup(healthy.Close)
 
