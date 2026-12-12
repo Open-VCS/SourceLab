@@ -155,10 +155,11 @@ export const fetchUserIssues = async (): Promise<UserIssuesResponse> => {
 export const listRepositoryIssues = async (
   repositoryId: string,
   options: IssueListOptions = {},
+  signal?: AbortSignal,
 ): Promise<IssuePage> => {
   const payload = await requestJson(
     `${repositoryIssuesPath(repositoryId)}${paginationQuery(options)}`,
-    { errorLabel: 'Issue API' },
+    { errorLabel: 'Issue API', signal },
   );
   return issuePageSchema.parse(payload);
 };

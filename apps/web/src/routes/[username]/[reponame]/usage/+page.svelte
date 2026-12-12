@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PageNavigation from '$lib/components/PageNavigation.svelte';
   import { page } from '$app/state';
   import { fetchRepositoryUsage, type RepositoryUsage } from '$lib/api/repository-usage';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
@@ -209,16 +210,9 @@
               {/each}
             </tbody>
           </table>
-          {#if usage.file_types.pages > 1}
-            {@const current = usage.file_types.page}
-            <nav class="pagination" aria-label="File types pagination">
-              <button class="control" type="button" disabled={paging || calculating || current <= 1}
-                onclick={() => void changeTypePage(current - 1)}>Previous</button>
-              <span role="status">Page {current} of {usage.file_types.pages} · {number.format(usage.file_types.total)} file types</span>
-              <button class="control" type="button" disabled={paging || calculating || current >= usage.file_types.pages}
-                onclick={() => void changeTypePage(current + 1)}>Next</button>
-            </nav>
-          {/if}
+          <PageNavigation label="File types pagination" page={usage.file_types.page}
+            totalPages={usage.file_types.pages} detail={`${number.format(usage.file_types.total)} file types`}
+            busy={paging || calculating} onPage={(value) => { void changeTypePage(value); }} />
         </div>
       {:else}
         <p class="notice">File type data is not available in this report. Recalculate usage or check your SourceLab version.</p>
@@ -240,8 +234,8 @@
   .control { background: var(--color-surface-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); cursor: pointer; padding: var(--space-2) var(--space-3); min-height: 40px; font: 600 var(--type-body) var(--font-ui); }
   .control:hover:enabled, .control[aria-pressed="true"] { background: var(--color-surface-selected); border-color: var(--color-signal-1); }
   .control:disabled { color: var(--color-ink-2); opacity: 0.65; cursor: not-allowed; }
-  .views, .pagination { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block: var(--space-3); }
-  .pagination span, .types-description { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  .views { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block: var(--space-3); }
+  .types-description { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   .types-description { margin-bottom: var(--space-2); }
   h1, h2, p { margin: 0; }
   h1 { font: 650 var(--type-title) var(--font-ui); }

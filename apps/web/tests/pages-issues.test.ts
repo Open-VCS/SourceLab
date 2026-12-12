@@ -266,7 +266,7 @@ describe('issues list page', () => {
     );
     expect(listIssuesMock).toHaveBeenCalledWith(repositoryId, {
       state: 'open',
-    });
+    }, expect.any(AbortSignal));
   });
 
   it('reloads issues when the state filter changes', async () => {
@@ -279,8 +279,52 @@ describe('issues list page', () => {
     await vi.waitFor(() =>
       expect(listIssuesMock).toHaveBeenLastCalledWith(repositoryId, {
         state: 'closed',
-      }),
+      }, expect.any(AbortSignal)),
     );
+  });
+
+
+  it('requests the next page and returns to page one when filters change', async () => {
+    const view = await renderListPage();
+    listIssuesMock.mockResolvedValue({ ...page([openIssue]), total: 27, total_pages: 2 });
+    await view.findByRole('navigation', { name: 'Issue pages' });
+    const earlier = { ...openIssue, title: 'Older issue' };
+    listIssuesMock.mockResolvedValue({ ...page([earlier]), page: 2, total: 27, total_pages: 2 });
+
+    await fireEvent.click(view.getByRole('button', { name: 'Next' }));
+    expect(await view.findByRole('link', { name: 'Older issue' })).toBeTruthy();
+    expect(view.getByText('Page 2 of 2')).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Next' }).getAttribute('aria-disabled')).toBe('true');
+    expect(listIssuesMock).toHaveBeenLastCalledWith(repositoryId, { state: 'open', page: 2 }, expect.any(AbortSignal));
+
+    listIssuesMock.mockResolvedValue(page([closedIssue]));
+    await fireEvent.click(view.getByRole('button', { name: 'Closed' }));
+    expect(await view.findByRole('link', { name: closedIssue.title })).toBeTruthy();
+    expect(view.queryByRole('navigation', { name: 'Issue pages' })).toBeNull();
+    expect(listIssuesMock).toHaveBeenLastCalledWith(repositoryId, { state: 'closed' }, expect.any(AbortSignal));
+    expect(listRepositoryLabelsMock).toHaveBeenCalledTimes(1);
+    expect(listRepositoryMilestonesMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('never lets a superseded issue request replace newer filter results', async () => {
+    const view = await renderListPage();
+    await view.findByRole('link', { name: 'Test issue' });
+    let finishOld = () => {};
+    listIssuesMock.mockImplementationOnce(() => new Promise((resolve) => {
+      finishOld = () => resolve(page([closedIssue]));
+    }));
+    await fireEvent.click(view.getByRole('button', { name: 'Closed' }));
+    const outdated = listIssuesMock.mock.lastCall?.[2] as AbortSignal;
+    expect(outdated.aborted).toBe(false);
+    const latestIssue = { ...openIssue, title: 'Latest filter result' };
+    listIssuesMock.mockResolvedValue(page([latestIssue]));
+    await fireEvent.click(view.getByRole('button', { name: 'All' }));
+    expect(await view.findByRole('link', { name: latestIssue.title })).toBeTruthy();
+    expect(outdated.aborted).toBe(true);
+    finishOld();
+    await Promise.resolve();
+    expect(view.queryByRole('link', { name: closedIssue.title })).toBeNull();
+    expect(view.getByRole('link', { name: latestIssue.title })).toBeTruthy();
   });
 
   it('hides the new-issue link without create permission', async () => {
@@ -325,6 +369,7 @@ describe('issues list page', () => {
       expect(listIssuesMock).toHaveBeenLastCalledWith(
         repositoryId,
         expect.objectContaining({ labels: [labelId] }),
+        expect.any(AbortSignal),
       ),
     );
   });
@@ -341,6 +386,7 @@ describe('issues list page', () => {
       expect(listIssuesMock).toHaveBeenLastCalledWith(
         repositoryId,
         expect.objectContaining({ milestone: milestoneId }),
+        expect.any(AbortSignal),
       ),
     );
   });
@@ -363,6 +409,7 @@ describe('issues list page', () => {
       expect(listIssuesMock).toHaveBeenLastCalledWith(
         repositoryId,
         expect.objectContaining({ assignee: assigneeId }),
+        expect.any(AbortSignal),
       ),
     );
   });
@@ -380,6 +427,7 @@ describe('issues list page', () => {
       expect(listIssuesMock).toHaveBeenLastCalledWith(
         repositoryId,
         expect.objectContaining({ q: 'login' }),
+        expect.any(AbortSignal),
       ),
     );
   });
