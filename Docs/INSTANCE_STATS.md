@@ -11,6 +11,10 @@ the latest values. The page is not a replacement for continuous monitoring.
   the deployment. Otherwise CPU and resident memory describe only the SourceLab
   process, not the Lore child process. 100% CPU means one fully used logical
   core. An unsupported or not-yet-sampled value displays as unavailable, not 0.
+  The browser refreshes resource readings every five seconds while the tab is
+  visible. After 15 seconds without a newer sample it labels the readings
+  delayed and keeps the last values and their timestamp. Repository and account
+  totals only refresh when requested.
 - **Lore data volume:** Capacity, used space and available space come from the
   filesystem reporting usage for the configured Lore data directory. These
   values cover the whole backing filesystem (including unrelated files) and
