@@ -1,8 +1,22 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { readRegistrationWelcome } from '$lib/api/registration-welcome';
+  import MarkdownView from '$lib/components/MarkdownView.svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { authState, registerUser } from '$lib/auth.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
+
+  let welcome = $state('');
+  onMount(() => {
+    const request = new AbortController();
+    void readRegistrationWelcome(request.signal).then((markdown) => {
+      if (!request.signal.aborted) welcome = markdown;
+    }).catch(() => {
+      // Optional public content must never block account creation.
+    });
+    return () => request.abort();
+  });
 
   let username = $state('');
   let email = $state('');
@@ -53,6 +67,7 @@
     {/if}
 
     {#if instanceInfo.canStartRegistration}
+    {#if welcome}<div class="registration-welcome"><MarkdownView source={welcome} compact /></div>{/if}
     {#if inviteOnly}<p>Registration requires an invitation from an instance administrator.</p>{/if}
     <form onsubmit={handleSubmit} novalidate>
       <div class="auth-field">
@@ -150,6 +165,11 @@
     margin: 0 0 var(--space-6);
     font: 650 var(--type-heading) var(--font-ui);
     letter-spacing: -0.035em;
+  }
+
+  .registration-welcome {
+    margin-bottom: var(--space-5);
+    min-width: 0;
   }
 
   .auth-error {
