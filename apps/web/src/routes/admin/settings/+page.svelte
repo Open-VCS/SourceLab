@@ -238,12 +238,6 @@
     <p class="eyebrow">Instance administration</p>
     <h1 id="instance-title">Server settings</h1>
     <p class="intro">Manage the settings for this SourceLab instance. Saved changes go to the server’s TOML file.</p>
-    {#if authState.isAdmin}
-      <div class="section-links">
-        <a class="plain-link" href={resolve('/admin/stats')}>Stats and usage</a>
-        <a class="plain-link" href={resolve('/admin/system-hooks')}>System hooks</a>
-      </div>
-    {/if}
   </header>
 
   {#if authState.status === 'loading'}
@@ -453,7 +447,6 @@
 
   button { min-height: 40px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }
   .instance-page { width: calc(100% - var(--space-6) * 2); margin: var(--space-10) auto var(--space-16); }
-  .section-links { display: flex; flex-wrap: wrap; gap: var(--space-3); }
   .page-heading { margin: 0 0 var(--space-6); }
   .eyebrow { color: var(--color-signal-1); font: var(--type-overline) var(--font-mono); text-transform: uppercase; letter-spacing: .12em; }
   h1 { margin: var(--space-2) 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); letter-spacing: -.035em; }
