@@ -209,22 +209,11 @@ func (s *Server) createRepositorySafely(ctx context.Context, repo repository, le
 	}()
 	loreID := receipt.LoreID
 	if s.remote != "" {
-		bind := workspace
-		if id, ok := s.workspaceLoreID(ctx, workspace); ok {
-			if id != loreID {
-				return nil, &apiError{status: http.StatusConflict, message: "repository workspace holds a different Lore identity"}
-			}
-			// Revalidate the native name with an exact-id create in an empty
-			// workspace. Stock Lore accepts that idempotently. Preserve the
-			// original workspace, including any files not pushed to Lore.
-			bind, err = os.MkdirTemp(filepath.Dir(workspace), ".create-check-")
-			if err != nil {
-				return nil, err
-			}
-			defer os.RemoveAll(bind)
-		} else if _, err := os.Lstat(filepath.Join(workspace, ".lore")); !errors.Is(err, os.ErrNotExist) {
-			return nil, &apiError{status: http.StatusConflict, message: "unverified Lore workspace requires recovery"}
+		bind, cleanup, err := s.exactCreationWorkspace(ctx, workspace, loreID)
+		if err != nil {
+			return nil, err
 		}
+		defer cleanup()
 		if err := s.markGovernedNativeAttempt(ctx, receipt, scope); err != nil {
 			return nil, err
 		}

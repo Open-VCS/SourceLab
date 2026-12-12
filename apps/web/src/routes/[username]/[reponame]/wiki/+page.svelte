@@ -1,0 +1,159 @@
+<script lang="ts">
+  import { page } from '$app/state';
+  import { createWikiHome, getWikiHome, setWikiEnabled, type WikiHome } from '$lib/api/repository-wiki';
+  import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
+  import MarkdownView from '$lib/components/MarkdownView.svelte';
+  import SettingsPanel from '$lib/components/SettingsPanel.svelte';
+  import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
+
+  initialiseAuth();
+  const workspace = useRepositoryWorkspace();
+  let home = $state<WikiHome>();
+  let id = $state('');
+  let markdown = $state('');
+  let error = $state('');
+  let notice = $state('');
+  let loading = $state(true);
+  let saving = $state(false);
+  let requestSequence = 0;
+  const owner = $derived(page.params.username ?? '');
+  const slug = $derived(page.params.reponame ?? '');
+  const context = $derived(`${owner}/${slug}/${authState.status}`);
+
+  $effect(() => {
+    const who = context;
+    const abort = new AbortController();
+    home = undefined;
+    id = '';
+    markdown = '';
+    error = '';
+    notice = '';
+    saving = false;
+    loading = true;
+    requestSequence += 1;
+    if (authState.status !== 'loading' && owner && slug) {
+      void workspace.repository(owner, slug).then(async (repo) => {
+        if (abort.signal.aborted || context !== who) return;
+        id = repo.id;
+        await refresh(id, abort.signal);
+      }).catch((cause) => {
+        if (abort.signal.aborted || who !== context) return;
+        error = cause instanceof Error ? cause.message : 'Could not open the repository wiki.';
+        loading = false;
+      });
+    }
+    return () => abort.abort();
+  });
+
+  async function refresh(repo: string, signal?: AbortSignal) {
+    const seq = ++requestSequence;
+    error = '';
+    loading = !home;
+    try {
+      const result = await getWikiHome(repo, signal);
+      if (id === repo && !signal?.aborted && seq === requestSequence) home = result;
+    } catch (cause) {
+      if (id === repo && !signal?.aborted && seq === requestSequence) {
+        home = undefined;
+        error = cause instanceof Error ? cause.message : 'Could not refresh the wiki page.';
+      }
+    } finally {
+      if (id === repo && !signal?.aborted && seq === requestSequence) loading = false;
+    }
+  }
+
+  async function changeWikiAccess(enabled: boolean) {
+    if (saving || !id || !home?.can_manage) return;
+    const repo = id;
+    const who = context;
+    error = '';
+    notice = '';
+    saving = true;
+    try {
+      await setWikiEnabled(repo, enabled);
+      if (context !== who) return;
+      await refresh(repo);
+      if (context === who && !error) notice = enabled ? 'Wiki enabled.' : 'Wiki disabled. Its native repository was kept.';
+    } catch (cause) {
+      if (context === who) error = cause instanceof Error ? cause.message : 'Could not change wiki access.';
+    } finally {
+      if (context === who) saving = false;
+    }
+  }
+
+  async function create(event: SubmitEvent) {
+    event.preventDefault();
+    if (saving || !id || !home?.can_create || !markdown.trim()) return;
+    if (new TextEncoder().encode(markdown).length > 256 * 1024) {
+      error = 'Your wiki page must be at most 256 KiB.';
+      return;
+    }
+    const repo = id;
+    const who = context;
+    saving = true;
+    error = '';
+    try {
+      await createWikiHome(repo, markdown);
+      if (context !== who) return;
+      markdown = '';
+      await refresh(repo);
+      if (context === who && home?.state === 'active') notice = 'Wiki home published.';
+    } catch (cause) {
+      if (context === who) error = cause instanceof Error ? cause.message : 'Could not publish the wiki home.';
+    } finally {
+      if (context === who) saving = false;
+    }
+  }
+</script>
+
+<svelte:head><title>Wiki · {slug} · SourceLab</title></svelte:head>
+
+<section class="wiki" aria-labelledby="wiki-heading">
+  <header>
+    <h1 id="wiki-heading">Wiki</h1>
+    <p>Documentation in this repository’s native Lore wiki.</p>
+  </header>
+  {#if notice}<p role="status">{notice}</p>{/if}
+  {#if error}<p role="alert">{error}</p>{/if}
+  {#if loading}
+    <p role="status">Loading wiki…</p>
+  {:else if home?.state === 'active'}
+    <SettingsPanel heading="wiki-home-heading" title="Home">
+      <MarkdownView source={home.markdown} />
+      <div class="wiki-actions">
+        <span title={home.revision}>Revision <code>{home.revision.slice(0, 12)}</code></span>
+        <button type="button" onclick={() => refresh(id)}>Refresh wiki</button>
+        {#if home.can_manage}<button type="button" disabled={saving} onclick={() => changeWikiAccess(false)}>Disable wiki</button>{/if}
+      </div>
+      {#if home.lore_url}
+        <label>Native clone URL <input readonly value={home.lore_url} spellcheck={false} /></label>
+      {/if}
+    </SettingsPanel>
+  {:else if home?.can_create}
+    <SettingsPanel heading="wiki-create-heading" title="Create the wiki home">
+      {#if home.state === 'preparing'}
+        <p>A previous attempt was interrupted. Retry with the same Markdown.</p>
+      {/if}
+      <form onsubmit={create}>
+        <MarkdownComposer bind:value={markdown} label="Home page Markdown" disabled={saving} />
+        <button type="submit" disabled={saving || !markdown.trim()}>{saving ? 'Publishing…' : 'Publish wiki home'}</button>
+      </form>
+    </SettingsPanel>
+  {:else if home?.state === 'disabled'}
+    <p>This repository’s wiki is disabled. Its native data is preserved.</p>
+    {#if home.can_manage}<button type="button" disabled={saving} onclick={() => changeWikiAccess(true)}>Enable wiki</button>{/if}
+  {:else if home}
+    <p>This repository doesn’t have a wiki yet.</p>
+  {:else if id && error}
+    <button type="button" onclick={() => refresh(id)}>Try again</button>
+  {/if}
+</section>
+
+<style>
+  .wiki { display: grid; gap: var(--space-4); min-width: 0; margin-inline: auto; max-width: 72rem; padding: var(--space-4); }
+  .wiki header p { color: var(--color-ink-2); }
+  form, label { display: grid; gap: var(--space-2); min-width: 0; }
+  .wiki-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+  button { justify-self: start; }
+</style>
