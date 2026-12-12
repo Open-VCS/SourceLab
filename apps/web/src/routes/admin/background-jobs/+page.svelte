@@ -25,16 +25,18 @@
   let search = $state('');
   let statusFilter = $state('');
   let snapshot = $state<BackgroundJobs>();
+  let cursors = $state(['']);
+  const after = $derived(cursors.at(-1) ?? '');
   let refresh = $state(0);
   let loading = $state(true);
   let failed = $state(false);
 
-  async function load(selected: BackgroundQueue, query: string, status: string, disposed: () => boolean) {
+  async function load(selected: BackgroundQueue, query: string, status: string, cursor: string, disposed: () => boolean) {
     snapshot = undefined;
     loading = true;
     failed = false;
     try {
-      const result = await fetchBackgroundJobs(selected, query, status);
+      const result = await fetchBackgroundJobs(selected, query, status, cursor);
       if (!disposed()) snapshot = result;
     } catch {
       if (!disposed()) failed = true;
@@ -50,7 +52,7 @@
     }
     let disposed = false;
     void refresh;
-    void load(queue, search, statusFilter, () => disposed);
+    void load(queue, search, statusFilter, after, () => disposed);
     return () => { disposed = true; };
   });
 
@@ -58,7 +60,7 @@
     event.preventDefault();
     search = searchText.trim();
     statusFilter = stateText.trim();
-    refresh += 1;
+    refreshFirstPage();
   }
 
   function clearFilters() {
@@ -66,6 +68,12 @@
     stateText = '';
     search = '';
     statusFilter = '';
+    cursors = [''];
+  }
+
+  function refreshFirstPage() {
+    cursors = [''];
+    refresh += 1;
   }
 
   function timeLabel(value: number) {
@@ -98,8 +106,8 @@
           <option {value}>{label}</option>
         {/each}
       </select>
-      <button type="button" disabled={loading} onclick={() => { refresh += 1; }}>
-        {failed ? 'Try again' : 'Refresh jobs'}
+      <button type="button" disabled={loading} onclick={refreshFirstPage}>
+        Refresh jobs
       </button>
     </div>
     <form class="toolbar" aria-label="Filter jobs" onsubmit={applyFilters}>
@@ -130,15 +138,14 @@
     {#if loading}
       <p role="status">Loading background jobs…</p>
     {:else if failed}
-      <p role="alert">Could not load the selected queue. Try again in a moment.</p>
+      <p role="alert">Could not load the selected queue page.</p>
+      <button class="retry" type="button" onclick={() => { refresh += 1; }}>Try again</button>
     {:else if snapshot}
       <p role="status">Collected <time datetime={snapshot.sampled_at}>{date.format(new Date(snapshot.sampled_at))} UTC</time>.</p>
       {#if snapshot.jobs.length === 0}
         <p>{search || statusFilter ? 'No jobs match these filters.' : 'No jobs recorded in this queue.'}</p>
       {:else}
-        <p>{queue === 'mirrors' ? 'Mirrors nearest their scheduled run appear first.' : 'Newest jobs appear first.'}
-          {#if snapshot.has_more} Showing the first 25 jobs.{/if}
-        </p>
+        <p>{queue === 'mirrors' ? 'Mirrors nearest their scheduled run appear first.' : 'Newest jobs appear first.'}</p>
         <ul aria-label={queues[queue]}>
           {#each snapshot.jobs as job (job.id)}
             <li>
@@ -156,6 +163,15 @@
         </ul>
       {/if}
     {/if}
+    {#if cursors.length > 1 || snapshot?.next_after}
+      <nav class="toolbar" aria-label="Background jobs pages">
+        <button type="button" disabled={loading || cursors.length === 1} onclick={() => { cursors = cursors.slice(0, -1); }}>Previous page</button>
+        <span aria-live="polite">Page {cursors.length}</span>
+        <button type="button" disabled={loading || !snapshot?.next_after} onclick={() => {
+          if (snapshot?.next_after) cursors = [...cursors, snapshot.next_after];
+        }}>Next page</button>
+      </nav>
+    {/if}
   {/if}
 </section>
 
@@ -165,6 +181,7 @@
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   button, select, input { min-height: 44px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
   form.toolbar { align-items: end; }
+  button.retry { justify-self: start; }
   .field { display: grid; gap: var(--space-1); }
   input { max-width: 100%; }
   .job-state { display: inline-block; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font-weight: 600; text-transform: capitalize; }
