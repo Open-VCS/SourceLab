@@ -32,7 +32,7 @@
     error = '';
     const id = pin.id;
     try {
-      const updated = await setNativeBranchProtection(repoId, pin, expected, !expected);
+      const updated = await setNativeBranchProtection({ repositoryId: repoId, branch: pin, current: expected, protectedState: !expected });
       dialog?.close();
       onUpdated(id, updated);
     } catch (cause) {

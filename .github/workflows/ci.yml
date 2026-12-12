@@ -37,7 +37,7 @@ jobs:
 
       - name: Check formatting
         run: |
-          files="$(gofmt -l cmd internal)"
+          files="$(gofmt -l cmd config internal)"
           if [ -n "$files" ]; then
             printf 'unformatted Go files:\n%s\n' "$files"
             exit 1

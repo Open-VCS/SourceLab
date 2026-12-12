@@ -44,7 +44,7 @@
     if (!id) return;
     const c = new AbortController();
     loading = true;
-    void fetchAccessGroupCreationPolicy(ownerTeamId, id, undefined, c.signal).then((view) => {
+    void fetchAccessGroupCreationPolicy({ teamId: ownerTeamId, project: id, signal: c.signal }).then((view) => {
       if (!c.signal.aborted) replaceDraft(view);
     }).catch((cause) => {
       if (!c.signal.aborted) error = cause instanceof Error ? cause.message : 'Could not load the project policy.';
@@ -65,7 +65,7 @@
     ownerOptionsRequest = c;
     loading = true;
     try {
-      const view = await fetchAccessGroupCreationPolicy(teamId, project, team, c.signal);
+      const view = await fetchAccessGroupCreationPolicy({ teamId, project, team, signal: c.signal });
       if (c.signal.aborted) return;
       if (view.revision !== policy.revision) throw new Error('The policy changed. Select the project again to reload.');
       selected = view.allowed_membership_ids;
@@ -82,8 +82,8 @@
     saving = true;
     const id = project;
     try {
-      await saveAccessGroupCreationPolicy(teamId, id, team, policy.revision, selected);
-      replaceDraft(await fetchAccessGroupCreationPolicy(teamId, id));
+      await saveAccessGroupCreationPolicy({ teamId, project: id, team, revision: policy.revision, members: selected });
+      replaceDraft(await fetchAccessGroupCreationPolicy({ teamId, project: id }));
       message = 'Repository creation policy saved.';
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Could not save the policy.';

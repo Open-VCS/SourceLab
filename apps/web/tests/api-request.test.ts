@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { requestJson } from '../src/lib/api/request';
+import { requestJson, requestResponse } from '../src/lib/api/request';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -74,7 +74,7 @@ describe('requestJson', () => {
   });
 
   it('sends Content-Type: application/json and credentials: same-origin by default', async () => {
-    const fetchMock = vi.fn(() =>
+    const fetchMock = vi.fn<typeof fetch>(() =>
       Promise.resolve(new Response(JSON.stringify({}), { status: 200 })),
     );
     vi.stubGlobal('fetch', fetchMock);
@@ -83,12 +83,67 @@ describe('requestJson', () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/test',
-      expect.objectContaining({
-        credentials: 'same-origin',
-        headers: expect.objectContaining({
-          'Content-Type': 'application/json',
-        }),
-      }),
+      expect.objectContaining({ credentials: 'same-origin' }),
     );
+    const init = fetchMock.mock.calls[0]?.[1];
+    expect(new Headers(init?.headers).get('content-type')).toBe('application/json');
+  });
+
+  it.each([
+    ['a Headers instance', () => new Headers({ 'X-Trace': 'abc' })],
+    ['a tuple array', () => [['X-Trace', 'abc']] as [string, string][]],
+  ])('normalizes %s without dropping custom headers', async (_label, makeHeaders) => {
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(JSON.stringify({}), { status: 200 })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await requestJson('/api/test', { headers: makeHeaders() });
+
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.get('content-type')).toBe('application/json');
+    expect(headers.get('x-trace')).toBe('abc');
+  });
+
+  it('preserves an explicit caller content type', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(JSON.stringify({}), { status: 200 })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await requestJson('/api/test', {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream' },
+    });
+
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.get('content-type')).toBe('application/octet-stream');
+  });
+});
+
+describe('requestResponse', () => {
+  it('omits the JSON content type when requested', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(new Uint8Array([1]), { status: 200 })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await requestResponse('/api/binary', { jsonContentType: false });
+
+    const init = fetchMock.mock.calls[0]?.[1];
+    expect(new Headers(init?.headers).has('content-type')).toBe(false);
+    expect(init?.credentials).toBe('same-origin');
+  });
+
+  it('still sends the JSON content type by default', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(new Response(JSON.stringify({}), { status: 200 })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await requestResponse('/api/test');
+
+    const init = fetchMock.mock.calls[0]?.[1];
+    expect(new Headers(init?.headers).get('content-type')).toBe('application/json');
   });
 });
