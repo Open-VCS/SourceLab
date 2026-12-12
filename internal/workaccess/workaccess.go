@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 	"github.com/Open-VCS/SourceLab/internal/paginate"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/google/uuid"
@@ -79,9 +80,7 @@ func (h handler) authenticate(w http.ResponseWriter, r *http.Request) (string, b
 }
 
 func fail(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+	httpjson.WriteError(w, code, message)
 }
 
 func validID(value string) bool {
@@ -312,8 +311,7 @@ func loadPage(w http.ResponseWriter, query *gorm.DB, fields string, offset int) 
 }
 
 func writePage(w http.ResponseWriter, response any) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(response)
+	httpjson.WriteJSON(w, http.StatusOK, response)
 }
 
 func (r row) item() item {

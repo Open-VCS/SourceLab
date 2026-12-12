@@ -3,12 +3,12 @@
 package workdirectory
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 	"github.com/Open-VCS/SourceLab/internal/paginate"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"gorm.io/gorm"
@@ -50,21 +50,16 @@ type result struct {
 func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (string, error)) {
 	mux.HandleFunc("GET /api/v1/user/work/directory", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
-		w.Header().Set("Content-Type", "application/json")
-		fail := func(code int, message string) {
-			w.WriteHeader(code)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
-		}
 		id, err := userID(r)
 		if err != nil || id == "" {
-			fail(http.StatusUnauthorized, "Sign in to view your work.")
+			httpjson.WriteError(w, http.StatusUnauthorized, "Sign in to view your work.")
 			return
 		}
 		offset := 0
 		if raw := r.URL.Query().Get("offset"); raw != "" {
 			offset, err = strconv.Atoi(raw)
 			if err != nil || offset < 0 || offset > maxOffset {
-				fail(http.StatusBadRequest, "Invalid offset.")
+				httpjson.WriteError(w, http.StatusBadRequest, "Invalid offset.")
 				return
 			}
 		}
@@ -82,11 +77,11 @@ func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (strin
 				state = "open"
 			}
 			if state != "open" && state != "closed" && state != "all" {
-				fail(http.StatusBadRequest, "Invalid milestone state.")
+				httpjson.WriteError(w, http.StatusBadRequest, "Invalid milestone state.")
 				return
 			}
 			if len(search) > 1024 {
-				fail(http.StatusBadRequest, "Milestone search is too long.")
+				httpjson.WriteError(w, http.StatusBadRequest, "Milestone search is too long.")
 				return
 			}
 			var stateCounts milestoneCounts
@@ -95,18 +90,18 @@ func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (strin
 		case "milestone_repositories":
 			items, err = milestoneRepositories(q, id, offset)
 		default:
-			fail(http.StatusUnprocessableEntity, "Unknown directory.")
+			httpjson.WriteError(w, http.StatusUnprocessableEntity, "Unknown directory.")
 			return
 		}
 		if err != nil {
-			fail(http.StatusInternalServerError, "Unable to load the directory.")
+			httpjson.WriteError(w, http.StatusInternalServerError, "Unable to load the directory.")
 			return
 		}
 		items, next := paginate.Trim(items, offset, pageSize, maxOffset)
 		if items == nil {
 			items = []entry{}
 		}
-		_ = json.NewEncoder(w).Encode(result{Items: items, NextOffset: next, Counts: counts})
+		httpjson.WriteJSON(w, http.StatusOK, result{Items: items, NextOffset: next, Counts: counts})
 	})
 }
 

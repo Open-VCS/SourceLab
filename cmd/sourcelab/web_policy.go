@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Open-VCS/SourceLab/internal/authapi"
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"gorm.io/gorm"
 )
@@ -41,7 +42,7 @@ func checkWebPolicy(w http.ResponseWriter, r *http.Request, db *gorm.DB, user, r
 	if err != nil {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if isAPIPath(r.URL.Path) {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Policy acceptance is temporarily unavailable."})
+			httpjson.WriteError(w, http.StatusServiceUnavailable, "Policy acceptance is temporarily unavailable.")
 		} else {
 			http.Error(w, "Policy acceptance is temporarily unavailable.", http.StatusServiceUnavailable)
 		}
@@ -53,7 +54,7 @@ func checkWebPolicy(w http.ResponseWriter, r *http.Request, db *gorm.DB, user, r
 	w.Header().Set("Cache-Control", "private, no-store")
 	if isAPIPath(r.URL.Path) {
 		w.Header().Set("X-SourceLab-Web-Policy", "required")
-		writeJSON(w, http.StatusForbidden, map[string]string{
+		httpjson.WriteJSON(w, http.StatusForbidden, map[string]string{
 			"error": "Accept the Terms of Service and Privacy Policy before continuing.",
 			"code":  "web_policy_acceptance_required",
 		})
