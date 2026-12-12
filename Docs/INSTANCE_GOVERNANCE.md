@@ -55,7 +55,7 @@ and the boundary between browser access and native Lore or machine credentials.
 | Area | Reuse from Dev | Next deliverable and acceptance |
 | --- | --- | --- |
 | Admin workspace | User, team, repository and runner pages; operational usage and restart markers | Group real routes into a responsive dedicated workspace. Add settings search, useful error states, live health and real queue records. None of the reference pages should imply an unsupported operation. |
-| Account and access | Public registration gate, team invitations, MFA/OIDC, sessions, protected admin lifecycle | Instance invitation and account policies; explicit session/device lifetimes and revocation. Prove account, web and stock Lore paths obey the corresponding policy without locking out the last admin. |
+| Account and access | Public registration gate, team invitations with configurable expiry, MFA/OIDC, sessions, protected admin lifecycle | Instance invitation and account policies; explicit session/device lifetimes and revocation. Prove account, web and stock Lore paths obey the corresponding policy without locking out the last admin. |
 | Teams, repositories, issues | Repository/team creation settings, project team allowlists, native ACLs, issue toggle, repo metadata | Effective defaults and restrictive override/reset for visibility, creation, quotas, deletion and issue settings. Prove parity for web, API and native operations where supported. Never reclassify existing public/private repositories silently. |
 | Pull requests and branches | Merge readiness, branch protection, external checks, merge queue, [source-only commit admission limits](PULL_COMMIT_POLICY.md) | Extend approval inheritance into merge strategies and required checks. Test queued policy changes and publish-time fences; distinguish native push policy. |
 | Runners, CI and storage | Instance/team/repo runners; package and artifact storage; size and snapshot settings | Scoped concurrency and retention, operator-visible usage and capacity. Count only actual measured bytes and distinguish logical from physical storage. |
@@ -74,3 +74,7 @@ is always rejected with HTTP 409. The browser already sends the pin;
 background merge jobs require both source and target pins independently.
 This live setting defaults to off for API compatibility and does not
 change the official Lore protocol.
+
+### Team invitation lifetime
+
+Under **Administration → Server settings**, set **Team invitation lifetime** to 1–720 hours. The default is seven days (168 hours). Set `teams.invitation_lifetime_hours` in TOML, or use `SOURCELAB_TEAM_INVITATION_LIFETIME_HOURS` to override it at deployment. Changes apply to new Team and access group invitations only. Pending invitations retain the exact expiry shown when they were issued. Account registration links are separate.

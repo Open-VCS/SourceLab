@@ -196,7 +196,7 @@
             {#each teams as team (team.id)}<option value={team.id}>{team.name}</option>{/each}
           </select>
         </label>
-        <p>The recipient must accept within seven days. Existing members keep their roles and can be invited to an access group.</p>
+        <p>The recipient must accept before the expiry shown on the invitation. Existing members keep their roles and can be invited to an access group.</p>
         <button type="submit" class="primary" disabled={busy || !username.trim() || !selected}>Send invitation</button>
       </form>
       <h3>Sent invitations</h3>
