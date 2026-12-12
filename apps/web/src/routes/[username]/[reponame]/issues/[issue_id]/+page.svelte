@@ -1,4 +1,5 @@
 <script lang="ts">
+import IssuePageStatus from '../IssuePageStatus.svelte';
 import { page } from '$app/state';
 
 import {
@@ -302,13 +303,9 @@ const changeMilestone = async (value: string): Promise<void> => {
 </svelte:head>
 
 {#if authState.status === 'loading' || loading}
-  <div class="issue-status" role="status">Loading issue…</div>
+  <IssuePageStatus loadingText="Loading issue…" />
 {:else if error}
-  <div class="issue-status issue-status--error" role="alert">
-    <h1>Issue unavailable</h1>
-    <p>{error}</p>
-    <a href={issuesHref}>Back to issues</a>
-  </div>
+  <IssuePageStatus {error} heading="Issue unavailable" backHref={issuesHref} backLabel="Back to issues" />
 {:else if issue && repository}
   <div>
 
@@ -555,10 +552,6 @@ const changeMilestone = async (value: string): Promise<void> => {
 {/if}
 
 <style>
-  .issue-status { display: grid; min-height: 50vh; place-items: center; color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
-  .issue-status--error { gap: var(--space-3); text-align: center; }
-  .issue-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
-  .issue-status--error a { color: var(--color-signal-1); }
   .issue-detail { margin-top: var(--space-4); overflow: hidden; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .issue-detail__header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; padding: var(--space-5); border-bottom: 1px solid var(--color-line-1); background: var(--color-surface-1); }
   .issue-detail__header h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
