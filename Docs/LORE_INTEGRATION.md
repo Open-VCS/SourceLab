@@ -121,7 +121,7 @@ add `--no-browser` and open the displayed approval URL yourself.
 
 SourceLab supports both the stock gRPC browser sign-in and the OIDC device
 flow. The default gRPC flow keeps the same credential key as existing PAT
-logins. It issues one revocable 24-hour token only after explicit approval in
+logins. It issues one revocable token (24 hours by default) only after explicit approval in
 a signed-in browser; the offered read/write scope does not bypass repository
 permissions. The approval request expires after 150 seconds to match Lore's
 polling window. If it expires, start sign-in again. Denied requests never issue
@@ -345,3 +345,15 @@ remains available. To resume interactive sign-in, enable the setting and
 start a fresh device flow. Existing codes otherwise retain their usual
 expiry; a client that received a policy denial may already have stopped
 polling.
+
+In **Administration → Server settings → Authentication**, **Lore device
+credential lifetime** controls how long credentials issued after native
+gRPC or OIDC browser approval remain valid. The default is 24 hours;
+the range is 1–168 hours. Changes apply at redemption, without restarting.
+They do not extend the browser approval window or change previously issued
+credentials. Shorter lifetimes can require users to sign in more often.
+Personal and repository tokens, browser sessions, and revocation are
+separate.
+
+Set `authentication.lore_device_credential_lifetime_hours` in TOML or
+override it with `SOURCELAB_LORE_DEVICE_CREDENTIAL_LIFETIME_HOURS`.
