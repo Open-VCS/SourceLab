@@ -11,9 +11,9 @@ permissions:
   contents: read
 
 concurrency:
-  # The newest run for a ref wins. A second push to the same branch cancels the older run
-  # instead of queueing behind it; pull request updates behave the same way.
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Keep each Stable commit's candidate build and draft independent.
+  # Other refs keep the newest-run-wins behavior.
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/stable' && github.sha || 'rolling' }}
   cancel-in-progress: true
 
 jobs:
@@ -35,9 +35,26 @@ jobs:
       - name: Check SourceLab image channel policy
         run: bash scripts/test-image-build-identity.sh
 
+      - name: Test Stable promotion scripts
+        run: |
+          bash scripts/test-stable-promotion.sh
+          bash scripts/test-stable-draft.sh
+          bash scripts/test-stable-image.sh
+
+      - name: Validate Stable version advances
+        if: (github.event_name == 'pull_request' && github.base_ref == 'stable') || (github.event_name == 'push' && github.ref == 'refs/heads/stable')
+        env:
+          STABLE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          [[ $STABLE_BASE =~ ^[0-9a-f]{40}$ && $STABLE_BASE != 0000000000000000000000000000000000000000 ]]
+          git fetch --no-tags origin "$STABLE_BASE"
+          version=$(bash scripts/stable-version.sh read HEAD)
+          bash scripts/stable-version.sh check "$STABLE_BASE" "$version"
+
       - name: Check formatting
         run: |
-          files="$(gofmt -l cmd internal)"
+          files="$(gofmt -l cmd config internal)"
           if [ -n "$files" ]; then
             printf 'unformatted Go files:\n%s\n' "$files"
             exit 1
@@ -283,20 +300,35 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      version: ${{ steps.build-identity.outputs.version }}
+      digest: ${{ steps.candidate.outputs.digest || steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v5
-
-      - uses: docker/setup-qemu-action@v4
-
-      - uses: docker/setup-buildx-action@v4
 
       - name: Resolve SourceLab build identity
         id: build-identity
         env:
           SOURCE_REF: ${{ github.ref }}
-        run: bash scripts/image-build-identity.sh "$SOURCE_REF" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          bash scripts/image-build-identity.sh "$SOURCE_REF" "$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          # A published managed Stable release copies the candidate index
+          # in the release workflow. Its tag push must not rebuild it.
+          if [[ $SOURCE_REF == refs/tags/* ]] &&
+             version=$(bash scripts/stable-version.sh read HEAD 2>/dev/null) &&
+             [[ $SOURCE_REF == "refs/tags/v$version" ]]; then
+            echo 'managed_release=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-qemu-action@v4
+        if: steps.build-identity.outputs.managed_release != 'true'
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.build-identity.outputs.managed_release != 'true'
 
       - name: Image metadata
+        if: steps.build-identity.outputs.managed_release != 'true'
         id: meta
         uses: docker/metadata-action@v6
         with:
@@ -308,20 +340,33 @@ jobs:
           tags: |
             type=ref,event=tag
             type=semver,pattern={{version}}
-            type=sha,format=short
-            type=raw,value=latest,enable=${{ steps.build-identity.outputs.stable == 'true' }}
+            type=sha,format=short,enable=${{ steps.build-identity.outputs.stable != 'true' }}
+            type=raw,value=candidate-${{ steps.build-identity.outputs.version }}-${{ steps.build-identity.outputs.revision }},enable=${{ steps.build-identity.outputs.stable == 'true' }}
             type=raw,value=dev,enable=${{ steps.build-identity.outputs.dev == 'true' }}
+            type=raw,value=${{ steps.build-identity.outputs.version }},enable=${{ steps.build-identity.outputs.dev == 'true' }}
 
       - name: Log in to GHCR
+        if: steps.build-identity.outputs.managed_release != 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Pushes to main/stable and v* tags publish the image index. Pull requests never
-      # reach this job, so every build here is published.
+      - name: Reuse an existing Stable candidate on retries
+        id: candidate
+        if: steps.build-identity.outputs.stable == 'true'
+        env:
+          VERSION: ${{ steps.build-identity.outputs.version }}
+          REVISION: ${{ steps.build-identity.outputs.revision }}
+        run: |
+          set -euo pipefail
+          digest=$(bash scripts/stable-image.sh probe "ghcr.io/${GITHUB_REPOSITORY,,}:candidate-$VERSION-$REVISION")
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
       - name: Build and push
+        id: build
+        if: steps.build-identity.outputs.managed_release != 'true' && steps.candidate.outputs.digest == ''
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -335,3 +380,22 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  stable-draft:
+    name: Record draft Stable release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/stable'
+    needs: docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Create draft without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.docker.outputs.version }}
+          DIGEST: ${{ needs.docker.outputs.digest }}
+        run: bash scripts/create-stable-draft.sh "$GITHUB_REPOSITORY" "$VERSION" "$GITHUB_SHA" "$DIGEST"

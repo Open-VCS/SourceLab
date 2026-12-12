@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 it('renders the real total rather than counting month details, and supports keyboard month selection', async () => {
-  load.mockImplementation(async (_username, _owner, month) => response(month || '2026-12'));
+  load.mockImplementation(async ({ month }) => response(month || '2026-12'));
   render(ProfileContributions, { username: 'alice' });
   const latest = await screen.findByRole('button', { name: /3 recorded contributions$/ });
   expect(screen.getByText(/recorded contributions in the last 365 days/).textContent).toContain('4');
@@ -43,7 +43,9 @@ it('renders the real total rather than counting month details, and supports keyb
   if (!first) throw new Error('First day is missing');
   await fireEvent.click(first);
   expect(await screen.findByText('No recorded contributions in this month.')).toBeTruthy();
-  expect(load.mock.calls.at(-1)?.slice(0, 3)).toEqual(['alice', false, '2025-12']);
+  expect(load.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({
+    username: 'alice', owner: false, month: '2025-12',
+  }));
 });
 
 it('retries a failed owner request and aborts it on unmount', async () => {
@@ -53,9 +55,9 @@ it('retries a failed owner request and aborts it on unmount', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain('Could not load contribution activity.');
   await fireEvent.click(screen.getByRole('button', { name: 'Retry contributions' }));
   await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
-  const request = load.mock.calls.at(-1);
+  const request = load.mock.calls.at(-1)?.[0];
   if (!request) throw new Error('Retry request is missing');
-  expect(request.slice(0, 3)).toEqual(['alice', true, '']);
+  expect(request).toEqual(expect.objectContaining({ username: 'alice', owner: true, month: '' }));
   unmount();
-  expect(request[3].aborted).toBe(true);
+  expect(request.signal.aborted).toBe(true);
 });

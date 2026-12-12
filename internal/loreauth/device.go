@@ -16,7 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/google/uuid"
 )
 
@@ -545,9 +547,7 @@ func writeOAuthError(w http.ResponseWriter, status int, code, description string
 func writeOAuthJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
+	httpjson.WriteJSON(w, status, value)
 }
 
 // requestedDeviceScopes normalizes the requested scope. An absent scope grants
@@ -856,7 +856,7 @@ func scanDeviceCode(scanner interface{ Scan(dest ...any) error }) (DeviceAuthori
 }
 
 func formatDeviceTime(value time.Time) string {
-	return value.UTC().Format(time.RFC3339Nano)
+	return timeutil.FormatTimestamp(value)
 }
 
 func nullableDeviceString(value string) any {

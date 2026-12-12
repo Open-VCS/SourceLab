@@ -2,12 +2,13 @@ package issueapi
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	slstore "github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/timeutil"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"strings"
@@ -784,17 +785,15 @@ func collaboratorAllows(role string, required permission) bool {
 }
 
 func newUUID() (string, error) {
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
+	id, err := uuid.NewRandom()
+	if err != nil {
 		return "", err
 	}
-	raw[6] = (raw[6] & 0x0f) | 0x40
-	raw[8] = (raw[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", raw[0:4], raw[4:6], raw[6:8], raw[8:10], raw[10:16]), nil
+	return id.String(), nil
 }
 
 func storedTime(t time.Time) string {
-	return t.UTC().Format(time.RFC3339Nano)
+	return timeutil.FormatTimestamp(t)
 }
 
 func issueDTOsFromRows(rows []issueRow) ([]issueDTO, error) {

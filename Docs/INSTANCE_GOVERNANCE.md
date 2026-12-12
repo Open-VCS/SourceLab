@@ -103,5 +103,8 @@ Set **Enable issues in new repositories** under **Administration → Repository 
 **Administration → CI/CD → Jobs** lists up to 25 jobs per page.
 Search or filter within a queue, then use **Next page** and **Previous page**.
 Refresh returns to the first page. The listing reflects the live queue, so
-new or rescheduled jobs can move between pages. It does not expose job
+new or rescheduled jobs can move between pages. Unfinished pipeline and
+revision-check attempts with expired leases appear as queued. For revision
+checks, the assigned runner stays visible because the assignment persists
+across attempts. It does not expose job
 payloads, credentials or worker leases, or retry or cancel jobs.

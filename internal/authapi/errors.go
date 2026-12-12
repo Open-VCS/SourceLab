@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 )
 
 // Error is the HTTP-facing error type returned by this package. Status is the
@@ -74,7 +76,5 @@ func WriteError(w http.ResponseWriter, err error) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	httpjson.WriteJSON(w, status, body)
 }

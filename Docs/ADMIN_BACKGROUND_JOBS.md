@@ -12,3 +12,9 @@ are labelled and have no displayed schedule). State reflects stored records or
 an active mirror lease, not a live worker health guarantee. Jobs that have been
 pruned by the original queue are not retained by this view. It exposes no
 credentials, endpoints, worker leases, command output, or payload contents.
+
+For CI pipelines, an unfinished attempt that has lost its runner lease is
+shown as **Queued** with no assigned runner, consistent with the repository
+pipeline list. State and runner filters use that same view. This does not
+change the stored attempt or establish whether the former worker process
+has stopped.

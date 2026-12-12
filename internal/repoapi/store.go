@@ -12,6 +12,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
+	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"gorm.io/gorm"
 )
 
@@ -601,10 +602,8 @@ func normalizeTimestamp(value string) string {
 		"2006-01-02 15:04:05.999999999+00:00",
 		"2006-01-02 15:04:05",
 	}
-	for _, layout := range layouts {
-		if parsed, err := time.Parse(layout, value); err == nil {
-			return parsed.UTC().Format(time.RFC3339)
-		}
+	if parsed, ok := timeutil.ParseFirst(value, layouts); ok {
+		return parsed.UTC().Format(time.RFC3339)
 	}
 	return value
 }

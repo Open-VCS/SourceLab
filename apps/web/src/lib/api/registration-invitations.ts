@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
-import { readWithDeadline } from './read-deadline';
+import { readJsonWithDeadline } from './read-deadline';
 import { requestJson } from './request';
 
 const endpoint = '/api/v1/admin/registration-invitations';
@@ -23,12 +23,11 @@ export type RegistrationInvite = z.infer<typeof inviteSchema>;
 export type RegistrationInviteList = z.infer<typeof listSchema>;
 export type CreatedRegistrationInvite = z.infer<typeof createdSchema>;
 
-export function listRegistrationInvites(before: string | null = null): Promise<RegistrationInviteList> {
+export async function listRegistrationInvites(before: string | null = null): Promise<RegistrationInviteList> {
   const path = before ? `${endpoint}?${new URLSearchParams({ before })}` : endpoint;
-  return readWithDeadline(
-    async (signal) => listSchema.parse(await requestJson(path, { signal, cache: 'no-store', errorLabel: 'Registration invitations API' })),
-    'SourceLab did not respond to the invitation list request.',
-  );
+  return listSchema.parse(await readJsonWithDeadline(path, {
+    errorLabel: 'Registration invitations API',
+  }, 'SourceLab did not respond to the invitation list request.'));
 }
 export async function createRegistrationInvite(email: string): Promise<CreatedRegistrationInvite> {
   return createdSchema.parse(await requestJson(endpoint, {

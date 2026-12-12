@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
@@ -167,6 +168,40 @@ func TestDatabaseMatrix(t *testing.T) {
 		if err := db.QueryRow(row.query).Scan(row.value); err != nil {
 			t.Fatal(err)
 		}
+	}
+	orm, err := store.OpenGORMFromDB(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expiredAttempt := cijob.PoolRun{
+		ID: "matrix-pipeline", RepositoryID: repositoryID, State: "running",
+		RunnerID: "former-runner", Created: sampled.Unix(), LeaseUntil: sampled.Unix(),
+	}
+	if err := orm.Create(&expiredAttempt).Error; err != nil {
+		t.Fatalf("record expired attempt on %s: %v", engine, err)
+	}
+	pipelines := request(http.MethodGet, "/api/v1/admin/background-jobs?queue=ci&state=queued", "", admin, http.StatusOK)
+	var queue struct{ Jobs []cijob.PoolRun }
+	if err := json.Unmarshal(pipelines.Body.Bytes(), &queue); err != nil || len(queue.Jobs) != 1 ||
+		queue.Jobs[0].ID != expiredAttempt.ID || queue.Jobs[0].RunnerID != "" || queue.Jobs[0].State != "queued" {
+		t.Fatalf("queued pipeline filter on %s: %s: %v", engine, pipelines.Body, err)
+	}
+	runner := cijob.Runner{ID: "matrix-runner", RepositoryID: repositoryID}
+	check := cijob.Job{
+		ID: "matrix-revision-check", RunnerID: runner.ID, State: "running",
+		Created: sampled.Unix(), LeaseUntil: sampled.Unix(),
+	}
+	if err := orm.Create(&runner).Error; err != nil {
+		t.Fatalf("record revision check runner on %s: %v", engine, err)
+	}
+	if err := orm.Create(&check).Error; err != nil {
+		t.Fatalf("record expired revision check on %s: %v", engine, err)
+	}
+	checks := request(http.MethodGet, "/api/v1/admin/background-jobs?queue=revision_checks&state=queued", "", admin, http.StatusOK)
+	queue.Jobs = nil
+	if err := json.Unmarshal(checks.Body.Bytes(), &queue); err != nil || len(queue.Jobs) != 1 ||
+		queue.Jobs[0].ID != check.ID || queue.Jobs[0].RunnerID != runner.ID || queue.Jobs[0].State != "queued" {
+		t.Fatalf("queued revision check filter on %s: %s: %v", engine, checks.Body, err)
 	}
 	const collaboratorID = "883c97ee-1dbe-456c-a274-7318496c4191"
 	const boardIssueID = "574fcb58-4f81-42ca-ae58-f9e15b23d981"

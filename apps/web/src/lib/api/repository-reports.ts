@@ -2,18 +2,13 @@ import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
 
-export const reportCategories = [
-  { id: 'spam', label: 'Spam or misleading content' },
-  { id: 'abuse', label: 'Harassment or abuse' },
-  { id: 'malware', label: 'Malicious content' },
-  { id: 'other', label: 'Other concern' },
-] as const;
+export const reportCategories = ['spam', 'abuse', 'malware', 'other'] as const;
 
-export type ReportCategory = (typeof reportCategories)[number]['id'];
+export type ReportCategory = (typeof reportCategories)[number];
 export type ReportStatus = 'open' | 'resolved' | 'dismissed';
 const reportFields = {
   id: z.uuid(),
-  category: z.enum(['spam', 'abuse', 'malware', 'other']),
+  category: z.enum(reportCategories),
   reason: z.string(),
   status: z.enum(['open', 'resolved', 'dismissed']),
   created_at: z.string(),

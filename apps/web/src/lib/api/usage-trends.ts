@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { readWithDeadline } from './read-deadline';
-import { requestJson } from './request';
+import { readJsonWithDeadline } from './read-deadline';
 
 const count = z.int().nonnegative();
 const sampleSchema = z.object({
@@ -17,10 +16,8 @@ const trendSchema = z.object({
 export type UsageTrendPoint = z.infer<typeof sampleSchema>;
 export type UsageTrend = z.infer<typeof trendSchema>;
 
-export function fetchUsageTrend(abort: AbortSignal): Promise<UsageTrend> {
-  return readWithDeadline(async (deadline) => trendSchema.parse(
-    await requestJson('/api/v1/admin/usage-trends', {
-      cache: 'no-store', signal: AbortSignal.any([abort, deadline]), errorLabel: 'Usage trends API',
-    }),
-  ), 'SourceLab did not respond to the usage trends request.');
+export async function fetchUsageTrend(abort: AbortSignal): Promise<UsageTrend> {
+  return trendSchema.parse(await readJsonWithDeadline('/api/v1/admin/usage-trends', {
+    signal: abort, errorLabel: 'Usage trends API',
+  }, 'SourceLab did not respond to the usage trends request.'));
 }

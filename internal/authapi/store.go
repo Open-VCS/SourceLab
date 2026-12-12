@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/Open-VCS/SourceLab/internal/websession"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -255,7 +256,7 @@ func isUniqueViolation(err error) bool {
 }
 
 func formatDBTime(t time.Time) string {
-	return t.UTC().Format(time.RFC3339Nano)
+	return timeutil.FormatTimestamp(t)
 }
 
 // dbTime scans RFC3339-ish text timestamps returned by any supported driver
@@ -296,12 +297,9 @@ func (d *dbTime) parse(value string) error {
 		"2006-01-02 15:04:05",
 		"2006-01-02",
 	}
-	for _, layout := range layouts {
-		parsed, err := time.Parse(layout, value)
-		if err == nil {
-			d.Time = parsed.UTC()
-			return nil
-		}
+	if parsed, ok := timeutil.ParseFirst(value, layouts); ok {
+		d.Time = parsed.UTC()
+		return nil
 	}
 	return fmt.Errorf("scan time: unrecognized timestamp %q", value)
 }

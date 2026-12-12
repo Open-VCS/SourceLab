@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
 import { createWriteStream, mkdirSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { join } from 'node:path';
+import { isCliEntry } from './cli-entry.mjs';
 
-const root = new URL('..', import.meta.url);
-const logDir = new URL('../../.omo/evidence/task-f3-sourcelab-dogfooding-mvp/', root);
-const dbPath = new URL('../../.data/api-e2e.db', root);
+const webRoot = resolve(import.meta.dirname, '..');
+const repositoryRoot = resolve(import.meta.dirname, '../../..');
 
 export async function waitForAPI(baseUrl, timeoutMs = 120_000) {
   const deadline = Date.now() + timeoutMs;
@@ -29,39 +29,41 @@ export async function stopProcess(child) {
   if (child.exitCode === null) child.kill('SIGKILL');
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isCliEntry(import.meta.url, process.argv[1])) {
+  const logDir = resolve(repositoryRoot, process.env.SOURCELAB_E2E_LOG_DIR ?? '.data/api-e2e-logs');
+  const dbPath = resolve(repositoryRoot, '.data/api-e2e.db');
   mkdirSync(logDir, { recursive: true });
   rmSync(dbPath, { force: true });
   // Use an isolated Lore data root to avoid port/state conflicts.
-  const loreDataRoot = new URL('../../.data/api-e2e-lore', root).pathname;
+  const loreDataRoot = resolve(repositoryRoot, '.data/api-e2e-lore');
   rmSync(loreDataRoot, { force: true, recursive: true });
   mkdirSync(loreDataRoot, { recursive: true });
-  const log = createWriteStream(new URL('api-e2e.log', logDir));
-  const binary = new URL('../../.data/bin/sourcelab', root);
-  const child = spawn(binary.pathname, ['serve'], {
-    cwd: new URL('../../', root),
+  const log = createWriteStream(join(logDir, 'api-e2e.log'));
+  const binary = resolve(repositoryRoot, '.data/bin/sourcelab');
+  const child = spawn(binary, ['serve'], {
+    cwd: repositoryRoot,
     env: {
       ...process.env,
       SOURCELAB_CONFIG_FILE: join(loreDataRoot, 'sourcelab.toml'),
       SOURCELAB_API_BIND: '127.0.0.1:18080',
       SOURCELAB_PUBLIC_URL: 'http://127.0.0.1:18080',
-      SOURCELAB_DATABASE_URL: `sqlite://${dbPath.pathname}?mode=rwc`,
-      SOURCELAB_REPOSITORY_ROOT: new URL('../../.data/api-e2e-repos', root).pathname,
+      SOURCELAB_DATABASE_URL: `sqlite://${dbPath}?mode=rwc`,
+      SOURCELAB_REPOSITORY_ROOT: resolve(repositoryRoot, '.data/api-e2e-repos'),
       SOURCELAB_LORE_DATA_ROOT: loreDataRoot,
       SOURCELAB_LORE_PORT: '41337',
       SOURCELAB_LORE_HEALTH_PORT: '41339',
-      SOURCELAB_STATIC_ASSETS_PATH: new URL('build', root).pathname
+      SOURCELAB_STATIC_ASSETS_PATH: join(webRoot, 'build'),
     },
   });
   child.stdout.pipe(log);
   child.stderr.pipe(log);
   try {
     await waitForAPI('http://127.0.0.1:18080');
-    const vitest = spawn('npx', ['vitest', 'run', '--config', 'vitest.api.config.ts'], { cwd: root, stdio: 'inherit' });
-    if ((await new Promise((resolve) => vitest.on('exit', resolve))) !== 0) throw new Error('SourceLab API contract suite failed');
+    const vitest = spawn('npx', ['vitest', 'run', '--config', 'vitest.api.config.ts'], { cwd: webRoot, stdio: 'inherit' });
+    if ((await new Promise((done) => vitest.on('exit', done))) !== 0) throw new Error('SourceLab API contract suite failed');
     // Playwright tests must pass — exit non-zero on failure.
-    const playwright = spawn('npx', ['playwright', 'test', '--project=api', '--reporter=list', 'tests/playwright/api-browse.spec.ts', 'tests/playwright/smoke.spec.ts'], { cwd: root, stdio: 'inherit' });
-    if ((await new Promise((resolve) => playwright.on('exit', resolve))) !== 0) throw new Error('SourceLab Playwright project failed');
+    const playwright = spawn('npx', ['playwright', 'test', '--project=api', '--reporter=list', 'tests/playwright/api-browse.spec.ts', 'tests/playwright/smoke.spec.ts'], { cwd: webRoot, stdio: 'inherit' });
+    if ((await new Promise((done) => playwright.on('exit', done))) !== 0) throw new Error('SourceLab Playwright project failed');
   } finally {
     await stopProcess(child);
     log.end();

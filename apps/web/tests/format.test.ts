@@ -7,9 +7,9 @@ import {
   computeDashboardStats,
   filterRepositories,
   findRepositoryByQuery,
-  formatRelativeTime,
   repositoryPath,
 } from '../src/lib/dashboard/format';
+import { formatRelativeTime } from '../src/lib/format-date';
 
 const repository = (overrides: Partial<Repository> = {}): Repository => ({
   id: '11111111-1111-4111-8111-111111111111',

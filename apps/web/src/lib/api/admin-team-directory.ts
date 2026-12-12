@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { readWithDeadline } from './read-deadline';
-import { requestJson } from './request';
+import { readJsonWithDeadline } from './read-deadline';
 
 const count = z.int().nonnegative();
 const teamSchema = z.object({
@@ -18,15 +17,12 @@ const directorySchema = z.object({
 
 export type DirectoryTeam = z.infer<typeof teamSchema>;
 
-export function listAdminTeams(q: string, after: string | null, lifecycle: AbortSignal) {
+export async function listAdminTeams(q: string, after: string | null, lifecycle: AbortSignal) {
   const query = new URLSearchParams();
   if (q) query.set('q', q);
   if (after) query.set('after', after);
-  return readWithDeadline(async (signal) => directorySchema.parse(
-    await requestJson(`/api/v1/admin/teams?${query}`, {
-      cache: 'no-store',
-      errorLabel: 'Team directory API',
-      signal: AbortSignal.any([signal, lifecycle]),
-    }),
-  ), 'SourceLab did not respond to the Team directory request.');
+  return directorySchema.parse(await readJsonWithDeadline(`/api/v1/admin/teams?${query}`, {
+    signal: lifecycle,
+    errorLabel: 'Team directory API',
+  }, 'SourceLab did not respond to the Team directory request.'));
 }

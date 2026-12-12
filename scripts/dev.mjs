@@ -14,6 +14,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
 import { join } from 'node:path';
 
+import { killProcessGroup, spawnProcessGroup, waitForPort } from './process-group.mjs';
+
 /**
  * Interpret a child process exit tuple into a typed result.
  *
@@ -48,43 +50,23 @@ function error(msg) {
   process.stderr.write(`[dev] ${msg}\n`);
 }
 
-function killGroup(proc) {
-  if (!proc || proc.killed) return;
-  try {
-    process.kill(-proc.pid, 'SIGTERM');
-  } catch {
-    // process already dead
-  }
-}
-
 async function cleanup() {
   if (cleaning) return;
   cleaning = true;
   log('Shutting down...');
 
-  killGroup(webProc);
-  killGroup(serverProc);
+  killProcessGroup(webProc);
+  killProcessGroup(serverProc);
 
   // The Go server keeps Lore alive while it drains and flushes (up to ~35s),
   // so give it time before forcing anything.
   if (serverProc && serverProc.exitCode === null) {
     await Promise.race([once(serverProc, 'exit'), sleep(40_000)]);
   }
-  killGroup(webProc);
-  killGroup(serverProc);
+  killProcessGroup(webProc);
+  killProcessGroup(serverProc);
 
   log('Cleanup complete');
-}
-
-function spawnDetached(cmd, args, env) {
-  const proc = spawn(cmd, args, {
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, ...env },
-  });
-  proc.stdout?.on('data', (d) => process.stdout.write(d));
-  proc.stderr?.on('data', (d) => process.stderr.write(d));
-  return proc;
 }
 
 function spawnWait(cmd, args, env) {
@@ -100,22 +82,6 @@ function spawnWait(cmd, args, env) {
     });
     proc.on('error', reject);
   });
-}
-
-async function waitForPort(port, timeoutMs, healthPath = '/health') {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${port}${healthPath}`,
-        { signal: AbortSignal.timeout(1000) },
-      );
-      if (res.ok) return true;
-    } catch {
-      // not ready yet
-    }
-    await sleep(250);
-  }
-  return false;
 }
 
 // Signal handlers
@@ -141,7 +107,7 @@ try {
 
 // Run migrations
 log('Applying database migrations...');
-const migrate = spawnDetached(BINARY, ['migrate'], { SOURCELAB_CONFIG_FILE: CONFIG_FILE });
+const migrate = spawnProcessGroup(BINARY, ['migrate'], { SOURCELAB_CONFIG_FILE: CONFIG_FILE });
 const migrateResult = interpretExit(await once(migrate, 'exit'));
 if (!migrateResult.ok) {
   error(`Migrations failed (exit=${migrateResult.code}, signal=${migrateResult.signal})`);
@@ -153,7 +119,7 @@ log(`Starting SourceLab server on port ${API_PORT}...`);
 // A static-assets path from .env would serve a stale build instead of Vite.
 delete process.env.SOURCELAB_STATIC_ASSETS_PATH;
 delete process.env.SOURCELAB_WEB_DIR;
-serverProc = spawnDetached(BINARY, ['serve'], {
+serverProc = spawnProcessGroup(BINARY, ['serve'], {
   SOURCELAB_CONFIG_FILE: CONFIG_FILE,
   SOURCELAB_API_BIND: `127.0.0.1:${API_PORT}`,
   // The browser talks to Vite; Lore and native clients must reach the Go
@@ -166,7 +132,7 @@ serverProc = spawnDetached(BINARY, ['serve'], {
 
 // Wait for server readiness
 log('Waiting for server to be ready...');
-if (!await waitForPort(API_PORT, TIMEOUT_MS)) {
+if (!await waitForPort(API_PORT, { timeoutMs: TIMEOUT_MS, intervalMs: 250 })) {
   error('Server failed to start within timeout');
   await cleanup();
   process.exit(1);
@@ -175,13 +141,13 @@ log('Server is ready');
 
 // Start frontend
 log(`Starting frontend development server on port ${WEB_PORT}...`);
-webProc = spawnDetached('npm', [
+webProc = spawnProcessGroup('npm', [
   '--prefix', 'apps/web', 'run', 'dev', '--', '--port', WEB_PORT, '--host', '127.0.0.1',
 ]);
 
 // Wait for frontend readiness
 log('Waiting for frontend to be ready...');
-if (!await waitForPort(WEB_PORT, 15_000, '/')) {
+if (!await waitForPort(WEB_PORT, { timeoutMs: 15_000, path: '/', intervalMs: 250 })) {
   error('Frontend did not become ready within timeout');
   await cleanup();
   process.exit(1);

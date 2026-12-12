@@ -5,11 +5,8 @@
   import { fetchUserRepos, type Repository } from '$lib/api/repos';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import {
-    filterRepositories,
-    formatRelativeTime,
-    repositoryPath,
-  } from '$lib/dashboard/format';
+  import { filterRepositories, repositoryPath } from '$lib/dashboard/format';
+  import { formatRelativeTime } from '$lib/format-date';
 
   export const prerender = false;
 

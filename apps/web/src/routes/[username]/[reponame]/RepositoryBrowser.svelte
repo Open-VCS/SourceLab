@@ -3,7 +3,7 @@ import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 import { onMount, type Snippet, tick, untrack } from 'svelte';
 import type { AssetMetadata, FileResponse, TreeEntry } from '$lib/api/lore';
 import { fetchLastChanges, type LastChange } from '$lib/api/last-changes';
-import { formatRelativeTime } from '$lib/dashboard/format';
+import { formatDateTime, formatRelativeTime } from '$lib/format-date';
 import { previewPlugins } from '$lib/preview-plugins.svelte';
 import GLBPreview from '$lib/components/GLBPreview.svelte';
 import MediaAssetPreview from '$lib/components/MediaAssetPreview.svelte';
@@ -63,7 +63,9 @@ $effect(() => {
       if (controller.signal.aborted) return;
       const resultSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(7_000)]);
       try {
-        const result = await fetchLastChanges(repoId, pin, path, resultSignal, cursor, merged.size);
+        const result = await fetchLastChanges({
+          repoId, revision: pin, path, signal: resultSignal, cursor, offset: merged.size,
+        });
         if (controller.signal.aborted) return;
         for (const change of result.changes) merged.set(change.path, change);
         lastChanges = new Map(merged);
@@ -594,7 +596,7 @@ onMount(() => {
             </td>
             <td class="last-change-date">
               {#if change?.committed_at}
-                <time datetime={change.committed_at} title={new Date(change.committed_at).toLocaleString()}>{formatRelativeTime(change.committed_at)}</time>
+                <time datetime={change.committed_at} title={formatDateTime(change.committed_at)}>{formatRelativeTime(change.committed_at)}</time>
               {/if}
             </td>
           </tr>

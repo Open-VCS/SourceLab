@@ -39,6 +39,27 @@ type reviewDraft struct {
 	Anchor ReviewAnchor `json:"anchor"`
 }
 
+// reviewDraftRow is the persistence projection scanned from SQL. It carries no
+// wire tags so API shape changes stay independent of column mapping.
+type reviewDraftRow struct {
+	ID      string
+	Version string
+	Body    string
+	Base    string
+	Head    string
+	Anchor  ReviewAnchor
+}
+
+func (row reviewDraftRow) draft() reviewDraft {
+	return reviewDraft{
+		reviewDraftRef: reviewDraftRef{ID: row.ID, Version: row.Version},
+		Body:           row.Body,
+		Base:           row.Base,
+		Head:           row.Head,
+		Anchor:         row.Anchor,
+	}
+}
+
 func (h threadHandler) registerDrafts(mux *http.ServeMux) {
 	const path = "/api/v1/user/work/pulls/{id}/review-drafts"
 	mux.HandleFunc("GET "+path, h.listReviewDrafts)
@@ -75,12 +96,12 @@ func (h threadHandler) listReviewDrafts(w http.ResponseWriter, r *http.Request) 
 	defer rows.Close()
 	drafts := []reviewDraft{}
 	for rows.Next() {
-		var d reviewDraft
-		if err := rows.Scan(&d.ID, &d.Version, &d.Body, &d.Base, &d.Head, &d.Anchor.Path, &d.Anchor.Side, &d.Anchor.Start, &d.Anchor.End); err != nil {
+		var row reviewDraftRow
+		if err := rows.Scan(&row.ID, &row.Version, &row.Body, &row.Base, &row.Head, &row.Anchor.Path, &row.Anchor.Side, &row.Anchor.Start, &row.Anchor.End); err != nil {
 			internalError(w, err)
 			return
 		}
-		drafts = append(drafts, d)
+		drafts = append(drafts, row.draft())
 	}
 	if err := rows.Err(); err != nil {
 		internalError(w, err)
@@ -144,11 +165,12 @@ func (h threadHandler) createReviewDraft(w http.ResponseWriter, r *http.Request)
 }
 
 func ownedReviewDraft(ctx context.Context, q queryer, user, pull, id string) (reviewDraft, error) {
-	d := reviewDraft{reviewDraftRef: reviewDraftRef{ID: id}}
+	var row reviewDraftRow
 	err := q.QueryRowContext(ctx, `SELECT version,body,base,head,file_path,side,start_line,end_line
 		FROM pull_review_drafts WHERE id=? AND author_id=? AND pull_id=?`, id, user, pull).
-		Scan(&d.Version, &d.Body, &d.Base, &d.Head, &d.Anchor.Path, &d.Anchor.Side, &d.Anchor.Start, &d.Anchor.End)
-	return d, err
+		Scan(&row.Version, &row.Body, &row.Base, &row.Head, &row.Anchor.Path, &row.Anchor.Side, &row.Anchor.Start, &row.Anchor.End)
+	row.ID = id
+	return row.draft(), err
 }
 
 func (h threadHandler) editReviewDraft(w http.ResponseWriter, r *http.Request) {

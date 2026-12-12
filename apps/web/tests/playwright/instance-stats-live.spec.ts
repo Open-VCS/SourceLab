@@ -6,73 +6,90 @@ const resource = (sample: number, sampled_at: string) => ({
   http_response_bytes_per_second: null, storage: null,
 });
 
-test('production surface: live resource polling stays lightweight, non-overlapping and foreground only', async ({ page }) => {
-  const sameTime = '2026-12-11T17:04:00Z';
-  const nextTime = '2026-12-11T17:04:05Z';
-  let fullReads = 0;
-  let resourceReads = 0;
-  let releaseFirst = () => {};
+for (const outage of ['failed request', 'unchanged sample']) {
+  test(`resource polling stays lightweight, reports delays and recovers after: ${outage}`, async ({ page }) => {
+    const sameTime = '2026-12-11T17:04:00Z';
+    const nextTime = '2026-12-11T17:04:05Z';
+    let fullReads = 0;
+    let resourceReads = 0;
+    let releaseFirst = () => {};
+    let recovered = false;
 
-  await page.clock.install();
-  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: {
-    user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: true },
-  } }));
-  await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
-  } }));
-  await page.route('**/api/v1/instance/announcements', (route) => route.fulfill({ json: { announcements: [] } }));
-  await page.route('**/api/v1/admin/stats', (route) => {
-    fullReads += 1;
-    return route.fulfill({ json: {
-      sampled_at: sameTime, version: 'test', database: { backend: 'sqlite' },
-      lore: { status: 'not_configured', version: '' }, resource_usage: resource(10, sameTime),
-      repository_usage: { eligible_count: 0, measured_count: 0, stale_count: 0, top_repositories: [] },
-      users: 5, admins: 2, active_admins: 1, suspended_users: 1, teams: 1, access_groups: 4,
-      repositories: 10, public_repositories: 3, private_repositories: 7, archived_repositories: 2,
-      issues: 25, open_issues: 5, pull_requests: 9, open_pull_requests: 2, active_package_versions: 2, package_payload_bytes: 150,
-    } });
+    await page.clock.install();
+    await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: {
+      user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: true },
+    } }));
+    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
+      name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+    } }));
+    await page.route('**/api/v1/instance/announcements', (route) => route.fulfill({ json: { announcements: [] } }));
+    await page.route('**/api/v1/admin/stats', (route) => {
+      fullReads += 1;
+      return route.fulfill({ json: {
+        sampled_at: sameTime, version: 'test', database: { backend: 'sqlite' },
+        lore: { status: 'not_configured', version: '' }, resource_usage: resource(10, sameTime),
+        repository_usage: { eligible_count: 0, measured_count: 0, stale_count: 0, top_repositories: [] },
+        users: 5, admins: 2, active_admins: 1, suspended_users: 1, teams: 1, access_groups: 4,
+        repositories: 10, public_repositories: 3, private_repositories: 7, archived_repositories: 2,
+        issues: 25, open_issues: 5, pull_requests: 9, open_pull_requests: 2, active_package_versions: 2, package_payload_bytes: 150,
+      } });
+    });
+    await page.route('**/api/v1/admin/stats/resources', async (route) => {
+      resourceReads += 1;
+      if (resourceReads === 1) await new Promise<void>((resolve) => { releaseFirst = resolve; });
+      if (recovered) {
+        await route.fulfill({ json: { resource_usage: resource(30, nextTime) } });
+      } else if (outage === 'failed request') {
+        await route.fulfill({ status: 503 });
+      } else {
+        await route.fulfill({ json: { resource_usage: resource(10, sameTime) } });
+      }
+    });
+
+    await page.goto('/admin/stats');
+    const resources = page.getByRole('region', { name: 'Server resources' });
+    const cpu = resources.getByText('CPU usage', { exact: true }).locator('..').locator('dd');
+    await expect(cpu).toContainText('10%');
+    await expect(resources.getByText('1 KiB', { exact: true })).toBeVisible();
+    await expect(page.getByText('Teams', { exact: true }).filter({ visible: true }).locator('..')).toContainText('1');
+    expect(fullReads).toBe(1);
+    const delay = resources.getByText('Resource readings are delayed.');
+    await expect(delay).toHaveCount(0);
+
+    await page.clock.runFor(5000);
+    await expect.poll(() => resourceReads).toBe(1);
+    await page.clock.runFor(5000);
+    expect(resourceReads).toBe(1);
+    await expect(delay).toHaveCount(0);
+    const stale = page.waitForResponse((response) => response.url().endsWith('/stats/resources'));
+    releaseFirst();
+    await stale;
+    // Allow the first poll tick after the 15-second sample age threshold.
+    await page.clock.runFor(10000);
+    await expect(delay).toBeVisible();
+    await expect(cpu).toContainText('10%');
+
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const readsBeforeHide = resourceReads;
+    await page.clock.runFor(10000);
+    expect(resourceReads).toBe(readsBeforeHide);
+    await expect(delay).toBeVisible();
+    recovered = true;
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(cpu).toContainText('30%');
+    await expect(delay).toHaveCount(0);
+    expect(fullReads).toBe(1);
+    expect(resourceReads).toBe(readsBeforeHide + 1);
+
+    await page.getByRole('button', { name: 'Refresh statistics' }).click();
+    await expect.poll(() => fullReads).toBe(2);
+    await expect(page.getByRole('button', { name: 'Refresh statistics' })).toBeEnabled();
+    await expect(cpu).toContainText('30%');
   });
-  await page.route('**/api/v1/admin/stats/resources', async (route) => {
-    resourceReads += 1;
-    if (resourceReads === 1) {
-      await new Promise<void>((resolve) => { releaseFirst = resolve; });
-      await route.fulfill({ status: 503 });
-    } else {
-      await route.fulfill({ json: { resource_usage: resource(30, nextTime) } });
-    }
-  });
-
-  await page.goto('/admin/stats');
-  const resources = page.getByRole('region', { name: 'Server resources' });
-  const cpu = resources.getByText('CPU usage', { exact: true }).locator('..').locator('dd');
-  await expect(cpu).toContainText('10%');
-  await expect(resources.getByText('1 KiB', { exact: true })).toBeVisible();
-  await expect(page.getByText('Teams', { exact: true }).filter({ visible: true }).locator('..')).toContainText('1');
-  expect(fullReads).toBe(1);
-
-  await page.clock.runFor(5000);
-  await expect.poll(() => resourceReads).toBe(1);
-  await page.clock.runFor(5000);
-  expect(resourceReads).toBe(1);
-  const failed = page.waitForResponse((response) => response.url().endsWith('/stats/resources') && response.status() === 503);
-  releaseFirst();
-  await failed;
-  await expect(cpu).toContainText('10%');
-
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  await page.clock.runFor(10000);
-  expect(resourceReads).toBe(1);
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  await expect(cpu).toContainText('30%');
-  expect(fullReads).toBe(1);
-  expect(resourceReads).toBe(2);
-
-  await page.getByRole('button', { name: 'Refresh statistics' }).click();
-  await expect.poll(() => fullReads).toBe(2);
-});
+}

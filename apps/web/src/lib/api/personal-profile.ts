@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { repositoryIconVersionSchema } from './repository-icon';
 import { readWithDeadline } from './read-deadline';
-import { requestJson } from './request';
+import { requestJson, requestOptionalJson } from './request';
 
 const content = z.object({
   display_name: z.string(),
@@ -29,11 +29,8 @@ export type PersonalProfile = z.infer<typeof schema>;
 export async function fetchPersonalProfile(username?: string): Promise<PersonalProfile | null> {
   const path = username ? `/api/v1/users/${encodeURIComponent(username)}/profile` : '/api/v1/user/profile';
   return readWithDeadline(async (signal) => {
-    const response = await requestJson(path, { signal, cache: 'no-store', rawResponse: true });
-    if (!(response instanceof Response)) throw new Error('Unable to load the profile.');
-    if (response.status === 404) return null;
-    if (!response.ok) throw new Error('Unable to load the profile.');
-    return schema.parse(await response.json());
+    const payload = await requestOptionalJson(path, 'Unable to load the profile.', signal);
+    return payload === undefined ? null : schema.parse(payload);
   }, 'SourceLab did not respond to the profile lookup.');
 }
 
