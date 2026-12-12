@@ -657,6 +657,13 @@ type deleteRepositoryRequest struct {
 // row and its dependent metadata. The row is marked deleting first so a crash
 // after the remote call can be retried without losing the operation.
 func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repository) error {
+	var hasWiki bool
+	if err := s.orm.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM repository_wikis WHERE repository_id=?)", repo.ID).Row().Scan(&hasWiki); err != nil {
+		return err
+	}
+	if hasWiki {
+		return &apiError{status: http.StatusConflict, message: "repository has a bound native wiki; remove the wiki before deleting its parent"}
+	}
 	var governed bool
 	if err := s.orm.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM access_group_repository_lineage WHERE repository_id=?)", repo.ID).Row().Scan(&governed); err != nil {
 		return err

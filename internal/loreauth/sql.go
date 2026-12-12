@@ -114,7 +114,8 @@ func (d SQLUserDirectory) UserIDByDisplayName(ctx context.Context, _ string, dis
 // teamNamespace membership. Public repositories grant read to any authenticated
 // caller. An unknown resource grants nothing.
 type SQLRepositoryAccess struct {
-	DB *sql.DB
+	DB                     *sql.DB
+	IncludeWikiPermissions bool
 }
 
 type sqlRepository struct {
@@ -140,8 +141,14 @@ func (a SQLRepositoryAccess) Permissions(ctx context.Context, userID, resourceID
 		return nil, nil
 	}
 	repo, found, err := a.findRepository(ctx, loreID)
-	if err != nil || !found {
+	if err != nil {
 		return nil, err
+	}
+	if !found {
+		if a.IncludeWikiPermissions {
+			return a.wikiPermissions(ctx, loreID, userID)
+		}
+		return nil, nil
 	}
 	level, err := a.levelFor(ctx, repo, userID)
 	if err != nil {

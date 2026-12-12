@@ -143,13 +143,27 @@ func (s *Service) handleRebac(ctx context.Context, r *http.Request, method strin
 		return nil, err
 	}
 	resourceID := protoString(fields, 1)
-	if _, err := resourcePrefixID(resourceID); err != nil {
+	nativeID, err := resourcePrefixID(resourceID)
+	if err != nil {
 		return nil, rpcErrorf(grpcInvalidArgument, "invalid resource id")
 	}
 	switch method {
 	case "CreateResource", "DeleteResource":
 		if identity.ResourceID != "" || identity.Scopes != ScopeReadWrite {
 			return nil, rpcErrorf(grpcPermissionDenied, "repository mutation requires lore:write")
+		}
+		if method == "DeleteResource" {
+			if wikis, ok := s.repos.(interface {
+				WikiDeletionBlocked(context.Context, string) (bool, error)
+			}); ok {
+				blocked, err := wikis.WikiDeletionBlocked(ctx, nativeID)
+				if err != nil {
+					return nil, rpcErrorf(grpcInternal, "wiki deletion policy unavailable")
+				}
+				if blocked {
+					return nil, rpcErrorf(grpcPermissionDenied, "cannot delete a bound wiki or its parent directly in Lore")
+				}
+			}
 		}
 		if method == "CreateResource" && s.canCreateRepository != nil {
 			allowed, err := s.canCreateRepository(ctx, identity.UserID)

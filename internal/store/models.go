@@ -9,6 +9,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/SourceLab/internal/repositorywiki"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/Open-VCS/SourceLab/internal/workaccess"
 	"github.com/Open-VCS/SourceLab/internal/workfeed"
@@ -480,6 +481,7 @@ func schemaModels() []any {
 		&RemotePackageWrite{},
 		&loreTokenModel{},
 		&repositoryLoreTokenModel{},
+		&repositorywiki.Binding{},
 		&deviceCodeModel{},
 	}
 	base = append(base, ociregistry.SchemaModels()...)

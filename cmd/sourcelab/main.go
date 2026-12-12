@@ -624,7 +624,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		LegacySecret:  cfg.loreJWTSecret,
 		Tokens:        credentials,
 		Users:         loreauth.SQLUserDirectory{DB: db},
-		Repositories:  loreauth.SQLRepositoryAccess{DB: db},
+		Repositories:  loreauth.SQLRepositoryAccess{DB: db, IncludeWikiPermissions: true},
 		CanCreateRepository: func(ctx context.Context, user string) (bool, error) {
 			return instance.CanCreate(ctx, policyDB, cfg.configuration, instanceconfig.AllowUserRepositoryCreationKey, user)
 		},
