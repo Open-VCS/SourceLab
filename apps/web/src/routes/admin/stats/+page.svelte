@@ -11,8 +11,10 @@
   let loading = $state(true);
   let failed = $state(false);
   let usage = $state<InstanceStats['resource_usage']>(null);
+  let resourceDelayed = $state(false);
   let requestFullRefresh = () => {};
   const resourceRefreshMs = 5000;
+  const resourceDelayMs = 3 * resourceRefreshMs;
   const number = new Intl.NumberFormat();
   const percentage = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
   const date = new Intl.DateTimeFormat(undefined, {
@@ -25,11 +27,34 @@
     if (!authState.isAdmin || authState.status !== 'authenticated') {
       stats = undefined;
       usage = null;
+      resourceDelayed = false;
       return;
     }
     const lifecycle = new AbortController();
     let current: 'full' | 'resources' | undefined;
     let fullQueued = false;
+    let lastSampleTime = -Infinity;
+    let sampleObservedAt = 0;
+
+    function checkResourceFreshness() {
+      resourceDelayed = lastSampleTime !== -Infinity && performance.now() - sampleObservedAt >= resourceDelayMs;
+    }
+
+    function updateResources(sample: InstanceStats['resource_usage'], snapshotTime?: string) {
+      if (sample) {
+        const sampledAt = Date.parse(sample.sampled_at);
+        if (sampledAt > lastSampleTime) {
+          lastSampleTime = sampledAt;
+          sampleObservedAt = performance.now();
+          usage = sample;
+        }
+        // Use the server's snapshot time, not the browser's wall clock.
+        if (sampledAt === lastSampleTime && snapshotTime) {
+          sampleObservedAt = Math.min(sampleObservedAt, performance.now() - Math.max(0, Date.parse(snapshotTime) - sampledAt));
+        }
+      }
+      checkResourceFreshness();
+    }
 
     async function load(kind: NonNullable<typeof current>) {
       if (current || lifecycle.signal.aborted) return;
@@ -41,14 +66,11 @@
           const result = await fetchInstanceStats(lifecycle.signal);
           if (!lifecycle.signal.aborted) {
             stats = result;
-            usage = result.resource_usage;
+            updateResources(result.resource_usage, result.sampled_at);
           }
         } else {
           const result = await fetchInstanceResourceStats(lifecycle.signal);
-          if (!lifecycle.signal.aborted && result.resource_usage &&
-            (!usage || Date.parse(result.resource_usage.sampled_at) >= Date.parse(usage.sampled_at))) {
-            usage = result.resource_usage;
-          }
+          if (!lifecycle.signal.aborted) updateResources(result.resource_usage);
         }
       } catch {
         // Retain the previous timestamp and all data on a transient failure.
@@ -67,7 +89,10 @@
     }
 
     function refreshResources() {
-      if (document.visibilityState === 'visible' && stats) void load('resources');
+      if (document.visibilityState === 'visible' && stats) {
+        checkResourceFreshness();
+        void load('resources');
+      }
     }
 
     requestFullRefresh = () => {
@@ -178,6 +203,11 @@
             <time datetime={usage.sampled_at}>{date.format(new Date(usage.sampled_at))} UTC</time>
           {/if}
         </div>
+        <div role="status">
+          {#if resourceDelayed}
+            <p><strong>Resource readings are delayed.</strong> Showing the last available sample.</p>
+          {/if}
+        </div>
         <dl class="resource-details">
           <div><dt>CPU usage</dt><dd>{usage?.cpu_percent != null ? percentage.format(usage.cpu_percent / 100) : 'Not available'}</dd></div>
           <div><dt>HTTP response rate</dt><dd>{usage?.http_response_bytes_per_second != null ? `${formatBinaryBytes(usage.http_response_bytes_per_second)}/s` : 'Not available'}</dd></div>
@@ -280,6 +310,7 @@
   .card { display: grid; align-content: start; min-width: 0; gap: var(--space-3); padding: clamp(1rem, 2vw, 1.5rem); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   h2 { font-size: 1.1rem; }
   .resource-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
+  .resources [role='status']:empty { position: absolute; }
   .resource-heading time { color: var(--color-ink-2); font-size: .875rem; }
   .resource-details { display: grid; gap: 0 var(--space-5); grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
   .system-details > div { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
