@@ -161,16 +161,11 @@ func (s *Server) listCIPoolRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows := make([]cijob.PoolRun, 0)
-	if err := statusDB(s.orm, r.Context()).Where("repository_id=?", repo.ID).
-		Order("created DESC,id DESC").Limit(30).Find(&rows).Error; err != nil {
+	query := cijob.PoolRunListing(statusDB(s.orm, r.Context()), time.Now().Unix())
+	if err := query.Where("repository_id=?", repo.ID).
+		Order("created DESC,id DESC").Find(&rows).Error; err != nil {
 		fail(w, r, http.StatusServiceUnavailable, "could not list manual pipelines")
 		return
-	}
-	now := time.Now().Unix()
-	for i := range rows {
-		if rows[i].Finished == 0 && rows[i].State == "running" && rows[i].LeaseUntil <= now {
-			rows[i].State, rows[i].RunnerID = "queued", ""
-		}
 	}
 	writeJSON(w, http.StatusOK, rows)
 }
