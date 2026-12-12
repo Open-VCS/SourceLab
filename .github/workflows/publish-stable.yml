@@ -1,0 +1,51 @@
+name: Publish Stable image
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+concurrency:
+  group: publish-stable-image
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: "!github.event.release.prerelease && !github.event.release.draft"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Verify released Stable commit
+        id: release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          revision=$(git rev-parse HEAD)
+          git fetch --no-tags origin stable
+          git rev-list --first-parent origin/stable | grep -Fx "$revision" >/dev/null
+          version=$(bash scripts/stable-version.sh read "$revision")
+          if [[ $TAG != "v$version" ]]; then
+            echo 'The published tag does not match the version recorded on Stable.' >&2
+            exit 1
+          fi
+          printf 'version=%s\nrevision=%s\n' "$version" "$revision" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Copy verified candidate to the release and Latest tags
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          REVISION: ${{ steps.release.outputs.revision }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+        run: bash scripts/stable-image.sh promote "ghcr.io/${GITHUB_REPOSITORY,,}" "$VERSION" "$REVISION" "$RELEASE_BODY"

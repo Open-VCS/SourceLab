@@ -569,7 +569,7 @@ loads `.env`; exporting both variables works too.
 ### Pin a published image
 
 The supplied Compose file uses `ghcr.io/open-vcs/sourcelab:latest` by default.
-It follows successful builds from the `stable` branch. Until that branch
+It follows published GitHub Releases from the `stable` branch. Until that branch
 first publishes, the alias keeps pointing to the image that was already
 there. To follow `main` through the Dev channel, opt in explicitly in the
 Compose project's `.env` file:

@@ -2,7 +2,7 @@
 # Emit the version and image-channel flags for the exact GitHub source ref.
 set -euo pipefail
 
-ref=${1:?usage: image-build-identity.sh <git-ref>}
+ref=${1:?usage: image-build-identity.sh <git-ref> [workflow-run-number]}
 version=0.1.0-dev
 stable=false
 dev=false
@@ -17,10 +17,16 @@ if [[ $ref == refs/tags/* ]]; then
   fi
   version=${ref#refs/tags/v}
 elif [[ $ref == refs/heads/main ]]; then
+  run_number=${2:-}
+  if [[ ! $run_number =~ ^[1-9][0-9]*$ ]]; then
+    printf 'A positive workflow run number is required for %s.\n' "$ref" >&2
+    exit 1
+  fi
   dev=true
+  version="$version.$run_number"
 elif [[ $ref == refs/heads/stable ]]; then
   stable=true
-  version=0.1.0-stable
+  version=$(bash "$(dirname "$0")/stable-version.sh" read HEAD)
 fi
 
 revision=$(git rev-parse HEAD)
