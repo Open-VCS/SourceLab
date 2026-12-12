@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/instance"
@@ -21,7 +22,7 @@ func TestRegistrationInvitationIsPrivateEmailBoundAndSingleUse(t *testing.T) {
 	if !admin.IsAdmin || member.IsAdmin {
 		t.Fatal("bootstrap changed")
 	}
-	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{Getenv: func(string) (string, bool) { return "", false }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,10 +39,14 @@ func TestRegistrationInvitationIsPrivateEmailBoundAndSingleUse(t *testing.T) {
 		}
 		return got.Body.String()
 	}
-	create := func(email string) struct{ ID, Code string } {
+	type issuedInvite struct {
+		registrationInviteResponse
+		Code string
+	}
+	create := func(email string) issuedInvite {
 		t.Helper()
 		got := e.request("POST", path, admin, map[string]string{"email": email})
-		var row struct{ ID, Code string }
+		var row issuedInvite
 		if got.Code != 201 || got.Header().Get("Cache-Control") != "private, no-store" || json.Unmarshal(got.Body.Bytes(), &row) != nil || len(row.Code) != 43 {
 			t.Fatalf("unsafe creation response code %d", got.Code)
 		}
@@ -68,6 +73,31 @@ func TestRegistrationInvitationIsPrivateEmailBoundAndSingleUse(t *testing.T) {
 	check("POST", path, admin, map[string]string{"email": "Display <new@example.test>"}, 422)
 	check("POST", signup, testClient{}, reg("uninvited", "new@example.test", ""), 403)
 	invite := create(" NEW@Example.Test ")
+	if invite.ExpiresUnix-invite.CreatedUnix != int64((24*time.Hour)/time.Second) {
+		t.Fatal("existing 24-hour default changed")
+	}
+	setLifetime := func(actor testClient, hours, want int) {
+		t.Helper()
+		check("PATCH", "/api/v1/admin/configuration", actor, map[string]any{
+			"revision": manager.Snapshot().Revision,
+			"changes":  map[string]any{instanceconfig.RegistrationInvitationLifetimeKey: hours},
+		}, want)
+	}
+	setLifetime(member, 3, 403)
+	setLifetime(admin, 0, 422)
+	setLifetime(admin, 721, 422)
+	setLifetime(admin, 3, 200)
+	short := create("short@example.test")
+	if short.ExpiresUnix-short.CreatedUnix != int64((3*time.Hour)/time.Second) {
+		t.Fatal("new invitation did not use the saved lifetime")
+	}
+	var storedExpiry int64
+	if err := e.db.QueryRow("SELECT expires_unix FROM instance_registration_invites WHERE id=?", invite.ID).Scan(&storedExpiry); err != nil || storedExpiry != invite.ExpiresUnix {
+		t.Fatalf("existing invite expiry changed: %d, %v", storedExpiry, err)
+	}
+	if manager.TeamInvitationLifetime() != 7*24*time.Hour {
+		t.Fatal("changing account invitation lifetime changed Team invitations")
+	}
 	var digest string
 	if err := e.db.QueryRow("SELECT digest FROM instance_registration_invites WHERE id=?", invite.ID).Scan(&digest); err != nil || digest == invite.Code || digest != store.RegistrationInviteDigest(invite.Code) {
 		t.Fatal("invalid at-rest token storage")
