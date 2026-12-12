@@ -11,16 +11,7 @@ interface RequestOptions extends RequestInit {
   errorLabel?: string;
 }
 
-export const requestJson = async (
-  path: string,
-  options: RequestOptions = {},
-): Promise<unknown> => {
-  const {
-    allowNonOk = false,
-    rawResponse = false,
-    errorLabel = 'Repository API',
-    ...init
-  } = options;
+const fetchAPI = async (path: string, init: RequestInit): Promise<Response> => {
   const response = await fetch(path, {
     credentials: 'same-origin',
     ...init,
@@ -33,6 +24,29 @@ export const requestJson = async (
   if (response.status === 403 && response.headers.get('X-SourceLab-Web-Policy') === 'required' && typeof window !== 'undefined') {
     window.dispatchEvent(new Event('sourcelab:web-policy-required'));
   }
+  return response;
+};
+
+/** Optional reads treat a concealed or missing resource as absent, not an error. */
+export async function requestOptionalJson(path: string, errorMessage: string, signal?: AbortSignal) {
+  const response = await fetchAPI(path, { cache: 'no-store', signal });
+  if (response.status === 404) return undefined;
+  if (!response.ok) throw new Error(errorMessage);
+  const payload: unknown = await response.json();
+  return payload;
+}
+
+export const requestJson = async (
+  path: string,
+  options: RequestOptions = {},
+): Promise<unknown> => {
+  const {
+    allowNonOk = false,
+    rawResponse = false,
+    errorLabel = 'Repository API',
+    ...init
+  } = options;
+  const response = await fetchAPI(path, init);
   if (rawResponse) return response;
 
   if (!response.ok && !allowNonOk) {

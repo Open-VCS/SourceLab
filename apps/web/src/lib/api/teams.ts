@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
-import { requestJson } from './request';
+import { requestJson, requestOptionalJson } from './request';
 
 export const editableTeamRoles = ['guest', 'reporter', 'developer', 'maintainer'] as const;
 export type EditableTeamRole = typeof editableTeamRoles[number];
@@ -115,10 +115,8 @@ export async function fetchTeamProfile(slug: string, publicView: boolean, offset
   const query = new URLSearchParams({ offset: String(offset) });
   if (publicView) query.set('view', 'public');
   const path = `/api/v1/team-profiles/${encodeURIComponent(slug)}?${query}`;
-  const result = await fetch(path, { cache: 'no-store', credentials: 'same-origin', signal });
-  if (result.status === 404) return undefined;
-  if (!result.ok) throw new Error('Could not load the team.');
-  return teamProfile.parse(await result.json());
+  const payload = await requestOptionalJson(path, 'Could not load the team.', signal);
+  return payload === undefined ? undefined : teamProfile.parse(payload);
 }
 
 export async function setTeamProfileVisibility(id: string, published: boolean) {
