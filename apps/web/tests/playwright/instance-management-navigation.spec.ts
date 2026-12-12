@@ -50,7 +50,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('menuitem', { name: 'Server settings', exact: true })).toHaveCount(0);
     await page.getByRole('menuitem', { name: 'Administration', exact: true }).click();
     const navigation = page.getByRole('navigation', { name: 'Instance management' });
-    await expect(page.getByRole('link', { name: 'View instance statistics', exact: true })).toHaveAttribute('href', '/admin/stats');
+    await expect(page.getByRole('link', { name: 'View stats and usage', exact: true })).toHaveAttribute('href', '/admin/stats');
     await expect(page.getByText('3 public · 7 private · 2 archived')).toBeVisible();
     await expect(page.getByText('Excludes personal namespaces')).toBeVisible();
     await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
@@ -173,5 +173,27 @@ for (const [width, height] of [[1440, 1200], [390, 920]] as const) {
 
     await page.goto('/explore');
     await expect(page.getByRole('contentinfo')).toContainText('Native + self-managed by design');
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`production surface: overview links to statistics once and retries a failed snapshot at ${width}px`, async ({ page }) => {
+    await fixture(page, true);
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+    let failed = false;
+    await page.route('**/api/v1/admin/stats', async (route) => {
+      if (failed) return route.fallback();
+      failed = true;
+      await route.fulfill({ status: 503, json: { error: 'Snapshot unavailable' } });
+    });
+    await page.goto('/admin');
+    const dashboard = page.getByRole('region', { name: 'Instance overview' });
+    await expect(dashboard.getByRole('alert')).toBeVisible();
+    await dashboard.getByRole('button', { name: 'Try again' }).click();
+    await expect(dashboard.getByRole('heading', { name: 'Teams' })).toBeVisible();
+    await expect(dashboard.locator('a[href="/admin/stats"]')).toHaveCount(1);
+    await dashboard.getByRole('link', { name: 'View stats and usage' }).click();
+    await expect(page).toHaveURL(/\/admin\/stats$/);
   });
 }
