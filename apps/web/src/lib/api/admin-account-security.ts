@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
-import { readWithDeadline } from './read-deadline';
+import { readJsonWithDeadline } from './read-deadline';
 import { requestJson } from './request';
 
 const capabilitySchema = z.object({
@@ -17,10 +17,9 @@ type Proof = { current_password: string; code: string };
 type Action = { username: string } | { email: string } | { new_password: string } | { disable_totp: true };
 
 export async function readAdminAccountSecurity(id: string, cancel: AbortSignal): Promise<AdminCredentialCapabilities> {
-  return capabilitySchema.parse(await readWithDeadline((deadline) =>
-    requestJson(endpoint(id), { cache: 'no-store', signal: AbortSignal.any([cancel, deadline]), errorLabel: 'Account security API' }),
-    'The account security settings did not respond.',
-  ));
+  return capabilitySchema.parse(await readJsonWithDeadline(endpoint(id), {
+    signal: cancel, errorLabel: 'Account security API',
+  }, 'The account security settings did not respond.'));
 }
 
 export async function changeAdminAccountSecurity(id: string, proof: Proof, action: Action): Promise<void> {
