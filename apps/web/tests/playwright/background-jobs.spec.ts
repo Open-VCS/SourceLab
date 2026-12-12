@@ -40,6 +40,16 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('navigation', { name: 'Background jobs pages' })).toHaveCount(0);
     await page.getByLabel('Queue', { exact: true }).selectOption('mirrors');
     await expect.poll(() => requests.at(-1)).toBe('queue=mirrors');
+    await page.getByLabel('Queue', { exact: true }).selectOption('webhooks');
+    await expect.poll(() => requests.at(-1)).toBe('queue=webhooks');
+    const status = page.getByRole('combobox', { name: 'Status' });
+    await expect(status.locator('option')).toHaveText(['All states', 'Queued', 'Sending', 'Delivered', 'Failed']);
+    await status.selectOption('queued');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect.poll(() => requests.at(-1)).toBe('queue=webhooks&state=queued');
+    await page.getByLabel('Queue', { exact: true }).selectOption('ci');
+    await expect.poll(() => requests.at(-1)).toBe('queue=ci');
+    await expect(status).toHaveValue('');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }

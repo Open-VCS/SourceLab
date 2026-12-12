@@ -13,6 +13,25 @@
     webhooks: 'Webhook deliveries',
   } satisfies Record<BackgroundQueue, string>;
 
+  const pipelineStatuses = {
+    queued: 'Queued',
+    running: 'Running',
+    success: 'Succeeded',
+    failure: 'Failed',
+    cancelled: 'Cancelled',
+  };
+
+  const queueStatuses: Partial<Record<BackgroundQueue, Record<string, string>>> = {
+    ci: pipelineStatuses,
+    revision_checks: pipelineStatuses,
+    webhooks: {
+      queued: 'Queued',
+      sending: 'Sending',
+      delivered: 'Delivered',
+      failed: 'Failed',
+    },
+  };
+
   const date = new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -20,6 +39,7 @@
   });
 
   let queue = $state<BackgroundQueue>('ci');
+  const statuses = $derived(queueStatuses[queue]);
   let searchText = $state('');
   let stateText = $state('');
   let search = $state('');
@@ -91,7 +111,7 @@
   {/if}
   <header>
     <h1 id="jobs-heading">Background jobs</h1>
-    <p>Inspect the stored state of SourceLab’s job queues. This page does not retry or cancel jobs.</p>
+    <p>Inspect the current status of SourceLab’s job queues. This page does not retry or cancel jobs.</p>
   </header>
   {#if authState.status === 'loading'}
     <p role="status">Checking your session…</p>
@@ -117,14 +137,12 @@
       </div>
       <div class="field">
         <label for="job-state">Status</label>
-        {#if queue === 'ci' || queue === 'revision_checks'}
+        {#if statuses}
           <select id="job-state" bind:value={stateText}>
             <option value="">All states</option>
-            <option value="queued">Queued</option>
-            <option value="running">Running</option>
-            <option value="success">Succeeded</option>
-            <option value="failure">Failed</option>
-            <option value="cancelled">Cancelled</option>
+            {#each Object.entries(statuses) as [value, label] (value)}
+              <option {value}>{label}</option>
+            {/each}
           </select>
         {:else}
           <input id="job-state" maxlength="48" bind:value={stateText} placeholder="Exact status code" />
