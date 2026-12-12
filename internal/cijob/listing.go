@@ -1,0 +1,25 @@
+package cijob
+
+import "gorm.io/gorm"
+
+const expiredAttempt = "finished = 0 AND state = 'running' AND lease_until <= ?"
+
+const listedAttemptState = "CASE WHEN " + expiredAttempt + " THEN 'queued' ELSE state END AS state"
+
+// RevisionCheckListing projects a revision check's current display state.
+// Its runner is a persistent assignment, not the holder of a single lease.
+func RevisionCheckListing(db *gorm.DB, nowUnix int64) *gorm.DB {
+	return db.Model(&Job{}).Select("id, runner_id, created, "+listedAttemptState, nowUnix)
+}
+
+// PoolRunListing is the read-only projection for repository and instance
+// pipeline lists. An unfinished attempt without a live lease is available
+// to be claimed again. Project that state before downstream filters run,
+// without exposing the lease or changing the stored attempt.
+func PoolRunListing(db *gorm.DB, nowUnix int64) *gorm.DB {
+	return db.Model(&PoolRun{}).Select(
+		"id, repository_id, branch, revision, attempts, created, finished, executor, os, arch, "+
+			listedAttemptState+", "+
+			"CASE WHEN "+expiredAttempt+" THEN '' ELSE runner_id END AS runner_id",
+		nowUnix, nowUnix)
+}
