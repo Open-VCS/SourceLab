@@ -32,6 +32,9 @@ jobs:
       - name: Check pinned Lore release handling
         run: scripts/test-lore-version.sh
 
+      - name: Check SourceLab image channel policy
+        run: bash scripts/test-image-build-identity.sh
+
       - name: Check formatting
         run: |
           files="$(gofmt -l cmd internal)"
@@ -291,16 +294,7 @@ jobs:
         id: build-identity
         env:
           SOURCE_REF: ${{ github.ref }}
-        run: |
-          version=0.1.0-dev
-          if [[ $SOURCE_REF == refs/tags/v* ]]; then
-            version=${SOURCE_REF#refs/tags/v}
-            if [[ ! $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
-              printf 'Invalid SourceLab release tag: %s\n' "$SOURCE_REF" >&2
-              exit 1
-            fi
-          fi
-          printf 'version=%s\nrevision=%s\n' "$version" "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: bash scripts/image-build-identity.sh "$SOURCE_REF" >> "$GITHUB_OUTPUT"
 
       - name: Image metadata
         id: meta
@@ -312,12 +306,11 @@ jobs:
             org.opencontainers.image.version=${{ steps.build-identity.outputs.version }}
             org.opencontainers.image.revision=${{ steps.build-identity.outputs.revision }}
           tags: |
-            type=ref,event=branch
             type=ref,event=tag
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
             type=sha,format=short
-            type=raw,value=latest,enable=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+            type=raw,value=latest,enable=${{ steps.build-identity.outputs.stable == 'true' }}
+            type=raw,value=dev,enable=${{ steps.build-identity.outputs.dev == 'true' }}
 
       - name: Log in to GHCR
         uses: docker/login-action@v4
