@@ -17,6 +17,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -202,6 +203,20 @@ func TestDatabaseMatrix(t *testing.T) {
 	if err := json.Unmarshal(checks.Body.Bytes(), &queue); err != nil || len(queue.Jobs) != 1 ||
 		queue.Jobs[0].ID != check.ID || queue.Jobs[0].RunnerID != runner.ID || queue.Jobs[0].State != "queued" {
 		t.Fatalf("queued revision check filter on %s: %s: %v", engine, checks.Body, err)
+	}
+	expiredDelivery := repositoryhook.Delivery{
+		ID: "matrix-delivery", SourceRepositoryID: repositoryID, State: "sending",
+		CreatedAt: sampled.Unix(), LeaseUntil: sampled.Unix(), LeaseID: "private-webhook-lease",
+	}
+	if err := orm.Create(&expiredDelivery).Error; err != nil {
+		t.Fatalf("record expired webhook send on %s: %v", engine, err)
+	}
+	webhooks := request(http.MethodGet, "/api/v1/admin/background-jobs?queue=webhooks&state=queued", "", admin, http.StatusOK)
+	queue.Jobs = nil
+	if err := json.Unmarshal(webhooks.Body.Bytes(), &queue); err != nil || len(queue.Jobs) != 1 ||
+		queue.Jobs[0].ID != expiredDelivery.ID || queue.Jobs[0].RepositoryID != repositoryID || queue.Jobs[0].State != "queued" ||
+		strings.Contains(webhooks.Body.String(), expiredDelivery.LeaseID) {
+		t.Fatalf("queued webhook filter on %s: %s: %v", engine, webhooks.Body, err)
 	}
 	const collaboratorID = "883c97ee-1dbe-456c-a274-7318496c4191"
 	const boardIssueID = "574fcb58-4f81-42ca-ae58-f9e15b23d981"
