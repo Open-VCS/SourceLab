@@ -14,13 +14,7 @@ case "${1:-}:$#" in
 esac
 
 repo_root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-version="$(tr -d '[:space:]' < "$repo_root/config/lore.version")"
-case "$version" in
-    ''|*[!0-9.]*)
-        echo "Invalid pinned Lore release version: '$version'" >&2
-        exit 1
-        ;;
-esac
+version="$("$repo_root/scripts/lore-version.sh")"
 case "$2" in
     amd64)
         suffix=x86_64-unknown-linux-gnu
