@@ -1,61 +1,103 @@
-# SourceLab second-generation roadmap
+# SourceLab development roadmap
 
-## North star: SourceLab builds and releases SourceLab
+SourceLab is a self-hosted development platform for **Lore repositories**.
+Git is an interoperability and mirroring format, not a repository-hosting
+backend. The goal is to develop, review, build, release and distribute
+SourceLab itself without a dependency on GitHub Actions or GHCR. GitHub may
+remain a public discovery and bidirectional mirror.
 
-SourceLab is a self-hosted development platform for software and games. The authoritative repository and review history live in Lore and SourceLab. SourceLab Runner builds exact Lore revisions; SourceLab records checks, reviews changes, publishes releases and distributes outputs. GitHub is a public discovery and bidirectional content mirror, not a required build, review or release service.
+## Implementation inventory
 
-### Baseline audited on 9 December 2026
+Inspected SourceLab `main` at `8e18ba0631093f3440488aaea24e58369c1ae2de`
+and SourceLab Runner `Dev` at `bbd26acdca09c61169b7117e25636c6487ee74f9`
+on 12 December 2026. The inventory is based on source, documentation and
+checked-in tests. It is not a report that those tests were rerun or that
+production was exercised.
 
-| Surface | Already present | Do not mistake it for |
+| Area | Implemented | Partial, missing or upstream-dependent |
 | --- | --- | --- |
-| Forge and Runner | SourceLab Dev `8c53a89`, Runner Dev `2b518f5`. [Forge-owned, durable pull queue](SOURCE_LAB_RUNNER_QUEUE.md), exact branch and optional PR pins, required checks, cancellation/retry, bounded post-run logs and archives. Standalone Runner uses one repository/check registration, Linux Docker and opt-in v1 YAML steps. | Multi-job scheduling, Windows, live streaming, shared pools or an independently published release. |
-| Unreal | [Pinned package inspection](UNREAL_METADATA_PREVIEW.md), dependencies and supported scalar values; Blueprint, Material, Material Instance, Animation Blueprint, MetaSound and widget Blueprint graph/override comparison. | UMG Designer, runtime Unreal rendering, arbitrary package support or a transitive asset graph. |
-| Performance | [Native mixed-load drill](SOURCE_LOAD_DRILL.md), batched web commit staging, background merges, streaming repository transfer and bounded code search. | Browser navigation targets or multi-terabyte production evidence. |
-| Collaboration | Issues, milestones, [boards](ISSUE_BOARDS.md), watches, [inline/draft review](PENDING_INLINE_REVIEW.md), [merge checks](PULL_REQUEST_MERGE_CHECKLIST.md), source refresh, background merges, [native branch protection](NATIVE_BRANCH_PROTECTION.md). | CODEOWNERS enforcement, a queue for competing PRs, or policy enforcement on stock Lore direct pushes. |
-| Extensibility | [Reviewed declarative preview packages](DECLARATIVE_PREVIEW_PACKAGES.md), [OpenAPI endpoint](../internal/apidocs/apidocs.go), scoped [metadata API](REPOSITORY_METADATA_API.md) and [read-only local MCP adapter](SOURCELAB_MCP.md). | Arbitrary third-party plugin execution, full API coverage or general MCP write credentials. |
-| Operations | [SQLite upgrade and native recovery, plus separate PostgreSQL/TLS S3 package recovery](PRODUCTION_DRILLS.md), [metrics](PROMETHEUS.md), structured logs and official Lore integration coverage. | One combined external SQL/S3/native upgrade and restore, or a consistent online snapshot across all stores. |
-| Distribution | [Releases](repository-releases.md), [package storage](repository-packages.md), and [scheduled Git/LFS snapshots and conflict PRs](REPOSITORY_MIRRORING_DESIGN.md). Current [hosted CI](../.github/workflows/ci.yml) still builds/publishes the multi-arch image. | Git/Lore history replication or GitHub-independent distribution. |
+| OCI registry | [Packages](repository-packages.md) have SQL, filesystem and S3 backends and separate recovery; the release workflow publishes an image to GHCR. | **Missing:** a SourceLab OCI registry, scoped registry authentication, registry browser, multi-arch and artifact listings, anonymous public pulls, tag protection/immutability, retention/GC and registry usage. Package storage is not an OCI registry. |
+| Repository Wiki | Shared [Markdown embeds](MARKDOWN_EMBEDS.md), repository creation and native revision operations. | **Missing:** a Wiki tab, immutable parent/child association, reserved names, wiki editing, histories and search. **Upstream-dependent:** proving native name reservation and clone/discovery with stock Lore. Do not promise native URL renames; see [Lore integration](LORE_INTEGRATION.md). |
+| Runner and CI | [Durable exact-revision leases](SOURCE_LAB_RUNNER_QUEUE.md); [instance, Team and repository runners](SOURCE_LAB_SHARED_RUNNER_DESIGN.md), compatible tags/executors, Linux Docker and Kubernetes, pipeline cancellation and [protected CI variables](CI_VARIABLES.md) for eligible shared Linux Docker runners. | **Partial:** stages and dependencies are parsed, but run serially within one lease. Separate pipelines can run on different runners; jobs within one pipeline cannot. Optional final logs and archives are not live logs or per-job S3 artifacts. Registration expiry/revocation is not auto-rotation or fleet health. **Missing:** durable job DAG, parallel/distributed jobs, reconnectable logs, dependency outputs, distributed cache, native Windows and Linux host execution, schedules, job-level approvals, deployments, protected deployment credentials, OCI job credentials and graph visualisation. |
+| Collaboration | [Draft and inline review](PENDING_INLINE_REVIEW.md), [exact-revision merge checks](PULL_REQUEST_MERGE_CHECKLIST.md), [background merges](BACKGROUND_PULL_MERGES.md), [native branch protection](NATIVE_BRANCH_PROTECTION.md), [issue boards](ISSUE_BOARDS.md) and [watches](REPOSITORY_WATCH.md). | **Partial:** queued web merges are not automatic merge on green or a merge train. In-app notifications are not email/push; README and license initialization are not templates. **Missing:** ownership/path rules and automatic reviewers, reusable repo/issue/PR templates, cross-repo references and issue dependencies. Web merge rules do not police direct Lore writes. |
+| Documentation hosting | Release, package and artifact downloads. | **Missing:** Pages publishing, isolated origins/custom domains, public and restricted hosting, deployment history and rollback, quotas and retention. |
+| Plugins and APIs | [Declarative preview packages](DECLARATIVE_PREVIEW_PACKAGES.md), optional [preview providers](PREVIEW_PLUGINS.md), installed versions, [OpenAPI](../internal/apidocs/apidocs.go), [scoped metadata APIs](REPOSITORY_METADATA_API.md) and [read-only MCP](SOURCELAB_MCP.md). | **Partial:** current plugin facilities cover previews, not a general compatibility/dependency contract, isolated backend/webhook extension points or inherited availability. Existing APIs/MCP do not cover every workflow. |
+| Unreal inspector | Optional bounded [Unreal Engine Asset Inspector](UNREAL_METADATA_PREVIEW.md): saved graph/scalar comparisons, supported Data Table values, authored UMG hierarchy and partial Blueprint conflict evidence. | **Partial:** semantic comparisons, direct dependency metadata, Animation Blueprint graph inspection and supported UMG data are not complete graph/layout/rendering parity. **Missing or unverified:** repo-wide dependency/referencer search, revision-pinned node reviews, fuller Animation state machines, Behaviour Trees/Blackboards, Niagara, Control Rig, PCG, and reliable asset-specific merge inspection beyond proven formats. No SourceLab Unreal Editor plugin. |
+| Governance | [TOML schema and precedence](INSTANCE_CONFIGURATION.md), [admin, authorization and policy inventory](INSTANCE_GOVERNANCE.md), selected inherited web merge policies, [background jobs](ADMIN_BACKGROUND_JOBS.md), [usage](INSTANCE_STATS.md) and [audit history](REPOSITORY_AUDIT_LOG.md). | **Partial:** no universal inheritance mechanism yet. Extend only when operation boundaries can honor it. New registry/wiki/Pages/CI/environment/plugin policies are missing. |
+| Reliability and performance | [Mixed native concurrency and navigation drills](SOURCE_LOAD_DRILL.md), bounded search, streaming transfer, [backups](BACKUP_RESTORE.md), [recovery drills](PRODUCTION_DRILLS.md), [metrics](PROMETHEUS.md) and the four-engine CI matrix. | **Partial:** repeatable browser budget, resource/fault scenarios and one combined SQL/S3/Lore upgrade/recovery qualification are not the same as the existing small drills. Multi-terabyte and cross-store online consistency are unproven. |
+| Self-hosting | [Native offline Linux packaging rehearsal](NATIVE_RELEASE_REHEARSAL.md), [Lore-first mirroring](REPOSITORY_MIRRORING_DESIGN.md), [repository releases](repository-releases.md) and [versioned Dev/Stable release automation](SOURCELAB_BUILD_VERSION.md). | **Partial:** an offline tarball build is not a complete GitHub-free build/review/release loop. End-to-end OCI distribution and two disposable self-hosted releases are still required. |
 
-The Forgejo gap audit is a historical snapshot, not the current implementation plan.
+## Delivery order and acceptance gates
 
-The [instance administration and governance milestone](INSTANCE_GOVERNANCE.md) tracks the audited baseline, scoped enforcement and remaining work.
+1. **OCI Container Registry.** Qualify an upstream Distribution engine first.
+   Then connect repository-based authorization and deployment, with no global
+   catalog access for normal credentials. Prove private tenant isolation
+   (including blobs, manifests and cross-repository mounts), read-only and
+   write grants, custom URL behind TLS, non-root runtime and restart persistence.
+   Test actual Docker and Podman logins/pushes/pulls against filesystem and
+   S3-compatible storage and the [OCI conformance suite](https://github.com/opencontainers/distribution-spec/tree/main/conformance).
+   Add repository inventory, immutable digest and multi-arch/artifact details,
+   inherited policy, protected/immutable tags, retention/GC and measured
+   usage as independent slices. Back up and restore real bytes before claiming
+   recovery. Finish with short-lived credentials tied to an authorised job.
+2. **Repository Wiki.** Prove stock-Lore provisioning and clone/read/write ACLs
+   for a hidden ordinary `<repo>.wiki` repository keyed by immutable IDs.
+   Test first-write races, reserved-name collisions, archived/disabled
+   behavior, access changes and parent rename/transfer/delete/recovery;
+   never adopt a preexisting lookalike. Only then ship the Wiki tab with
+   existing Markdown editor, nested pages, wiki links, navigation overrides,
+   attachments, Mermaid and cross-work references. Add bounded search,
+   pinned revision comparisons/restore and refresh after a native push.
+3. **CI/CD and Runner.** Persist a server-validated pinned DAG before admitting
+   parallel job leases. Prove dependency failure and cancellation, recovery
+   after lease expiry/restart and two independent jobs overlapping on distinct
+   compatible runners. Then add scoped reconnectable logs, artifacts and
+   dependency outputs, local/S3 storage, trusted/untrusted cache isolation,
+   schedules, manual gates, deployment protection, runner health, resource
+   limits and credential rotation. Test real Windows and Linux on supported
+   executors; a cross-compile or stock Lore checkout does not prove host execution.
+4. **Collaboration.** Bind path owners, reviewer assignment and approvals to
+   exact revisions. Before an auto-merge or queued publication, recheck all
+   policies and the live target. Prove competing merges and stale approval
+   denial without overwriting a native push. Then add independently tested
+   templates, cross-repo links, issue dependency graphs and subscription delivery.
+5. **Plugin architecture.** Version the existing manifest and preview contracts
+   first. Test compatibility, capabilities, dependencies, scope, upgrade and
+   rollback; keep optional extensions bounded and isolated. Add frontend,
+   integration and backend extension points with explicit authorisation.
+   Do not execute arbitrary plugins inside the application server.
+6. **Documentation hosting.** Publish exact CI artifacts to isolated Pages
+   origins first. Test independent public URLs and custom domains, TLS and
+   denied private reads without exposing SourceLab credentials. Then prove
+   deployment history, rollback, storage limits, retention and inherited policy.
+7. **Unreal Engine Asset Inspector.** Improve graph rendering, dependency
+   analysis, stable node review anchors and supported semantic diffs one
+   format family at a time (Animation, Behaviour/Blackboards, Data Tables
+   and UMG before experimental Niagara, Control Rig and PCG). Use legally
+   usable hash-pinned real assets and independently check editor evidence.
+   Mark missing vs unsupported properties and comparisons; never guess.
 
-## P0: Foundational work and cutover safety
+## Cross-cutting release gates
 
-| Deliverable | Depends on | Acceptance evidence |
-| --- | --- | --- |
-| CI pipeline definition and execution | Existing opt-in Runner, immutable Lore pins, operator-controlled sandbox | Keep v1 and legacy registrations working. Validate bounded stages, jobs and dependencies before execution; reject unknown jobs, cycles and unknown fields. Run a real pinned pipeline with a failing prerequisite and prove the dependent job cannot run. Distinguish initial serial execution from server scheduling. |
-| Lore-first mirror rehearsal | Existing mapping baseline; export credential and compatible branch rules | In a disposable pair, push a native commit and see it in Git; merge a PR branch into the mapped Git branch and verify the change arrives in Lore without overwrite; independent edits on both sides open a conflict PR while leaving both tips intact. Preserve branch mappings and record rollback. |
-| Unreal Engine Asset Inspector identity and UMG investigation | Existing opt-in plugin and bounded browser parser; licensed, hash-pinned editor packages | Rename the visible plugin without changing the stored identity or setting. Verify decoded widget parent/slot order and supported authored properties against real editor assets. Distinguish absent, undecoded and unsupported values. No claim of Designer fidelity. |
-| Navigation benchmark | Existing native drill and disposable datasets | Record exact SourceLab/Lore versions, host, fixture shape, cold/warm definition, sample count, p50/p95 and errors for metadata, tree and README reads, starting at roughly 32, 256 and 1,024 paths. Keep setup out of samples. Add browser timings and larger assets after the baseline; failures are not fast samples. |
+- **Governance:** make local, inherited and effective values distinct; enforce
+  at API, worker and native boundaries where supported. Preserve TOML schema
+  reconciliation and compatibility. Update OpenAPI, docs, audit and metrics.
+- **Performance:** measure cold/warm browser p50/p95, errors, native calls and
+  peak memory for representative 32/256/1,024-entry fixtures, then larger
+  assets and concurrency. Initial target: warm tree navigation browser p95
+  ≤500 ms on a declared local benchmark, not a universal SLA.
+- **Reliability:** test upgrade/restore with real Lore history, external SQL
+  and S3 in one disposable environment. Verify exact revisions, image/package
+  digests and permissions. Separate coherent online snapshots and tests on
+  real large repositories from small-fixture evidence.
+- **Self-hosting:** on a disposable instance with GitHub API, Actions and GHCR
+  unavailable, run two full releases including a checked merge, amd64/arm64
+  build, verified distribution and rollback. Keep external mirroring separate.
+  Production DNS/TLS, storage throughput, Windows hosts, very large licensed
+  assets and final migration need separate operator qualification.
 
-## P1: GitHub-independent build and review
-
-| Deliverable | Depends on | Acceptance evidence |
-| --- | --- | --- |
-| Persistent pipeline/job DAG | P0 schema and stable queue leases | Two ready jobs using separate runner slots demonstrably overlap; dependent jobs wait for all required results. Cancellation, retries, restart and expired leases leave no orphaned or duplicately accepted work. Pin changes cannot satisfy an earlier PR check. |
-| Shared runners and tags; Linux and Windows | DAG plus authorization and executor capability contracts | Register scoped instance/org/repo pools, route by tags and platform, and enforce quotas and policy at claim time. Test two unrelated repositories and prove no credential, workspace, cache or result crossover. Run stock Lore checkout on real Linux and Windows; no claim based on mocked Docker or Linux cross-compilation. |
-| Live logs, artifacts and cache | Job identity, scoped storage and bounded upload controls | Fresh log chunks arrive during execution, reconnect without loss/duplication, and stale leases cannot write. Configurable local and S3-backed artifacts have digests, quotas, retention and private scoped reads. Cache keys isolate repository and trust class; untrusted PRs cannot poison protected builds. |
-| Trust and deployment | Executor isolation and job identities | Server-scheduled pipelines handle timezone and restart without duplicate dispatch; secret injection and deployment are gated on trusted refs/job environments. Lower-trust jobs cannot fetch or infer protected secrets. Record deploy authorization, the exact artifact/revision and rollback; test denial as well as success. |
-| Reliable review and merge | Immutable CI results and native final-tip fences | Review policy can require path owners and approvals for exact pins; test overlapping rules and missing owners. A merge queue refreshes competing candidates against the real target tip; auto-merge rechecks policy before write and does not override a native push. Report which rules apply only to web merges. |
-| Performance budget | P0 benchmark plus authenticated browser timings and native trace attribution | Compare same-host cold/warm A/B results for representative repos; track p50/p95 for visible file list, navigation API, graph first paint and peak RSS. Initial warm target: browser p95 ≤500 ms on the declared local benchmark for tree-to-tree navigation, not a deployment-wide SLA. Check permission/revision isolation, cache invalidation and cancellation under mixed concurrency. |
-
-## P2: Game-development depth and platform extensions
-
-- **Editor asset review.** Add Unreal-style navigation, revision-pinned node/edge comments and side-by-side UMG hierarchy and authored layout. Anchor comments by asset path, exact Lore pin and stable node/graph identity; a removed or unresolved node retains its original discussion and is never falsely attached elsewhere. For supported panels, a static layout preview must mark unsupported binding/style/slot data; it must not run Blueprint code or imply a rendered widget.
-- **Format work, one verified family at a time.** Prioritise Animation Blueprint state machines, Behaviour Trees/Blackboards and Data Tables; then investigate Niagara, Control Rig, PCG and mesh previews. Each family requires documented editor/format versions, legally usable hash-pinned real fixtures, inspection versus independent editor evidence, and paired before/after evidence before claiming diff support. Cover corrupt, cooked, partial and oversized input. Show unresolved/external dependency edges as such and keep access checks on every pinned package; never infer an edge or substitute an unrelated asset.
-- **Team workflows.** Extend existing boards and watches into triage workflows and permission-filtered notifications; support repository templates and pinned documentation hosting with private-by-default visibility where applicable. Test joins, moves, membership removal and visibility changes. Asset-aware conflict inspection depends on parsers and three exact authorized pins; opaque assets keep a real raw/manual resolution path.
-- **Plugin and automation contracts.** Version the existing safe declarative contract first. Publish capabilities, compatibility and signature/revocation behavior; exercise upgrade and rollback. Scope automation identities by repo, operation and expiry and publish OpenAPI examples with compatibility tests. Expand MCP read tools before gated writes, with the same tenant isolation and audit controls as the API. Unrestricted in-process plugins are not a prerequisite.
-
-## P3: Production evidence and self-hosting
-
-1. **Recovery:** Extend the existing drills to one disposable version upgrade and restore using PostgreSQL, a TLS S3-compatible store, and real native history. Verify previous credentials/trust, historical and latest checkout bytes, package hashes, role isolation and audit data. Report measured recovery time and recovery point; prove failed restores leave original volumes intact. Online consistency needs a supported snapshot boundary across stores, not inferred from successful independent backups.
-2. **Hardening:** Keep the database CI matrix, test official CLI and desktop compatibility across supported release changes, bound parser resources and fuzz supported formats, trace native hot paths, and exercise deploy/rollback and resource exhaustion with no unsafe defaults. Case counts, versions, operating system and actual result belong in the evidence.
-3. **Self-host rehearsal:** Use Lore as the source of truth for a disposable SourceLab + Runner copy; clone and push with stock Lore, review with required checks, build amd64/arm64 release artifacts, publish immutable hashes and pull/install from SourceLab or operator-owned release storage. Validate a rollback. Repeat with GitHub API, Actions and GHCR unavailable to the deployment; dependencies must be pinned and reachable from independent sources or a prepared local cache. Use GitHub separately to demonstrate outward mirroring and one reviewed return merge. Do not promote the real default branch or publish to production as part of the drill.
-4. **Authoritative production rollout:** Run at least two successful disposable releases, then rehearse on the intended storage/runner topology. Document repo ownership, DNS/TLS, backup restore, branch mapping and a rollback path. Record operator approval separately; a green hosted PR is not production evidence.
-
-## How to update this roadmap
-
-Record each delivered slice with the merged PR, exact tested revision, environment, command/test result and remaining limitation. Call out separately what needs an operator's physical installation: representative large Unreal projects, real Windows and Linux worker hosts, production-like backup throughput, private TLS/network topology and final mirror/registry policies. Do not block disposable tests on those installations.
-
-Use focused PRs targeting Dev in each repo. Preserve database and config compatibility; keep new defaults conservative and tune limits where supported. Test accessible desktop and mobile UI in a running instance for UI changes, plus real native integration where the path crosses Lore. Use only official, unmodified Lore releases; keep unsupported upstream features explicitly blocked. Do not commit screenshots or binary evidence.
+Record merged PRs and exact checked revisions, tests actually run and any
+limitations. Use focused PRs to SourceLab `main` and Runner `Dev`. Preserve
+non-root execution and unmodified official Lore. When changing UI, test
+desktop and mobile on a running instance; do not commit screenshots or
+temporary artifacts. Do not independently promote or publish Stable.
