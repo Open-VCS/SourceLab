@@ -88,6 +88,30 @@ a { color: inherit; }
 .environment-dot { display: inline-block; width: var(--space-1); height: var(--space-1); border-radius: var(--radius-pill); background: var(--color-signal-1); }
 :focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: var(--space-1); }
 
+/* Baseline for authored form controls. Component styles may still set sizing,
+   width, or typography for compact/specialized controls without changing the
+   shared surface, border, and interaction states. */
+:where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden']), textarea, select) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line-2);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-1);
+  background: var(--color-surface-2);
+  font: var(--type-body) var(--font-ui);
+  accent-color: var(--color-signal-1);
+}
+
+:where(textarea) { resize: vertical; }
+:where(input, textarea)::placeholder { color: var(--color-ink-3); opacity: 1; }
+:where(input, textarea, select):disabled { color: var(--color-ink-disabled); cursor: not-allowed; }
+:where(input, textarea, select)[aria-invalid='true'] { border-color: var(--color-status-error); }
+@media (max-width: 640px) {
+  :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden']), textarea, select) { min-height: 44px; }
+}
+
 @media (max-width: 640px) {
   .shell { width: calc(100% - var(--space-6) * 2); }
   .topbar { padding: var(--space-4) 0; }

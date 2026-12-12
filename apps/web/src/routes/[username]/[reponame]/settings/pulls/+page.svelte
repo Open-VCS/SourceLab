@@ -187,7 +187,7 @@
   fieldset { display: grid; min-width: 0; gap: var(--space-4); margin: 0; padding: 0; border: 0; }
   .panel { display: grid; gap: var(--space-3); min-width: 0; padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   label { font-weight: 600; }
-  input, textarea { box-sizing: border-box; min-width: 0; max-width: 100%; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-1); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
+  input:not([type='checkbox']), textarea { box-sizing: border-box; min-width: 0; max-width: 100%; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: var(--type-body) var(--font-ui); }
   input[type="number"] { width: 7rem; }
   .toggle { display: flex; align-items: center; gap: var(--space-2); width: fit-content; }
   .toggle input { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--color-signal-1); }

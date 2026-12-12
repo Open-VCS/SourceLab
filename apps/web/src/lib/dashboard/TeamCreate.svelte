@@ -71,7 +71,7 @@
   h2 { font: 650 var(--type-subheading) var(--font-ui); }
   p { color: var(--color-ink-2); overflow-wrap: anywhere; }
   p[role='alert'] { color: var(--color-status-error); }
-  input { min-width: 0; color: var(--color-ink-1); box-sizing: border-box; background: var(--color-surface-1); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); font: inherit; }
+  input { min-width: 0; color: var(--color-ink-1); box-sizing: border-box; background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); font: var(--type-body) var(--font-ui); }
   button { justify-self: start; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); cursor: pointer; }
   button:disabled { opacity: .6; cursor: not-allowed; }
   .primary { color: var(--color-signal-1); background: var(--color-surface-selected); }

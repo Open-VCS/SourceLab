@@ -220,7 +220,7 @@
 
 <style>
   a { color: var(--color-signal-1); }
-  button, input, select { color: var(--color-ink-1); background: var(--color-surface-1); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); font: inherit; min-width: 0; max-width: 100%; }
+  button, input, select { color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); font: inherit; min-width: 0; max-width: 100%; }
   button:disabled { opacity: .6; }
   .primary { color: var(--color-signal-1); background: var(--color-surface-selected); }
   .links, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }

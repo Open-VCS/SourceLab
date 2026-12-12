@@ -359,7 +359,7 @@
   a { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-signal-1); text-decoration: none; }
   .destination > a { padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-selected); font: 600 var(--type-meta) var(--font-ui); }
   a:hover { text-decoration: underline; text-underline-offset: 3px; }
-  select { max-width: 100%; min-height: 32px; padding: 0 var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-caption) var(--font-ui); }
+  select { max-width: 100%; min-height: 32px; padding: 0 var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .refresh-activity { min-height: 32px; padding-inline: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; }
   .star, .row-action { display: grid; place-items: center; min-width: 30px; min-height: 30px; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--color-ink-2); cursor: pointer; }
   .star:hover, .row-action:hover { border-color: var(--color-line-2); background: var(--color-surface-3); }

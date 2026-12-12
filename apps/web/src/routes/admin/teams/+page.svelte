@@ -106,7 +106,7 @@
   h1, h2, p, dl, dd { margin: 0; overflow-wrap: anywhere; }
   p, dt { color: var(--color-ink-2); }
   form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
-  button, input { min-height: 44px; padding-inline: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); }
+  button, input { min-height: 44px; padding-inline: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); }
   button { justify-self: start; }
   ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
   li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }

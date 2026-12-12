@@ -342,7 +342,7 @@
   .confirm { margin: 0; }
   .ownership { flex: 1 1 100%; min-width: 0; display: grid; gap: var(--space-2); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-3); }
   .ownership label { display: grid; gap: var(--space-1); }
-  button, select, input { max-width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-ink-1); background: var(--color-surface-1); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; padding: var(--space-2) var(--space-3); }
+  button, select, input { max-width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: var(--type-body) var(--font-ui); padding: var(--space-2) var(--space-3); }
   button { cursor: pointer; }
   button:disabled { opacity: .6; cursor: not-allowed; }
 </style>

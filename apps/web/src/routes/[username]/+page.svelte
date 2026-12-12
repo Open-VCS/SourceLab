@@ -333,7 +333,7 @@
   .repo-heading, .new-project { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-block-end: var(--space-3); }
   .repo-heading h2 { margin: 0 auto 0 0; }
   .repo-action, .new-project input { padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); }
-  .new-project input { max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-1); }
+  .new-project input { max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-2); }
   .readme { margin-block: var(--space-4); padding: var(--space-4); overflow-wrap: anywhere; min-width: 0; border-radius: var(--radius-panel); border: 1px solid var(--color-line-1); }
   .readme h2 { margin-block: 0 var(--space-3); }
   .badge { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-pill); }

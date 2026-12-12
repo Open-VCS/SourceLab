@@ -371,7 +371,7 @@
   h2 { font: 650 var(--type-heading) var(--font-ui); }
   p { color: var(--color-ink-2); font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
   .page-heading p { margin-top: var(--space-1); }
-  form input, form textarea, .button, .controls input, .controls select { border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-3); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); min-height: 40px; padding: var(--space-2) var(--space-3); }
+  form input:not([type='checkbox']), form textarea, .button, .controls input, .controls select { border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); min-height: 40px; padding: var(--space-2) var(--space-3); }
   .button { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 650; cursor: pointer; }
   .button:hover:enabled { border-color: var(--color-signal-1); }
   .button:disabled { cursor: not-allowed; opacity: .65; }
