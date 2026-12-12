@@ -73,7 +73,7 @@ func TestIndependentDatabaseBackupCreatesPrivateVerifiedRestorePoint(t *testing.
 		t.Fatalf("default did not run when due: %v %v", ran, err)
 	}
 	status, err := schedule.Status(atDue)
-	if err != nil || status.Result != "verified" || !strings.HasPrefix(status.Archive, "sourcelab-sql-database-") ||
+	if err != nil || status.Result != "verified" || status.ArchivePresence != "matches_record" || !strings.HasPrefix(status.Archive, "sourcelab-sql-database-") ||
 		status.NextRunAt == nil || !status.NextRunAt.Equal(atDue.AddDate(0, 0, 1)) {
 		t.Fatalf("unexpected database backup status: %+v (%v)", status, err)
 	}

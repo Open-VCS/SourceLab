@@ -83,6 +83,71 @@ func TestScheduleDatabaseBackupRunsOnceAndRequiresExplicitPartialRestore(t *test
 	assertBackupDB(t, target, "first")
 }
 
+func TestScheduledFullArchivePresenceDistinguishesHistoryFromCurrentCopy(t *testing.T) {
+	s := scheduleFixture(t)
+	check := func(want ArchivePresence) ScheduleStatus {
+		t.Helper()
+		status, err := s.Status(testSlot)
+		if err != nil || status.ArchivePresence != want {
+			t.Fatalf("presence = %q; want %q: %v", status.ArchivePresence, want, err)
+		}
+		wire, err := json.Marshal(status)
+		if err != nil || strings.Contains(string(wire), s.Policy.StorageRoot) {
+			t.Fatalf("status exposed the storage root or failed to encode: %v", err)
+		}
+		return status
+	}
+	check("")
+	if ran, err := s.Try(context.Background(), testSlot, ScopeDatabase); !ran || err != nil {
+		t.Fatalf("create and verify backup: %v %v", ran, err)
+	}
+	verified := check(archiveMatchesRecord)
+	path := filepath.Join(s.Policy.StorageRoot, verified.Archive)
+
+	s.Policy.Destination = "different"
+	check(archiveNotChecked)
+	s.Policy.Destination = "."
+	s.Policy.Mode = ModeIncremental
+	check("")
+	s.Policy.Mode = ModeFull
+
+	if err := os.Chmod(s.Policy.StorageRoot, 0o720); err != nil {
+		t.Fatal(err)
+	}
+	check(archiveUnavailable)
+	if err := os.Chmod(s.Policy.StorageRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, path+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	missing := check(archiveMissing)
+	if missing.Result != "verified" || missing.LastSuccessAt == nil || !missing.LastSuccessAt.Equal(*verified.LastSuccessAt) || missing.Archive != verified.Archive {
+		t.Fatalf("lost recorded verification history: %+v", missing)
+	}
+	if err := os.Symlink(path+".moved", path); err != nil {
+		t.Fatal(err)
+	}
+	check(archiveChanged)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".moved", path); err != nil {
+		t.Fatal(err)
+	}
+	check(archiveMatchesRecord)
+
+	j, err := s.journal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.FullArchives = nil // Older journal without the archive observation.
+	if err := s.save(j); err != nil {
+		t.Fatal(err)
+	}
+	check(archiveNotChecked)
+}
+
 func TestFullScheduleOnlyRunsOfflineAndChecksDestination(t *testing.T) {
 	ctx := context.Background()
 	s := scheduleFixture(t)
