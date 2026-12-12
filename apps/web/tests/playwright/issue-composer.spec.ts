@@ -185,3 +185,46 @@ test.describe('touch dismissal', () => {
     await expect(dialog).toBeHidden();
   });
 });
+
+test('production surface keeps the selected issue when an earlier detail response arrives late', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await mockIssueApi(page, true);
+  const secondId = '10000000-0000-4000-8000-000000000007';
+  const second = { ...baseIssue, id: secondId, title: 'Second issue' };
+  const firstPath = `${repositoryPath}/issues/${issueId}`;
+  const secondPath = `${repositoryPath}/issues/${secondId}`;
+  let releaseFirst!: () => void;
+  const holdFirst = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  await page.route(`${api}/issues/${issueId}`, async (route) => {
+    await holdFirst;
+    await route.fulfill({ json: baseIssue });
+  });
+  await page.route(`${api}/issues/${secondId}`, (route) => route.fulfill({ json: second }));
+  await page.route('**/api/v1/issues/*/comments?*', (route) => route.fulfill({
+    json: { items: [], total: 0, page: 1, per_page: 100, total_pages: 0 },
+  }));
+  try {
+    const firstRequest = page.waitForRequest((request) => request.url().endsWith(`/api/v1/repos/${repositoryId}/issues/${issueId}`));
+    await page.goto(firstPath);
+    await firstRequest;
+    // Exercise a normal client-side link to another issue without unloading the app.
+    await page.evaluate((href) => {
+      const link = document.createElement('a');
+      link.href = href;
+      link.textContent = 'Navigate to second issue';
+      document.querySelector('main')?.prepend(link);
+    }, secondPath);
+    await page.getByRole('link', { name: 'Navigate to second issue' }).click();
+    await expect(page).toHaveURL(new RegExp(`${secondPath}$`));
+    await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+    const firstResponse = page.waitForResponse((response) => response.url().endsWith(`/api/v1/repos/${repositoryId}/issues/${issueId}`));
+    releaseFirst();
+    await (await firstResponse).finished();
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible({ timeout: 1000 });
+    await expect(page.getByRole('heading', { name: baseIssue.title, exact: true })).toHaveCount(0);
+  } finally {
+    releaseFirst();
+  }
+});
