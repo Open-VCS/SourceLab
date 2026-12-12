@@ -1926,6 +1926,45 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/teams": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "List the instance-wide Teams directory",
+        "operationId": "listInstanceTeamDirectory",
+        "description": "Only active instance administrators may list shared Teams. Personal namespaces, membership identities and repository contents are not exposed. Results follow canonical slug order, up to 25 per request.",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 128 }, "description": "Literal substring of Team name or slug." },
+          { "name": "after", "in": "query", "schema": { "type": "string", "maxLength": 255 }, "description": "Pass next_after from the previous page." }
+        ],
+        "responses": {
+          "200": {
+            "description": "Team directory page; a null next_after means the end.",
+            "content": { "application/json": { "schema": {
+              "type": "object",
+              "required": ["items", "next_after"],
+              "properties": {
+                "next_after": { "type": "string", "nullable": true },
+                "items": { "type": "array", "maxItems": 25, "items": {
+                  "type": "object",
+                  "required": ["id", "name", "slug", "active_member_count", "active_owner_count", "repository_count"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "slug": { "type": "string" },
+                    "active_member_count": { "type": "integer", "minimum": 0 },
+                    "active_owner_count": { "type": "integer", "minimum": 0 },
+                    "repository_count": { "type": "integer", "minimum": 0, "description": "Provisioned repositories including archived ones." }
+                  }
+                }}
+              }
+            }}}
+          },
+          "400": { "description": "Invalid search or cursor." },
+          "401": { "description": "Sign-in required." },
+          "403": { "description": "Instance administrator access required." }
+        }
+      }
+    },
     "/api/v1/admin/repositories": {
       "get": {
         "tags": ["admin"],

@@ -123,6 +123,20 @@ func TestDatabaseMatrix(t *testing.T) {
 	request(http.MethodGet, "/api/v1/admin/settings", "", member, http.StatusForbidden)
 	request(http.MethodGet, "/api/v1/admin/settings", "", nil, http.StatusUnauthorized)
 	request(http.MethodGet, "/api/v1/admin/settings", "", admin, http.StatusOK)
+	const teamPath = "/api/v1/admin/teams?q=database%20matrix"
+	request(http.MethodGet, teamPath, "", member, http.StatusForbidden)
+	request(http.MethodGet, teamPath, "", nil, http.StatusUnauthorized)
+	directory := request(http.MethodGet, teamPath, "", admin, http.StatusOK)
+	var teamDirectory struct {
+		Items []struct {
+			Slug         string `json:"slug"`
+			Repositories int    `json:"repository_count"`
+		}
+	}
+	if err := json.Unmarshal(directory.Body.Bytes(), &teamDirectory); err != nil || len(teamDirectory.Items) != 1 ||
+		teamDirectory.Items[0].Slug != "matrix-org" || teamDirectory.Items[0].Repositories != 1 {
+		t.Fatalf("administrative Team directory on %s: %s: %v", engine, directory.Body, err)
+	}
 	const trendsPath = "/api/v1/admin/usage-trends"
 	request(http.MethodGet, trendsPath, "", member, http.StatusForbidden)
 	trends := request(http.MethodGet, trendsPath, "", admin, http.StatusOK)
