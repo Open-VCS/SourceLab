@@ -168,8 +168,11 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	if _, err := endpoint.Publish(ctx, merged, peer); !errors.Is(err, mirrorjob.ErrLocalPushUnconfirmed) {
 		t.Fatalf("unapplied push returned %v", err)
 	}
-	if tip := f.get(workspace, "main", true).Latest; tip != merged {
-		t.Fatalf("failed push changed the branch: %s", tip)
+	// A shared checkout retains a local head after a separate merge. Verify
+	// the destination from a fresh clone rather than comparing that head.
+	untouched := f.clone("verify-unapplied-push", "main")
+	if tip := f.get(untouched, "main", false).Latest; tip != merged {
+		t.Fatalf("failed push changed the branch: got %s, want %s", tip, merged)
 	}
 	probe.apply = true
 	published, err := endpoint.Publish(ctx, merged, peer)
