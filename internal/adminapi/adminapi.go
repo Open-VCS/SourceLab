@@ -36,10 +36,12 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/backup"
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/instanceusage"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/uuidutil"
 	"gorm.io/gorm"
 )
 
@@ -537,40 +539,15 @@ func positiveInt(value string, fallback int) int {
 }
 
 func isUUID(value string) bool {
-	parts := strings.Split(value, "-")
-	if len(parts) != 5 {
-		return false
-	}
-	for i, part := range parts {
-		want := 4
-		switch i {
-		case 0:
-			want = 8
-		case 4:
-			want = 12
-		}
-		if len(part) != want {
-			return false
-		}
-		for _, char := range part {
-			if !strings.ContainsRune("0123456789abcdefABCDEF", char) {
-				return false
-			}
-		}
-	}
-	return true
+	return uuidutil.ValidHyphenated(value)
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	httpjson.WriteJSON(w, status, body)
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+	httpjson.WriteError(w, status, message)
 }
 
 func writeInternal(w http.ResponseWriter, err error) {

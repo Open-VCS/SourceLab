@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Open-VCS/SourceLab/internal/paginate"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -67,12 +68,7 @@ func registerNotifications(mux *http.ServeMux, db *gorm.DB, userID func(*http.Re
 			return
 		}
 		result := notificationPage{Items: make([]notification, 0, min(pageSize, len(rows)))}
-		if len(rows) > pageSize {
-			rows = rows[:pageSize]
-			if next := offset + pageSize; next <= maxOffset {
-				result.NextOffset = &next
-			}
-		}
+		rows, result.NextOffset = paginate.Trim(rows, offset, pageSize, maxOffset)
 		for _, row := range rows {
 			event, err := row.Activity.asItem()
 			if err != nil {

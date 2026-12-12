@@ -23,6 +23,52 @@ const (
 	ciPoolMaxAttempts = 3
 )
 
+// ciPoolRunnerView is the HTTP representation of a repository-scoped runner.
+// It is deliberately separate from cijob.PoolRunner so that persistence
+// changes cannot alter the wire contract.
+type ciPoolRunnerView struct {
+	ID           string `json:"id"`
+	RepositoryID string `json:"repository_id"`
+	NativeID     string `json:"native_repository_id"`
+	Name         string `json:"name"`
+	ExpiresAt    int64  `json:"expires_at"`
+}
+
+func ciPoolRunnerFrom(worker cijob.PoolRunner) ciPoolRunnerView {
+	return ciPoolRunnerView{
+		ID: worker.ID, RepositoryID: worker.RepositoryID, NativeID: worker.NativeID,
+		Name: worker.Name, ExpiresAt: worker.ExpiresAt,
+	}
+}
+
+type ciPoolRunnerRegistrationView struct {
+	ciPoolRunnerView
+	Token string `json:"token"`
+}
+
+// ciPoolRunView is the HTTP representation of a manual pipeline run.
+type ciPoolRunView struct {
+	ID           string `json:"id"`
+	RepositoryID string `json:"repository_id"`
+	Branch       string `json:"branch_id"`
+	Revision     string `json:"revision"`
+	RunnerID     string `json:"runner_id,omitempty"`
+	Attempts     int    `json:"attempts"`
+	State        string `json:"state"`
+	Created      int64  `json:"created_at"`
+	Finished     int64  `json:"finished_at"`
+	Executor     string `json:"executor,omitempty"`
+}
+
+func ciPoolRunFrom(run cijob.PoolRun) ciPoolRunView {
+	return ciPoolRunView{
+		ID: run.ID, RepositoryID: run.RepositoryID, Branch: run.Branch,
+		Revision: run.Revision, RunnerID: run.RunnerID, Attempts: run.Attempts,
+		State: run.State, Created: run.Created, Finished: run.Finished,
+		Executor: run.Executor,
+	}
+}
+
 func (s *Server) registerCIPool(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+CIPoolWorkerPath, s.dispatchCIPoolWorker)
 	if s.issueRunnerCheckoutToken != nil {
@@ -66,7 +112,11 @@ func (s *Server) listCIPoolRunners(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusServiceUnavailable, "could not list project runners")
 		return
 	}
-	writeJSON(w, http.StatusOK, rows)
+	views := make([]ciPoolRunnerView, len(rows))
+	for i, row := range rows {
+		views[i] = ciPoolRunnerFrom(row)
+	}
+	writeJSON(w, http.StatusOK, views)
 }
 
 func (s *Server) registerCIPoolRunner(w http.ResponseWriter, r *http.Request) {
@@ -116,10 +166,10 @@ func (s *Server) registerCIPoolRunner(w http.ResponseWriter, r *http.Request) {
 		statusMutationError(w, r, err, "could not register project runner")
 		return
 	}
-	writeJSON(w, http.StatusCreated, struct {
-		cijob.PoolRunner
-		Token string `json:"token"`
-	}{worker, strings.Replace(secret, "sl_status_", ciPoolTokenPrefix, 1)})
+	writeJSON(w, http.StatusCreated, ciPoolRunnerRegistrationView{
+		ciPoolRunnerView: ciPoolRunnerFrom(worker),
+		Token:            strings.Replace(secret, "sl_status_", ciPoolTokenPrefix, 1),
+	})
 }
 
 func (s *Server) revokeCIPoolRunner(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +217,11 @@ func (s *Server) listCIPoolRuns(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusServiceUnavailable, "could not list manual pipelines")
 		return
 	}
-	writeJSON(w, http.StatusOK, rows)
+	views := make([]ciPoolRunView, len(rows))
+	for i, row := range rows {
+		views[i] = ciPoolRunFrom(row)
+	}
+	writeJSON(w, http.StatusOK, views)
 }
 
 // Cancel the queue entry and revoke its lease in the same transaction. A
@@ -210,7 +264,7 @@ func (s *Server) cancelCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		statusMutationError(w, r, err, "could not cancel pipeline")
 		return
 	}
-	writeJSON(w, http.StatusOK, run)
+	writeJSON(w, http.StatusOK, ciPoolRunFrom(run))
 }
 
 func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
@@ -311,7 +365,7 @@ func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		statusMutationError(w, r, err, "could not queue manual pipeline")
 		return
 	}
-	writeJSON(w, http.StatusCreated, row)
+	writeJSON(w, http.StatusCreated, ciPoolRunFrom(row))
 }
 
 type ciPoolAction struct {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/google/uuid"
 )
 
@@ -856,7 +857,7 @@ func scanDeviceCode(scanner interface{ Scan(dest ...any) error }) (DeviceAuthori
 }
 
 func formatDeviceTime(value time.Time) string {
-	return value.UTC().Format(time.RFC3339Nano)
+	return timeutil.FormatTimestamp(value)
 }
 
 func nullableDeviceString(value string) any {

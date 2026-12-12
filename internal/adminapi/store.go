@@ -10,6 +10,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -299,7 +300,7 @@ func (s *server) writeUserError(w http.ResponseWriter, err error) {
 }
 
 func formatTimestamp(t time.Time) string {
-	return t.UTC().Format(time.RFC3339Nano)
+	return timeutil.FormatTimestamp(t)
 }
 
 func isUniqueViolation(err error) bool {

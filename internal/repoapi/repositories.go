@@ -18,6 +18,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
+	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/google/uuid"
 )
 
@@ -859,5 +860,5 @@ func (s *Server) workspacePath(storageID string) (string, error) {
 }
 
 func nowTimestamp() string {
-	return time.Now().UTC().Format(time.RFC3339Nano)
+	return timeutil.FormatTimestamp(time.Now())
 }
