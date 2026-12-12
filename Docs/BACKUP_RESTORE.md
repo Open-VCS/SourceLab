@@ -260,7 +260,11 @@ restic_password_file = "" # operator-only; required for incremental mode
   An instance starting later on the same UTC day can catch up. It does not
   queue every missed day or retry indefinitely. Status shows the most recent
   attempt and last verified success; a failed run does not erase a previous
-  verified recovery point.
+  verified recovery point. For full archives, the status page also checks
+  whether the last verified copy is still at the configured destination and
+  matches its recorded size and modification time. This does not re-read the
+  archive, run a restore, or inspect restic snapshots. Run `sourcelab verify`
+  before relying on a moved or changed archive.
 
 The configuration file, its state/lock siblings, and the mounted destination
 must persist across container runs. Ensure the same service and one-off

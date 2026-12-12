@@ -1261,6 +1261,7 @@ const openAPISpecJSON = `{
           "archive": { "type": "string", "description": "Last verified archive basename or restic snapshot ID." },
           "last_attempt_at": { "type": "string", "format": "date-time", "nullable": true },
           "last_success_at": { "type": "string", "format": "date-time", "nullable": true },
+          "archive_presence": { "type": "string", "enum": ["matches_record", "missing", "changed", "unavailable", "not_checked"], "description": "Metadata check of the previously verified full archive against the configured destination; not a fresh integrity check. Omitted for incremental runs and when no success is recorded." },
           "next_run_at": { "type": "string", "format": "date-time", "nullable": true }
         }
       },
