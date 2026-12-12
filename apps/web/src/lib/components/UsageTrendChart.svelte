@@ -3,7 +3,7 @@
 
   let { label, metric, points }: {
     label: string;
-    metric: 'users' | 'repositories' | 'teams';
+    metric: Exclude<keyof UsageTrendPoint, 'sampled_at'>;
     points: UsageTrendPoint[];
   } = $props();
 
