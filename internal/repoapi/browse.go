@@ -139,28 +139,45 @@ func (s *Server) pushToRemote(ctx context.Context, workspace, callerID string) e
 	return nil
 }
 
-func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
+type browseWorkspace struct {
+	repoID    string
+	callerID  string
+	workspace string
+}
+
+// resolveBrowseWorkspace preserves the validation and visibility order common
+// to tree, history, README and compare. Handlers still own query validation,
+// response headers and when or how to synchronize the workspace.
+func (s *Server) resolveBrowseWorkspace(w http.ResponseWriter, r *http.Request) (browseWorkspace, bool) {
 	callerID, ok := s.caller(w, r, false)
 	if !ok {
-		return
+		return browseWorkspace{}, false
 	}
 	repoID := r.PathValue("repo_id")
 	if !isUUID(repoID) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
-		return
+		return browseWorkspace{}, false
 	}
 	if !s.requireLore(w, r) {
-		return
+		return browseWorkspace{}, false
 	}
 	repo, err := s.repositoryForView(r.Context(), repoID, callerID)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
-		return
+		return browseWorkspace{}, false
 	}
 	workspace, err := s.repositoryWorkspace(r.Context(), repo)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
+		return browseWorkspace{}, false
+	}
+	return browseWorkspace{repoID: repoID, callerID: callerID, workspace: workspace}, true
+}
+
+func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
+	target, ok := s.resolveBrowseWorkspace(w, r)
+	if !ok {
 		return
 	}
 	path := r.URL.Query().Get("path")
@@ -188,7 +205,7 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 	if path != "" {
 		args = append(args, "--path", path)
 	}
-	events, err := s.readBrowseTree(r.Context(), workspace, callerID, revision, args)
+	events, err := s.readBrowseTree(r.Context(), target.workspace, target.callerID, revision, args)
 	if err != nil {
 		api := loreFailure(err)
 		fail(w, r, api.status, api.message)
@@ -701,30 +718,11 @@ func rawDisposition(filePath string, isBinary, download bool) string {
 }
 
 func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
-	callerID, ok := s.caller(w, r, false)
+	target, ok := s.resolveBrowseWorkspace(w, r)
 	if !ok {
 		return
 	}
-	repoID := r.PathValue("repo_id")
-	if !isUUID(repoID) {
-		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
-		return
-	}
-	if !s.requireLore(w, r) {
-		return
-	}
-	repo, err := s.repositoryForView(r.Context(), repoID, callerID)
-	if err != nil {
-		api := normalizeError(err)
-		fail(w, r, api.status, api.message)
-		return
-	}
-	workspace, err := s.repositoryWorkspace(r.Context(), repo)
-	if err != nil {
-		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
-		return
-	}
-	s.syncForBrowse(r.Context(), workspace, callerID)
+	s.syncForBrowse(r.Context(), target.workspace, target.callerID)
 
 	limit := 50
 	if value := r.URL.Query().Get("limit"); value != "" {
@@ -744,14 +742,17 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid revision")
 		return
 	}
-	var events []loreEvent
+	var (
+		events []loreEvent
+		err    error
+	)
 	if revision == "" {
-		events, err = s.historyEvents(r.Context(), workspace, callerID, limit)
+		events, err = s.historyEvents(r.Context(), target.workspace, target.callerID, limit)
 	} else {
 		args := []string{"history", strconv.Itoa(limit), "--revision", revision}
-		events, err = s.runLoreLimited(r.Context(), workspace, callerID, true, args...)
+		events, err = s.runLoreLimited(r.Context(), target.workspace, target.callerID, true, args...)
 		if err != nil && s.remote != "" {
-			events, err = s.runLoreLimited(r.Context(), workspace, callerID, false, args...)
+			events, err = s.runLoreLimited(r.Context(), target.workspace, target.callerID, false, args...)
 		}
 	}
 	if err != nil {
@@ -834,40 +835,21 @@ func (s *Server) historyEvents(ctx context.Context, workspace, callerID string, 
 }
 
 func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
-	callerID, ok := s.caller(w, r, false)
+	target, ok := s.resolveBrowseWorkspace(w, r)
 	if !ok {
 		return
 	}
-	repoID := r.PathValue("repo_id")
-	if !isUUID(repoID) {
-		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
-		return
-	}
-	if !s.requireLore(w, r) {
-		return
-	}
-	repo, err := s.repositoryForView(r.Context(), repoID, callerID)
-	if err != nil {
-		api := normalizeError(err)
-		fail(w, r, api.status, api.message)
-		return
-	}
-	workspace, err := s.repositoryWorkspace(r.Context(), repo)
-	if err != nil {
-		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
-		return
-	}
-	s.syncForBrowse(r.Context(), workspace, callerID)
+	s.syncForBrowse(r.Context(), target.workspace, target.callerID)
 
 	revision := r.URL.Query().Get("revision")
 	if !validWorkbenchRevision(revision) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid revision")
 		return
 	}
-	revision = s.resolveRevision(r.Context(), workspace, callerID, revision)
+	revision = s.resolveRevision(r.Context(), target.workspace, target.callerID, revision)
 	candidates := []string{"README.md", "readme.md", "README.rst", "README.txt", "README"}
 	for _, candidate := range candidates {
-		temp, fileErr := s.fetchFileTemp(r.Context(), workspace, callerID, candidate, revision)
+		temp, fileErr := s.fetchFileTemp(r.Context(), target.workspace, target.callerID, candidate, revision)
 		if fileErr != nil {
 			continue
 		}

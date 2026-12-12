@@ -54,27 +54,8 @@ type limitedRunner interface {
 
 func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	callerID, ok := s.caller(w, r, false)
+	target, ok := s.resolveBrowseWorkspace(w, r)
 	if !ok {
-		return
-	}
-	repoID := r.PathValue("repo_id")
-	if !isUUID(repoID) {
-		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
-		return
-	}
-	if !s.requireLore(w, r) {
-		return
-	}
-	repo, err := s.repositoryForView(r.Context(), repoID, callerID)
-	if err != nil {
-		api := normalizeError(err)
-		fail(w, r, api.status, api.message)
-		return
-	}
-	workspace, err := s.repositoryWorkspace(r.Context(), repo)
-	if err != nil {
-		fail(w, r, http.StatusInternalServerError, "invalid repository storage path")
 		return
 	}
 
@@ -89,20 +70,20 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.syncFromRemote(r.Context(), workspace, callerID)
+	s.syncFromRemote(r.Context(), target.workspace, target.callerID)
 	if head == "" {
-		head = s.resolveRevision(r.Context(), workspace, callerID, "")
+		head = s.resolveRevision(r.Context(), target.workspace, target.callerID, "")
 		if head == "" {
 			fail(w, r, http.StatusConflict, "no revision available to compare")
 			return
 		}
 	}
 	if base == head {
-		writeJSON(w, http.StatusOK, compareResponse{RepositoryID: repoID, Base: base, Head: head, Files: []compareFileResponse{}})
+		writeJSON(w, http.StatusOK, compareResponse{RepositoryID: target.repoID, Base: base, Head: head, Files: []compareFileResponse{}})
 		return
 	}
 
-	events, err := s.diffEvents(r.Context(), workspace, callerID, base, head)
+	events, err := s.diffEvents(r.Context(), target.workspace, target.callerID, base, head)
 	if err != nil {
 		api := loreFailure(err)
 		if errors.Is(err, lore.ErrOutputLimit) {
@@ -113,7 +94,7 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 	}
 
 	includeReviewHunks := r.URL.Query().Get("review_hunks") == "true"
-	writeJSON(w, http.StatusOK, s.comparison(r.Context(), workspace, callerID, repoID, base, head, events, includeReviewHunks))
+	writeJSON(w, http.StatusOK, s.comparison(r.Context(), target.workspace, target.callerID, target.repoID, base, head, events, includeReviewHunks))
 }
 
 func (s *Server) comparison(ctx context.Context, workspace, callerID, repoID, base, head string, events []loreEvent, includeReviewHunks bool) compareResponse {
