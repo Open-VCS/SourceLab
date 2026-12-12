@@ -41,6 +41,7 @@ jobs:
       - name: Test Stable promotion scripts
         run: |
           bash scripts/test-stable-promotion.sh
+          bash scripts/test-wait-for-main-ci.sh
           bash scripts/test-stable-draft.sh
           bash scripts/test-stable-image.sh
 

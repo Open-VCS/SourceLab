@@ -33,18 +33,22 @@ value can be changed with a runtime configuration override.
 In GitHub Actions, select **Promote commit to Stable** and use workflow branch
 `main`. Enter the exact next Stable version, such as `0.2.0`. Leave **commit**
 blank to use the current main commit at dispatch, or supply a full SHA to
-select an older main commit. The exact selected commit must already have
-passed main CI. If it has not, retry after it passes; the workflow does not
-fall back to an older commit. The workflow opens a PR into `stable`; it does
+select an older main commit. Use the SHA shown on that commit's **main push
+CI run**, not the SHA from the pull request. If the exact commit's main CI
+is queued or running, promotion waits up to 90 minutes. If the run fails
+or is cancelled, no promotion PR is opened. It never falls back to an older
+commit. The workflow prepares a PR into `stable`; it does
 not merge it. The PR must pass its checks, including validation that the
 version is higher than the current Stable version. The proposed merge retains
 Stable hotfixes and stops if the candidate conflicts with them. Use **Create
 a merge commit** on this PR to keep the selected commit and prior Stable
 commits in the release history.
 
-The repository or organization must allow Actions to create pull requests for
-the built-in workflow token. If GitHub shows **Approve workflows to run** on
-the created PR, a maintainer must approve the checks before merging.
+If repository policy allows Actions to create pull requests, the workflow
+opens the PR. Otherwise, it prepares the same tested branch and puts an
+**Open the prepared Stable PR** link in the run summary. A maintainer can open
+it without changing repository permissions or rerunning the workflow. If
+GitHub shows **Approve workflows to run**, approve the checks before merging.
 
 For a patch that should not include unreleased features, open a PR from a
 branch cut from `stable` instead. Include the next patch version in
