@@ -76,7 +76,14 @@ for (const viewport of [{ width: 390, height: 830, mode: 'dark' }, { width: 1440
     await page.keyboard.press('Escape');
     await expect(editor).toBeHidden();
     await expect(rename).toBeFocused();
-    await rename.click();
+    await page.keyboard.press('Enter');
+    await expect(name).toHaveValue('Audio');
+    await rename.evaluate((button) => {
+      document.querySelector<HTMLDialogElement>('dialog:modal')?.requestClose();
+      button.click();
+    });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue('Audio');
     await name.fill('Audio-Design');
     await editor.getByRole('button', { name: 'Save name' }).click();
     try {
