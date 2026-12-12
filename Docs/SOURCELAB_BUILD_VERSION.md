@@ -17,14 +17,14 @@ and `org.opencontainers.image.revision` match the running server.
   immutable pin.
 
 A tagged build reports its exact version without the leading `v`. Each CI run
-on `main` or `stable` has a distinct, ordered build version, for example
-`0.1.0-dev.710` or `0.1.0-stable.711`. The suffix is the workflow run
-number, not the retry attempt. Retrying the same run keeps its version, while
-a new push or manual run gets a new number. Numbers can skip because other CI
-runs also consume them. Successful branch builds also get a Docker tag matching
-that build version, alongside the existing channel alias and SHA tag. This does
-not create a Git tag or a GitHub release. The published image index supports
-Linux AMD64 and ARM64.
+on `main` gets a distinct Dev version such as `0.1.0-dev.710`. The suffix is
+the workflow run number, not the retry attempt. Retrying the same run keeps
+its version; a new push or manual run gets a new number. Numbers may skip
+because other CI runs also consume them. Successful Dev builds receive a
+matching Docker tag alongside the Dev alias and SHA tag. Untagged builds from
+`stable` still report `0.1.0-stable` plus their exact source revision. Branch
+builds do not create Git tags or GitHub releases. The published image index
+supports Linux AMD64 and ARM64.
 
 Local container builds can pass `SOURCELAB_BUILD_VERSION` and
 `SOURCELAB_BUILD_REVISION` as Docker build arguments. Without build metadata,

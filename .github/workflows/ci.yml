@@ -311,7 +311,7 @@ jobs:
             type=sha,format=short
             type=raw,value=latest,enable=${{ steps.build-identity.outputs.stable == 'true' }}
             type=raw,value=dev,enable=${{ steps.build-identity.outputs.dev == 'true' }}
-            type=raw,value=${{ steps.build-identity.outputs.version }},enable=${{ steps.build-identity.outputs.dev == 'true' || steps.build-identity.outputs.stable == 'true' }}
+            type=raw,value=${{ steps.build-identity.outputs.version }},enable=${{ steps.build-identity.outputs.dev == 'true' }}
 
       - name: Log in to GHCR
         uses: docker/login-action@v4

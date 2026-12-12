@@ -17,8 +17,7 @@ check refs/heads/Dev 0.1.0-dev false false
 check refs/heads/dev 0.1.0-dev false false
 check refs/heads/main 0.1.0-dev.710 false true 710
 check refs/heads/main 0.1.0-dev.711 false true 711
-check refs/heads/stable 0.1.0-stable.712 true false 712
-check refs/heads/stable 0.1.0-stable.713 true false 713
+check refs/heads/stable 0.1.0-stable true false
 GITHUB_RUN_ATTEMPT=2 check refs/heads/main 0.1.0-dev.710 false true 710
 check refs/tags/v0.1.0-alpha.1 0.1.0-alpha.1 false false 714
 check refs/tags/v0.1.0-rc.10 0.1.0-rc.10 false false
@@ -33,12 +32,10 @@ for ref in refs/tags/v01.1.0 refs/tags/v1.02.3 refs/tags/v1.2.03 \
     exit 1
   fi
 done
-for ref in refs/heads/main refs/heads/stable; do
-  for run_number in "" 0 001 -1 7.2 '12x' $'12\ninvalid'; do
-    if bash scripts/image-build-identity.sh "$ref" "$run_number" >/dev/null 2>&1; then
-      printf 'Accepted invalid build number for %s: %q\n' "$ref" "$run_number" >&2
-      exit 1
-    fi
-  done
+for run_number in "" 0 001 -1 7.2 '12x' $'12\ninvalid'; do
+  if bash scripts/image-build-identity.sh refs/heads/main "$run_number" >/dev/null 2>&1; then
+    printf 'Accepted invalid Dev build number: %q\n' "$run_number" >&2
+    exit 1
+  fi
 done
 printf 'SourceLab image channel assertions passed.\n'
