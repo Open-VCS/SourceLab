@@ -431,8 +431,8 @@
   .panel, .notice { padding: var(--space-4); }
   .notice { border: 1px solid currentColor; border-radius: var(--radius-control); }
   .success { color: var(--color-signal-1); }
-  .error, .danger { color: var(--color-teamNotice-error); }
-  .danger-zone { border-inline-start: 2px solid var(--color-teamNotice-error); }
+  .error, .control.danger { color: var(--color-status-error); }
+  .danger-zone { border-inline-start: 2px solid var(--color-status-error); }
   .team-list, .options { padding: 0; list-style: none; }
   .options { max-block-size: 20rem; overflow: auto; }
   .team-list li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
@@ -455,7 +455,7 @@
   .control, .back, .section { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 2.5rem; }
   .back, .retry { justify-self: start; }
   .primary, .section[aria-pressed='true'] { background: var(--color-surface-selected); color: var(--color-signal-1); font-weight: 650; }
-  .control.danger { color: var(--color-teamNotice-error); border-color: currentColor; }
+  .control.danger { border-color: currentColor; }
   .control:not(:disabled):hover { background: var(--color-surface-selected); border-color: currentColor; }
   .back:not(:disabled):hover, .team-name:hover { text-decoration: underline; }
   .back, .team-name { color: var(--color-signal-1); padding: 0; }

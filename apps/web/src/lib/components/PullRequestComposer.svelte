@@ -209,7 +209,8 @@
   .draft-choice input { min-height: auto; margin: 0; padding: 0; accent-color: var(--color-signal-1); }
   [aria-invalid="true"] { border-color: var(--color-status-error); }
   button { cursor: pointer; }
-  .primary { justify-self: start; color: var(--color-on-accent, white); background: var(--color-signal-3); }
+  .primary { justify-self: start; border-color: var(--color-signal-1); color: var(--color-canvas); background: var(--color-signal-1); }
+  .primary:not(:disabled):hover { border-color: var(--color-signal-2); background: var(--color-signal-2); }
   p { margin: 0; color: var(--color-ink-2); }
   a { color: var(--color-signal-1); }
 </style>
