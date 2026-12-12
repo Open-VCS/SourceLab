@@ -32,10 +32,10 @@ try {
       await page.goto(`${origin}/admin/usage-trends`);
       await expect(page.getByRole('heading', { name: 'Usage trends', exact: true })).toBeVisible();
       await expect(page.getByText(/Showing 3 samples from the last 365 UTC dates/)).toBeVisible();
-      const teams = page.getByRole('region', { name: 'Teams trend' });
-      await expect(teams).toContainText('1 at latest sample');
-      await expect(teams.locator('polyline')).toHaveCount(1);
-      await expect(teams.locator('.sample-dot')).toHaveCount(1);
+      const accessGroups = page.getByRole('region', { name: 'Access groups trend' });
+      await expect(accessGroups).toContainText('1 at latest sample');
+      await expect(accessGroups.locator('polyline')).toHaveCount(1);
+      await expect(accessGroups.locator('.sample-dot')).toHaveCount(1);
       await page.getByText('Exact daily counts', { exact: true }).click();
       const table = page.getByRole('table', { name: 'Recorded counts, newest first (UTC)' });
       const rows = table.locator('tbody > tr');

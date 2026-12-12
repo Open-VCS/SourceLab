@@ -58,7 +58,7 @@
     </div>
     <UsageTrendChart label="Users" metric="users" points={trend.samples} />
     <UsageTrendChart label="Repositories" metric="repositories" points={trend.samples} />
-    <UsageTrendChart label="Access groups" metric="teams" points={trend.samples} />
+    <UsageTrendChart label="Access groups" metric="access_groups" points={trend.samples} />
     <details class="panel">
       <summary>Exact daily counts</summary>
       <table>
@@ -70,7 +70,7 @@
               <th scope="row"><time datetime={sample.sampled_at}>{date.format(new Date(sample.sampled_at))}</time></th>
               <td>{number.format(sample.users)}</td>
               <td>{number.format(sample.repositories)}</td>
-              <td>{number.format(sample.teams)}</td>
+              <td>{number.format(sample.access_groups)}</td>
             </tr>
           {/each}
         </tbody>
