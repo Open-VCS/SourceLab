@@ -1,5 +1,16 @@
+<script module lang="ts">
+  import type { ReportCategory } from '$lib/api/repository-reports';
+
+  export const reportCategoryLabels: Record<ReportCategory, string> = {
+    spam: 'Spam or misleading content',
+    abuse: 'Harassment or abuse',
+    malware: 'Malicious content',
+    other: 'Other concern',
+  };
+</script>
+
 <script lang="ts">
-  import { reportCategories, type ReportCategory } from '$lib/api/repository-reports';
+  import { reportCategories } from '$lib/api/repository-reports';
   import { authState } from '$lib/auth.svelte';
 
   const { targetType, targetHref, targetLabel, signInHref, loadError, submitReport }: {
@@ -61,7 +72,7 @@
       <label>Category
         <select bind:value={category} disabled={submitting} required>
           <option value="">Select a category</option>
-          {#each reportCategories as item (item.id)}<option value={item.id}>{item.label}</option>{/each}
+          {#each reportCategories as id (id)}<option value={id}>{reportCategoryLabels[id]}</option>{/each}
         </select>
       </label>
       <label>Reason

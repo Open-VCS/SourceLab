@@ -2,12 +2,12 @@
   import { resolve } from '$app/paths';
   import {
     listRepositoryReports,
-    reportCategories,
     type RepositoryReport,
     type ReportStatus,
     type ReportTarget,
     resolveRepositoryReport,
   } from '$lib/api/repository-reports';
+  import { reportCategoryLabels } from '$lib/components/ModerationReportForm.svelte';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
   initialiseAuth();
@@ -130,7 +130,7 @@
                   <h2>{report.repository_path}</h2>
                   <p>Repository</p>
                 {/if}
-                <p><span class="badge">{reportCategories.find((category) => category.id === report.category)?.label}</span></p>
+                <p><span class="badge">{reportCategoryLabels[report.category]}</span></p>
               </div>
               <time datetime={report.created_at}>{formatDate(report.created_at)}</time>
             </div>

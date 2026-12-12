@@ -63,7 +63,9 @@ $effect(() => {
       if (controller.signal.aborted) return;
       const resultSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(7_000)]);
       try {
-        const result = await fetchLastChanges(repoId, pin, path, resultSignal, cursor, merged.size);
+        const result = await fetchLastChanges({
+          repoId, revision: pin, path, signal: resultSignal, cursor, offset: merged.size,
+        });
         if (controller.signal.aborted) return;
         for (const change of result.changes) merged.set(change.path, change);
         lastChanges = new Map(merged);

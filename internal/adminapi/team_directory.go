@@ -35,6 +35,17 @@ type teamDirectoryEntry struct {
 	RepositoryCount   int64  `json:"repository_count"`
 }
 
+// teamDirectoryRow mirrors the teams projection used by the directory. It is a
+// persistence type and never crosses the HTTP boundary directly.
+type teamDirectoryRow struct {
+	ID                string `gorm:"column:id"`
+	Name              string `gorm:"column:name"`
+	Slug              string `gorm:"column:slug"`
+	ActiveMemberCount int64  `gorm:"column:active_member_count"`
+	ActiveOwnerCount  int64  `gorm:"column:active_owner_count"`
+	RepositoryCount   int64  `gorm:"column:repository_count"`
+}
+
 type teamDirectoryPage struct {
 	Items []teamDirectoryEntry `json:"items"`
 	Next  *string              `json:"next_after"`
@@ -70,14 +81,25 @@ func (s *server) listTeamDirectory(w http.ResponseWriter, r *http.Request) {
 		like := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(search)) + "%"
 		query = query.Where("(LOWER(teams.name) LIKE ? ESCAPE '!' OR LOWER(teams.slug) LIKE ? ESCAPE '!')", like, like)
 	}
-	reply := teamDirectoryPage{Items: []teamDirectoryEntry{}}
-	if err := query.Order("teams.slug ASC").Limit(teamDirectoryPageSize + 1).Scan(&reply.Items).Error; err != nil {
+	var rows []teamDirectoryRow
+	if err := query.Order("teams.slug ASC").Limit(teamDirectoryPageSize + 1).Scan(&rows).Error; err != nil {
 		writeInternal(w, err)
 		return
 	}
-	if len(reply.Items) > teamDirectoryPageSize {
-		reply.Items = reply.Items[:teamDirectoryPageSize]
-		reply.Next = &reply.Items[teamDirectoryPageSize-1].Slug
+	reply := teamDirectoryPage{Items: make([]teamDirectoryEntry, 0, len(rows))}
+	if len(rows) > teamDirectoryPageSize {
+		rows = rows[:teamDirectoryPageSize]
+		reply.Next = &rows[teamDirectoryPageSize-1].Slug
+	}
+	for _, row := range rows {
+		reply.Items = append(reply.Items, teamDirectoryEntry{
+			ID:                row.ID,
+			Name:              row.Name,
+			Slug:              row.Slug,
+			ActiveMemberCount: row.ActiveMemberCount,
+			ActiveOwnerCount:  row.ActiveOwnerCount,
+			RepositoryCount:   row.RepositoryCount,
+		})
 	}
 	writeJSON(w, http.StatusOK, reply)
 }
