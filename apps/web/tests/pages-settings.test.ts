@@ -128,6 +128,17 @@ const loadPage = async (route: keyof typeof routeComponents = 'general') => {
   return render(SettingsPage);
 };
 
+function stubNativeConfirmation(view: Awaited<ReturnType<typeof loadPage>>): void {
+  const dialog = view.container.querySelector('dialog');
+  if (!dialog) throw new Error('Missing repository confirmation dialog');
+  // jsdom cannot drive the native dialog lifecycle; Playwright covers modality.
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => {
+    dialog.open = false;
+    dialog.dispatchEvent(new Event('close'));
+  };
+}
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -264,8 +275,9 @@ describe('repository settings page', () => {
   it('requires the exact repository name before deletion', async () => {
     const view = await loadPage('repository');
     await view.findByRole('heading', { name: 'Repository settings' });
+    stubNativeConfirmation(view);
     await fireEvent.click(view.getByRole('button', { name: 'Delete repository' }));
-    const dialog = view.getByRole('dialog');
+    const dialog = await view.findByRole('dialog');
     const confirm = within(dialog).getByRole('button', { name: 'Permanently delete' });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
 
@@ -282,8 +294,9 @@ describe('repository settings page', () => {
   it('opens the archive confirmation dialog', async () => {
     const view = await loadPage('repository');
     await view.findByRole('heading', { name: 'Repository settings' });
+    stubNativeConfirmation(view);
     await fireEvent.click(view.getByRole('button', { name: 'Archive' }));
-    const dialog = view.getByRole('dialog');
+    const dialog = await view.findByRole('dialog');
     expect(within(dialog).getByText(/remain readable/i)).toBeTruthy();
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Archive' }));
     expect(archiveMock).toHaveBeenCalledWith(repositoryId);
@@ -295,8 +308,9 @@ describe('repository settings page', () => {
     ]);
     const view = await loadPage('repository');
     await view.findByRole('heading', { name: 'Repository settings' });
+    stubNativeConfirmation(view);
     await fireEvent.click(view.getByRole('button', { name: 'Transfer' }));
-    const dialog = view.getByRole('dialog');
+    const dialog = await view.findByRole('dialog');
     await fireEvent.input(within(dialog).getByLabelText('Search users to transfer to'), {
       target: { value: 'ca' },
     });

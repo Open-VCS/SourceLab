@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { goto } from '$app/navigation';
   import { archiveRepository, deleteRepository, searchUsers, transferRepository, unarchiveRepository, type UserSummary } from '$lib/api/settings';
@@ -10,6 +11,8 @@
   // Dialogs
   type Dialog = 'archive' | 'unarchive' | 'transfer' | 'delete' | null;
   let dialog = $state<Dialog>(null);
+  let confirmation = $state<HTMLDialogElement>();
+  let cancelButton = $state<HTMLButtonElement>();
   let actionBusy = $state(false);
   let actionError = $state<string | null>(null);
   let transferQuery = $state('');
@@ -19,7 +22,8 @@
   let transferSearching = $state(false);
   let deleteConfirm = $state('');
 
-  const openDialog = (next: Dialog): void => {
+  const openDialog = async (next: NonNullable<Dialog>): Promise<void> => {
+    if (confirmation?.open || actionBusy) return;
     actionError = null;
     deleteConfirm = '';
     transferQuery = '';
@@ -27,10 +31,18 @@
     transferSearchAttempted = false;
     transferTarget = null;
     dialog = next;
+    await tick();
+    confirmation?.showModal();
+    cancelButton?.focus();
   };
 
   const closeDialog = (): void => {
-    if (actionBusy) return;
+    if (!actionBusy) confirmation?.close();
+  };
+
+  const clearDialog = (): void => {
+    // The native close event is queued; a rapid reopen must keep its new contents.
+    if (confirmation?.open) return;
     dialog = null;
     actionError = null;
   };
@@ -65,7 +77,7 @@
         await unarchiveRepository(session.repositoryId);
       }
       await session.refresh();
-      dialog = null;
+      confirmation?.close();
     } catch (cause: unknown) {
       actionError =
         cause instanceof Error ? cause.message : 'Failed to update archive state';
@@ -81,7 +93,7 @@
     actionError = null;
     try {
       await transferRepository(session.repositoryId, target.id);
-      dialog = null;
+      confirmation?.close();
       // The caller may no longer administer the repository, so navigate to the
       // new owner's public route instead of re-reading admin-only settings.
       await goto(`/${encodeURIComponent(target.username)}/${encodeURIComponent(settings.repository.slug)}`);
@@ -99,6 +111,7 @@
     actionError = null;
     try {
       await deleteRepository(session.repositoryId, deleteConfirm);
+      confirmation?.close();
       await goto('/dashboard');
     } catch (cause: unknown) {
       actionError =
@@ -108,12 +121,7 @@
     }
   };
 
-  const handleEscape = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && dialog) closeDialog();
-  };
 </script>
-
-<svelte:window onkeydown={handleEscape} />
 
 <SettingsSection id="danger" title="Danger zone" danger>
   <div class="danger-row">
@@ -145,26 +153,28 @@
   </div>
 </SettingsSection>
 
-{#if dialog}
-  <div class="repository-settings-overlay modal-backdrop" role="presentation" use:dismissOnBackdrop={closeDialog}>
-    <div class="modal overlay-glass" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+<dialog use:dismissOnBackdrop={closeDialog} bind:this={confirmation} class="settings-dialog overlay-glass"
+  aria-labelledby="dialog-title" aria-describedby="dialog-explanation" closedby={actionBusy ? 'none' : 'closerequest'}
+  onclose={clearDialog} oncancel={(event) => { if (actionBusy) event.preventDefault(); }}>
+  {#if dialog}
+    <div class="confirmation-content">
       {#if dialog === 'delete'}
         <h2 id="dialog-title">Delete {settings.repository.slug}?</h2>
-        <p>This permanently deletes the repository and all associated data. Enter the full repository name to confirm.</p>
+        <p id="dialog-explanation">This permanently deletes the repository and all associated data. Enter the full repository name to confirm.</p>
         <label class="field">
           <span>Repository name</span>
           <input type="text" bind:value={deleteConfirm} placeholder={settings.repository.slug} autocomplete="off" />
         </label>
         {#if actionError}<p class="message message--error" role="alert">{actionError}</p>{/if}
-        <div class="modal-actions">
-          <button type="button" class="button" onclick={closeDialog} disabled={actionBusy}>Cancel</button>
+        <div class="actions">
+          <button type="button" class="button" bind:this={cancelButton} onclick={closeDialog} disabled={actionBusy}>Cancel</button>
           <button type="button" class="button button--danger" disabled={actionBusy || deleteConfirm !== settings.repository.slug} onclick={() => void confirmDelete()}>
             {actionBusy ? 'Deleting…' : 'Permanently delete'}
           </button>
         </div>
       {:else if dialog === 'transfer'}
         <h2 id="dialog-title">Transfer ownership</h2>
-        <p>The selected user becomes the repository owner with full administration. Clone URLs are unchanged because native Lore v0.15.0 does not support rename.</p>
+        <p id="dialog-explanation">The selected user becomes the repository owner with full administration. Clone URLs are unchanged because native Lore v0.15.0 does not support rename.</p>
         <form class="search-row" onsubmit={(event) => { event.preventDefault(); void runTransferSearch(); }}>
           <label class="field field--inline">
             <span class="visually-hidden">Search users</span>
@@ -187,25 +197,34 @@
           <p class="help" role="status">No registered users matched that search.</p>
         {/if}
         {#if actionError}<p class="message message--error" role="alert">{actionError}</p>{/if}
-        <div class="modal-actions">
-          <button type="button" class="button" onclick={closeDialog} disabled={actionBusy}>Cancel</button>
+        <div class="actions">
+          <button type="button" class="button" bind:this={cancelButton} onclick={closeDialog} disabled={actionBusy}>Cancel</button>
           <button type="button" class="button button--primary" disabled={actionBusy || !transferTarget} onclick={() => void confirmTransfer()}>
             {actionBusy ? 'Transferring…' : transferTarget ? `Transfer to ${transferTarget.username}` : 'Transfer'}
           </button>
         </div>
       {:else if dialog === 'archive' || dialog === 'unarchive'}
         <h2 id="dialog-title">{dialog === 'archive' ? 'Archive repository?' : 'Unarchive repository?'}</h2>
-        <p>{dialog === 'archive'
+        <p id="dialog-explanation">{dialog === 'archive'
           ? 'Archived repositories remain readable, but SourceLab and native Lore clients will reject new changes until the repository is unarchived.'
           : 'Unarchiving restores write access for authorised users and native Lore clients.'}</p>
         {#if actionError}<p class="message message--error" role="alert">{actionError}</p>{/if}
-        <div class="modal-actions">
-          <button type="button" class="button" onclick={closeDialog} disabled={actionBusy}>Cancel</button>
+        <div class="actions">
+          <button type="button" class="button" bind:this={cancelButton} onclick={closeDialog} disabled={actionBusy}>Cancel</button>
           <button type="button" class="button button--primary" disabled={actionBusy} onclick={() => void confirmArchive(dialog === 'archive')}>
             {actionBusy ? 'Working…' : dialog === 'archive' ? 'Archive' : 'Unarchive'}
           </button>
         </div>
       {/if}
     </div>
-  </div>
-{/if}
+  {/if}
+</dialog>
+
+<style>
+  .confirmation-content { display: grid; min-width: 0; gap: var(--space-4); font: var(--type-body) var(--font-ui); }
+  .confirmation-content h2 { margin: 0; color: var(--color-ink-1); font: 600 var(--type-heading) var(--font-ui); }
+  .confirmation-content .actions { flex-wrap: wrap; }
+  @media (max-width: 640px) {
+    .confirmation-content .button, .confirmation-content input { min-height: 44px; }
+  }
+</style>
