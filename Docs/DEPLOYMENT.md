@@ -537,6 +537,33 @@ The final image should not include frontend development dependencies, the Go too
 
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up --build` builds and starts this image from a source checkout. The base `docker-compose.yml` alone runs the published image, so it also works without the source tree.
 
+### Pin a published image
+
+The supplied Compose file uses `ghcr.io/open-vcs/sourcelab:latest` by default.
+That tag follows the default development branch, not the newest named release.
+Checking out a release on Git does not select its container image.
+
+To stay on one published release, set `SOURCELAB_IMAGE` in the Compose
+project's `.env` file. Use the full reference of a tag that has been published,
+for example:
+
+```dotenv
+SOURCELAB_IMAGE=ghcr.io/open-vcs/sourcelab:0.1.0-alpha.1
+```
+
+For repeatable deployments, use the published multi-platform index reference
+`ghcr.io/open-vcs/sourcelab@sha256:…` with the full digest instead. Confirm the
+image reference before deploying:
+
+```sh
+docker compose config --images
+```
+
+Before upgrading an existing installation, record its current image digest
+and take a matching [backup](BACKUP_RESTORE.md). An image pin does not reverse
+database or repository format changes. Changing the image reference does not
+change the bind mount, runtime user, or configuration.
+
 ### Build with pre-staged official Lore archives
 
 By default, the Dockerfile fetches the pinned Epic release. To avoid reaching
