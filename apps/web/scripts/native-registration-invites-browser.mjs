@@ -112,7 +112,10 @@ try {
   const created = await response;
   assert.equal(created.status(), 201);
   assert.equal((await created.json()).user.is_admin, false);
-  await expect(invitee).toHaveURL(`${origin}/`);
+  // The landing route redirects authenticated users to their dashboard.
+  // Wait for the destination, not the transient landing URL.
+  await expect(invitee).toHaveURL(new URL('/dashboard', origin).href);
+  await expect(invitee.getByRole('heading', { name: 'joining', exact: true })).toBeVisible();
   assert.ok(!invitee.url().includes(code));
   await admin.getByRole('button', { name: 'Refresh invitations' }).click();
   await expect(admin.getByRole('list', { name: 'Registration invitations' }).getByText('used', { exact: true })).toBeVisible();
