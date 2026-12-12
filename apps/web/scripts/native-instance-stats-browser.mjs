@@ -26,7 +26,9 @@ try {
     await expect(page.getByRole('heading', { name: 'Instance overview', exact: true })).toBeVisible();
     await expect(page.getByText('Active admins: 1 · Suspended: 0')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Manage repositories' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'View instance statistics' })).toBeVisible();
+    const overview = page.getByRole('region', { name: 'Instance overview' });
+    await expect(overview.locator('a[href="/admin/stats"]')).toHaveCount(1);
+    await expect(overview.getByRole('link', { name: 'View stats and usage' })).toBeVisible();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     const nav = page.getByRole('navigation', { name: 'Instance management' });
     if (width < 760) await nav.getByRole('button', { name: /Admin navigation/ }).click();
